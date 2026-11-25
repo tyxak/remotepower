@@ -1962,7 +1962,10 @@ if _AVAILABLE:
         cmd: str = ''
         device_id: str = ''
         timeout: int = 90
+        cwd: Any = ''           # 8.0.2: the console's working directory; the handler says what it accepts (console_cwd.clean_cwd)
+        report_cwd: bool = False
         _v0 = field_validator('cmd', 'device_id', mode='before')(_coerce_str_loose)
+        _v2 = field_validator('report_cwd', mode='before')(_coerce_bool_loose)
         _v1 = field_validator('timeout', mode='before')(_coerce_int_or(90))
 
     class ComplianceRemediateRequest(BaseModel):

@@ -937,6 +937,7 @@ import browser_extensions as browser_extensions_mod   # the browser extensions o
 import service_restarts as service_restarts_mod   # the services that still run code an update replaced: what a host's report may hold (pure)
 import sql_server as sql_server_mod   # the SQL Server instances of a Windows host: release, edition, build and whether Microsoft still patches it (pure)
 import bios_info as bios_info_mod   # the BIOS of a host: vendor, version, release date and how old it is (pure)
+import console_cwd as console_cwd_mod   # the working directory of the Agent console: what it may be and how a command is put in it (pure)
 import importers
 import geoip as geoip_mod   # W6-41: offline MMDB reader (GeoIP enrichment)
 import prometheus_export
@@ -62804,6 +62805,16 @@ def handle_longpoll_exec():
     if not cmd_str: respond(400, {'error': 'cmd required'})
     if len(cmd_str) > 512: respond(400, {'error': 'cmd too long'})
 
+    # 8.0.2: the console keeps a working directory. It is checked before anything else, and it is put in front of the command only after the allowlist and the change approval below
+    # have looked at the command as it was typed: a directory is never a way round either of them.
+    _shell = console_cwd_mod.shell_of(_queued_cmd)
+    _cwd = console_cwd_mod.clean_cwd(body.get('cwd'), _shell)
+    _report_cwd = bool(body.get('report_cwd'))
+    if _cwd is None:
+        respond(400, {'error': 'That working directory is not accepted (text of at most 260 characters, no line breaks)'})
+    if (_cwd or _report_cwd) and _shell not in ('ps', 'sh'):
+        respond(400, {'error': 'The working directory is kept for PowerShell and the shell, not for cmd.exe'})
+
     devices = load(DEVICES_FILE)
     if dev_id not in devices: respond(404, {'error': 'Host not found'})
     # SECURITY: this handler resolves device_id from the BODY and is NOT under
@@ -62816,6 +62827,10 @@ def handle_longpoll_exec():
     # Apply the same allowlist check as handle_custom_cmd
     ok, reason = _check_exec_allowlist(dev_id, cmd_str, devices)
     if not ok: respond(403, {'error': reason})
+
+    # What the agent runs (and an approver reads) is the command in its directory.
+    if _cwd or _report_cwd:
+        _queued_cmd = console_cwd_mod.wrap(_queued_cmd, _cwd, _report_cwd)
 
     # v6.2.3: honour maker-checker change approval exactly as handle_custom_cmd
     # does — otherwise the run-and-wait path would be a bypass of the approval
@@ -62886,7 +62901,14 @@ def handle_longpoll_exec():
             if slot.get('ready'):
                 output = slot.get('output', {})
                 del lp[dev_id]; save(LONGPOLL_FILE, lp)
-                respond(200, {'ok': True, 'output': output})
+                _answer = {'ok': True, 'output': output}
+                if _report_cwd:
+                    # the directory the command ended in is the last line of what it printed: it is taken out of the output and said on its own
+                    output, _now_in = console_cwd_mod.take_report(output, _shell)
+                    _answer['output'] = output
+                    if _now_in:
+                        _answer['cwd'] = _now_in
+                respond(200, _answer)
 
         lp = load(LONGPOLL_FILE); lp.pop(dev_id, None); save(LONGPOLL_FILE, lp)
         respond(200, {'ok': False, 'timeout': True,

@@ -101,7 +101,7 @@ const _AGENT_CON_SHELLS = {
 function openAgentConsole(id, name) {
   const dev = (typeof devices !== 'undefined' ? devices : []).find(d => d.id === id);
   const win = /win/i.test(String(dev?.os || ''));
-  _agentConDev = { id, name, win };
+  _agentConDev = { id, name, win, cwd: '' };
   const sel = document.getElementById('agentcon-shell');
   if (sel) {
     const opts = _AGENT_CON_SHELLS[win ? 'windows' : 'other'];
@@ -115,6 +115,7 @@ function openAgentConsole(id, name) {
   }
   const out = document.getElementById('agentcon-out');
   if (out) out.textContent = '';
+  _agentConShowDir();
   const inp = document.getElementById('agentcon-input');
   if (inp) {
     inp.placeholder = win ? "Get-Service | Where-Object Status -eq 'Stopped'"
@@ -125,6 +126,18 @@ function openAgentConsole(id, name) {
     `Agent console — ${name}`;
   openModal('agent-console-modal');
   setTimeout(() => document.getElementById('agentcon-input')?.focus(), 60);
+}
+
+// 8.0.2: the directory the console is in. It is sent with each command (the server puts it in front of the command, in PowerShell and in the shell, and not in cmd.exe), and a `cd` asks
+// the host where it ended up, so the next command starts there. A host that was never asked starts in the agent's own directory.
+const _AGENT_CON_CD = { 'ps:': /^(cd|chdir|sl|set-location)(\s|;|$)/i, 'exec:': /^cd(\s|;|$)/ };
+
+function _agentConShowDir() {
+  const el = document.getElementById('agentcon-dir');
+  if (!el) return;
+  const shell = document.getElementById('agentcon-shell')?.value || 'exec:';
+  const cwd = _agentConDev && _agentConDev.cwd;
+  el.textContent = shell === 'cmd:' ? "cmd.exe starts in the agent's directory each time" : (cwd || "the agent's own directory");
 }
 
 function _agentConAppend(cmd, text, cls) {
@@ -165,12 +178,17 @@ async function agentConsoleRun() {
   // Echo the command once (its own `> ` head) plus a running placeholder body.
   const placeholder = _agentConAppend(raw, 'running…', 'c-muted');
   let r;
+  const req = { device_id: _agentConDev.id, cmd: shell + raw, timeout: 90 };
+  if (shell !== 'cmd:') {
+    if (_agentConDev.cwd) req.cwd = _agentConDev.cwd;
+    if (_AGENT_CON_CD[shell] && _AGENT_CON_CD[shell].test(raw)) req.report_cwd = true;
+  }
   try {
-    r = await api('POST', '/exec/wait',
-                  { device_id: _agentConDev.id, cmd: shell + raw, timeout: 90 });
+    r = await api('POST', '/exec/wait', req);
   } catch (e) {
     r = null;
   }
+  if (r && typeof r.cwd === 'string' && r.cwd && _agentConDev) { _agentConDev.cwd = r.cwd; _agentConShowDir(); }
   // Replace only the "running…" body — the command echo stays.
   if (placeholder && placeholder.remove) placeholder.remove();
   const done = (text, cls) => _agentConBody(text, cls);
@@ -201,6 +219,8 @@ async function agentConsoleRun() {
   }
   inp?.focus();
 }
+
+document.addEventListener('change', (e) => { if (e.target && e.target.id === 'agentcon-shell') _agentConShowDir(); });
 
 // Enter runs; the modal has one text input so this cannot steal a keystroke
 // from anything else.

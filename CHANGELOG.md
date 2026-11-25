@@ -281,7 +281,7 @@ what it can see and reports the kernel it runs. The release page is [docs/v8.0.2
   agent reads the three strings the kernel publishes from the DMI tables (`/sys/class/dmi/id/bios_*`, world-readable, no root and no `dmidecode`), the
   Windows agent reads the SMBIOS strings Windows keeps in its registry (not WMI, which hands a release date over as a moment in the local time zone, so a BIOS
   released on the 5th would read as the 4th west of Greenwich), and a Mac, which had no hardware report at all, now sends its model, serial number and the version of its firmware
-  (a Mac has no release date). The date is stored as `YYYY-MM-DD` whatever way the host wrote it (SMBIOS writes `mm/dd/yyyy`), the Hardware tab of the
+  (a Mac has no release date). The date is stored as year, month and day (`2024-03-18`) whatever way the host wrote it (SMBIOS writes `mm/dd/yyyy`), the Hardware tab of the
   host shows a `bios` line, and fleet knowledge names the vendor, version and release date. **Held by** `tests/test_data_explorer_hardware.py` (the rows, the queries and the serial checked role by
   role), `tests/test_data_explorer_hardware_ui.py` and, in a browser, `tests/test_data_explorer_hardware_e2e.py`.
 
@@ -379,6 +379,15 @@ what it can see and reports the kernel it runs. The release page is [docs/v8.0.2
   host cannot become a click on it by accident. The ticket for the session carries the intent (`vnc` or `vnc_view`), and the audit line of the ticket says so (`intent=vnc_view`), so who
   watched which screen is a question the log can answer. Only those words are written, and whatever else a caller sends in `intent` is not. It is not a lock: the daemon passes the stream
   through, and an administrator can open the session again without the switch. **Held by** `tests/test_v802_view_only.py`.
+
+- **The Agent console keeps its directory from one command to the next.** The console is still not a shell (each command is its own process, and variables and aliases are not kept), but a `cd` no
+  longer disappears with the process that ran it: in PowerShell and in the shell the console shows the directory it is in, sends it with each command, and a `cd` (`cd`, `chdir`, `sl`,
+  `Set-Location`) asks the host where it ended up and takes that for the next command. The server puts the directory in front of the command, as `Set-Location -LiteralPath '...' -ErrorAction Stop`
+  or `cd '...' && { ... }`, after the allowlist and the change approval have read the command as it was typed, so the directory is not a way round either, and an approver reads the wrapped text.
+  The directory is data: it goes into one quoted string, a quote in it is doubled (PowerShell) or closed and opened again (sh), a control character or, for PowerShell, one of the typographic
+  quotes that PowerShell also takes for the end of a string is refused (400), and a directory that does not exist runs nothing. The exit code of the command is kept. cmd.exe is refused with a
+  sentence that says why (`&&` and `&` have the same rank there, so a command with a second part would run in the wrong place when the `cd` fails, which cannot be tried here). **Held by**
+  `tests/test_v802_console_cwd.py`, which runs the wrapped text under PowerShell and under sh with directories that have spaces, an apostrophe, brackets and the text of an injection.
 
 ### Windows hosts
 

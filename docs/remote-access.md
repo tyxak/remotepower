@@ -172,8 +172,13 @@ Server.
 **It is not a PTY, and does not pretend to be.** Each command runs as its own
 process, so:
 
-- there is no persistent shell state — `cd` does not carry over between
-  commands;
+- there is no persistent shell, but **the directory carries over** in PowerShell and in the
+  shell *(8.0.2)*: the console shows the directory it is in, sends it with each command, and a
+  `cd` (`cd`, `chdir`, `sl` or `Set-Location` in PowerShell) asks the host where it ended up.
+  Variables, aliases and everything else a shell remembers do not carry over, and cmd.exe starts
+  in the agent's own directory every time. The server puts the directory in front of the command
+  after the allowlist and the change approval have read the command as you typed it, so a
+  directory is not a way round either; an approver reads the command with its directory;
 - interactive programs (`vim`, a paging `more`, anything prompting for input)
   will hang until the timeout;
 - output arrives when the command finishes, not as it is produced.
