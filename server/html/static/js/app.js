@@ -11689,7 +11689,7 @@ function _registerSitesTable() {
       device_count: s.device_count || 0,
       created:      s.created || 0,
     }),
-    row: (s) => `<tr><td class="fw-600">${escHtml(s.name)}</td><td class="mono-12 hint">${escHtml(s.slug)}</td><td>${s.device_count}</td><td class="hint">${timeAgoHtml(s.created, {empty: '—'})}</td><td><div class="user-actions"><button class="btn-icon" data-action="downloadSiteReport" data-arg="${escAttr(s.id)}" data-arg2="${escAttr(s.name)}" data-arg3="csv" title="Download this site's posture report as CSV (hosts, patches, SLA, CVEs, health)">Report (CSV)</button><button class="btn-icon" data-action="downloadSiteReport" data-arg="${escAttr(s.id)}" data-arg2="${escAttr(s.name)}" data-arg3="json" title="Download this site's posture report as raw JSON">JSON</button><button class="btn-icon" data-action-btn="_editSiteBtn" data-site-id="${escAttr(s.id)}" data-site-name="${escAttr(s.name)}">Rename</button><button class="btn-icon isl-45 c-danger-outline" title="Delete" data-action="deleteSite" data-arg="${escAttr(s.id)}" data-arg2="${escAttr(s.name)}">${_icon('trash',14)}</button></div></td></tr>`,
+    row: (s) => `<tr><td class="fw-600">${escHtml(s.name)}</td><td class="mono-12 hint">${escHtml(s.slug)}</td><td>${s.device_count}</td><td class="hint">${timeAgoHtml(s.created, {empty: '—'})}</td><td><div class="user-actions"><button class="btn-icon" data-action="downloadSiteReport" data-arg="${escAttr(s.id)}" data-arg2="${escAttr(s.name)}" data-arg3="csv" title="Download this site's posture report as CSV (hosts, patches, SLA, CVEs, health)">Report (CSV)</button><button class="btn-icon" data-action="downloadSiteReport" data-arg="${escAttr(s.id)}" data-arg2="${escAttr(s.name)}" data-arg3="xlsx" title="Download this site's posture report as an Excel workbook">Report (Excel)</button><button class="btn-icon" data-action="downloadSiteReport" data-arg="${escAttr(s.id)}" data-arg2="${escAttr(s.name)}" data-arg3="pdf" title="Download this site's posture report as a PDF">Report (PDF)</button><button class="btn-icon" data-action="downloadSiteReport" data-arg="${escAttr(s.id)}" data-arg2="${escAttr(s.name)}" data-arg3="json" title="Download this site's posture report as raw JSON">JSON</button><button class="btn-icon" data-action-btn="_editSiteBtn" data-site-id="${escAttr(s.id)}" data-site-name="${escAttr(s.name)}">Rename</button><button class="btn-icon isl-45 c-danger-outline" title="Delete" data-action="deleteSite" data-arg="${escAttr(s.id)}" data-arg2="${escAttr(s.name)}">${_icon('trash',14)}</button></div></td></tr>`,
     emptyMsg: 'No sites yet. Create one to organise the fleet.',
     emptyMsgFiltered: 'No sites match the filter.',
   });
@@ -30807,8 +30807,12 @@ function downloadEvidencePack() {
     .catch(() => toast('Evidence pack failed (admin only)', 'error'));
 }
 
+// 8.0.2: the files a report can be downloaded as. The key is what the server is asked for and what the file is called, the value is what a toast says; anything else is JSON.
+const _REPORT_FILES = { json: 'JSON', csv: 'CSV', xlsx: 'Excel', pdf: 'PDF' };
+function _reportFile(format) { return typeof format === 'string' && Object.prototype.hasOwnProperty.call(_REPORT_FILES, format) ? format : 'json'; }
+
 function downloadFleetReport(format) {
-  const fmt = (format === 'csv') ? 'csv' : 'json';
+  const fmt = _reportFile(format);
   fetch(`/api/report/fleet?format=${fmt}`, { headers: { 'X-Token': getToken() } })
     .then(r => { if (!r.ok) throw new Error('failed'); return r.blob(); })
     .then(blob => {
@@ -30818,7 +30822,7 @@ function downloadFleetReport(format) {
       a.download = `fleet-report-${new Date().toISOString().slice(0, 10)}.${fmt}`;
       a.click();
       URL.revokeObjectURL(u);
-      toast(`${fmt.toUpperCase()} downloaded`, 'success');
+      toast(`${_REPORT_FILES[fmt]} downloaded`, 'success');
     })
     .catch(() => toast('Export failed', 'error'));
 }
@@ -30826,7 +30830,7 @@ function downloadFleetReport(format) {
 // v4.10.0: per-site (customer) posture report — the fleet report scoped to one
 // site (devices/patches/SLA/CVE/health). JSON or CSV download.
 function downloadSiteReport(siteId, siteName, format) {
-  const fmt = (format === 'csv') ? 'csv' : 'json';
+  const fmt = _reportFile(format);
   fetch(`/api/report/site/${encodeURIComponent(siteId)}?format=${fmt}`, { headers: { 'X-Token': getToken() } })
     .then(r => { if (!r.ok) throw new Error('failed'); return r.blob(); })
     .then(blob => {
@@ -30837,7 +30841,7 @@ function downloadSiteReport(siteId, siteName, format) {
       a.download = `site-report-${slug}-${new Date().toISOString().slice(0, 10)}.${fmt}`;
       a.click();
       URL.revokeObjectURL(u);
-      toast(`Site report (${fmt.toUpperCase()}) downloaded`, 'success');
+      toast(`Site report (${_REPORT_FILES[fmt]}) downloaded`, 'success');
     })
     .catch(() => toast('Export failed', 'error'));
 }
@@ -30943,7 +30947,7 @@ async function loadReportDefs() {
       ? `<span class="patch-badge fs-10" title="Scoped to one site">${escHtml(_rdefSiteName(d.site))}</span>`
       : '<span class="hint">whole fleet</span>';
     return `<div class="rdef-row">
-      <span class="rdef-row-name">${escHtml(d.name)} <span class="hint">· ${(d.sections||[]).length} sections · ${escHtml(d.format||'json')}</span> ${scope} ${sched}</span>
+      <span class="rdef-row-name">${escHtml(d.name)} <span class="hint">· ${(d.sections||[]).length} sections · ${escHtml(_REPORT_FILES[_reportFile(d.format)])}</span> ${scope} ${sched}</span>
       <span class="sb-controls">
         <button class="btn-icon cell-sm" data-action="downloadReportDef" data-arg="${escAttr(d.id)}">Download</button>
         <button class="btn-icon cell-sm" title="Edit" data-action="editReportDef" data-arg="${escAttr(d.id)}">${_icon('edit',14)}</button>
@@ -31044,7 +31048,7 @@ async function deleteReportDef(id) {
 function downloadReportDef(id) {
   const d = _reportDefs.find(x => x.id === id);
   if (!d) return;
-  const fmt = d.format === 'csv' ? 'csv' : 'json';
+  const fmt = _reportFile(d.format);
   const secs = encodeURIComponent((d.sections || []).join(','));
   fetch(`/api/report/fleet?format=${fmt}&sections=${secs}`, { headers: { 'X-Token': getToken() } })
     // Without the r.ok gate (which downloadFleetReport/downloadSiteReport both

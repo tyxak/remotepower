@@ -620,6 +620,16 @@ what it can see and reports the kernel it runs. The release page is [docs/v8.0.2
   and not of an API key (a key is named by free text that need not be an account). Who may read a saved query is one function now (`_qt_readable`), asked by the list and by the card, so a query one
   shows is a query the other shows. **Held by** `tests/test_v802_home_saved_queries.py` (37 tests, among them the list and the card compared for four callers and six queries with tenancy on
   and off; 21 planted faults were each caught, and two that were not at first led to stronger tests).
+- **A posture report can be downloaded and emailed as an Excel workbook or a PDF.** **Download Excel** and **Download PDF** on the **Fleet posture report** card, **Report (Excel)** and **Report (PDF)**
+  on a site's row, **Excel** and **PDF** in the **Format** of a custom report (the file is attached to the scheduled email, next to the plain-text summary), and the same two for a delivered report in the
+  archive (`format=xlsx` or `pdf` on `GET /api/report/fleet`, `/api/report/site/{id}` and `/api/report/archive/{id}`). The server writes both with the standard library only (`report_formats.py`), from
+  the rows the CSV is written from, so the three cannot disagree. The workbook has one sheet, figures as numbers, text that is never a formula (a host called `=cmd|...` stays text), bold header rows and
+  the first row in view. The PDF is A4 with the figures under the name of their section, the lowest-scoring hosts as a table and a page number on every page; it uses the two standard fonts, so a
+  character outside the Western European alphabets prints as `?`. An archived delivery is dated the day it was delivered. If a file cannot be made, the email goes without it. **Checked with** Poppler's
+  `pdftotext` and `pdfinfo` and Ghostscript on a report of 30 hosts. **Not checked:** the workbook was not opened in Excel, LibreOffice or any other spreadsheet program (none is on the machine); its XML
+  was read back and checked part by part, and it is the plain structure a spreadsheet program expects. **Held by** `tests/test_v802_report_formats.py` (44 tests: a reader of the workbook and one of
+  the PDF file format, written in the test, which checks the cross-reference table, the page tree and every stream; 30 planted faults were each caught, among them text written as a formula, a
+  cross-reference off by one, a page count that is wrong and a saved report that downloads as JSON whatever its format).
 - **A host can be accepted on the CVE page: its findings stop counting, and a finding that comes after is marked.** In a host's view, **Accept host** asks for a reason and writes an
   accepted-risk record for each finding the host lists, with the host as its scope. They stop counting wherever an accepted risk does not count: the CVE page and its tiles, the Security
   badge, **Needs attention**, the risk score, the checks, the digest and the reports. What the host's scan counted per package leaves the line under the tiles too, and the page says how many

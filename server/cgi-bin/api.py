@@ -1957,6 +1957,8 @@ for _rp_name in (
         # report assembly + renderers (shared by the handlers and both sweeps)
         '_build_fleet_report', '_REPORT_SECTIONS', '_filter_report_sections',
         '_fleet_report_csv_bytes', '_render_report_email',
+        # 8.0.2: the same rows as an Excel workbook and as a PDF
+        '_fleet_report_rows', '_fleet_report_file', 'REPORT_FORMATS',
         # v6.4.2: the opt-in AI narrative section
         '_REPORT_OPT_IN_SECTIONS', '_ALL_REPORT_SECTIONS',
         '_build_report_summary', '_attach_report_summary', '_report_summary_context',

@@ -19,6 +19,7 @@ sibling module (imported directly, like dmarc_monitor / tls_monitor).
 """
 
 import posture_signals
+import report_formats
 
 
 class _ApiNamespace:
@@ -614,21 +615,13 @@ def _filter_report_sections(report, sections):
     return out
 
 
-def _fleet_report_csv_bytes(report):
-    """Flatten the posture report into a single summary CSV (Section,Metric,Value)."""
-    import csv, io
-    buf = io.StringIO()
-    w = csv.writer(buf)
+def _fleet_report_rows(report):
+    """Flatten the posture report into rows: (Section, Metric, Value), an empty row, then the hosts with the lowest score. The CSV, the Excel workbook and the PDF are all written
+    from these rows (8.0.2), so the three cannot disagree about a figure. A cell is text, a number or '' (never a formula: each writer decides what a cell may be)."""
+    rows = []
 
     def row(cells):
-        """Every cell through _csv_safe, like _csv_emit / handle_patch_report_csv /
-        _fleet_query_bytes already do. This exporter was the one that didn't, and
-        the worst-devices block below writes the operator-set display name — a
-        name starting with '=' (or +/-/@) executes as a formula when the fleet or
-        site posture report, the CSV most likely to be mailed to a customer, is
-        opened in Excel/Sheets. Mapping here rather than at each call site so a
-        future row can't reintroduce the gap."""
-        w.writerow([A._csv_safe(c) for c in cells])
+        rows.append(list(cells))
 
     row(['Section', 'Metric', 'Value'])
     # Tolerate custom reports that omit sections, exactly like the sibling
@@ -748,11 +741,65 @@ def _fleet_report_csv_bytes(report):
         for dev in h.get('worst') or []:
             row([dev.get('device_name', ''), dev.get('score', 0),
                  f"{dev.get('critical', 0)}/{dev.get('warning', 0)}"])
+    return rows
+
+
+def _fleet_report_csv_bytes(report):
+    """The posture report as a CSV (Section,Metric,Value)."""
+    import csv, io
+    buf = io.StringIO()
+    w = csv.writer(buf)
+    for cells in _fleet_report_rows(report):
+        # Every cell through _csv_safe, like _csv_emit / handle_patch_report_csv /
+        # _fleet_query_bytes already do. This exporter was the one that didn't, and
+        # the worst-devices block writes the operator-set display name — a
+        # name starting with '=' (or +/-/@) executes as a formula when the fleet or
+        # site posture report, the CSV most likely to be mailed to a customer, is
+        # opened in Excel/Sheets. Mapping here rather than at each call site so a
+        # future row can't reintroduce the gap.
+        w.writerow([A._csv_safe(c) for c in cells])
     return buf.getvalue().encode()
 
 
+# 8.0.2: the formats a report can be sent or downloaded in, and what each is called in a file name and on the wire.
+REPORT_FORMATS = {
+    'json': ('application/json', 'json'),
+    'csv': ('text/csv', 'csv'),
+    'xlsx': (report_formats.XLSX_TYPE, 'xlsx'),
+    'pdf': (report_formats.PDF_TYPE, 'pdf'),
+}
+
+
+def _fleet_report_file(report, fmt, title='', when=None):
+    """(bytes, content type, extension) of the posture report in one of the formats of REPORT_FORMATS. `title` heads the PDF and the workbook; `when` is the UNIX time written in them."""
+    when = int(when or A.time.time())
+    if fmt == 'csv':
+        return _fleet_report_csv_bytes(report), 'text/csv', 'csv'
+    if fmt == 'xlsx':
+        return report_formats.xlsx_bytes(_fleet_report_rows(report), title=title, created=when), report_formats.XLSX_TYPE, 'xlsx'
+    if fmt == 'pdf':
+        sub = 'Created ' + A.time.strftime('%Y-%m-%d %H:%M UTC', A.time.gmtime(when))
+        return report_formats.pdf_bytes(title, _fleet_report_rows(report), subtitle=sub, created=when), report_formats.PDF_TYPE, 'pdf'
+    return A.json.dumps(report, indent=2, default=str).encode(), 'application/json', 'json'
+
+
+def _send_report_file(data, ctype, filename):
+    """Answer with `data` as a download. Never returns: the response is written and the process leaves, as the CSV download has always done."""
+    print("Status: 200 OK")
+    print(f"Content-Type: {ctype}")
+    print(f"Content-Disposition: attachment; filename={filename}")
+    print(f"Content-Length: {len(data)}")
+    print("Cache-Control: no-store")
+    print("X-Content-Type-Options: nosniff")
+    print()
+    A.sys.stdout.flush()
+    A.sys.stdout.buffer.write(data)
+    A.sys.stdout.buffer.flush()
+    A.sys.exit(0)
+
+
 def handle_fleet_report():
-    """GET /api/report/fleet?format=json|csv — fleet posture report.
+    """GET /api/report/fleet?format=json|csv|xlsx|pdf — fleet posture report.
 
     Auth: require_auth (read-only summary, no secrets). The printable view is the
     static report.html page, which fetches this JSON and renders a light document
@@ -769,25 +816,14 @@ def handle_fleet_report():
         # v6.4.2: only when explicitly asked for — an AI call per report view
         # would be a bill nobody agreed to.
         _attach_report_summary(report, _want)
-    if fmt == 'csv':
-        data = A._fleet_report_csv_bytes(report)
-        ts = A.time.strftime('%Y%m%d-%H%M%S')
-        print("Status: 200 OK")
-        print("Content-Type: text/csv")
-        print(f"Content-Disposition: attachment; filename=fleet-report-{ts}.csv")
-        print(f"Content-Length: {len(data)}")
-        print("Cache-Control: no-store")
-        print("X-Content-Type-Options: nosniff")
-        print()
-        A.sys.stdout.flush()
-        A.sys.stdout.buffer.write(data)
-        A.sys.stdout.buffer.flush()
-        A.sys.exit(0)
+    if fmt in ('csv', 'xlsx', 'pdf'):
+        data, ctype, ext = _fleet_report_file(report, fmt, title='Fleet posture report')
+        _send_report_file(data, ctype, f"fleet-report-{A.time.strftime('%Y%m%d-%H%M%S')}.{ext}")
     A.respond(200, report)
 
 
 def handle_site_report(site_id):
-    """GET /api/report/site/{site_id}?format=json|csv — per-site (customer)
+    """GET /api/report/site/{site_id}?format=json|csv|xlsx|pdf — per-site (customer)
     posture report: the same fleet report scoped to one site. RBAC-scoped — a
     caller can only pull a site whose devices fall within their scope."""
     A.require_auth()
@@ -805,20 +841,10 @@ def handle_site_report(site_id):
     qs = A.urllib.parse.parse_qs(A._env('QUERY_STRING', '') or '')
     fmt = (qs.get('format') or ['json'])[0].lower()
     report = A._build_fleet_report(site_id=site_id)
-    if fmt == 'csv':
-        data = A._fleet_report_csv_bytes(report)
-        ts = A.time.strftime('%Y%m%d-%H%M%S')
-        print("Status: 200 OK")
-        print("Content-Type: text/csv")
-        print(f"Content-Disposition: attachment; filename=site-report-{A._site_slugify(report.get('site_name', site_id))}-{ts}.csv")
-        print(f"Content-Length: {len(data)}")
-        print("Cache-Control: no-store")
-        print("X-Content-Type-Options: nosniff")
-        print()
-        A.sys.stdout.flush()
-        A.sys.stdout.buffer.write(data)
-        A.sys.stdout.buffer.flush()
-        A.sys.exit(0)
+    if fmt in ('csv', 'xlsx', 'pdf'):
+        _name = str(report.get('site_name') or site_id)
+        data, ctype, ext = _fleet_report_file(report, fmt, title='Posture report: ' + _name)
+        _send_report_file(data, ctype, f"site-report-{A._site_slugify(report.get('site_name', site_id))}-{A.time.strftime('%Y%m%d-%H%M%S')}.{ext}")
     A.respond(200, report)
 
 
@@ -1030,7 +1056,7 @@ def handle_report_archive():
 
 
 def handle_report_archive_entry(entry_id):
-    """GET /api/report/archive/<id>[?format=json|csv|download] — one archived
+    """GET /api/report/archive/<id>[?format=json|csv|xlsx|pdf|download] — one archived
     report exactly as it was delivered; DELETE — remove it (admin)."""
     actor = A.require_admin_or_auditor_auth()
     _archive_scope_guard()
@@ -1057,25 +1083,12 @@ def handle_report_archive_entry(entry_id):
     report = entry.get('report') or {}
     qs = A.urllib.parse.parse_qs(A._env('QUERY_STRING', '') or '')
     fmt = (qs.get('format') or ['json'])[0].lower()
-    if fmt in ('csv', 'download'):
-        if fmt == 'csv':
-            data, ctype, ext = _fleet_report_csv_bytes(report), 'text/csv', 'csv'
-        else:
-            data = A.json.dumps(report, indent=2, default=str).encode()
-            ctype, ext = 'application/json', 'json'
-        stamp = A.time.strftime('%Y%m%d-%H%M%S',
-                                A.time.localtime(int(entry.get('ts') or 0)))
-        print("Status: 200 OK")
-        print(f"Content-Type: {ctype}")
-        print(f"Content-Disposition: attachment; filename=report-{stamp}.{ext}")
-        print(f"Content-Length: {len(data)}")
-        print("Cache-Control: no-store")
-        print("X-Content-Type-Options: nosniff")
-        print()
-        A.sys.stdout.flush()
-        A.sys.stdout.buffer.write(data)
-        A.sys.stdout.buffer.flush()
-        A.sys.exit(0)
+    if fmt in ('csv', 'xlsx', 'pdf', 'download'):
+        # the document says when the report was delivered, not when it was downloaded: the figures are the ones that were sent
+        sent = int(entry.get('ts') or 0)
+        data, ctype, ext = _fleet_report_file(report, 'json' if fmt == 'download' else fmt, title='Posture report delivered ' + A.time.strftime('%Y-%m-%d', A.time.gmtime(sent)), when=sent)
+        stamp = A.time.strftime('%Y%m%d-%H%M%S', A.time.localtime(sent))
+        _send_report_file(data, ctype, f"report-{stamp}.{ext}")
     A.respond(200, {'entry': {k: v for k, v in entry.items() if k != 'report'},
                     'report': report})
 
@@ -1350,7 +1363,7 @@ def _clean_report_def(body):
         return None
     sections = [s for s in A.as_list(body.get('sections')) if s in _ALL_REPORT_SECTIONS]
     fmt = str(body.get('format', 'json')).lower()
-    if fmt not in ('json', 'csv'):
+    if fmt not in REPORT_FORMATS:
         fmt = 'json'
     cron = A._sanitize_str(str(body.get('cron', '')), 64).strip()
     enabled = bool(body.get('enabled'))
@@ -1509,12 +1522,10 @@ def _maybe_send_report_definitions():
             _slug = A.re.sub(r'[^a-z0-9]+', '-',
                              str(d.get('name') or 'report').lower()).strip('-') or 'report'
             _stamp = A.time.strftime('%Y%m%d')
-            if (d.get('format') or 'json') == 'csv':
-                _atts = [(f'{_slug}-{_stamp}.csv', 'text/csv',
-                          _fleet_report_csv_bytes(report))]
-            else:
-                _atts = [(f'{_slug}-{_stamp}.json', 'application/json',
-                          A.json.dumps(report, indent=2, default=str).encode())]
+            _fmt = d.get('format') if d.get('format') in REPORT_FORMATS else 'json'
+            # 8.0.2: Excel and PDF as well. The title of the document is the name of the report, as the subject of the email carries it.
+            _data, _ctype, _ext = _fleet_report_file(report, _fmt, title=str(d.get('name') or 'Posture report'))
+            _atts = [(f'{_slug}-{_stamp}.{_ext}', _ctype, _data)]
         except Exception as _e:
             # A broken attachment must not cost the operator the whole report.
             A.sys.stderr.write(f"[remotepower] report attachment build failed: {_e}\n")

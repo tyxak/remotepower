@@ -8,8 +8,9 @@ schedule. The page has two tabs: **Reports** and [**Capacity**](#the-capacity-ta
 
 ## Posture report
 
-- A live preview summarises the current fleet posture. Export it as **JSON** or
-  **CSV**, or **Print / save as PDF** from the browser.
+- A live preview summarises the current fleet posture. Export it as **JSON**,
+  **CSV**, an **Excel** workbook or a **PDF**, or **Print** it from the browser
+  [(more below)](#excel-and-pdf).
 - The CVE figures also count the critical and high CVEs in the images of running
   containers, when the container-image scan is on *(7.5.0)*.
 - The **evidence pack** bundles the posture report with the
@@ -87,12 +88,27 @@ The report also carries the fleet's uptime over the same 30 days.
   configured notification recipients, or list up to 50. Only an administrator of
   the installation can change it.
 - **Custom reports** save a named configuration: the sections you want, a format
-  (JSON or CSV, attached to the email), a cron schedule, recipients, an optional
+  (JSON, CSV, Excel or PDF, attached to the email), a cron schedule, recipients, an optional
   **Site** and webhook destinations. A report for one site covers only that site's
   hosts, which is how you send a customer a report of their own hosts. With no
   sections ticked, a report holds every section except the AI summary. A report can
   go to the destinations you set up under **Settings → Notifications** instead of,
   or as well as, email. You can save up to 30.
+
+## Excel and PDF
+
+The report can be downloaded, and a custom report can be emailed, as an **Excel** workbook (`.xlsx`) or as a **PDF**. Both hold the same figures as the CSV: they are written from
+the same list of rows, so the three cannot disagree.
+
+- **Excel.** One sheet, **Posture report**, with the columns Section, Metric and Value, then the hosts with the lowest score under their own header. A figure is a number, so you can
+  sort and sum it. Text stays text: a host called `=1+1` shows as `=1+1` and is never calculated. The header rows are bold and the first row stays in view when you scroll.
+- **PDF.** A4 pages with the figures grouped under the name of their section, the hosts with the lowest score as a table, and a page number on every page. It uses the two fonts
+  every PDF reader has, so nothing is embedded and a file is a few kilobytes. A character outside the Western European alphabets (Chinese, Arabic, Hindi, an emoji) prints as `?`;
+  the Excel workbook and the JSON keep it.
+- Both are on the **Fleet posture report** card of the Reports page, on a site's row (**Report (Excel)**, **Report (PDF)**), in the **Format** of a custom report and in the
+  [delivered report archive](#delivered-report-archive): an archived delivery downloads with the figures that were sent, and the document is dated the day it was delivered.
+- A report you email as Excel or PDF still has the plain-text summary in the body, as it does for CSV. If the file cannot be made, the email goes without it and the
+  server log says why.
 
 ## Delivered report archive
 
@@ -109,7 +125,7 @@ of the report that was sent at the time.
 - **As of** a date returns the nearest delivery **at or before** it — never
   after. A report generated a week later would look like an answer and is not
   one.
-- Each archived report downloads as JSON or CSV from the stored copy, so the
+- Each archived report downloads as JSON, CSV, Excel or PDF from the stored copy, so the
   figures are the ones that were sent.
 - The archive keeps the newest 60 reports, and no more than 4 MiB in all. The
   list says how many older reports have aged out, so you can see coverage rather
@@ -215,11 +231,11 @@ amounts as text with two decimals.
 
 | Endpoint | Purpose |
 | --- | --- |
-| `GET /api/report/fleet` | The posture report. `format=csv` for CSV, `sections=a,b` to pick sections (add `summary` for the AI paragraph) |
-| `GET /api/report/site/{id}` | The same report for one site |
+| `GET /api/report/fleet` | The posture report. `format=csv`, `xlsx` or `pdf` for a file, `sections=a,b` to pick sections (add `summary` for the AI paragraph) |
+| `GET /api/report/site/{id}` | The same report for one site, with the same `format` values |
 | `GET /api/report/evidence` | The evidence pack. `days=` sets the period, `format=download` saves it as a file |
 | `GET /api/report/archive` | The delivered report archive. `since=`, `until=` or `as_of=` (epoch seconds) narrow it |
-| `GET`, `DELETE /api/report/archive/{id}` | One archived report (`format=csv` or `format=download`), or delete it |
+| `GET`, `DELETE /api/report/archive/{id}` | One archived report (`format=csv`, `xlsx`, `pdf` or `download` for the JSON file), or delete it |
 | `GET`, `PUT /api/report/schedule` | The scheduled email delivery |
 | `GET`, `POST /api/report/definitions` and `DELETE /api/report/definitions/{id}` | The custom reports |
 | `GET /api/fleet/capacity`, `/api/fleet/agent-integrity`, `/api/fleet/anomalies`, `/api/inventory/metering` | The Capacity tab |

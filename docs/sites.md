@@ -20,9 +20,9 @@ and IP planning, see [ipam.md](ipam.md).
   site field of the bulk attributes dialog (a site that does not exist is rejected,
   so create it first). Only admins can assign. Auto-placement rules (below) assign
   new hosts when they enrol.
-- **Site report.** The **Report (CSV)** and **JSON** buttons on a site's row
+- **Site report.** The **Report (CSV)**, **Report (Excel)**, **Report (PDF)** and **JSON** buttons on a site's row
   download a posture report for that site alone: hosts, patches, SLA, CVEs and
-  health. It is also available as `GET /api/report/site/{id}?format=json|csv`, and
+  health. It is also available as `GET /api/report/site/{id}?format=json|csv|xlsx|pdf`, and
   you can send one to a customer on a schedule by choosing the site in a
   report definition on the Reports page. A role limited to some hosts, groups or
   tags cannot pull a whole-site report. Only a role that covers the site can.
