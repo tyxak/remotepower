@@ -42,7 +42,8 @@ class TestNoneOfThemDoesABareReadModifyWrite(unittest.TestCase):
     """Source-level, over the whole population — mirrors
     tests/test_device_write_locks.py's shape for DEVICES_FILE."""
 
-    _HANDLERS = ('handle_enroll_token_create', 'handle_enroll_token_list',
+    # 8.0.2: a token is made by one helper, `_mint_enroll_token`, that the Enroll dialog's route and the render of a blueprint both call, so the helper is in the population
+    _HANDLERS = ('handle_enroll_token_create', '_mint_enroll_token', 'handle_enroll_token_list',
                  'handle_enroll_token_revoke')
 
     def setUp(self):
@@ -66,10 +67,12 @@ class TestNoneOfThemDoesABareReadModifyWrite(unittest.TestCase):
                          f'lock across the read: {offenders}')
 
     def test_the_mutating_ones_hold_the_lock(self):
-        for h in ('handle_enroll_token_create', 'handle_enroll_token_revoke'):
+        for h in ('_mint_enroll_token', 'handle_enroll_token_revoke'):
             with self.subTest(handler=h):
                 body = srcpin.py_function(self.src, h)
                 self.assertIn('_LockedUpdate(ENROLL_TOKENS_FILE)', body)
+        # the create route holds it through the helper, and writes nothing of its own
+        self.assertIn('_mint_enroll_token(', srcpin.py_function(self.src, 'handle_enroll_token_create'))
 
     def test_audit_log_stays_outside_the_lock(self):
         """audit_log is self-locking. Inside another lock it nests, which on the

@@ -634,10 +634,16 @@ def handle_blueprint_delete(bp_id):
 
 
 def handle_blueprint_render(bp_id):
-    """POST /api/provisioning/blueprints/{id}/render — substitute ${var}
+    """POST /api/provisioning/blueprints/{id}/render {vars?, mint_token?, token_ttl?} — substitute ${var}
     placeholders with the supplied values (plus ${rp_*} macros) and return the
-    rendered text. Pure string substitution: no eval, no shell, no execution."""
-    A.require_admin_auth()
+    rendered text. Pure string substitution: no eval, no shell, no execution.
+
+    `mint_token: true` (8.0.2) makes an enrollment token for this render, one that enrols one host and then stops working, valid for `token_ttl`
+    seconds (3600, 86400 or 604800; a day when it is not given), and puts it in ${rp_enroll_token} and ${rp_agent_install}, so the machine the
+    text provisions enrols itself. Nothing but the literal `true` makes a token, and a Terraform blueprint, which is returned unchanged, makes none.
+    The answer says when the token expires and its first eight characters (to find it in the list and revoke it) and never repeats it: the
+    token is in the rendered text and nowhere else."""
+    actor = A.require_admin_auth()
     if not A._provisioning_enabled():
         A.respond(403, {'error': 'Provisioning is disabled'})
     if A.method() != 'POST':
@@ -655,10 +661,22 @@ def handle_blueprint_render(bp_id):
                       'missing': [], 'filename': fname})
     supplied = body.get('vars') if isinstance(body.get('vars'), dict) else {}
     base = A._request_base_url(os.environ)
+    # An enrollment token is made only when it is asked for with the literal `true`, and the lifetime is checked before anything is made: a refusal makes no token.
+    mint = body.get('mint_token') is True
+    ttl = A.DEFAULT_ENROLL_TOKEN_TTL
+    if mint and 'token_ttl' in body:
+        ttl = body.get('token_ttl')
+        if isinstance(ttl, bool) or not isinstance(ttl, int) or ttl not in A.BLUEPRINT_TOKEN_TTLS:
+            A.respond(400, {'error': 'token_ttl must be 3600, 86400 or 604800 (an hour, a day or a week)'})
+    token_text, minted = '<enrollment-token>', None
+    if mint:
+        token_text, now = A._mint_enroll_token(actor, ttl, label=A._sanitize_str('Blueprint: ' + str(bp.get('name', '')), 128), source=f'blueprint={bp_id}')
+        minted = {'expires': now + ttl, 'max_uses': 1, 'prefix': token_text[:8]}
     # Convenience macros, always available to every blueprint.
     macros = {
         'rp_server_url': base,
-        'rp_agent_install': f'curl -fsSL {base}/install | sudo sh -s -- --token <enrollment-token>',
+        'rp_enroll_token': token_text,
+        'rp_agent_install': f'curl -fsSL {base}/install | sudo sh -s -- --token {token_text}',
     }
     values = dict(macros)
     for v in bp.get('variables', []):
@@ -677,8 +695,10 @@ def handle_blueprint_render(bp_id):
         return mo.group(0)
 
     rendered = A._BLUEPRINT_VAR_RE.sub(_sub, bp.get('content', ''))
-    A.respond(200, {'ok': True, 'rendered': rendered,
-                  'missing': sorted(set(missing)), 'filename': fname})
+    out = {'ok': True, 'rendered': rendered, 'missing': sorted(set(missing)), 'filename': fname}
+    if minted:
+        out['enroll_token'] = minted
+    A.respond(200, out)
 
 
 def handle_blueprint_run(bp_id):

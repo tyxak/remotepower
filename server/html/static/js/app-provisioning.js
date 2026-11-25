@@ -159,6 +159,10 @@ function _blueprintRenderBtn(btn) {
   document.getElementById('blueprint-render-id').value = b.id;
   document.getElementById('blueprint-render-modal-title').textContent = 'Render — ' + b.name;
   document.getElementById('blueprint-render-out').value = '';
+  // 8.0.2: a token is made only when the box is ticked, so the dialog opens with it off, and a Terraform blueprint (returned unchanged) has no token to make
+  document.getElementById('blueprint-render-mint').checked = false;
+  document.getElementById('blueprint-render-ttl').value = '86400';
+  document.getElementById('blueprint-render-mint-group').hidden = b.kind === 'terraform';
   // Build one input per declared variable.
   const host = document.getElementById('blueprint-render-vars');
   const vars = b.variables || [];
@@ -180,10 +184,21 @@ async function renderBlueprint() {
   document.querySelectorAll('#blueprint-render-vars .bp-var-input').forEach(inp => {
     vars[inp.dataset.var] = inp.value;
   });
-  const d = await api('POST', '/provisioning/blueprints/' + encodeURIComponent(_bpRenderState.id) + '/render', { vars });
+  const body = { vars };
+  const mint = document.getElementById('blueprint-render-mint');
+  if (mint && mint.checked) {
+    body.mint_token = true;
+    body.token_ttl = Number(document.getElementById('blueprint-render-ttl').value) || 86400;
+  }
+  const d = await api('POST', '/provisioning/blueprints/' + encodeURIComponent(_bpRenderState.id) + '/render', body);
   if (!d?.ok) { toast(d?.error || 'Render failed', 'error'); return; }
   document.getElementById('blueprint-render-out').value = d.rendered || '';
   if (d.filename) _bpRenderState.filename = d.filename;
+  // The token is in the text and was made once: the box is cleared, so a second click on Render does not make another by accident.
+  if (d.enroll_token) {
+    mint.checked = false;
+    toast('Enrollment token made for one host. Tick the box again to make another.', 'success');
+  }
   if (d.missing && d.missing.length) toast('Unfilled placeholders left as-is: ' + d.missing.join(', '), 'info');
 }
 

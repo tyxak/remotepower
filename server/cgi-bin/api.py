@@ -845,6 +845,8 @@ MAX_ENROLL_TOKEN_TTL     = 7 * 24 * 3600
 # single use unless the caller asks for more. The ceiling is a product limit, so that one leaked command cannot stand for a whole
 # fleet, and a larger rollout is split over several tokens that can each be revoked.
 MAX_ENROLL_TOKEN_USES    = 1000
+# 8.0.2: the lifetimes the render of a blueprint can give the enrollment token it makes, in seconds: an hour, a day (the default of the Enroll dialog) or a week (the most a token can have).
+BLUEPRINT_TOKEN_TTLS     = (3600, 86400, 604800)
 
 # Default metric alert thresholds. These match the values discussed in
 # v1.11.10 planning and are documented in the Settings page. Per-device
@@ -23162,6 +23164,49 @@ def _self_signed_ca_fingerprint():
     return ':'.join(h[i:i + 2] for i in range(0, len(h), 2))
 
 
+def _mint_enroll_token(actor, ttl, label='', default_group='', default_tags=None, allowed_cidrs=None, max_uses=1, source=''):
+    """Make an enrollment token and keep it: (the token, the time it was made). The one place a token is made. The Enroll dialog's route and the render of a blueprint both ask it, so a token made
+    either way has the same row: the hash of the token at rest and a short prefix for the list and for revoking, the creator's tenant, and one line on the audit log that never holds the token.
+    `ttl` is in seconds and is the caller's to check; `source` says what asked for it and is added to the audit line."""
+    clean_tags = list(default_tags or [])
+    allowed_cidrs = list(allowed_cidrs or [])
+    # Generate the token. 32 url-safe bytes → 43 chars after base64. That's
+    # enough entropy that brute-forcing at the rate-limit isn't a concern.
+    token = secrets.token_urlsafe(32)
+    now = int(time.time())
+
+    # v7.0.2: locked. Unlocked, a create racing a revoke saved a snapshot
+    # taken before the delete and the revoked token came back live.
+    with _LockedUpdate(ENROLL_TOKENS_FILE) as tokens:
+        _purge_expired_enroll_tokens(tokens, now)
+        # v5.4.1: key by the SHA-256 HASH (not the plaintext token) so a datastore read
+        # yields no usable enrollment token. A short `prefix` is kept for the list /
+        # revoke-by-prefix UX (the key is no longer the token). (_hash_device_token is a
+        # generic sha256 of a urlsafe bearer token — reused here.)
+        tokens[_hash_device_token(token)] = {
+            'created':       now,
+            'expires':       now + ttl,
+            'actor':         actor,
+            'default_group': default_group,
+            'default_tags':  clean_tags,
+            'label':         label,
+            'prefix':        token[:8],
+        }
+        if allowed_cidrs:
+            tokens[_hash_device_token(token)]['allowed_cidrs'] = allowed_cidrs
+        if max_uses > 1:        # a single-use token keeps the row it always had
+            tokens[_hash_device_token(token)]['max_uses'] = max_uses
+        _tok_tenant = _enrol_tenant()
+        if _tok_tenant:
+            tokens[_hash_device_token(token)]['tenant'] = _tok_tenant
+    audit_log(actor, 'enrollment_token_created',
+              f'label="{label}" expires_in={ttl}s group="{default_group}" tags={clean_tags}'
+              + (f' only_from={allowed_cidrs}' if allowed_cidrs else '')
+              + (f' max_uses={max_uses}' if max_uses > 1 else '')
+              + (f' source={source}' if source else ''))
+    return token, now
+
+
 def handle_enroll_token_create():
     """``POST /api/enrollment-tokens`` — generate an enrollment token. It enrols one host unless ``max_uses`` says more.
 
@@ -23217,39 +23262,8 @@ def handle_enroll_token_create():
     if _uses_err:
         respond(400, {'error': _uses_err})
 
-    # Generate the token. 32 url-safe bytes → 43 chars after base64. That's
-    # enough entropy that brute-forcing at the rate-limit isn't a concern.
-    token = secrets.token_urlsafe(32)
-    now = int(time.time())
-
-    # v7.0.2: locked. Unlocked, a create racing a revoke saved a snapshot
-    # taken before the delete and the revoked token came back live.
-    with _LockedUpdate(ENROLL_TOKENS_FILE) as tokens:
-        _purge_expired_enroll_tokens(tokens, now)
-        # v5.4.1: key by the SHA-256 HASH (not the plaintext token) so a datastore read
-        # yields no usable enrollment token. A short `prefix` is kept for the list /
-        # revoke-by-prefix UX (the key is no longer the token). (_hash_device_token is a
-        # generic sha256 of a urlsafe bearer token — reused here.)
-        tokens[_hash_device_token(token)] = {
-            'created':       now,
-            'expires':       now + ttl,
-            'actor':         actor,
-            'default_group': default_group,
-            'default_tags':  clean_tags,
-            'label':         label,
-            'prefix':        token[:8],
-        }
-        if allowed_cidrs:
-            tokens[_hash_device_token(token)]['allowed_cidrs'] = allowed_cidrs
-        if max_uses > 1:        # a single-use token keeps the row it always had
-            tokens[_hash_device_token(token)]['max_uses'] = max_uses
-        _tok_tenant = _enrol_tenant()
-        if _tok_tenant:
-            tokens[_hash_device_token(token)]['tenant'] = _tok_tenant
-    audit_log(actor, 'enrollment_token_created',
-              f'label="{label}" expires_in={ttl}s group="{default_group}" tags={clean_tags}'
-              + (f' only_from={allowed_cidrs}' if allowed_cidrs else '')
-              + (f' max_uses={max_uses}' if max_uses > 1 else ''))
+    token, now = _mint_enroll_token(actor, ttl, label=label, default_group=default_group, default_tags=clean_tags,
+                                    allowed_cidrs=allowed_cidrs, max_uses=max_uses)
     respond(201, {
         'token':   token,
         'expires': now + ttl,

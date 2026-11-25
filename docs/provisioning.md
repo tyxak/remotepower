@@ -27,15 +27,31 @@ hosts (the AI assistant has to be set up first, see [ai.md](ai.md)).
 ## Render (all kinds)
 
 Fill in the variables and **Render** to get the finished text to copy or
-download. Two macros are always available:
+download. Three macros are always available:
 
 - `${rp_server_url}` — this server's base URL.
+- `${rp_enroll_token}` — an enrollment token, for a blueprint that puts it where it wants.
 - `${rp_agent_install}` — the agent install one-liner
-  (`curl -fsSL <server>/install | sudo sh -s -- --token <enrollment-token>`), so
-  a cloud-init blueprint can bake the agent in. The text `<enrollment-token>` stays
-  in the output: replace it with a token from **Hosts → Enroll host**
-  (a token enrols one host unless you make it for more, see
-  [One command for many hosts](install.md#one-command-for-many-hosts)) and the provisioned machine enrols itself.
+  (`curl -fsSL <server>/install | sudo sh -s -- --token <token>`), so
+  a cloud-init blueprint can bake the agent in.
+
+The text `<enrollment-token>` stays in the output unless you ask for a token (next section):
+replace it with a token from **Hosts → Enroll host**
+(a token enrols one host unless you make it for more, see
+[One command for many hosts](install.md#one-command-for-many-hosts)) and the provisioned machine enrols itself.
+
+### Make the token with the render *(8.0.2)*
+
+Tick **Create an enrollment token for this render** in the dialog, choose how long it stays valid (an hour, a day or a week) and press **Render**. The server makes a token that enrols
+one host and then stops working, and puts it in `${rp_enroll_token}` and `${rp_agent_install}`, so the machine the text provisions enrols itself.
+
+- The box is off every time the dialog opens, and it clears after a token was made, so pressing **Render** again does not make a second one. A Terraform blueprint is returned unchanged
+  and has no box.
+- The token is in the rendered text and nowhere else. Anyone who can read the text (a cloud console that shows user data, a repository) can use the token until it is used or runs out, so
+  choose the shortest time that fits.
+- It is in the list under **Hosts → Enroll host** with the label *Blueprint: name*, where you can revoke it, and the audit log has an `enrollment_token_created` line that names
+  the blueprint and never holds the token.
+- It is made for your tenant, like a token made in the Enroll dialog. Only an administrator can render a blueprint, so only an administrator can make one this way.
 
 Rendering is pure string substitution — nothing is executed. A `${name}` that has
 no value is left as it is, and the page lists it after the render. (Terraform
@@ -111,7 +127,7 @@ Every blueprint route needs an admin. The Ansible routes say who can call them.
 | `POST /api/provisioning/blueprints` | Create a blueprint |
 | `PUT /api/provisioning/blueprints/{id}` | Update |
 | `DELETE /api/provisioning/blueprints/{id}` | Delete (refused if live state) |
-| `POST /api/provisioning/blueprints/{id}/render` | Render with supplied vars |
+| `POST /api/provisioning/blueprints/{id}/render` | Render with supplied vars. `mint_token: true` makes an enrollment token for one host and `token_ttl` (3600, 86400 or 604800 seconds; a day if left out) sets how long it is valid; the answer has `enroll_token` (`expires`, `max_uses`, `prefix`) and the token itself is only in `rendered` |
 | `POST /api/provisioning/blueprints/{id}/run` | Run terraform `{op: plan\|apply\|destroy}` |
 | `GET /api/ansible/status` | Whether `ansible-playbook` is installed on the server (any signed-in user) |
 | `GET /api/ansible/playbooks` | List playbooks. The YAML comes with it for an admin or a role with the `script` permission; any other signed-in user gets the list without it (`content_hidden: true`) |

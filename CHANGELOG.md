@@ -630,6 +630,14 @@ what it can see and reports the kernel it runs. The release page is [docs/v8.0.2
   was read back and checked part by part, and it is the plain structure a spreadsheet program expects. **Held by** `tests/test_v802_report_formats.py` (44 tests: a reader of the workbook and one of
   the PDF file format, written in the test, which checks the cross-reference table, the page tree and every stream; 30 planted faults were each caught, among them text written as a formula, a
   cross-reference off by one, a page count that is wrong and a saved report that downloads as JSON whatever its format).
+- **The render of a blueprint can make the enrollment token the machine enrols with.** A cloud-init blueprint with `${rp_agent_install}` rendered to a command that ended in the text
+  `<enrollment-token>`, to be replaced by hand with a token from the Enroll dialog. The render dialog has a box now, **Create an enrollment token for this render**, with a lifetime of an hour, a
+  day or a week (`mint_token` and `token_ttl` on `POST /api/provisioning/blueprints/{id}/render`). The token enrols one host and then stops working, and goes into the new macro
+  `${rp_enroll_token}` and into `${rp_agent_install}`. The box is off every time the dialog opens and clears after a token was made, so a second click on **Render** does not make a second; only the
+  literal `true` makes a token, a lifetime that is refused makes none, and a Terraform blueprint, which is returned unchanged, has no box. The answer says when the token ends and its first eight
+  characters and never repeats it: it is in the rendered text and nowhere else. The token is made for the caller's tenant by the helper the Enroll route now uses too (`_mint_enroll_token`), so the two
+  make the same row, and the audit line says `source=blueprint=<id>` and never holds the token. **Held by** `tests/test_v802_blueprint_token.py` (23 tests, among them the token enrolling one host and
+  then being refused through the real register handler; 23 planted faults were each caught); the lock guard `tests/test_v702_enroll_token_locks.py` follows the lock into the helper.
 - **A host can be accepted on the CVE page: its findings stop counting, and a finding that comes after is marked.** In a host's view, **Accept host** asks for a reason and writes an
   accepted-risk record for each finding the host lists, with the host as its scope. They stop counting wherever an accepted risk does not count: the CVE page and its tiles, the Security
   badge, **Needs attention**, the risk score, the checks, the digest and the reports. What the host's scan counted per package leaves the line under the tiles too, and the page says how many
