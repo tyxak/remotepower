@@ -380,6 +380,7 @@ builtins = [
     "handle_blueprint_run",
     "handle_blueprint_update",
     "handle_blueprints_list",
+    "handle_browser_extensions",
     "handle_business_service",
     "handle_business_services",
     "handle_business_services_impact",

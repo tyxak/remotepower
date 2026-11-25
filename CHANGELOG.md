@@ -244,6 +244,16 @@ what it can see and reports the kernel it runs. The release page is [docs/v8.0.2
   stays open, and the job shows *Skipped: not a Linux host*. A request that queued one host and skipped two is still a 202, and one parked for
   approval is still a success. **Held by** `tests/test_software_inventory_nothing_queued.py`.
 
+- **The browser extensions of every host are listed, and can be searched across the fleet.** The agents of Linux, Windows and macOS hosts read, for every account on the host, what the Chromium
+  browsers (Chrome, Edge, Brave, Chromium, Vivaldi) and Firefox keep in a profile, and send the extensions with the system information: id, name (a `__MSG_` key is looked up in the extension's own
+  messages file), version, whether it is on, and the permissions its manifest names. It is files only and bounded: a link is not followed, a file over 256 KB is not read, 20 profiles a browser, 300 rows a host
+  (a list that was longer says it was cut), and the one block of text that does it is the same in the three agents, which a test holds. The server cleans the list, works out what each extension may do (`flags`:
+  reads every site, cookies, talks to a program on the host, controls traffic, debugs pages, manages extensions, history) and marks the ones that deserve a look (`risky`); the rule is in one place and
+  both pages read its answer. The host drawer has a **Browser extensions** section, and the Patches page a card that finds an extension by a part of its name or id across the hosts you can see
+  (`GET /api/browser-extensions`, with `q` and `risky=1`), which reads only those hosts (role scope and tenant) and leaves decommissioned hosts out. The hosts list does not carry the lists. The demo's two
+  workstations have some. **Held by** `tests/test_v802_browser_extensions.py` (62 tests: the collector on profiles built as the browsers write them, run in all three agents; the server's cleaning and rules;
+  the route for the platform operator, a viewer, a scoped role and a tenant's administrator; the real heartbeat; and both pages under node with hostile text).
+
 ### Patching, reports and the Data Explorer
 
 - **Mean time to patch.** The Patches page has a new card, and `GET /api/patch-report` a new `mttp` field, that say how long patching takes: from the

@@ -907,6 +907,15 @@ def build_live_state_corpus(devices, facets=None, now=0, drift_by_dev=None):
         _nshares = _shares.get('count') if isinstance(_shares, dict) else None
         if isinstance(_nshares, int) and not isinstance(_nshares, bool) and _nshares >= 0:
             posture.append(f"file shares exported by the host: {_nshares} (the default administrative shares are not counted)")
+        # 8.0.2: how many browser extensions the accounts of the host have and how many deserve a look (they read every site together with the cookies or the history, talk to a
+        # program on the host, control the traffic of the browser, debug pages or manage other extensions: browser_extensions.is_risky decided that when the list came in). Counted
+        # and not named: the names are what each person chose to install, and a cloud embedding provider would take them off the box for a question that the count answers.
+        # The Patches page finds a named extension across the fleet.
+        _bx = si.get('browser_extensions')
+        _bx_rows = [r for r in _bx.get('items', []) if isinstance(r, dict)] if isinstance(_bx, dict) and isinstance(_bx.get('items'), list) else None
+        if _bx_rows is not None:
+            _bx_risky = sum(1 for r in _bx_rows if r.get('risky') is True)
+            posture.append(f"browser extensions: {len(_bx_rows)}" + (f", {_bx_risky} deserve a look" if _bx_risky else ""))
         # v6.4.0: macOS posture parity with Windows.
         mp = si.get('mac_posture')
         if isinstance(mp, dict):
@@ -1069,6 +1078,7 @@ def build_live_state_corpus(devices, facets=None, now=0, drift_by_dev=None):
                 f"mail-queue depth"
                 + (", Windows security" if isinstance(wp, dict) else "")
                 + (", TPM, file shares" if _tpm or _nshares is not None else "")
+                + (", browser extensions" if _bx_rows is not None else "")
                 + "):\n" + '\n'.join(posture),
                 title=f"{name} — posture", device=dev_id, ts=ts))
 
@@ -1117,6 +1127,11 @@ def build_live_state_corpus(devices, facets=None, now=0, drift_by_dev=None):
                 _taken = windows_host.kept_count_time(si)
                 patch_lines.append(f"Windows Update search: FAILING ({_why}); "
                                    + (f"the pending-update count is from {_utc_date(_taken)}" if _taken else "no search has worked yet"))
+        # 8.0.2: what that search found, by severity ("2 critical, 1 important"), so "which hosts have a critical Windows update waiting" is answered from fleet knowledge.
+        # Counts only, and the chunk changes when a count does: a title and a KB number are Microsoft's, and the Windows Update section of the host's page lists them.
+        _wcounts = windows_host.detail_counts(si.get('wu_detail'))
+        if _wcounts:
+            patch_lines.append("pending Windows updates by severity: " + ", ".join(f"{_wcounts[w]} {w}" for w in windows_host.SEVERITIES if w in _wcounts))
         # How the last refresh of the package lists went ("Check for updates now", or the setting that does it before a scan): a record of
         # {at, status, source, error_class} with every value from a fixed set, so "which hosts failed to refresh their lists" can be answered
         # from fleet knowledge. The date, not "N minutes ago": a relative time would change this line, and re-embed the chunk, on every rebuild.

@@ -32,6 +32,7 @@ for _p in (str(_CGI), str(_HERE)):
     if _p not in sys.path:
         sys.path.insert(0, _p)
 
+import rag_index  # noqa: E402
 import srcpin  # noqa: E402
 import win_host_support as S  # noqa: E402
 import windows_host as wh  # noqa: E402
@@ -359,10 +360,13 @@ class TestTheServerCleansIt(unittest.TestCase):
         self.assertEqual({h["title"]: h["at"] for h in got["history"]}, {"a": 0, "b": 0, "c": 0, "d": 0, "e": 9})
 
     def test_the_counts_by_severity(self):
-        si = {"wu_detail": self.clean(updates=[{"title": "a", "severity": "critical"}, {"title": "b", "severity": "critical"}, {"title": "c"}])}
-        self.assertEqual(wh.detail_counts(si), {"critical": 2, "unspecified": 1})
-        for junk in (None, {}, {"wu_detail": 5}, {"wu_detail": {"updates": "x"}}):
+        detail = self.clean(updates=[{"title": "a", "severity": "critical"}, {"title": "b", "severity": "critical"}, {"title": "c"}])
+        self.assertEqual(wh.detail_counts(detail), {"critical": 2, "unspecified": 1})
+        for junk in (None, {}, 5, "x", {"updates": "x"}, {"updates": None}):
             self.assertIsNone(wh.detail_counts(junk))
+        self.assertEqual(wh.detail_counts({"updates": [None, 5, "x", {"severity": "low"}, {"severity": ["critical"]}]}), {"low": 1, "unspecified": 1}, "a row that is not a map is not an update")
+        self.assertEqual(wh.detail_counts({"updates": [{"severity": "catastrophic"}, {"severity": "Critical"}, {"severity": ""}, {"severity": "important"}]}), {"important": 1, "unspecified": 3},
+                         "a word that is not one of the severities is not a severity")
 
     def test_a_search_that_failed_keeps_the_detail_with_the_count(self):
         prev = {"packages": {"upgradable": 2}, "pkg_scan_ts": 7, "wu_detail": self.clean(updates=[{"title": "a"}])}
@@ -472,6 +476,40 @@ class TestTheHeartbeat(_Fleet):
 
 
 # ── what the drawer draws ────────────────────────────────────────────────────────────────────────────────────────────────
+
+class TestTheCorpusKnowsThePendingUpdates(unittest.TestCase):
+    """The detail of the search is in the patch chunk of the corpus that fleet knowledge is built from, by severity and as counts (tests/test_v643_rag_signal_coverage.py reads a
+    signal that is in no chunk as forgotten). Each of these drives the real builder."""
+
+    def docs(self, **si):
+        host = {"id": "w1", "name": "WIN-ONE", "os": "Windows 11", "last_seen": int(time.time()), "monitored": True, "sysinfo": si}
+        return {d["id"]: d["text"] for d in rag_index.build_live_state_corpus([host], now=int(time.time()))}
+
+    def detail(self, *severities):
+        return wh.clean_wu_detail({"updates": [{"title": f"Update {i}", "kb": [str(100000 + i)], "severity": s} for i, s in enumerate(severities)], "history": []})
+
+    def test_the_positive_control_the_builder_emits_the_patch_chunk(self):
+        self.assertIn("live/w1#patches", self.docs(packages={"manager": "windows-update", "upgradable": 2}, wu_detail=self.detail("critical", "low")))
+
+    def test_the_counts_are_said_by_severity_in_the_order_of_the_severities(self):
+        text = self.docs(packages={"manager": "windows-update", "upgradable": 5}, wu_detail=self.detail("low", "critical", "critical", "moderate", "important"))["live/w1#patches"]
+        self.assertIn("pending Windows updates by severity: 2 critical, 1 important, 1 moderate, 1 low", text, "the order Microsoft ranks them in, not the alphabet")
+
+    def test_a_title_a_kb_number_and_a_history_entry_are_not_in_the_corpus(self):
+        detail = wh.clean_wu_detail({"updates": [{"title": "Cumulative Update for Windows 11 (KB5046617)", "kb": ["5046617"], "severity": "critical"}],
+                                     "history": [{"title": "Secret Internal Hotfix", "at": 1731400000, "result": "succeeded", "operation": "install"}]})
+        text = "\n".join(self.docs(packages={"manager": "windows-update", "upgradable": 1}, wu_detail=detail).values())
+        for word in ("Cumulative Update", "5046617", "Secret Internal Hotfix"):
+            self.assertNotIn(word, text)
+
+    def test_a_host_that_sent_no_detail_has_no_line_and_no_stored_shape_stops_the_builder(self):
+        self.assertNotIn("by severity", "\n".join(self.docs(packages={"manager": "apt", "upgradable": 2}).values()))
+        for junk in ("x", 5, [1], {}, {"updates": "x"}, {"updates": [None, 5, "x"]}, {"updates": []}):
+            with self.subTest(junk=junk):
+                docs = self.docs(packages={"manager": "windows-update", "upgradable": 2}, wu_detail=junk)
+                self.assertGreater(len(docs), 0)
+                self.assertNotIn("by severity", "\n".join(docs.values()), junk)
+
 
 class TestWiring(unittest.TestCase):
 

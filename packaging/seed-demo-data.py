@@ -2898,8 +2898,42 @@ def _demo_second_half_signals(dev, rec):
     os_name = (dev.get('os') or '').lower()
     if 'windows' in os_name:
         _demo_windows_signals(rec)
+        _demo_browser_extensions(dev['id'], rec)
     elif 'macos' not in os_name and 'mac os' not in os_name:
         _demo_linux_signals(dev, rec)
+    else:
+        _demo_browser_extensions(dev['id'], rec)
+
+
+# The browser extensions the agent finds in the profiles of the two workstations' accounts (client/remotepower-agent-*.py: collect_browser_extensions); browser_extensions cleans them the way
+# the heartbeat does and works out what each may do. The Windows laptop has Chrome and Edge, the Mac Chrome and Firefox. Each has the password manager and the content blocker people install;
+# the laptop also has a PDF converter that reads every site and its cookies and a coupon finder that can reach every site, the Mac a helper that talks to a program on the host.
+_DEMO_BROWSER_EXTENSIONS = {
+    'wks01': [
+        ('chrome', 'design', 'Default', 'cjpalhdlnbpafiamejdnhcphjbkeiagm', 'uBlock Origin', '1.58.0', True, ['contextMenus', 'privacy', 'tabs', 'webNavigation', 'webRequest', 'webRequestBlocking'], ['<all_urls>']),
+        ('chrome', 'design', 'Default', 'nngceckbapebfimnlniiiahkandclblb', 'Bitwarden Password Manager', '2024.11.1', True, ['activeTab', 'alarms', 'clipboardWrite', 'contextMenus', 'storage', 'tabs'], ['https://*/*']),
+        ('chrome', 'design', 'Default', 'mbjdkpfhlnekcnghgjlmjnoicbhmgbam', 'PDF Converter Free', '3.4.2', True, ['cookies', 'storage', 'tabs'], ['<all_urls>']),
+        ('chrome', 'design', 'Default', 'gkmmeodklgbfdeopabnbpdipmbfbdbke', 'Coupon Finder', '1.9.0', False, ['storage'], ['<all_urls>']),
+        ('edge', 'design', 'Default', 'odfafepnkmbhccpbejgmiehpchacaeak', 'uBlock Origin', '1.58.0', True, ['contextMenus', 'privacy', 'tabs', 'webNavigation', 'webRequest', 'webRequestBlocking'], ['<all_urls>']),
+    ],
+    'mbp01': [
+        ('chrome', 'mette', 'Default', 'cjpalhdlnbpafiamejdnhcphjbkeiagm', 'uBlock Origin', '1.58.0', True, ['contextMenus', 'privacy', 'tabs', 'webNavigation', 'webRequest', 'webRequestBlocking'], ['<all_urls>']),
+        ('chrome', 'mette', 'Default', 'hdokiejnpimakedhajhdlcegeplioahd', 'LastPass: Free Password Manager', '4.130.0', True, ['activeTab', 'nativeMessaging', 'storage', 'tabs'], ['https://*/*']),
+        ('firefox', 'mette', 'abcd1234.default-release', 'uBlock0@raymondhill.net', 'uBlock Origin', '1.58.0', True, ['webRequest', 'webRequestBlocking', 'tabs'], ['<all_urls>']),
+        ('firefox', 'mette', 'abcd1234.default-release', '{446900e4-71c2-419f-a6a7-df9c091e268b}', 'Bitwarden Password Manager', '2024.11.1', True, ['storage', 'tabs'], ['https://*/*']),
+    ],
+}
+
+
+def _demo_browser_extensions(dev_id, rec):
+    """The list of browser extensions the workstation's agent sends, as the heartbeat keeps it."""
+    rows = _DEMO_BROWSER_EXTENSIONS.get(dev_id)
+    if not rows:
+        return
+    bx = _server_module('browser_extensions')
+    rec['sysinfo']['browser_extensions'] = bx.clean({'items': [
+        {'browser': b, 'user': user, 'profile': prof, 'id': ext_id, 'name': name, 'version': ver, 'enabled': on, 'permissions': perms, 'hosts': hosts}
+        for b, user, prof, ext_id, name, ver, on, perms, hosts in rows], 'cut': False})
 
 
 # The kernels the demo's Debian 12 hosts hold: the release `uname -r` prints and the version of the package of that release, which is also the version of the source package `linux`

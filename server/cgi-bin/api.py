@@ -933,6 +933,7 @@ import cve_scanner
 import cve_fixes   # v7.4.6 (#57): fix status per release, the fixable-only alert rule, the KEV match (pure)
 import software_inventory   # the application lists of Windows and macOS hosts: what a row holds, how names and versions compare (pure)
 import windows_host as windows_host_mod   # what a Windows agent says about the host: the update search, the build, the shares, the TPM (pure)
+import browser_extensions as browser_extensions_mod   # the browser extensions of a host: what a list may hold and what deserves a look (pure)
 import importers
 import geoip as geoip_mod   # W6-41: offline MMDB reader (GeoIP enrichment)
 import prometheus_export
@@ -1982,6 +1983,16 @@ for _rp_name in (
 ):
     globals()[_rp_name] = getattr(reports_handlers_mod, _rp_name)
 del _rp_name
+
+# 8.0.2: the browser extensions of the hosts, across the fleet.
+_be_spec = _tk_ilu.spec_from_file_location(
+    'browser_ext_handlers', Path(__file__).parent / 'browser_ext_handlers.py')
+browser_ext_handlers_mod = _tk_ilu.module_from_spec(_be_spec)
+_be_spec.loader.exec_module(browser_ext_handlers_mod)
+browser_ext_handlers_mod.bind(globals())
+for _be_name in ('handle_browser_extensions',):
+    globals()[_be_name] = getattr(browser_ext_handlers_mod, _be_name)
+del _be_name
 
 # 8.0.2: what a role or an account can do and see.
 _ap_spec = _tk_ilu.spec_from_file_location(
@@ -17071,7 +17082,7 @@ def _bf_active(dev_bf, cutoff, threshold):
 # that every open page re-fetches once a minute. A key belongs here when no
 # client file reads it off this response; verify with a grep over
 # server/html/static/js before adding one.
-_ROSTER_SYSINFO_OMIT = frozenset({'proc_names', 'network_io_ts', 'network_io_gaps', 'disk_io', 'discovered', 'shares', 'wu_detail'})   # 8.0.0: discovered has its own route; the shares (up to 100 rows a Windows host) are read from /devices/<id>/sysinfo by the drawer. 8.0.2: so is the detail of the pending Windows updates and their history (up to 90 rows)
+_ROSTER_SYSINFO_OMIT = frozenset({'proc_names', 'network_io_ts', 'network_io_gaps', 'disk_io', 'discovered', 'shares', 'wu_detail', 'browser_extensions'})   # 8.0.0: discovered has its own route; the shares (up to 100 rows a Windows host) are read from /devices/<id>/sysinfo by the drawer. 8.0.2: so is the detail of the pending Windows updates and their history (up to 90 rows), and the browser extensions of a host (up to 300)
 
 
 def handle_devices_list():
@@ -24419,6 +24430,10 @@ def handle_heartbeat():
             _wu_detail = windows_host_mod.clean_wu_detail(si.get('wu_detail'))
             if _wu_detail is not None:
                 safe_si['wu_detail'] = _wu_detail
+            # The browser extensions of the accounts of the host (what each is, whether it is on and what it may do), as the three agents list them.
+            _bext = browser_extensions_mod.clean(si.get('browser_extensions'))
+            if _bext is not None:
+                safe_si['browser_extensions'] = _bext
             if 'network' in si and isinstance(si['network'], list):
                 safe_net = []
                 for iface in si['network'][:20]:  # max 20 interfaces
@@ -79909,6 +79924,7 @@ def _build_exact_routes():
         (None, '/api/enroll/pin'): handle_enroll_pin,
         ('GET', '/api/enrollment-tokens'): handle_enroll_token_list,
         ('GET', '/api/access/preview'): handle_access_preview,
+        ('GET', '/api/browser-extensions'): handle_browser_extensions,
         ('POST', '/api/enrollment-tokens'): handle_enroll_token_create,
         ('POST', '/api/exec'): handle_custom_cmd,
         ('POST', '/api/exec/batch'): handle_exec_batch,

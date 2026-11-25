@@ -758,6 +758,198 @@ def get_top_processes(limit=15):
     return procs[:limit], sorted(names)[:400]
 
 
+# ── browser extensions (8.0.2) ────────────────────────────────────────────────────────────────────────────────────────
+# BEGIN browser-extension collector (the same text in the three agents; tests/test_v802_browser_extensions.py holds that)
+# What the Chromium browsers (Chrome, Edge, Brave, Chromium, Vivaldi) and Firefox keep in the profile of each account of the host: the extensions, with the permissions their manifests
+# name. It reads files and changes nothing, on the system-information cadence, and it is bounded: no file is opened that is a link or bigger than its limit, a browser is
+# read for at most MAX_EXT_PROFILES profiles, and a host lists at most MAX_EXT_ROWS rows. The agent sends what the files say; the server decides what deserves a look.
+MAX_EXT_ROWS = 300
+MAX_EXT_MANIFEST = 262144           # bytes of a manifest or a messages file that are read
+MAX_EXT_PREFS = 8 * 1024 * 1024     # bytes of a browser's own preferences that are read: they say whether each extension is on
+MAX_EXT_PROFILES = 20               # profiles looked at in one browser of one account
+MAX_EXT_PERMS = 40
+MAX_EXT_HOSTS = 20
+_CHROMIUM_ID = re.compile(r'[a-p]{32}')
+_EXT_MSG = re.compile(r'__MSG_([A-Za-z0-9_@]+)__')
+_EXT_LOCALE = re.compile(r'[A-Za-z_-]{2,12}')
+_FIREFOX_SYSTEM = ('app-builtin', 'app-builtin-addons', 'app-system-addons')   # what Mozilla ships inside the browser is not an extension someone added
+
+
+def _ext_isdir(path):
+    """True for a folder that is a folder: a link to one is not followed."""
+    try:
+        return stat.S_ISDIR(os.lstat(path).st_mode)
+    except OSError:
+        return False
+
+
+def _ext_json(path, limit=MAX_EXT_MANIFEST):
+    """The JSON object in a file, or None: not a plain file (a link is not followed), bigger than `limit`, not JSON, or not an object."""
+    try:
+        st = os.lstat(path)
+        if not stat.S_ISREG(st.st_mode) or st.st_size > limit:
+            return None
+        with open(path, 'rb') as fh:
+            data = json.loads(fh.read(limit + 1).decode('utf-8-sig', 'replace'))
+    except (OSError, ValueError):
+        return None
+    return data if isinstance(data, dict) else None
+
+
+def _ext_strings(value, limit):
+    """The text items of a list, each cut to 100 characters, none twice, at most `limit`."""
+    out = []
+    for item in value if isinstance(value, list) else []:
+        if isinstance(item, str) and item and item[:100] not in out:
+            out.append(item[:100])
+            if len(out) >= limit:
+                break
+    return out
+
+
+def _ext_localized(ext_dir, manifest, text):
+    """A manifest text as a person reads it: `__MSG_key__` is looked up in the messages file of the extension (its default locale, then English); an empty text when it cannot
+    be, so the caller can fall back to the id. Any other text is returned as it is."""
+    if not isinstance(text, str):
+        return ''
+    m = _EXT_MSG.fullmatch(text.strip())
+    if not m:
+        return text
+    loc = manifest.get('default_locale')
+    for lang in ([loc] if isinstance(loc, str) and _EXT_LOCALE.fullmatch(loc) else []) + ['en', 'en_US']:
+        msgs = _ext_json(os.path.join(ext_dir, '_locales', lang, 'messages.json'))
+        for key, entry in (msgs.items() if msgs else ()):
+            if isinstance(key, str) and key.lower() == m.group(1).lower() and isinstance(entry, dict) and isinstance(entry.get('message'), str) and entry['message'].strip():
+                return entry['message']
+    return ''
+
+
+def _chromium_states(profile_dir):
+    """{extension id: True when it is on} from the preferences of a Chromium profile: state 1 is on and any other state is off. Empty when they cannot be read."""
+    out = {}
+    for fname in ('Preferences', 'Secure Preferences'):
+        prefs = _ext_json(os.path.join(profile_dir, fname), MAX_EXT_PREFS)
+        ext = prefs.get('extensions') if prefs else None
+        settings = ext.get('settings') if isinstance(ext, dict) else None
+        for ext_id, rec in (settings.items() if isinstance(settings, dict) else ()):
+            state = rec.get('state') if isinstance(rec, dict) else None
+            if isinstance(state, int) and not isinstance(state, bool):
+                out.setdefault(ext_id, state == 1)
+    return out
+
+
+def _chromium_profile_rows(profile_dir, browser, user, profile):
+    """The extensions of one Chromium profile: one row for each extension folder that holds a manifest (the highest version folder that does)."""
+    root = os.path.join(profile_dir, 'Extensions')
+    if not _ext_isdir(root):
+        return []
+    states = _chromium_states(profile_dir)
+    rows = []
+    try:
+        ids = sorted(os.listdir(root))
+    except OSError:
+        return rows
+    for ext_id in ids:
+        ext_root = os.path.join(root, ext_id)
+        if not _CHROMIUM_ID.fullmatch(ext_id) or not _ext_isdir(ext_root):
+            continue
+        best = None
+        try:
+            versions = sorted(os.listdir(ext_root))
+        except OSError:
+            continue
+        for ver in versions:
+            vdir = os.path.join(ext_root, ver)
+            manifest = _ext_json(os.path.join(vdir, 'manifest.json')) if _ext_isdir(vdir) else None
+            if manifest is not None:
+                best = (vdir, manifest)
+        if best is None:
+            continue
+        vdir, m = best
+        hosts = _ext_strings(m.get('host_permissions'), MAX_EXT_HOSTS)
+        for script in m.get('content_scripts') if isinstance(m.get('content_scripts'), list) else []:
+            if isinstance(script, dict):
+                hosts += [h for h in _ext_strings(script.get('matches'), MAX_EXT_HOSTS) if h not in hosts]
+        row = {'browser': browser, 'user': user, 'profile': profile, 'id': ext_id,
+               'name': (_ext_localized(vdir, m, m.get('name')) or ext_id)[:120], 'version': str(m.get('version') or '')[:40],
+               'permissions': _ext_strings(m.get('permissions'), MAX_EXT_PERMS), 'hosts': hosts[:MAX_EXT_HOSTS]}
+        if ext_id in states:
+            row['enabled'] = states[ext_id]
+        rows.append(row)
+    return rows
+
+
+def _firefox_profile_rows(profile_dir, user, profile):
+    """The extensions of one Firefox profile, from its extensions.json: the add-ons of type extension that are not what Mozilla ships inside the browser."""
+    data = _ext_json(os.path.join(profile_dir, 'extensions.json'), MAX_EXT_PREFS)
+    rows = []
+    for a in (data.get('addons') if data and isinstance(data.get('addons'), list) else []):
+        if not isinstance(a, dict) or a.get('type') != 'extension' or not isinstance(a.get('id'), str) or a.get('location') in _FIREFOX_SYSTEM:
+            continue
+        loc = a.get('defaultLocale') if isinstance(a.get('defaultLocale'), dict) else {}
+        perms = a.get('userPermissions') if isinstance(a.get('userPermissions'), dict) else {}
+        row = {'browser': 'firefox', 'user': user, 'profile': profile, 'id': a['id'][:128],
+               'name': (loc.get('name') if isinstance(loc.get('name'), str) and loc.get('name') else str(a.get('name') or a['id']))[:120],
+               'version': str(a.get('version') or '')[:40],
+               'permissions': _ext_strings(perms.get('permissions'), MAX_EXT_PERMS), 'hosts': _ext_strings(perms.get('origins'), MAX_EXT_HOSTS)}
+        if isinstance(a.get('active'), bool):
+            row['enabled'] = a['active'] and a.get('userDisabled') is not True
+        rows.append(row)
+    return rows
+
+
+def collect_browser_extensions(targets=None):
+    """{'items': the extensions, 'cut': True when there were more than were listed} for every account of the host. `targets` is [(account, [(browser, folder of a Chromium
+    browser)], [folder of Firefox profiles])]; the agent of each system says where those are (`_ext_targets`). Never raises."""
+    rows, cut = [], False
+    try:
+        for user, chromium, firefox in (targets if targets is not None else _ext_targets()):
+            for browser, root in chromium:
+                try:
+                    names = sorted(os.listdir(root)) if _ext_isdir(root) else []
+                except OSError:
+                    continue
+                for prof in [n for n in names if n == 'Default' or n.startswith('Profile ')][:MAX_EXT_PROFILES]:
+                    if _ext_isdir(os.path.join(root, prof)):
+                        rows += _chromium_profile_rows(os.path.join(root, prof), browser, user, prof)
+            for root in firefox:
+                try:
+                    names = sorted(os.listdir(root)) if _ext_isdir(root) else []
+                except OSError:
+                    continue
+                for prof in names[:MAX_EXT_PROFILES]:
+                    if _ext_isdir(os.path.join(root, prof)):
+                        rows += _firefox_profile_rows(os.path.join(root, prof), user, prof)
+            if len(rows) > MAX_EXT_ROWS:
+                break
+    except Exception:
+        pass
+    if len(rows) > MAX_EXT_ROWS:
+        rows, cut = rows[:MAX_EXT_ROWS], True
+    return {'items': rows, 'cut': cut}
+# END browser-extension collector
+
+
+def _ext_targets():
+    """[(account, [(browser, folder)], [folder of Firefox profiles])] for each account that has a folder under /Users: the browsers keep their profiles in Library/Application Support.
+    Shared and Guest are not people, and a folder that is a link is not entered."""
+    out = []
+    try:
+        names = sorted(os.listdir('/Users'))
+    except OSError:
+        return out
+    for name in names[:200]:
+        if name in ('Shared', 'Guest') or name.startswith('.') or not _ext_isdir(os.path.join('/Users', name)):
+            continue
+        app = os.path.join('/Users', name, 'Library', 'Application Support')
+        out.append((name[:64], [('chrome', os.path.join(app, 'Google', 'Chrome')), ('edge', os.path.join(app, 'Microsoft Edge')),
+                                ('brave', os.path.join(app, 'BraveSoftware', 'Brave-Browser')), ('vivaldi', os.path.join(app, 'Vivaldi')),
+                                ('chromium', os.path.join(app, 'Chromium'))],
+                    [os.path.join(app, 'Firefox', 'Profiles')]))
+    return out
+# END of the browser extensions
+
+
 def collect_sysinfo():
     """Core metrics. Uses psutil when available, else a best-effort subset so a
     host without psutil still reports OS / cpu model / hostname."""
@@ -770,6 +962,11 @@ def collect_sysinfo():
     cpu = _sysctl('machdep.cpu.brand_string') or platform.processor()
     if cpu:
         info['cpu'] = cpu
+    # 8.0.2: the browser extensions of every account (files only, bounded; the server says which deserve a look)
+    try:
+        info['browser_extensions'] = collect_browser_extensions()
+    except Exception:
+        pass
     # v4.8.0: saturation-metric parity with the Linux agent (same field names so
     # the server checks/UI light up unchanged). macOS has both portable signals;
     # netfilter conntrack is Linux-only and has no macOS equivalent, so it's

@@ -85,6 +85,22 @@ that is cut. It shows as a violation with *not known* in the Found column, and t
   macOS host as *Skipped: not a Linux or Windows host*. A request whose targets are all such hosts is refused with the reason, and
   nothing is reported as queued.
 
+## Browser extensions
+
+The agents of Linux, Windows and macOS hosts list the extensions in the browsers of every account on the host: Chrome, Edge, Brave, Chromium, Vivaldi and Firefox
+(with the snap and flatpak versions on Linux). They read the profile folders and change nothing. A link is not followed, a file over 256 KB is not read, a browser is read for
+at most 20 profiles of an account, and a host lists at most 300 extensions (a list that was longer says so). The list is sent with the system information, about every 12 polls.
+
+Each extension is listed with its id, name, version, the account and profile it belongs to, whether it is on, and the permissions its manifest names. The server says what the
+permissions let it do, in seven words: **Reads every site**, **Cookies**, **Talks to a program on the host**, **Controls traffic**, **Debugs pages**, **Manages extensions** and **History**.
+An extension **deserves a look** when it can control the traffic of the browser, talk to a program on the host, debug other pages or manage other extensions, or when it can read every
+site together with the cookies or the history. Reading every site alone does not make one, since most content blockers do it.
+
+- **On a host.** The host drawer has a **Browser extensions** section: the extensions of the host, the ones that deserve a look first, with a count.
+- **Across the fleet.** The **Browser extensions** card on this page finds an extension by a part of its name or its id in the hosts you can see, and can list only the ones that
+  deserve a look. Each entry says how many hosts have it and names the first ten. `GET /api/browser-extensions` is the same answer (`q`, `risky=1`).
+- A host you cannot see (another tenant's, or outside the scope of your role) is not read, and a decommissioned host is left out.
+
 ## Packages apt keeps back
 
 On Debian and Ubuntu, `apt-get upgrade` keeps a package back when upgrading it needs a package that is

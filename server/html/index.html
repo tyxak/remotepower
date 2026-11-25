@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <!-- The translation dictionary, loaded on demand by app.js (_ensureI18n). Its URL
      lives here so the cache-bust tools stamp it like every other asset. -->
-<meta name="rp-i18n" content="static/js/i18n.js?v=8.0.2-40">
+<meta name="rp-i18n" content="static/js/i18n.js?v=8.0.2-41">
 <!-- v2.0: real favicon. v2.4.4: favicon.ico restored — browsers
      auto-request /favicon.ico, so it must exist as a real file. -->
 <link rel="icon" type="image/x-icon" href="favicon.ico">
@@ -28,7 +28,7 @@
 <!-- (v6.0.0: the self-hosted Inter/JetBrains/IBM Plex/Space Grotesk sheets are
      no longer loaded — the design uses the system font stacks. The vendored
      files stay on disk until the final industrial cleanup.) -->
-<link rel="stylesheet" href="static/css/styles.css?v=8.0.2-40">
+<link rel="stylesheet" href="static/css/styles.css?v=8.0.2-41">
 
 </head>
 <body>
@@ -8137,6 +8137,18 @@ curl -X PATCH -H "X-Token: $T" -H "Content-Type: application/json" \
           <div id="inv-results"></div>
         </div>
 
+        <!-- 8.0.2: the browser extensions of the hosts (app-browserext.js) -->
+        <div data-pg-tab="software" class="dash-card mt-16" id="browserext-card">
+          <div class="section-title">Browser extensions</div>
+          <div class="page-subtitle mb-12">Find an extension in the browsers of the hosts you can see, by a part of its name or its id.</div>
+          <div class="row-8-center mb-12">
+            <input type="text" id="be-q" class="form-input input-wide-sm" placeholder="extension name or id, e.g. ublock" autocomplete="off" aria-label="extension name or id, e.g. ublock">
+            <label class="form-label"><input type="checkbox" id="be-risky"> only those that deserve a look</label>
+            <button class="btn-primary" data-action="browserExtSearch">Search</button>
+          </div>
+          <div id="be-results" class="scroll-cap"></div>
+        </div>
+
         <!-- v3.4.2: fleet-wide patch catalog (by package) -->
         <div data-pg-tab="catalog" class="dash-card mt-16">
           <div class="section-header mb-6">
@@ -10751,6 +10763,14 @@ nextcloud mem=95 sustain=6</pre>
           <div id="drawer-winupdates-pending" class="scroll-cap"><!-- rendered by JS --></div>
           <div class="app-name mt-8">History</div>
           <div id="drawer-winupdates-history" class="scroll-cap"><!-- rendered by JS --></div>
+        </div>
+
+        <!-- 8.0.2: the extensions in the browsers of this host's accounts (app-browserext.js fills it and shows it when the host has sent a list) -->
+        <div class="drawer-section mt-16" id="drawer-browserext-section" hidden>
+          <div class="section-title">Browser extensions</div>
+          <p class="hint">The extensions in the browsers of this host's accounts, with what each of them may do. The files of Chrome, Edge, Brave, Chromium, Vivaldi and Firefox are read and nothing is changed.</p>
+          <div id="drawer-browserext-when" class="row-8-center"><!-- rendered by JS --></div>
+          <div id="drawer-browserext-list" class="scroll-cap mt-8"><!-- rendered by JS --></div>
         </div>
 
         <!-- 8.0.0: the business services this host is a part of, directly or through another service (app-business-services.js fills it and shows it when there is one) -->
@@ -13792,39 +13812,39 @@ nextcloud mem=95 sustain=6</pre>
      /api/me reports one, and when the Settings language picker is opened.
      Every RPi18n call site in app.js is already `window.RPi18n && ...`-guarded,
      so its absence degrades to English rather than breaking. -->
-<script defer src="static/js/app.js?v=8.0.2-40"></script>
+<script defer src="static/js/app.js?v=8.0.2-41"></script>
 <!-- v3.4.0: feature modules split out of app.js (plain classic scripts, shared
      global scope, loaded after app.js; page init is DOMContentLoaded-deferred). -->
-<script defer src="static/js/app-calendar.js?v=8.0.2-40"></script>
-<script defer src="static/js/app-cmdb.js?v=8.0.2-40"></script>
-<script defer src="static/js/app-containers.js?v=8.0.2-40"></script>
-<script defer src="static/js/app-network.js?v=8.0.2-40"></script>
+<script defer src="static/js/app-calendar.js?v=8.0.2-41"></script>
+<script defer src="static/js/app-cmdb.js?v=8.0.2-41"></script>
+<script defer src="static/js/app-containers.js?v=8.0.2-41"></script>
+<script defer src="static/js/app-network.js?v=8.0.2-41"></script>
 <!-- v3.13.0: further app.js split (classic scripts, shared global scope, after app.js) -->
-<script defer src="static/js/app-hostconfig.js?v=8.0.2-40"></script>
-<script defer src="static/js/app-compliance.js?v=8.0.2-40"></script>
+<script defer src="static/js/app-hostconfig.js?v=8.0.2-41"></script>
+<script defer src="static/js/app-compliance.js?v=8.0.2-41"></script>
 <!-- v5.1.0: page modules split out of app.js (classic scripts, shared global
      scope, loaded after app.js; renderers are called at runtime via showPage /
      the data-action dispatcher, so declaration order among these is irrelevant). -->
-<script defer src="static/js/app-ai.js?v=8.0.2-40"></script>
-<script defer src="static/js/app-dns.js?v=8.0.2-40"></script>
-<script defer src="static/js/app-drift.js?v=8.0.2-40"></script>
-<script defer src="static/js/app-cve.js?v=8.0.2-40"></script>
-<script defer src="static/js/app-firewall.js?v=8.0.2-40"></script>
-<script defer src="static/js/app-backups.js?v=8.0.2-40"></script>
-<script defer src="static/js/app-iac.js?v=8.0.2-40"></script>
-<script defer src="static/js/app-proxmox.js?v=8.0.2-40"></script>
-<script defer src="static/js/app-virt.js?v=8.0.2-40"></script>
+<script defer src="static/js/app-ai.js?v=8.0.2-41"></script>
+<script defer src="static/js/app-dns.js?v=8.0.2-41"></script>
+<script defer src="static/js/app-drift.js?v=8.0.2-41"></script>
+<script defer src="static/js/app-cve.js?v=8.0.2-41"></script>
+<script defer src="static/js/app-firewall.js?v=8.0.2-41"></script>
+<script defer src="static/js/app-backups.js?v=8.0.2-41"></script>
+<script defer src="static/js/app-iac.js?v=8.0.2-41"></script>
+<script defer src="static/js/app-proxmox.js?v=8.0.2-41"></script>
+<script defer src="static/js/app-virt.js?v=8.0.2-41"></script>
 <!-- v5.6.0: further page modules split out of app.js (same pattern) -->
-<script defer src="static/js/app-logs.js?v=8.0.2-40"></script>
-<script defer src="static/js/app-remote.js?v=8.0.2-40"></script>
-<script defer src="static/js/app-tickets.js?v=8.0.2-40"></script>
+<script defer src="static/js/app-logs.js?v=8.0.2-41"></script>
+<script defer src="static/js/app-remote.js?v=8.0.2-41"></script>
+<script defer src="static/js/app-tickets.js?v=8.0.2-41"></script>
 <!-- v6.4.1: app.js split. app-self.js is EAGER on purpose — app-backups.js
      calls loadSelfStatus()/_selfFmtBytes() from the Backups page, so it cannot
      be keyed on navigating to `self`. The other extracted modules are lazy. -->
-<script defer src="static/js/app-self.js?v=8.0.2-40"></script>
+<script defer src="static/js/app-self.js?v=8.0.2-41"></script>
 <!-- v7.4.0: the shared tooltip. Eager because it listens at the document from the
      first hover; it has no page and no entry in the lazy map. -->
-<script defer src="static/js/app-tooltip.js?v=8.0.2-40"></script>
+<script defer src="static/js/app-tooltip.js?v=8.0.2-41"></script>
 <!-- v6.2.2: LAZY page modules — not loaded at boot. app.js's
      _LAZY_PAGE_MODULES map injects each on first navigation to its page (the
      data-action dispatcher has a load-and-replay fallback for stray cross-page
@@ -13834,6 +13854,6 @@ nextcloud mem=95 sustain=6</pre>
      with this comment; a module BOTH here and there loads twice. -->
 
 
-<script defer src="static/js/sw-register.js?v=8.0.2-40"></script>
+<script defer src="static/js/sw-register.js?v=8.0.2-41"></script>
 </body>
 </html>

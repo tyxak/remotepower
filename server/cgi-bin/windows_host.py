@@ -599,17 +599,19 @@ def clean_wu_detail(raw: object) -> dict[str, Any] | None:
     return {"updates": updates, "history": history[:MAX_HISTORY]}
 
 
-def detail_counts(si: object) -> dict[str, int] | None:
+def detail_counts(detail: object) -> dict[str, int] | None:
     """How many pending updates of each severity the stored detail of a host lists, as {severity: count} for the severities
-    that occur; None when the host sent no detail. The list holds at most MAX_UPDATES, so it counts what it lists.
+    that occur; None when the host sent no detail. The list holds at most MAX_UPDATES, so it counts what it lists, and a row that is not a map is
+    not an update.
     """
-    detail = si.get("wu_detail") if isinstance(si, dict) else None
     rows = detail.get("updates") if isinstance(detail, dict) else None
     if not isinstance(rows, list):
         return None
     out: dict[str, int] = {}
     for row in rows:
-        sev = row.get("severity") if isinstance(row, dict) else None
+        if not isinstance(row, dict):
+            continue
+        sev = row.get("severity")
         key = sev if isinstance(sev, str) and sev in SEVERITIES else "unspecified"
         out[key] = out.get(key, 0) + 1
     return out
