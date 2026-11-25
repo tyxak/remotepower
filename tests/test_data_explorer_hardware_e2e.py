@@ -122,7 +122,7 @@ class TestTheEntityInABrowser(unittest.TestCase):
         fields = self.page.evaluate("() => Array.from(document.querySelectorAll('#qe-sort option')).map(o => o.value).filter(Boolean)")
         for f in ('vendor', 'model', 'serial', 'cpu_model', 'cpu_count', 'memory_modules', 'memory_type', 'disk_models', 'gpu_models', 'reported_at'):
             self.assertIn(f, fields)
-        self.assertEqual(len(fields), 24, fields)
+        self.assertEqual(len(fields), 28, fields)
         self.assertTrue(self.hint().startswith(HINT_START))
         self.page.select_option('#qe-entity', 'devices')
         self.page.wait_for_function("() => document.getElementById('qe-entity-hint').textContent === ''", timeout=10000)

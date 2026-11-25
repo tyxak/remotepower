@@ -11933,6 +11933,18 @@ def get_hardware_inventory():
     """
     hw = {}
 
+    # ── BIOS / firmware (8.0.2): the three strings the kernel publishes from the DMI tables. They are world-readable, so this needs neither root nor dmidecode ───
+    try:
+        bios = {}
+        for key, fname in (('vendor', 'bios_vendor'), ('version', 'bios_version'), ('date', 'bios_date')):
+            text = (_safe_read('/sys/class/dmi/id/' + fname, 128) or '').strip()
+            if text:
+                bios[key] = text[:64]
+        if bios:
+            hw['bios'] = bios
+    except Exception:
+        pass
+
     # ── DMI: system identity + memory modules ────────────────────────
     dmidecode = _which('dmidecode')
     if dmidecode:

@@ -950,6 +950,50 @@ def _ext_targets():
 # END of the browser extensions
 
 
+# ── what this Mac is, and its firmware (8.0.2) ───────────────────────────────────────────────────────────────────────
+# system_profiler SPHardwareDataType -json: the machine name and model identifier, the serial number and the version of the firmware (the "boot ROM" of an Intel Mac, the system firmware of
+# one with Apple silicon). A Mac has no BIOS release date, so none is sent. The server stores it with the hardware of the other hosts.
+
+def _parse_mac_hardware(stdout):
+    """{system: {manufacturer, product, serial}, bios: {vendor, version}} from the text `system_profiler SPHardwareDataType -json` prints, or {} when it is not that. Pure."""
+    if not isinstance(stdout, str) or len(stdout) > 1000000:
+        return {}
+    try:
+        data = json.loads(stdout)
+    except ValueError:
+        return {}
+    rows = data.get('SPHardwareDataType') if isinstance(data, dict) else None
+    row = rows[0] if isinstance(rows, list) and rows and isinstance(rows[0], dict) else None
+    if row is None:
+        return {}
+
+    def text(key, limit=64):
+        value = row.get(key)
+        return value.strip()[:limit] if isinstance(value, str) else ''
+
+    out = {}
+    name, model, serial = text('machine_name'), text('machine_model'), text('serial_number')
+    system = {'manufacturer': 'Apple Inc.'}
+    if name or model:
+        system['product'] = (name + ' (' + model + ')' if name and model else name or model)[:128]
+    if serial:
+        system['serial'] = serial
+    out['system'] = system
+    firmware = text('boot_rom_version') or text('system_firmware_version')
+    if firmware:
+        out['bios'] = {'vendor': 'Apple Inc.', 'version': firmware}
+    return out
+
+
+def get_hardware_inventory():
+    """The hardware record of this Mac (see _parse_mac_hardware), or {} when system_profiler cannot say."""
+    try:
+        r = subprocess.run(['/usr/sbin/system_profiler', 'SPHardwareDataType', '-json'], capture_output=True, text=True, timeout=30)
+    except Exception:
+        return {}
+    return _parse_mac_hardware(r.stdout) if r.returncode == 0 else {}
+
+
 def collect_sysinfo():
     """Core metrics. Uses psutil when available, else a best-effort subset so a
     host without psutil still reports OS / cpu model / hostname."""
@@ -3353,6 +3397,14 @@ def build_heartbeat(creds, poll_count, pending_output=None):
     if poll_count <= 1 or poll_count % 12 == 0 or _force_sysinfo:
         payload['sysinfo'] = collect_sysinfo()
         _force_sysinfo = False   # v6.4.0: one-shot force_package_scan consumed
+    # 8.0.2: what this Mac is and the version of its firmware, on the cadence of the system information (the server stores it with the hardware of the other hosts).
+    if poll_count <= 1 or poll_count % 12 == 0:
+        try:
+            hw = get_hardware_inventory()
+            if hw:
+                payload['hardware'] = hw
+        except Exception:
+            pass
     # v6.4.1: agent-side custom checks. Evaluated every beat (they are the
     # health signal, so the sysinfo cadence would be too slow) and reported
     # under sysinfo, which is where the server's Checks engine reads them —

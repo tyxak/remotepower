@@ -4135,23 +4135,65 @@ _HWINV_PS = (
 )
 
 
+_BIOS_KEY = 'HARDWARE\\DESCRIPTION\\System\\BIOS'
+
+
+def get_bios():
+    """{vendor, version, date} of this host's BIOS from HKLM\\HARDWARE\\DESCRIPTION\\System\\BIOS, the SMBIOS strings Windows keeps there (BIOSVendor, BIOSVersion, BIOSReleaseDate), or {}.
+
+    It is the registry and not WMI on purpose: Get-CimInstance gives a release date as a moment in the local time zone, so a BIOS released on the 5th (midnight, UTC offset 0) reads as
+    the 4th on a host west of Greenwich, and a date is a day. The registry holds the text SMBIOS has (`03/05/2024`), which is what a Linux host sends too. A value that is a list
+    (REG_MULTI_SZ on some hosts) is read as its first line that has text. Read only; each text is capped at 64 characters; the server reads the date."""
+    try:
+        import winreg
+    except Exception:
+        return {}
+    view = getattr(winreg, 'KEY_WOW64_64KEY', 0)
+    try:
+        key = winreg.OpenKey(winreg.HKEY_LOCAL_MACHINE, _BIOS_KEY, 0, winreg.KEY_READ | view)
+    except OSError:
+        return {}
+    out = {}
+    try:
+        for name, field in (('BIOSVendor', 'vendor'), ('BIOSVersion', 'version'), ('BIOSReleaseDate', 'date')):
+            try:
+                value, _kind = winreg.QueryValueEx(key, name)
+            except OSError:
+                continue
+            if isinstance(value, (list, tuple)):
+                value = next((v for v in value if isinstance(v, str) and v.strip()), '')
+            if isinstance(value, str) and value.strip():
+                out[field] = value.strip()[:64]
+    finally:
+        winreg.CloseKey(key)
+    return out
+
+
 def get_hardware_inventory():
-    """{system:{manufacturer,product,serial}, memory:[...]} via WMI, or {}.
+    """{system:{manufacturer,product,serial}, memory:[...], bios:{vendor,version,date}} via WMI and the registry, or {}.
 
     Temps/RAID are omitted — MSAcpi_ThermalZoneTemperature is absent
     on most desktops and Storage-Spaces RAID is niche; better to send nothing than
     a flaky half-signal. Off-Windows {}."""
     if not sys.platform.startswith('win'):
         return {}
+    hw = {}
     try:
         r = subprocess.run([_powershell_bin(), '-NoProfile', '-NonInteractive', '-Command', _HWINV_PS],
                            capture_output=True, text=True, timeout=30,
                            creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0))
+        if r.returncode == 0:
+            hw = _parse_hwinv(r.stdout)
     except Exception:
-        return {}
-    if r.returncode != 0:
-        return {}
-    return _parse_hwinv(r.stdout)
+        hw = {}
+    # the BIOS is read from the registry, so a host whose WMI does not answer still says which one it has
+    try:
+        bios = get_bios()
+        if bios:
+            hw['bios'] = bios
+    except Exception:
+        pass
+    return hw
 
 
 def _parse_hwinv(stdout):

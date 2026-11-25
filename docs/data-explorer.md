@@ -319,8 +319,8 @@ entity is listed, and answers, only while the Detections module is on.
 
 ### `hardware`
 
-`device_id`, `device_name`, `group`, `site`, `os`, `monitored`, `vendor`, `model`, `serial`, `chassis`, `cpu_model`, `cpu_count`,
-`mem_total_mb`, `memory_modules`, `memory_installed_mb`, `memory_type`, `memory_speed`, `disk_total_gb`, `disk_count`, `disk_models`,
+`device_id`, `device_name`, `group`, `site`, `os`, `monitored`, `vendor`, `model`, `serial`, `chassis`, `bios_vendor`, `bios_version`, `bios_date`,
+`bios_age_days`, `cpu_model`, `cpu_count`, `mem_total_mb`, `memory_modules`, `memory_installed_mb`, `memory_type`, `memory_speed`, `disk_total_gb`, `disk_count`, `disk_models`,
 `raid_arrays`, `gpu_count`, `gpu_models`, `reported_at`.
 
 What the agents already report about each host, one row for each host you can see. `vendor`, `model` and `serial` come from the
@@ -337,8 +337,13 @@ so `{"field": "vendor", "op": "exists"}` leaves out the hosts whose agent could 
 by make and model.
 
 The serial number is shown to the people who see it on the host's Hardware tab, for the hosts their role and tenant let them see.
-Serial numbers of memory modules and disks are not in the entity. No agent reports a BIOS version, so the entity has no field to ask
-for an old BIOS.
+Serial numbers of memory modules and disks are not in the entity.
+
+`bios_vendor`, `bios_version` and `bios_date` are what the host's BIOS says about itself: a Linux agent reads the three strings the
+kernel publishes from the DMI tables (no root needed), a Windows agent reads the SMBIOS strings Windows keeps in its registry (not WMI, which would move a release date by the time zone), and a Mac agent reports the version of its
+firmware and no date, since a Mac has none. `bios_date` is `YYYY-MM-DD` and `bios_age_days` the days since then, so
+`{"field": "bios_age_days", "op": "gt", "value": 1095}` finds the hosts whose BIOS is more than three years old, and
+`{"field": "bios_date", "op": "exists"}` leaves out the hosts that gave no date. A host that has not reported a BIOS has empty cells.
 
 ### `sql_servers`
 

@@ -271,15 +271,18 @@ what it can see and reports the kernel it runs. The release page is [docs/v8.0.2
   `tests/test_mean_time_to_patch_e2e.py` (the card at three widths in a browser) and `tests/test_patch_age_split.py` (a request reads the small aging
   store and not the completed patches).
 
-- **The Data Explorer lists hosts by their hardware.** A new `hardware` entity has one row for each host you can see, with 24 fields from what the
-  agents already report: maker, model and serial number (the DMI or WMI record), chassis, CPU model and count, memory total, module count, installed
+- **The Data Explorer lists hosts by their hardware.** A new `hardware` entity has one row for each host you can see, with 28 fields from what the
+  agents already report: maker, model and serial number (the DMI or WMI record), chassis, the BIOS (vendor, version, release date, age in days), CPU model and count, memory total, module count, installed
   size, type and speed, disk size, count and models, RAID arrays, graphics card count and models, and when the hardware was last stored. "Hosts by CPU
   model", "hosts by make and model" and "hosts with a disk of this model" are queries now, in the page, in a batch and as a saved query. A host that
   has not reported its hardware is a row of empty cells, and a count the host never sent is empty, not zero. The serial number follows the host's
   Hardware tab: everyone who sees it there sees it here, for the hosts their role and tenant allow, and one function holds that rule. The serial
-  numbers of memory modules and disks are in no row. **There is no BIOS version**, because no agent reports one, so "BIOS older than X" cannot be
-  asked; that needs a read on each of the three agents. Nothing new is collected, and the rows for Windows and macOS hosts were built from the stored
-  record shape, not read from a live agent. **Held by** `tests/test_data_explorer_hardware.py` (the rows, the queries and the serial checked role by
+  numbers of memory modules and disks are in no row. **The BIOS is read by each of the three agents**, so "BIOS older than X" is a query: the Linux
+  agent reads the three strings the kernel publishes from the DMI tables (`/sys/class/dmi/id/bios_*`, world-readable, no root and no `dmidecode`), the
+  Windows agent reads the SMBIOS strings Windows keeps in its registry (not WMI, which hands a release date over as a moment in the local time zone, so a BIOS
+  released on the 5th would read as the 4th west of Greenwich), and a Mac, which had no hardware report at all, now sends its model, serial number and the version of its firmware
+  (a Mac has no release date). The date is stored as `YYYY-MM-DD` whatever way the host wrote it (SMBIOS writes `mm/dd/yyyy`), the Hardware tab of the
+  host shows a `bios` line, and fleet knowledge names the vendor, version and release date. **Held by** `tests/test_data_explorer_hardware.py` (the rows, the queries and the serial checked role by
   role), `tests/test_data_explorer_hardware_ui.py` and, in a browser, `tests/test_data_explorer_hardware_e2e.py`.
 
 - **Digits typed alone find hosts in the Data Explorer.** The page turned any box text that parses as a number into a number, so `contains 7302` on a

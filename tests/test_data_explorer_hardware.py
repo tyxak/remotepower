@@ -30,7 +30,8 @@ from request_harness import RequestCase  # noqa: E402
 
 NOW = int(time.time())
 
-FIELDS = ['device_id', 'device_name', 'group', 'site', 'os', 'monitored', 'vendor', 'model', 'serial', 'chassis', 'cpu_model', 'cpu_count', 'mem_total_mb',
+FIELDS = ['device_id', 'device_name', 'group', 'site', 'os', 'monitored', 'vendor', 'model', 'serial', 'chassis', 'bios_vendor', 'bios_version', 'bios_date', 'bios_age_days',
+          'cpu_model', 'cpu_count', 'mem_total_mb',
           'memory_modules', 'memory_installed_mb', 'memory_type', 'memory_speed', 'disk_total_gb', 'disk_count', 'disk_models', 'raid_arrays', 'gpu_count',
           'gpu_models', 'reported_at']
 
@@ -228,7 +229,7 @@ class TestQueriedLikeTheOthers(_Fleet):
         self.assertEqual(sorted(self.names(t['where'])), ['g01', 'web01', 'web02'])
 
     def test_an_unknown_field_is_a_400_and_a_serial_is_a_known_one(self):
-        st, out = self.request('/api/query', 'POST', body={'entity': 'hardware', 'where': {'field': 'bios_version', 'op': 'exists'}})
+        st, out = self.request('/api/query', 'POST', body={'entity': 'hardware', 'where': {'field': 'bios_serial', 'op': 'exists'}})
         self.assertEqual(st, 400, out)
         self.assertIn('unknown field', out['error'])
         st, out = self.request('/api/query', 'POST', body={'entity': 'hardware', 'where': {'field': 'serial', 'op': 'exists'}})

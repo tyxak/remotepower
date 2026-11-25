@@ -28853,10 +28853,13 @@ function _renderHardwareSection(id, hw, fc, ch) {
 
   // ── Passive inventory ──────────────────────────────────────────────
   const inv = hw.hardware || {};
-  if (inv.system || (inv.memory||[]).length || (inv.temps||[]).length || (inv.raid||[]).length) {
+  if (inv.system || inv.bios || (inv.memory||[]).length || (inv.temps||[]).length || (inv.raid||[]).length) {
     h += `<div class="hw-block"><div class="hw-h">Inventory</div>`;
     if (inv.system) {
       h += `<div class="mb-8">${['manufacturer','product','serial'].filter(x=>inv.system[x]).map(x=>`<span class="cmd-badge fs-11">${x}: ${escHtml(inv.system[x])}</span>`).join(' ')}</div>`;
+    }
+    if (inv.bios) {
+      h += `<div class="mb-8"><span class="cmd-badge fs-11">bios: ${escHtml([inv.bios.vendor, inv.bios.version, inv.bios.date].filter(Boolean).join(' · '))}</span></div>`;
     }
     if ((inv.memory||[]).length) {
       // v3.4.2: surface manufacturer + serial — the identifying detail you need

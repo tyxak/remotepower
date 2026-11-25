@@ -2800,6 +2800,14 @@ def hardware_inventory_lines(hw):
         label = ' '.join(x for x in (maker, product) if x)
         if label:
             lines.append(f"system: {label}")
+    # 8.0.2: the BIOS (or firmware) of the host: who made it, which version and the day it was released. A date and not an age, so the chunk is not rewritten every day.
+    bios = hw.get('bios')
+    if isinstance(bios, dict):
+        blabel = ' '.join(x for x in (str(bios.get('vendor') or '').strip(), str(bios.get('version') or '').strip()) if x)
+        if bios.get('date'):
+            blabel += (' ' if blabel else '') + f"(released {str(bios['date']).strip()})"
+        if blabel:
+            lines.append(f"BIOS: {blabel}")
     mem = hw.get('memory')
     if isinstance(mem, list):
         mods = [d for d in mem if isinstance(d, dict) and d.get('size')]

@@ -4308,6 +4308,10 @@ def _hardware_extras(dev_id: str, ts: int) -> dict:
             {'user': 'toor', 'uid': 0, 'shell': '/bin/sh', 'home': '/root', 'login': True, 'locked': False, 'sudo': False,
              'age_days': 2100, 'flags': ['uid0', 'stale_password']},
         ]
+    # the BIOS each of the three reports (the kernel's three DMI strings): the hypervisor's was released in 2021, the oldest of the demo
+    _DEMO_BIOS = {'pmx01': {'vendor': 'Dell Inc.', 'version': '2.12.2', 'date': '07/08/2021'},
+                  'tnas': {'vendor': 'American Megatrends International, LLC.', 'version': '2.4', 'date': '03/05/2022'},
+                  'gt01': {'vendor': 'Intel Corp.', 'version': 'FNCML357.0059.2023.0517.1101', 'date': '05/17/2023'}}
     inventory = {
         'pmx01': ({'manufacturer': 'Dell Inc.', 'product': 'PowerEdge R740', 'serial': 'DEMO-R740-0001'},
                   [('A%d' % i, '32 GB', 'DDR4', '2933 MT/s', 'Samsung') for i in range(1, 9)]),
@@ -4318,7 +4322,7 @@ def _hardware_extras(dev_id: str, ts: int) -> dict:
     }
     if dev_id in inventory:
         system, mods = inventory[dev_id]
-        out['_dmi'] = {'system': system, 'memory': [
+        out['_dmi'] = {'system': system, 'bios': _server_module('bios_info').clean(_DEMO_BIOS[dev_id]), 'memory': [
             {'locator': loc, 'size': size, 'type': kind, 'speed': speed, 'manufacturer': maker, 'serial': f'DEMO-DIMM-{dev_id}-{i}'}
             for i, (loc, size, kind, speed, maker) in enumerate(mods)]}
     return out

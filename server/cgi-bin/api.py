@@ -936,6 +936,7 @@ import windows_host as windows_host_mod   # what a Windows agent says about the 
 import browser_extensions as browser_extensions_mod   # the browser extensions of a host: what a list may hold and what deserves a look (pure)
 import service_restarts as service_restarts_mod   # the services that still run code an update replaced: what a host's report may hold (pure)
 import sql_server as sql_server_mod   # the SQL Server instances of a Windows host: release, edition, build and whether Microsoft still patches it (pure)
+import bios_info as bios_info_mod   # the BIOS of a host: vendor, version, release date and how old it is (pure)
 import importers
 import geoip as geoip_mod   # W6-41: offline MMDB reader (GeoIP enrichment)
 import prometheus_export
@@ -36581,6 +36582,7 @@ def _qe_hardware_rows():
         gpus = rec.get('gpus') if isinstance(rec.get('gpus'), list) else None
         cards = [g for g in (gpus or []) if isinstance(g, dict)]
         raid = hw.get('raid') if isinstance(hw.get('raid'), list) else None
+        bios = hw.get('bios') if isinstance(hw.get('bios'), dict) else {}
         out.append({
             'device_id': dev_id, 'device_name': d.get('name', dev_id),
             'group': _qe_text(d.get('group')), 'site': _qe_text(d.get('site')), 'os': _qe_text(d.get('os')),
@@ -36588,6 +36590,9 @@ def _qe_hardware_rows():
             'vendor': _qe_text(system.get('manufacturer')), 'model': _qe_text(system.get('product')),
             'serial': _qe_text(system.get('serial')) if serials else '',
             'chassis': _qe_text(si.get('chassis')),
+            # the BIOS: the release date as YYYY-MM-DD and its age in days (empty where the host gives no date: a Mac has none)
+            'bios_vendor': _qe_text(bios.get('vendor')), 'bios_version': _qe_text(bios.get('version')), 'bios_date': _qe_text(bios.get('date')),
+            'bios_age_days': bios_info_mod.age_days(bios.get('date'), int(time.time())),
             'cpu_model': _qe_text(si.get('cpu')), 'cpu_count': _qe_number(si.get('cpu_count')),
             'mem_total_mb': _qe_number(si.get('mem_total_mb')),
             'memory_modules': len(mods) if mem is not None else None,
@@ -36607,8 +36612,8 @@ def _qe_hardware_rows():
 
 
 _QE_HARDWARE_FIELDS = {k: (lambda r, k=k: r.get(k)) for k in (
-    'device_id', 'device_name', 'group', 'site', 'os', 'monitored', 'vendor', 'model', 'serial', 'chassis', 'cpu_model', 'cpu_count',
-    'mem_total_mb', 'memory_modules', 'memory_installed_mb', 'memory_type', 'memory_speed', 'disk_total_gb', 'disk_count', 'disk_models',
+    'device_id', 'device_name', 'group', 'site', 'os', 'monitored', 'vendor', 'model', 'serial', 'chassis', 'bios_vendor', 'bios_version', 'bios_date', 'bios_age_days',
+    'cpu_model', 'cpu_count', 'mem_total_mb', 'memory_modules', 'memory_installed_mb', 'memory_type', 'memory_speed', 'disk_total_gb', 'disk_count', 'disk_models',
     'raid_arrays', 'gpu_count', 'gpu_models', 'reported_at')}
 
 def _qe_sql_servers_rows():
@@ -52893,6 +52898,10 @@ def _ingest_hardware(dev_id, dev_name, body, now, dev=None):
             safe['system'] = {kk: _sanitize_str(str(sysd.get(kk, '')), 128)
                               for kk in ('manufacturer', 'product', 'serial')
                               if sysd.get(kk)}
+        # the BIOS (or firmware): who made it, which version, when it was released
+        _bios = bios_info_mod.clean(hw.get('bios'))
+        if _bios is not None:
+            safe['bios'] = _bios
         mem = hw.get('memory')
         if isinstance(mem, list):
             dimms = []

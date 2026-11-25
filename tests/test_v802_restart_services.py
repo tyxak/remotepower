@@ -295,6 +295,23 @@ class TestTheAgentCollects(unittest.TestCase):
                 agent._restart_state.update({"at": 0.0, "value": {"services": ["old.service"], "count": 1}, "busy": False})
                 self.assertIsNone(self.collect(fake, now=5000.0), "a stale answer is not carried over a failed run")
 
+    def test_a_run_that_raises_is_no_answer_whatever_it_raises(self):
+        for exc in (subprocess.TimeoutExpired(["x"], 90), OSError("gone"), RuntimeError("odd"), ValueError("odd"), KeyError("odd")):
+            self.assertIsNone(agent._needrestart_run(str(self.tool), _Fake(raises=exc)), repr(exc))
+        self.assertEqual(agent._needrestart_run(str(self.tool), _Fake())["count"], 3, "control: the same call with a run that works")
+
+    def test_a_tool_that_is_gone_takes_its_old_answer_with_it(self):
+        self.assertEqual(self.collect(_Fake(), now=1000.0)["count"], 3)
+        self.tool.unlink()
+        self.assertIsNone(self.collect(_Fake(), now=1000.0 + agent.NEEDRESTART_TTL_S), "needrestart was removed: what it said an hour ago is not what the host says now")
+
+    def test_a_failure_that_is_not_the_runs_clears_the_answer_and_the_busy_flag(self):
+        agent._restart_state.update({"at": 0.0, "value": {"services": ["old.service"], "count": 1}, "busy": False})
+        with mock.patch.object(agent, "_needrestart_run", mock.Mock(side_effect=RuntimeError("a bug of ours"))):
+            self.assertIsNone(agent.collect_restart_services(now=5000.0, run=_Fake(), wait=True))
+        self.assertFalse(agent._restart_state["busy"])
+        self.assertIsNone(agent._restart_state["value"])
+
     def test_a_failure_in_the_thread_does_not_leave_the_state_busy(self):
         def boom(argv, **kw):
             raise RuntimeError("boom")
