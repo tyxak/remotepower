@@ -27355,6 +27355,9 @@ def _command_kind(command):
         return 'upgrade'
     if s.startswith('winget:'):
         return 'upgrade'      # third-party app patching is still patching
+    # 8.0.2: installing and removing software as SYSTEM is what the Linux `exec:` script of the same buttons is as root: 'exec', so a gated `exec` covers it
+    if s.startswith(('pkg_install:', 'pkg_remove:')):
+        return 'exec'
     # The package list refresh installs nothing, so it is not an upgrade; it is a scan for updates, and the `scan` kind is the one an
     # operator can put behind four-eyes approval for it. Unmapped it would classify 'other', which no setting can gate.
     if s == pkg_refresh_mod.VERB:
@@ -27721,6 +27724,9 @@ _VERB_OS_SUPPORT = {
     'files:archive:':  ('linux',),
     'uninstall':       ('linux', 'windows'),
     'winget:':         ('windows',),
+    # 8.0.2: software installed or removed through winget or Chocolatey, one package at a time (the Windows agent's _run_pkg_command_win)
+    'pkg_install:':    ('windows',),
+    'pkg_remove:':     ('windows',),
     'ps:':             ('windows',),
     'cmd:':            ('windows',),
     'speedtest':       ('linux',),
@@ -28855,6 +28861,10 @@ def handle_upgrade_device():
 # validated (no shell metacharacters) so they interpolate safely into the
 # package-manager-agnostic command below.
 _INSTALL_PKG_RE = re.compile(r'^[A-Za-z0-9][A-Za-z0-9._+:@/-]{0,127}$')
+# 8.0.2: a Windows host installs and removes through winget (the default) or Chocolatey, by package id: letters, digits and . + _ - (no colon, at sign or slash: nothing a path or a
+# version pin could ride on). The agent takes the same set (`parse_pkg_command`).
+PKG_MANAGERS_WIN = ('winget', 'choco')
+_WIN_PKG_RE = re.compile(r'[A-Za-z0-9][A-Za-z0-9.+_-]{0,127}')
 
 
 def _build_install_cmd(packages):
@@ -28930,11 +28940,16 @@ def _build_hold_cmd(packages, hold=True):
 
 
 def _handle_pkg_action(kind):
-    """Shared core for install / uninstall. `kind` is 'install' or 'uninstall'.
-    Body: {device_id|device_ids|tag|group, packages:"nginx htop"}. Auth: 'exec'
-    permission (scoped); honours quarantine + change-windows like any queued
-    command. Tracked as a batch job so the Rollouts page can follow per-host
-    progress."""
+    """Shared core for install / uninstall / hold / unhold. `kind` is one of those.
+    Body: {device_id|device_ids|tag|group, packages:"nginx htop", manager:"winget"|"choco"}. Auth: 'packages'
+    permission (scoped); honours quarantine, audit mode, maintenance windows and change approval like any queued
+    command. Tracked as a batch job so the Rollouts page can follow per-host progress.
+
+    8.0.2: install and uninstall also reach Windows hosts. A Linux host gets the shell script for its own package
+    manager, as before; a Windows host gets the typed command `pkg_install:<manager>:<ids>` (or `pkg_remove:`), which its
+    agent runs with an argument list and no shell, through winget (the default) or Chocolatey (`manager` says which). Both
+    go in one job, and the job remembers the command of each host, so the page follows each against its own. Hold and
+    unhold stay Linux only (neither manager has an agent-side equivalent), and a macOS host is skipped."""
     if method() != 'POST':
         respond(405, {'error': 'Method not allowed'})
     body = get_json_obj()
@@ -28950,6 +28965,9 @@ def _handle_pkg_action(kind):
     if bad:
         respond(400, {'error': ('invalid package name: ' if len(bad) == 1 else 'invalid package names: ') + ', '.join(bad[:5])
                                + ' — allowed: letters, digits, . _ + : @ / -'})
+    manager = str(body.get('manager') or '').strip().lower() if isinstance(body.get('manager'), str) else ''
+    if body.get('manager') not in (None, '') and manager not in PKG_MANAGERS_WIN:
+        respond(400, {'error': 'manager must be winget or choco'})
     ids = _resolve_targets(body)
     if not ids:
         respond(400, {'error': 'No valid host targets'})
@@ -28962,28 +28980,49 @@ def _handle_pkg_action(kind):
         cmd_body = _build_uninstall_cmd(names)
     else:
         cmd_body = _build_install_cmd(names)
-    queued = f'exec:{cmd_body}'
+    linux_cmd = f'exec:{cmd_body}'
     devices = load(DEVICES_FILE)
     now = int(time.time())
     per_device = {}
-    queueable = []
+    linux_ids, windows_ids = [], []
+    windows_ok = kind in ('install', 'uninstall')
     for dev_id in ids:
         if dev_id not in devices:
             per_device[dev_id] = {'queued': False, 'reason': 'not_found'}
-        elif _device_os_family(devices[dev_id]) != 'linux':
-            # the command is a shell script for apt, dnf, yum, zypper, pacman and apk. A Windows or macOS agent
-            # would run it in PowerShell or its own shell and answer with an error nobody reads, after a success toast;
-            # and their application lists (software_inventory) now put such hosts on the Software Policy page
-            per_device[dev_id] = {'queued': False, 'reason': 'unsupported',
-                                  'name': devices[dev_id].get('name', dev_id)}
+            continue
+        family = _device_os_family(devices[dev_id])
+        if family == 'linux':
+            linux_ids.append(dev_id)
+        elif family == 'windows' and windows_ok:
+            windows_ids.append(dev_id)
         else:
-            queueable.append(dev_id)
+            # the Linux command is a shell script for apt, dnf, yum, zypper, pacman and apk. A macOS agent would run it in its own shell
+            # and answer with an error nobody reads, after a success toast; hold has no Windows equivalent. 'unsupported_pkg' is
+            # install/uninstall on a host that is neither a Linux nor a Windows one, 'unsupported' is hold/unhold on one that is not Linux.
+            per_device[dev_id] = {'queued': False, 'reason': 'unsupported_pkg' if windows_ok else 'unsupported',
+                                  'name': devices[dev_id].get('name', dev_id)}
+    win_names, win_cmd = [], None
+    if windows_ids:
+        bad_win = [n for n in names if not _WIN_PKG_RE.fullmatch(n)]
+        if bad_win:
+            respond(400, {'error': 'A Windows package id holds letters, digits and . + _ - only: ' + ', '.join(bad_win[:5])})
+        seen = set()
+        for n in names:                       # the agent refuses an id named twice, so it is named once
+            if n.lower() not in seen:
+                seen.add(n.lower())
+                win_names.append(n)
+        win_cmd = f'pkg_{"install" if kind == "install" else "remove"}:{manager or "winget"}:{",".join(win_names)}'
+    queueable = linux_ids + windows_ids
     # 7.5.0: through the gateway every other bulk command uses. This path wrote the queue itself and checked only quarantine, so
     # installing or removing a package skipped change approval (it runs as root, an `exec` kind), audit mode, maintenance mode and the
     # per-host queue limit.
     _why, _tkt = _approval_context(body)
-    results = _queue_command_batch(queueable, queued, actor, reason=_why, ticket_ref=_tkt,
-                                   summary=f'{verb} packages: {" ".join(names)[:120]}') if queueable else {}
+    summary = f'{verb} packages: {" ".join(names)[:120]}'
+    results = {}
+    if linux_ids:
+        results.update(_queue_command_batch(linux_ids, linux_cmd, actor, reason=_why, ticket_ref=_tkt, summary=summary))
+    if windows_ids:
+        results.update(_queue_command_batch(windows_ids, win_cmd, actor, reason=_why, ticket_ref=_tkt, summary=summary))
     for dev_id in queueable:
         r = results.get(dev_id) or {}
         nm = devices[dev_id].get('name', dev_id)
@@ -29001,26 +29040,35 @@ def _handle_pkg_action(kind):
     job_id = secrets.token_hex(8)
     jobs[job_id] = {
         'id': job_id, 'kind': kind, 'label': verb + ' ' + ' '.join(names),
-        'packages': names, 'match_cmd': queued, 'actor': actor, 'created': now,
+        'packages': names, 'match_cmd': linux_cmd if linux_ids else win_cmd, 'actor': actor, 'created': now,
         'targets': [d for d, p in per_device.items() if p.get('queued')],
         'per_device': per_device,
     }
+    if linux_ids and windows_ids:
+        # two commands in one job: the page follows each host against the one that was queued for it
+        jobs[job_id]['match_cmds'] = {d: (win_cmd if d in windows_ids else linux_cmd) for d in queueable}
+    if windows_ids:
+        jobs[job_id]['manager'] = manager or 'winget'
     save(BATCH_JOBS_FILE, jobs_data)
     audit_log(actor, f'{verb}_packages',
-              f'job={job_id} pkgs={",".join(names)} targets={len(ids)}')
+              f'job={job_id} pkgs={",".join(names)} targets={len(ids)}' + (f' manager={manager or "winget"}' if windows_ids else ''))
     queued_n = sum(1 for p in per_device.values() if p.get('queued'))
     answer = {'ok': True, 'packages': names, 'job_id': job_id, 'queued': queued_n,
               'total': len(ids), 'per_device': per_device,
               'approval_required': bool(parked), 'parked': parked}
+    if windows_ids:
+        answer['manager'] = manager or 'winget'
     if not queued_n and not parked:
         # Nothing went to any host and nothing waits for approval. A 202 here made the page print "queued ... on 0 hosts" in the
         # colour of a success. The job and the audit line above stay (they record the attempt), and the reason is the answer:
-        # two fixed sentences, so that each is a dictionary key in the six languages. The names of the hosts go in `skipped`.
+        # fixed sentences, so that each is a dictionary key in the six languages. The names of the hosts go in `skipped`.
+        skipped_reasons = ('unsupported', 'unsupported_pkg')
         detail = dict(answer, ok=False,
                       skipped=sorted(p.get('name') or d for d, p in per_device.items()
-                                     if p.get('reason') == 'unsupported')[:20])
-        if all(p.get('reason') == 'unsupported' for p in per_device.values()):
-            respond(400, {'error': 'Install, uninstall and hold run on Linux hosts only. Nothing was queued.', **detail})
+                                     if p.get('reason') in skipped_reasons)[:20])
+        if all(p.get('reason') in skipped_reasons for p in per_device.values()):
+            respond(400, {'error': ('Install and uninstall run on Linux and Windows hosts only. Nothing was queued.' if windows_ok
+                                    else 'Hold and unhold run on Linux hosts only. Nothing was queued.'), **detail})
         respond(400, {'error': 'No host accepted the command, so nothing was queued. '
                                'Rollouts → Recent jobs lists the reason for each host.', **detail})
     respond(202, answer)
@@ -48161,8 +48209,8 @@ def handle_exec_batch_status(job_id):
     job_created = int(job.get('created', 0))
     # cmd_output stores the command as _sanitize_str(cmd, 512) — truncated — so we
     # must compare against the same truncated form, not the full command (a long
-    # install/script command would otherwise never match and stay "pending").
-    match_key = _sanitize_str(body_match, 512).strip() if body_match else None
+    # install/script command would otherwise never match and stay "pending"). The
+    # form is made for each host below: 8.0.2, a job of two kinds of host has two commands.
     # RBAC: a scoped caller must not see per-device names/output/return codes for
     # devices outside its scope. Drop those entries; an unrestricted caller
     # (scope is None) sees everything, unchanged.
@@ -48172,15 +48220,18 @@ def handle_exec_batch_status(job_id):
     _restrict = scope is not None or _tenant_gate() is not None
     devices_roster = _load_ro(DEVICES_FILE) if scope is not None else None
     _visible_ids = set(_scope_filter_devices(_load_ro(DEVICES_FILE) or {})) if _restrict else None
+    match_cmds = job.get('match_cmds') if isinstance(job.get('match_cmds'), dict) else {}   # 8.0.2: a job of two kinds of host has a command for each
     for dev_id, entry in job['per_device'].items():
         if scope is not None and not _device_in_scope(scope, (devices_roster or {}).get(dev_id) or {}):
             continue
         if _visible_ids is not None and dev_id not in _visible_ids:
             continue
         out = dict(entry)
-        if entry.get('queued') and match_key:
-            still_queued = body_match in (cmds.get(dev_id) or [])
-            rec = _batch_match_record(outputs.get(dev_id, []), match_key, job_created, still_queued)
+        dev_match = match_cmds.get(dev_id) or body_match
+        dev_key = _sanitize_str(dev_match, 512).strip() if dev_match else None
+        if entry.get('queued') and dev_key:
+            still_queued = dev_match in (cmds.get(dev_id) or [])
+            rec = _batch_match_record(outputs.get(dev_id, []), dev_key, job_created, still_queued)
             if rec is not None:
                 out['status']     = 'done'
                 out['rc']         = rec.get('rc', -1)
@@ -48229,10 +48280,10 @@ def _batch_job_progress(job, outputs, scope=None, devices_roster=None, cmds=None
             if s.get('id') == job['script_id']:
                 match = 'exec:' + s.get('body', ''); break
     # cmd_output stores the command truncated to 512 chars — compare against the
-    # same truncated form or a long install/script command never matches.
-    match_key = _sanitize_str(match, 512).strip() if match else None
+    # same truncated form (made for each host below) or a long install/script command never matches.
     created = int(job.get('created', 0))
     cmds = cmds or {}
+    match_cmds = job.get('match_cmds') if isinstance(job.get('match_cmds'), dict) else {}   # 8.0.2: a job of two kinds of host has a command for each
     done = failed = pending = total = 0
     for dev_id, entry in (job.get('per_device') or {}).items():
         if not entry.get('queued'):
@@ -48243,9 +48294,11 @@ def _batch_job_progress(job, outputs, scope=None, devices_roster=None, cmds=None
             continue   # v6.2.2: tenant confinement (scope=None tenant admin)
         total += 1
         st = 'pending'
-        if match_key:
-            still_queued = bool(match) and match in (cmds.get(dev_id) or [])
-            rec = _batch_match_record(outputs.get(dev_id, []), match_key, created, still_queued)
+        dev_match = match_cmds.get(dev_id) or match
+        dev_key = _sanitize_str(dev_match, 512).strip() if dev_match else None
+        if dev_key:
+            still_queued = bool(dev_match) and dev_match in (cmds.get(dev_id) or [])
+            rec = _batch_match_record(outputs.get(dev_id, []), dev_key, created, still_queued)
             if rec is not None:
                 st = 'done' if rec.get('rc', -1) == 0 else 'failed'
         done += st == 'done'

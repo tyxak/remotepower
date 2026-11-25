@@ -14164,7 +14164,7 @@ const _JOB_ICON = {
 };
 // Why a host was not queued, as a sentence, where the code alone tells a person nothing: install, uninstall and hold are commands for
 // Linux hosts, so a Windows or macOS host in the target is skipped. The other codes are shown as they come.
-const _JOB_REASON_TEXT = { unsupported: 'Skipped: not a Linux host' };
+const _JOB_REASON_TEXT = { unsupported: 'Skipped: not a Linux host', unsupported_pkg: 'Skipped: not a Linux or Windows host' };
 
 async function loadBatchJobs() {
   const out = document.getElementById('batch-jobs');

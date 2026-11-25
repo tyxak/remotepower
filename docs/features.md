@@ -275,7 +275,7 @@ Version tags such as *(v7.2.0)* mark features added in the last three releases. 
 
 | Feature | Notes |
 |---|---|
-| Install software | Install repo packages on a host or tag/group (apt/dnf/yum/zypper/pacman/apk) |
+| Install software | Install repo packages on a host or tag/group (apt/dnf/yum/zypper/pacman/apk); a Windows host installs and removes by package id through **winget** or **Chocolatey** (a choice beside the names, `manager` on `POST /api/install` and `/api/uninstall`), run one id at a time with an argument list and no shell, and a job that holds both kinds of host follows each against its own command *(8.0.2)*. Hold and unhold stay Linux only |
 | Hold / unhold packages | Pin packages at current version (`apt-mark hold`, dnf/yum `versionlock`, `zypper addlock`); names only, no shell |
 | Package Snapshots | Freeze the fleet's current installed-package state into a named, immutable snapshot; diff two snapshots (added/removed/changed); promote a snapshot to a host tag as a pin reference — a promoted tag pauses auto-patch dispatch for every host it covers (drift reporting keeps running). **Real per-package pinned-install enforcement**: `POST /api/patch-snapshots/{id}/enforce` diffs pinned versions against each covered host's installed packages and queues an exact apt/dnf/yum install-or-downgrade over the agent's existing `exec:` channel (self-detecting the package manager; `pacman` refused with a clear error); goes through the same 4-eyes approval gate as any other `exec:` command |
 | Patch catalog | Pending updates aggregated by package across hosts; third-party (flatpak/snap/pip/npm) |

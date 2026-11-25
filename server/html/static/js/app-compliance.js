@@ -294,6 +294,7 @@ async function runInstall() {
   const body = await _fleetTargetBody(type, value);
   if (body.device_ids && !body.device_ids.length) { toast('No matching hosts', 'error'); return; }
   body.packages = pkgs;
+  body.manager = document.getElementById('install-manager')?.value || 'winget';   // 8.0.2: what a Windows host installs with; a Linux host uses its own
   const r = await api('POST', '/install', body).catch(() => null);
   if (parkedForApproval(r)) return;
   if (r?.ok) toast(`Install queued for ${r.packages.join(', ')} on ${plural(r.queued, 'host', 'hosts')} — follow progress on Rollouts → Recent jobs`, 'success');
@@ -311,6 +312,7 @@ async function runUninstall() {
   const body = await _fleetTargetBody(type, value);
   if (body.device_ids && !body.device_ids.length) { toast('No matching hosts', 'error'); return; }
   body.packages = pkgs;
+  body.manager = document.getElementById('install-manager')?.value || 'winget';   // 8.0.2: what a Windows host removes with; a Linux host uses its own
   const r = await api('POST', '/uninstall', body).catch(() => null);
   if (parkedForApproval(r)) return;
   if (r?.ok) toast(`Uninstall queued for ${r.packages.join(', ')} on ${plural(r.queued, 'host', 'hosts')} — follow progress on Rollouts → Recent jobs`, 'success');

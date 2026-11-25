@@ -381,7 +381,11 @@ if present, else the built-in **Microsoft.Update COM API** — it **never
 auto-reboots**. Third-party app CVEs (Chrome, 7-Zip, VLC, …) are remediated with
 **winget**: `winget:<id>` upgrades one package, `winget:` upgrades all (argv-only,
 package-id charset-validated, no shell). Both ride the audited, maker-checker-gated
-`upgrade` command, and reboot-flagged policies/rollouts queue a
+`upgrade` command. **Installing and removing software** (8.0.2) rides `pkg_install:<manager>:<id>,<id>` and `pkg_remove:...`:
+the manager is `winget` or `choco` (Chocolatey, found at `ChocolateyInstall` or `%ProgramData%\chocolatey` and nowhere else), the
+agent runs one process for each id in the order given with an argument list and no shell, a command that holds anything but package
+ids is refused whole, an install of what is already there is not a failure, and the answer says which id each part of the output is
+about. The server treats the verb as `exec` for approval, since it changes software as SYSTEM. Reboot-flagged policies/rollouts queue a
 **`reboot-if-required`** afterward — the agent consults its
 pending-reboot registry signals and reboots only when Windows actually asks
 for one, reporting "no reboot required — skipped" otherwise. (Windows agents

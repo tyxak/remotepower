@@ -486,6 +486,15 @@ what it can see and reports the kernel it runs. The release page is [docs/v8.0.2
   PowerShell stand-in had hidden. **Held by** `tests/test_v802_windows_update_detail.py` (54 tests: the parser, the real script under PowerShell with a .NET stand-in that raises `COMException` as the
   real calls do, the cleaner, the real heartbeat, and the drawer under node with hostile text; 69 planted faults were each caught).
 
+- **Software can be installed and removed on a Windows host, with winget or Chocolatey.** The Install software card queued a shell script for the Linux package managers and skipped every other host. A
+  Windows host now takes **Install** and **Uninstall** too: a choice beside the names says winget (the default) or Chocolatey (`manager` on `POST /api/install` and `/api/uninstall`), the names are package ids
+  (letters, digits and `. + _ -`), and the server queues `pkg_install:<manager>:<ids>` (or `pkg_remove:`) for it. The agent runs one process for each id, in the order given, with an argument list and no shell, finds
+  Chocolatey where Chocolatey puts itself and nowhere else (a program found by name through `PATH` would run as SYSTEM), refuses a command that holds anything but package ids as a whole, counts an install of
+  what is already there as done, and says in the output which id each part is about. A request that names Linux and Windows hosts is one job whose per-host answers are each read against the command queued for that host;
+  a macOS host is skipped as *Skipped: not a Linux or Windows host*, and **Hold** and **Unhold** stay Linux only. The verb is an `exec` for four-eyes approval and is parked with its reason like the Linux script. Two
+  older tests that said "Linux only" are changed to the new rule. **Held by** `tests/test_v802_windows_install.py` (47 tests: the command and its refusals, the arguments of both managers, the runner with a stand-in
+  for the process, the real handlers for Windows, Linux and mixed targets, approval, and the job read by host; 62 planted faults were each caught).
+
 ### Linux hosts
 
 - **Check for updates now refreshes a host's package lists.** Scan packages reads what the package manager already has, which on an apt host is the

@@ -61,8 +61,8 @@ the queue. `GET /api/command-queue`,
 ## Install / uninstall software
 
 From the **Patches** page (or the Rollouts page's one-time install): install or
-remove repo packages on a host, or across a whole **group or tag**, through
-the host's own package manager (apt / dnf / yum / zypper / pacman / apk). Targets
+remove packages on a host, or across a whole **group or tag**: a Linux host through its own package manager
+(apt / dnf / yum / zypper / pacman / apk), a Windows host through **winget** or **Chocolatey**. Targets
 are chosen from dropdowns of the fleet's real groups/tags/hosts. Each run is
 tracked as a batch job with per-host status on the Rollouts page.
 
@@ -70,8 +70,13 @@ tracked as a batch job with per-host status on the Rollouts page.
   the named packages only — no dependency auto-removal or config purge).
 - Gated on the `packages` permission, and honours host quarantine and maintenance
   change-windows like any queued command.
-- The commands are for Linux hosts. A Windows or macOS host in the target is skipped, and the job lists
-  it as *Skipped: not a Linux host*. When no host takes the command at all, the request is refused with
+- **Windows hosts** (8.0.2) take package ids (letters, digits and `. + _ -`) and the choice beside the names: winget, or
+  Chocolatey when it is installed on the host (`manager`: `winget`, the default, or `choco`). The agent runs one process for each
+  id, with an argument list and no shell, and the job's output says which id each part is about. A Linux host in the same
+  request still gets its shell script, and the job follows each host against its own command. **Hold** and **Unhold** are for Linux
+  hosts.
+- A macOS host is skipped, and the job lists it as *Skipped: not a Linux or Windows host* (for Hold and Unhold, a Windows or macOS
+  host is *Skipped: not a Linux host*). When no host takes the command at all, the request is refused with
   HTTP 400, an `error` that says why and the per-host reasons in `per_device`. You see that reason in
   the toast, and nothing is reported as queued.
 

@@ -821,9 +821,8 @@ class TestV342SettingsActions(unittest.TestCase):
         job = {'match_cmd': queued, 'created': now - 10, 'per_device': {'d1': {'queued': True}}}
         self.assertEqual(api._batch_job_progress(job, {'d1': [{'cmd': stored, 'rc': 0, 'ts': now}]}),
                          (1, 0, 0, 1))
-        # both match sites use the truncated key
-        self.assertIn('_sanitize_str(body_match, 512)', self.API)
-        self.assertIn('_sanitize_str(match, 512)', self.API)
+        # both match sites use the truncated key (8.0.2: made for each host, as a job of two kinds of host has two commands)
+        self.assertEqual(self.API.count('_sanitize_str(dev_match, 512)'), 2)
 
     def test_batch_jobs_clear(self):
         self.assertEqual(routes_to('DELETE', '/api/exec/batch'), 'handle_batch_jobs_clear')

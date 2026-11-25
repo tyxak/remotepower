@@ -651,23 +651,25 @@ class TestWhatIsForTheLinuxPackagesOfADistribution(_Fleet):
             self.assertFalse(answer['results'][dev_id]['queued'], dev_id)
             self.assertIn('Windows or macOS', answer['results'][dev_id]['reason'])
 
-    def test_the_install_and_remove_commands_are_for_linux_hosts_only(self):
+    def test_the_install_and_remove_commands_are_for_linux_and_windows_hosts_only(self):
+        """The shell script is for the Linux host; the Windows host gets the typed command of its own (8.0.2), and a macOS host is skipped."""
         queued = {}
 
         def batch(ids, command, actor, **kw):
             queued.update({i: command for i in ids})
             return {i: {'ok': True} for i in ids}
-        for handler in (api.handle_install_packages, api.handle_uninstall_packages):
+        for handler, verb in ((api.handle_install_packages, 'pkg_install:'), (api.handle_uninstall_packages, 'pkg_remove:')):
             queued.clear()
             with mock.patch.object(api, '_queue_command_batch', batch):
                 status, answer = self.get(handler, verb='POST',
                                           body={'device_ids': [WIN_A, MAC_A, LNX_B], 'packages': 'teamviewer'})
             self.assertEqual(status, 202, answer)
-            self.assertEqual(sorted(queued), [LNX_B])
-            for dev_id in (WIN_A, MAC_A):
-                self.assertEqual(answer['per_device'][dev_id]['reason'], 'unsupported')
-                self.assertFalse(answer['per_device'][dev_id]['queued'])
-            self.assertEqual(answer['queued'], 1)
+            self.assertEqual(sorted(queued), sorted([LNX_B, WIN_A]))
+            self.assertTrue(queued[LNX_B].startswith('exec:'), 'the Linux host gets the shell script')
+            self.assertEqual(queued[WIN_A], verb + 'winget:teamviewer', 'and the Windows host the typed command, for winget')
+            self.assertEqual(answer['per_device'][MAC_A]['reason'], 'unsupported_pkg')
+            self.assertFalse(answer['per_device'][MAC_A]['queued'])
+            self.assertEqual(answer['queued'], 2)
 
 
 # ── the views ─────────────────────────────────────────────────────────────────────────────────────────────────────────

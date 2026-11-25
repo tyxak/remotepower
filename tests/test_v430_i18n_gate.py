@@ -518,6 +518,9 @@ _DELIBERATE_ENGLISH = {
     "version >",
     "version ≤",
     "version ≥",
+    # 8.0.2: the two package managers a Windows host installs with, in the Install software card: brand names
+    "Chocolatey",
+    "winget",
 }
 
 # v6.4.3 (second pass): the same three categories, but the gate only ever read

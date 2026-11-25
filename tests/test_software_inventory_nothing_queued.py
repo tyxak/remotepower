@@ -54,9 +54,11 @@ def tearDownModule():
         shutil.rmtree(d, ignore_errors=True)
 
 
-ONLY_LINUX = 'Install, uninstall and hold run on Linux hosts only. Nothing was queued.'
+ONLY_LINUX = 'Hold and unhold run on Linux hosts only. Nothing was queued.'                                 # 8.0.2: hold has no Windows equivalent
+ONLY_LINUX_WINDOWS = 'Install and uninstall run on Linux and Windows hosts only. Nothing was queued.'     # 8.0.2: install and uninstall reach Windows
 NO_HOST = 'No host accepted the command, so nothing was queued. Rollouts → Recent jobs lists the reason for each host.'
 SKIPPED = 'Skipped: not a Linux host'
+SKIPPED_PKG = 'Skipped: not a Linux or Windows host'
 WIN, MAC, LNX, LNXQ = 'nqwin', 'nqmac', 'nqlinux', 'nqlinuxq'
 HANDLERS = (('install', 'handle_install_packages'), ('uninstall', 'handle_uninstall_packages'),
             ('hold', 'handle_hold_packages'), ('unhold', 'handle_unhold_packages'))
@@ -119,8 +121,8 @@ class _Fleet(unittest.TestCase):
 
 
 class TestTheServerAnswer(_Fleet):
-    def test_targets_that_are_all_windows_or_mac_hosts_are_refused_with_the_reason(self):
-        for kind, handler in HANDLERS:
+    def test_targets_that_are_all_windows_or_mac_hosts_are_refused_with_the_reason_for_hold_and_unhold(self):
+        for kind, handler in (('hold', 'handle_hold_packages'), ('unhold', 'handle_unhold_packages')):
             status, answer = self.post(handler, [WIN, MAC])
             self.assertEqual(status, 400, (kind, answer))
             self.assertIs(answer['ok'], False)
@@ -136,6 +138,18 @@ class TestTheServerAnswer(_Fleet):
             self.assertEqual(sorted(job['per_device']), [MAC, WIN])
             self.assertEqual(job['targets'], [])
 
+    def test_a_mac_host_alone_is_refused_for_install_and_uninstall_with_the_reason(self):
+        for kind, handler in (('install', 'handle_install_packages'), ('uninstall', 'handle_uninstall_packages')):
+            status, answer = self.post(handler, [MAC])
+            self.assertEqual(status, 400, (kind, answer))
+            self.assertEqual(answer['error'], ONLY_LINUX_WINDOWS)
+            self.assertEqual((answer['queued'], answer['total'], answer['skipped']), (0, 1, [MAC]))
+            self.assertEqual(answer['per_device'][MAC]['reason'], 'unsupported_pkg')
+            self.assertEqual(self.queue(), {})
+            api._LOAD_CACHE.clear()
+            job = api.load(api.BATCH_JOBS_FILE)['jobs'][answer['job_id']]
+            self.assertEqual((job['kind'], job['targets']), (kind, []))
+
     def test_a_request_that_no_host_accepts_for_another_reason_says_so(self):
         status, answer = self.post('handle_install_packages', [LNXQ])
         self.assertEqual(status, 400, answer)
@@ -145,11 +159,11 @@ class TestTheServerAnswer(_Fleet):
         self.assertEqual(self.queue(), {})
 
     def test_an_unsupported_host_and_one_that_refuses_for_another_reason_give_the_general_sentence(self):
-        status, answer = self.post('handle_install_packages', [WIN, LNXQ])
+        status, answer = self.post('handle_install_packages', [MAC, LNXQ])
         self.assertEqual(status, 400, answer)
         self.assertEqual(answer['error'], NO_HOST)
-        self.assertEqual({d: p['reason'] for d, p in answer['per_device'].items()}, {WIN: 'unsupported', LNXQ: 'quarantined'})
-        self.assertEqual(answer['skipped'], [WIN])
+        self.assertEqual({d: p['reason'] for d, p in answer['per_device'].items()}, {MAC: 'unsupported_pkg', LNXQ: 'quarantined'})
+        self.assertEqual(answer['skipped'], [MAC])
 
     def test_a_host_that_does_not_exist_is_a_refusal_too(self):
         status, answer = self.post('handle_install_packages', ['nqnosuchhost'])
@@ -158,15 +172,19 @@ class TestTheServerAnswer(_Fleet):
         self.assertEqual(answer['error'], NO_HOST)
 
     def test_a_request_with_one_linux_host_in_it_is_still_accepted(self):
-        """The control: the refusal is for nothing queued, and a mixed request keeps queueing what it can."""
+        """The control: the refusal is for nothing queued, and a mixed request keeps queueing what it can. Install and uninstall reach the Windows host as well (8.0.2); hold and
+        unhold reach the Linux one alone, and the macOS host is skipped by all four."""
         for kind, handler in HANDLERS:
             api.save(api.CMDS_FILE, {})
             status, answer = self.post(handler, [WIN, MAC, LNX])
             self.assertEqual(status, 202, (kind, answer))
             self.assertIs(answer['ok'], True)
-            self.assertEqual((answer['queued'], answer['total']), (1, 3))
-            self.assertEqual(sorted(self.queue()), [LNX])
-            self.assertEqual(answer['per_device'][WIN]['reason'], 'unsupported')
+            windows_too = kind in ('install', 'uninstall')
+            self.assertEqual((answer['queued'], answer['total']), (2 if windows_too else 1, 3))
+            self.assertEqual(sorted(self.queue()), sorted([LNX, WIN] if windows_too else [LNX]))
+            self.assertEqual(answer['per_device'][MAC]['reason'], 'unsupported_pkg' if windows_too else 'unsupported')
+            if not windows_too:
+                self.assertEqual(answer['per_device'][WIN]['reason'], 'unsupported')
             self.assertNotIn('error', answer)
 
     def test_a_request_parked_for_approval_is_not_refused(self):
@@ -181,9 +199,9 @@ class TestTheServerAnswer(_Fleet):
 
     def test_the_two_sentences_are_in_the_dictionary_in_six_languages_and_the_engine_translates_them(self):
         rows = dict_rows()
-        for text in (ONLY_LINUX, NO_HOST, SKIPPED):
+        for text in (ONLY_LINUX, ONLY_LINUX_WINDOWS, NO_HOST, SKIPPED, SKIPPED_PKG):
             self.assertEqual(sorted(rows.get(text, ())), sorted(LANGS), text)
-        unchanged = unchanged_by_engine([ONLY_LINUX, NO_HOST, SKIPPED])
+        unchanged = unchanged_by_engine([ONLY_LINUX, ONLY_LINUX_WINDOWS, NO_HOST, SKIPPED, SKIPPED_PKG])
         if unchanged is not None:
             self.assertEqual({lang: s for lang, s in unchanged.items() if s}, {})
 
@@ -207,7 +225,7 @@ class TestTheCallers(_Fleet):
         api._LOAD_CACHE.clear()
 
     def test_a_tenant_administrator_is_told_about_its_own_hosts_only(self):
-        status, answer = self.post('handle_install_packages', [WIN, MAC], user=('alice', 'admin'))
+        status, answer = self.post('handle_hold_packages', [WIN, MAC], user=('alice', 'admin'))
         self.assertEqual(status, 400, answer)
         self.assertEqual(answer['error'], ONLY_LINUX)
         self.assertEqual(answer['skipped'], [WIN])

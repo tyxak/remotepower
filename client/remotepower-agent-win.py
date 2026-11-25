@@ -3253,6 +3253,111 @@ def _win_update_install_ps(title=''):
     )
 
 
+# 8.0.2: install and remove software through winget or Chocolatey. The server queues `pkg_install:<manager>:<id>[,<id>...]` or `pkg_remove:...`; the agent runs one process for
+# each id, one after the other, with an argument list and no shell, so an id is never read by an interpreter: it is made of letters, digits and . + _ - and nothing else, and
+# a command that holds anything more is refused whole. Both managers run as SYSTEM, which is why the verb is held behind the same approval as `exec:` on the server.
+PKG_MANAGERS = ('winget', 'choco')
+MAX_PKG_IDS = 30                 # ids one command may hold, as many as the server takes
+PKG_EACH_TIMEOUT_S = 900         # one package
+PKG_TOTAL_TIMEOUT_S = 3000       # all of them; the ids that are not reached are said to have been left
+_PKG_ID_RE = re.compile(r'[A-Za-z0-9][A-Za-z0-9.+_-]{0,127}')   # fullmatch: `$` would let a trailing newline through
+_WINGET_ALREADY = 0x8A150061     # APPINSTALLER_CLI_ERROR_PACKAGE_ALREADY_INSTALLED: asking for what is there is not a failure
+_CHOCO_PATH = None
+
+
+def _choco_bin():
+    """choco.exe by its absolute path, or None when Chocolatey is not on the host. It is looked for where Chocolatey puts itself (`ChocolateyInstall`, which its installer sets for the
+    machine, else %ProgramData%\\chocolatey) and nowhere else: a name looked up through PATH would run whatever a user has put in a folder of it, as SYSTEM."""
+    global _CHOCO_PATH
+    if _CHOCO_PATH is not None:
+        return _CHOCO_PATH or None
+    found = ''
+    for root in (os.environ.get('ChocolateyInstall'), os.path.join(os.environ.get('ProgramData') or r'C:\ProgramData', 'chocolatey')):
+        cand = os.path.join(root, 'bin', 'choco.exe') if root else ''
+        if cand and os.path.isfile(cand):
+            found = cand
+            break
+    _CHOCO_PATH = found
+    return found or None
+
+
+def parse_pkg_command(cmd):
+    """(action, manager, [ids]) for `pkg_install:<manager>:<id>,<id>` or `pkg_remove:...` ('install' or 'remove'), else None. Pure.
+
+    A manager that is not one of PKG_MANAGERS, an id that is not a package id, an empty list or an empty id, more than MAX_PKG_IDS of them and an id that is named twice (compared
+    without regard to case) refuse the whole command: nothing is run with part of what was asked."""
+    if not isinstance(cmd, str):
+        return None
+    for prefix, action in (('pkg_install:', 'install'), ('pkg_remove:', 'remove')):
+        if not cmd.startswith(prefix):
+            continue
+        manager, sep, ids_text = cmd[len(prefix):].partition(':')
+        ids = ids_text.split(',')
+        if not sep or manager not in PKG_MANAGERS or not 1 <= len(ids) <= MAX_PKG_IDS:
+            return None
+        if not all(_PKG_ID_RE.fullmatch(i) for i in ids) or len({i.lower() for i in ids}) != len(ids):
+            return None
+        return action, manager, ids
+    return None
+
+
+def pkg_argv(action, manager, pkg, winget=None, choco=None):
+    """The argument list that installs or removes one package. Pure given the two programs (`winget`, `choco`), which are looked up when they are not given. None for a manager that
+    is not on the host (Chocolatey) or that is not known."""
+    if manager == 'winget':
+        exe = winget or _winget_bin()
+        tail = ['--accept-source-agreements', '--disable-interactivity', '--silent']
+        if action == 'install':
+            return [exe, 'install', '--id', pkg, '--exact', '--accept-package-agreements'] + tail
+        return [exe, 'uninstall', '--id', pkg, '--exact'] + tail
+    if manager == 'choco':
+        exe = choco if choco is not None else _choco_bin()
+        if not exe:
+            return None
+        return [exe, 'install' if action == 'install' else 'uninstall', pkg, '-y', '--no-progress', '--limit-output']
+    return None
+
+
+def _run_pkg_command_win(cmd, run=None, clock=None):
+    """Run a pkg_install:/pkg_remove: command and answer as every command does ({cmd, output, rc}). One process for each id, in the order given, each with a time of its own and all
+    of them within PKG_TOTAL_TIMEOUT_S; an id that is not reached is said to have been left. The output says which id each part is about. rc is 0 when every package went in or out
+    (an install of what is already there counts), else the first code that was not 0; a manager that is not on the host is 127."""
+    parsed = parse_pkg_command(cmd)
+    if parsed is None:
+        return {'cmd': cmd, 'output': f'unsupported command: {cmd}', 'rc': 1}
+    action, manager, ids = parsed
+    run = run or subprocess.run
+    clock = clock or time.monotonic
+    started = clock()
+    parts, rc_first = [], 0
+    for pkg in ids:
+        left = PKG_TOTAL_TIMEOUT_S - (clock() - started)
+        if left < 5:
+            parts.append(f'== {pkg}: not run, the time for this command was used up')
+            rc_first = rc_first or 124
+            continue
+        argv = pkg_argv(action, manager, pkg)
+        if argv is None:
+            parts.append(f'== {pkg}: {"Chocolatey" if manager == "choco" else manager} is not installed on this host')
+            rc_first = rc_first or 127
+            continue
+        try:
+            r = run(argv, capture_output=True, text=True, timeout=min(PKG_EACH_TIMEOUT_S, left))
+            text = ((r.stdout or '') + (r.stderr or '')).strip()
+            code = r.returncode
+            if manager == 'winget' and action == 'install' and (code & 0xFFFFFFFF) == _WINGET_ALREADY:
+                text, code = (text + '\n' if text else '') + 'already installed', 0
+            parts.append(f'== {action} {pkg} ({manager}): rc={code}\n{text[:4000] or "(no output)"}')
+            rc_first = rc_first or code
+        except subprocess.TimeoutExpired:
+            parts.append(f'== {action} {pkg} ({manager}): timed out')
+            rc_first = rc_first or 124
+        except Exception as e:
+            parts.append(f'== {action} {pkg} ({manager}): error: {type(e).__name__}')
+            rc_first = rc_first or 1
+    return {'cmd': cmd, 'output': '\n'.join(parts)[:MAX_OUTPUT], 'rc': rc_first}
+
+
 def command_argv(cmd):
     """Map a server command string to a Windows argv list, or None if the
     command is handled elsewhere / unknown. Pure — unit-testable off-Windows."""
@@ -3375,6 +3480,9 @@ def handle_command(cmd):
             return {'cmd': cmd,
                     'output': 'no reboot required (no pending-reboot signal) — skipped',
                     'rc': 0}
+    # 8.0.2: software installed or removed through winget or Chocolatey, one package at a time (see _run_pkg_command_win)
+    if cmd.startswith(('pkg_install:', 'pkg_remove:')):
+        return _run_pkg_command_win(cmd)
     argv = command_argv(cmd)
     if argv is None:
         return {'cmd': cmd, 'output': f'unsupported command: {cmd}', 'rc': 1}
