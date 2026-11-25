@@ -6860,6 +6860,7 @@
     "Re-run failed": { "fr": "Échec de la réexécution", "de": "Erneute Ausführung fehlgeschlagen", "zh": "重新运行失败", "hi": "पुनः-चलाना विफल", "es": "Error al volver a ejecutar", "ar": "فشلت إعادة التشغيل" },
     "Reboot queued": { "fr": "Redémarrage mis en file", "de": "Neustart eingereiht", "zh": "重启已排队", "hi": "Reboot कतारबद्ध", "es": "Reinicio en cola", "ar": "أُدرجت إعادة التشغيل في الطابور" },
     "Reboot required": { "fr": "Redémarrage requis", "de": "Neustart erforderlich", "zh": "需要重启", "hi": "Reboot आवश्यक", "es": "Se requiere reinicio", "ar": "إعادة التشغيل مطلوبة" },
+    "Services to restart": { "fr": "Services à redémarrer", "de": "Neu zu startende Dienste", "zh": "需要重启的服务", "hi": "पुनः आरंभ करने योग्य सेवाएँ", "es": "Servicios que reiniciar", "ar": "الخدمات التي تحتاج إلى إعادة تشغيل" },
     "Refresh paused": { "fr": "Actualisation en pause", "de": "Aktualisierung pausiert", "zh": "刷新已暂停", "hi": "Refresh रोका गया", "es": "Actualización en pausa", "ar": "التحديث متوقف مؤقتاً" },
     "Region and access key ID required": { "fr": "Région et ID de clé d'accès requis", "de": "Region und Zugriffsschlüssel-ID erforderlich", "zh": "区域和访问密钥 ID 为必填", "hi": "Region और access key ID आवश्यक", "es": "Región e ID de clave de acceso obligatorios", "ar": "المنطقة ومعرّف مفتاح الوصول مطلوبان" },
     "Reject write action": { "fr": "Rejeter l'action d'écriture", "de": "Schreibaktion ablehnen", "zh": "拒绝写操作", "hi": "write action अस्वीकार करें", "es": "Rechazar acción de escritura", "ar": "ارفض إجراء الكتابة" },

@@ -101,6 +101,25 @@ site together with the cookies or the history. Reading every site alone does not
   deserve a look. Each entry says how many hosts have it and names the first ten. `GET /api/browser-extensions` is the same answer (`q`, `risky=1`).
 - A host you cannot see (another tenant's, or outside the scope of your role) is not read, and a decommissioned host is left out.
 
+## Services that run old code
+
+An update replaces a library or an interpreter, and a service that is already running keeps the old copy until it restarts. A fix that is installed is not a fix that is running.
+
+Where `needrestart` is installed, the Linux agent asks it about once an hour (`needrestart -b`, which restarts nothing) and sends the names of the services that still run replaced code.
+The **Services to restart** row on the host's Checks page shows them: amber with the first five names, or green with none. A host without `needrestart`, an agent that is not root and
+an agent in a container show no row, and the **What this agent can see** panel says when `needrestart` is the tool a host is missing. The agent asks in a thread of its own, so a slow
+run never delays a check-in.
+
+### The agent's own service during an update
+
+An update the server starts on a Debian or Ubuntu host runs inside the agent's own service. `needrestart` restarts the services it lists at the end of an apt run (on Ubuntu 24.04 it does
+that by itself, also when nobody is there), and the agent's service is one of them after an update of Python or OpenSSL. Restarting it ends everything that runs inside it, the update that
+is still running included, and the steps after it (the clean-up, the reboot of a patch window) never happen. Some newer versions of `needrestart` hold back the service that started them.
+
+For the length of an update the command writes `zz-remotepower-run-<pid>.conf` into `/etc/needrestart/conf.d/`. It holds the line Ubuntu documents for leaving one service out of the
+restarts, for `remotepower-agent.service` only, and the file is removed when the run ends. A run that was killed leaves one behind and the next run removes it. A host without that
+directory gets nothing written. Nothing else of the host's `needrestart` settings changes. The agent keeps running its old copy of Python until it is next restarted.
+
 ## Packages apt keeps back
 
 On Debian and Ubuntu, `apt-get upgrade` keeps a package back when upgrading it needs a package that is

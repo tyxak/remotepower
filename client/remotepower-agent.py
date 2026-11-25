@@ -9782,6 +9782,81 @@ def get_host_health():
     return out
 
 
+# ─── D-B (8.0.2): the services that still run code an update replaced ───────────────────────────────────────────────────
+# A package update replaces a library or an interpreter file, and a running service keeps the old copy until it is restarted: a fix that is installed is not a fix that is running.
+# `needrestart -b` (batch mode: it restarts nothing, and prints one NEEDRESTART-SVC line for each service) says which services those are. It reads every process, so it runs in a thread of
+# its own about once an hour and the heartbeat sends the last answer without waiting for it. A host without needrestart, an agent that is not root and an agent in a container (which would
+# see its own processes and not the host's) send nothing, and the server shows no row for them. The server cleans the report again (service_restarts.clean).
+NEEDRESTART_TTL_S = 3600
+NEEDRESTART_TIMEOUT_S = 90
+MAX_RESTART_SERVICES = 100
+MAX_NEEDRESTART_OUTPUT = 2000000
+_NEEDRESTART_SVC = re.compile(r'NEEDRESTART-SVC:[ \t]*([A-Za-z0-9:@._\\-]{1,128})[ \t]*')
+_restart_state = {'at': 0.0, 'value': None, 'busy': False}
+
+
+def parse_needrestart(stdout):
+    """{'services': [names], 'count': n} from the text `needrestart -b` prints, or None when the text is not its output (no NEEDRESTART- line at all). Pure.
+
+    `services` holds at most MAX_RESTART_SERVICES names, sorted, each once; `count` is how many there were. A line that names something that is not a unit name is left out."""
+    if not isinstance(stdout, str) or len(stdout) > MAX_NEEDRESTART_OUTPUT:
+        return None
+    tagged, names = False, set()
+    for line in stdout.splitlines()[:20000]:
+        if not line.startswith('NEEDRESTART-'):
+            continue
+        tagged = True
+        m = _NEEDRESTART_SVC.fullmatch(line)
+        if m:
+            names.add(m.group(1))
+    if not tagged:
+        return None
+    ordered = sorted(names)
+    return {'services': ordered[:MAX_RESTART_SERVICES], 'count': len(ordered)}
+
+
+def _needrestart_run(binary, run=None):
+    """One run of `needrestart -b`: the parsed answer, or None when it did not run, ran out of time, failed or printed something else."""
+    try:
+        r = (run or subprocess.run)([binary, '-b'], capture_output=True, text=True, timeout=NEEDRESTART_TIMEOUT_S, env=dict(os.environ, LC_ALL='C'))
+    except Exception:
+        return None
+    if getattr(r, 'returncode', 1) != 0:
+        return None
+    return parse_needrestart(getattr(r, 'stdout', ''))
+
+
+def collect_restart_services(now=None, run=None, wait=False):
+    """The last answer of needrestart ({'services', 'count'}), or None while there is none (not asked yet, not installed, not root, in a container, or the last run failed).
+
+    A run is started in a thread when the last attempt is older than NEEDRESTART_TTL_S and none is running; this call does not wait for it (`wait` does, for a test)."""
+    if not sys.platform.startswith('linux') or IN_CONTAINER or not hasattr(os, 'geteuid') or os.geteuid() != 0:
+        return None
+    state = _restart_state
+    moment = time.time() if now is None else now
+    if not state['busy'] and (not state['at'] or moment - state['at'] >= NEEDRESTART_TTL_S):
+        state['at'] = moment    # an attempt: a host without the tool is looked at again in an hour, and a run that failed is not repeated at once
+        binary = _capability_find(('needrestart',), _capability_dirs())
+        if binary is None:
+            state['value'] = None
+        else:
+            state['busy'] = True
+
+            def _work():
+                try:
+                    state['value'] = _needrestart_run(binary, run)
+                except Exception:
+                    state['value'] = None
+                finally:
+                    state['busy'] = False
+
+            worker = threading.Thread(target=_work, daemon=True)
+            worker.start()
+            if wait:
+                worker.join()
+    return state['value']
+
+
 # ─── v3.4.0: hardware / health probes ────────────────────────────────────────
 # SMART, kernel/livepatch, and passive hardware inventory. All three are
 # best-effort and follow get_host_health()'s contract: every probe is wrapped
@@ -18339,6 +18414,14 @@ def heartbeat(creds, interval=POLL_INTERVAL):
                 sysinfo.update(get_host_health())
             except Exception as e:
                 log.debug(f'host health probe error: {e}')
+            # D-B (8.0.2): the services that still run code an update replaced, from needrestart where the host has it. The last answer of a thread that asks about once an hour, so this
+            # never waits. Inside `if send_sysinfo:` and after `sysinfo = {...}`, like the collectors around it.
+            try:
+                _restarts = collect_restart_services()
+                if _restarts is not None:
+                    sysinfo['restart_services'] = _restarts
+            except Exception as e:
+                log.debug(f'restart services probe error: {e}')
             # 8.0.0: the apps this host runs, for the server's "Discovered here" and the monitors and connectors it offers. Inside `if send_sysinfo:` and after
             # `sysinfo = {...}` and the listening ports are in it, like the collectors around it.
             try:

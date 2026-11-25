@@ -550,6 +550,18 @@ what it can see and reports the kernel it runs. The release page is [docs/v8.0.2
   `tests/test_agent_capabilities.py` (the agent's builder over fake PATH directories and `/proc` trees, every wrong value at every position of the
   report, the real heartbeat) and, in a browser, `tests/test_agent_state_rendered_e2e.py`.
 
+- **The services that still run code an update replaced are listed, and an upgrade no longer lets `needrestart` restart the agent that started it.** Where `needrestart` is installed,
+  the Linux agent asks it about once an hour (`needrestart -b`, batch mode: nothing is restarted), in a thread of its own so that a slow run never delays a check-in, and sends the names with
+  the system information. The Checks page of the host has a **Services to restart** row (amber with the first five names, green with none), fleet knowledge counts them, and the capability
+  panel's row for `needrestart` now names something the agent does: it listed the tool for "Services that need a restart after an update" and nothing read its output. A host without the
+  tool, an agent that is not root and an agent in a container send nothing. The other half is about the update itself. The upgrade the server starts on an apt host runs inside the agent's own
+  service, and `needrestart` restarts the services it lists at the end of an apt run (on Ubuntu 24.04 by itself, also with nobody there). The agent's service is one of them after an update
+  of Python or OpenSSL, and restarting it ends the run that is still going, so the clean-up and the reboot of a patch window never happened. For the length of the run the command now writes
+  `zz-remotepower-run-<pid>.conf` into `/etc/needrestart/conf.d/` (the `override_rc` line Ubuntu documents, for `remotepower-agent.service` only), and removes it when the run ends, whatever
+  the outcome; a run that was killed leaves one behind and the next run removes it; a host without the directory gets nothing. Not done: running upgrades in a transient systemd unit
+  of their own (`systemd-run --wait`), which would also survive a restart of the agent for other reasons but changes how a timeout kills a run, and that cannot be tried without real hosts.
+  **Held by** `tests/test_v802_restart_services.py`.
+
 ### Vulnerabilities
 
 - **A scan says which packages it checked, and why not the others.** A scan said what it found, and "none found" read as "clean" for packages that

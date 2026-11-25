@@ -934,6 +934,7 @@ import cve_fixes   # v7.4.6 (#57): fix status per release, the fixable-only aler
 import software_inventory   # the application lists of Windows and macOS hosts: what a row holds, how names and versions compare (pure)
 import windows_host as windows_host_mod   # what a Windows agent says about the host: the update search, the build, the shares, the TPM (pure)
 import browser_extensions as browser_extensions_mod   # the browser extensions of a host: what a list may hold and what deserves a look (pure)
+import service_restarts as service_restarts_mod   # the services that still run code an update replaced: what a host's report may hold (pure)
 import importers
 import geoip as geoip_mod   # W6-41: offline MMDB reader (GeoIP enrichment)
 import prometheus_export
@@ -17082,7 +17083,7 @@ def _bf_active(dev_bf, cutoff, threshold):
 # that every open page re-fetches once a minute. A key belongs here when no
 # client file reads it off this response; verify with a grep over
 # server/html/static/js before adding one.
-_ROSTER_SYSINFO_OMIT = frozenset({'proc_names', 'network_io_ts', 'network_io_gaps', 'disk_io', 'discovered', 'shares', 'wu_detail', 'browser_extensions'})   # 8.0.0: discovered has its own route; the shares (up to 100 rows a Windows host) are read from /devices/<id>/sysinfo by the drawer. 8.0.2: so is the detail of the pending Windows updates and their history (up to 90 rows), and the browser extensions of a host (up to 300)
+_ROSTER_SYSINFO_OMIT = frozenset({'proc_names', 'network_io_ts', 'network_io_gaps', 'disk_io', 'discovered', 'shares', 'wu_detail', 'browser_extensions', 'restart_services'})   # 8.0.0: discovered has its own route; the shares (up to 100 rows a Windows host) are read from /devices/<id>/sysinfo by the drawer. 8.0.2: so is the detail of the pending Windows updates and their history (up to 90 rows), and the browser extensions of a host (up to 300)
 
 
 def handle_devices_list():
@@ -24434,6 +24435,10 @@ def handle_heartbeat():
             _bext = browser_extensions_mod.clean(si.get('browser_extensions'))
             if _bext is not None:
                 safe_si['browser_extensions'] = _bext
+            # The services that still run code an update replaced, from needrestart on the host (the Linux agent asks it about once an hour).
+            _restarts = service_restarts_mod.clean(si.get('restart_services'))
+            if _restarts is not None:
+                safe_si['restart_services'] = _restarts
             if 'network' in si and isinstance(si['network'], list):
                 safe_net = []
                 for iface in si['network'][:20]:  # max 20 interfaces
@@ -28639,7 +28644,18 @@ _UPGRADE_CMD = (
     'fi; '
     'if command -v apt-get >/dev/null 2>&1; then '
     '  APT_CONFIG=$(mktemp); '
-    '  trap "rm -f $APT_CONFIG" EXIT; '
+    # needrestart restarts the services that run replaced code at the end of an apt run, and on Ubuntu 24.04 it does so by itself, also with nobody there. This run is inside the
+    # agent's own service: when the agent's service is one of them (an update of Python or OpenSSL is enough), the restart ends everything that runs inside it, this run too, and
+    # the steps after it (autoremove, the reboot of a patch window) never happen. Some newer versions of needrestart hold back the service that started them; this holds on every
+    # version. The file is the one Ubuntu documents for leaving a unit out (override_rc), is named for this run, and is taken away when the run ends. A run that was killed leaves
+    # one behind, which the next run removes. A host without needrestart has no such directory and nothing is written.
+    '  NRC=""; NRD="${RP_NEEDRESTART_CONFD:-/etc/needrestart/conf.d}"; '
+    '  if [ -d "$NRD" ]; then '
+    '    rm -f "$NRD"/zz-remotepower-run-*.conf 2>/dev/null; '
+    '    NRC="$NRD/zz-remotepower-run-$$.conf"; '
+    '    printf \'%s\\n\' \'$nrconf{override_rc}{qr(^remotepower-agent\\.service$)} = 0;\' > "$NRC" 2>/dev/null || NRC=""; '
+    '  fi; '
+    '  trap "rm -f $APT_CONFIG $NRC" EXIT; '
     '  printf \'APT::Sandbox::User "root";\\n'
     'Dpkg::Options:: "--force-confdef";\\n'
     'Dpkg::Options:: "--force-confold";\\n\' > "$APT_CONFIG"; '

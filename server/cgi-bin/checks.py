@@ -24,6 +24,7 @@ import re
 import time
 
 import posture_signals
+import service_restarts
 import windows_host
 from textfmt import plural
 
@@ -620,6 +621,10 @@ def _host_checks(
         )
     if si.get("reboot_required"):
         add("reboot", "Reboot required", "patch", "warning", si.get("reboot_reason") or "pending")
+    # 8.0.2: the services that still run code an update replaced (needrestart on the host). A host that sent no report has no row.
+    restarts = service_restarts.row(si)
+    if restarts is not None:
+        add("restart_services", "Services to restart", "patch", restarts[0], restarts[1])
     # v6.2.2: kernel-module visibility — FORCED ( ignores the
     # per-host disable list). An agent context that can't see /lib/modules
     # builds module-less, unbootable initrds on the next package upgrade;

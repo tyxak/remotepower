@@ -2901,6 +2901,7 @@ def _demo_second_half_signals(dev, rec):
         _demo_browser_extensions(dev['id'], rec)
     elif 'macos' not in os_name and 'mac os' not in os_name:
         _demo_linux_signals(dev, rec)
+        _demo_restart_services(dev['id'], rec)
     else:
         _demo_browser_extensions(dev['id'], rec)
 
@@ -2934,6 +2935,17 @@ def _demo_browser_extensions(dev_id, rec):
     rec['sysinfo']['browser_extensions'] = bx.clean({'items': [
         {'browser': b, 'user': user, 'profile': prof, 'id': ext_id, 'name': name, 'version': ver, 'enabled': on, 'permissions': perms, 'hosts': hosts}
         for b, user, prof, ext_id, name, ver, on, perms, hosts in rows], 'cut': False})
+
+
+# The services that run code an update replaced, from needrestart on the host (the Linux agent asks it about once an hour; only a host that has the tool says anything). nginx.lab is the one
+# host of the demo that has it (the capabilities report says so): an update of OpenSSL and PHP went in two days ago and four services still run what was replaced.
+_DEMO_RESTART_SERVICES = {'ng01': ['cron.service', 'nginx.service', 'php8.3-fpm.service', 'ssh.service']}
+
+
+def _demo_restart_services(dev_id, rec):
+    names = _DEMO_RESTART_SERVICES.get(dev_id)
+    if names is not None:
+        rec['sysinfo']['restart_services'] = _server_module('service_restarts').clean({'services': names, 'count': len(names)})
 
 
 # The kernels the demo's Debian 12 hosts hold: the release `uname -r` prints and the version of the package of that release, which is also the version of the source package `linux`

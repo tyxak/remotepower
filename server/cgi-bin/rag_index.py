@@ -53,6 +53,7 @@ import time
 
 import app_catalog
 import checks
+import service_restarts
 import windows_host
 import pkg_refresh as pkg_refresh_mod
 import agent_capabilities as agent_capabilities_mod
@@ -1132,6 +1133,11 @@ def build_live_state_corpus(devices, facets=None, now=0, drift_by_dev=None):
         _wcounts = windows_host.detail_counts(si.get('wu_detail'))
         if _wcounts:
             patch_lines.append("pending Windows updates by severity: " + ", ".join(f"{_wcounts[w]} {w}" for w in windows_host.SEVERITIES if w in _wcounts))
+        # 8.0.2: how many services still run code an update replaced, from needrestart on the host. Counted and not named: a service name is the host's own text, and a cloud
+        # embedding provider would take it off the box for a question that the count answers. The Checks page of the host names them.
+        _restarting = service_restarts.count(si.get('restart_services'))
+        if _restarting is not None:
+            patch_lines.append(f"services that run code an update replaced: {_restarting}")
         # How the last refresh of the package lists went ("Check for updates now", or the setting that does it before a scan): a record of
         # {at, status, source, error_class} with every value from a fixed set, so "which hosts failed to refresh their lists" can be answered
         # from fleet knowledge. The date, not "N minutes ago": a relative time would change this line, and re-embed the chunk, on every rebuild.
