@@ -646,6 +646,15 @@ what it can see and reports the kernel it runs. The release page is [docs/v8.0.2
   tenant, and each answers 409 for a host that is not waiting. At most 50 wait (a new enrolment past that is refused and does not use up a use of the token), a PIN enrolment never waits, the notification for a new host and the
   audit line say *waiting for approval*, and a token made without the box lets hosts in as before. **Held by** `tests/test_v802_enrol_approval.py` (34 tests, among them every agent route refusing a waiting host's token and the
   routes driven through `main()` for two tenants; 31 planted faults were each caught).
+- **An access preview says what an account or a role can do and see.** In **Settings → Users**, an eye button on each account and on each role opens **Access preview**: whether it can change settings,
+  accounts and keys or is read only, the action permissions it holds and the ones it lacks, the pages it also reads (the audit log, the evidence pack and the security posture for the auditor role, billing for
+  the finance role), its scope, and how many of your hosts it reaches, with the first 15 names in order. A dropdown in the window moves between roles. The permissions, the scope and the hosts come from the
+  functions that refuse a request (`_resolve_role`, `_user_tenant`, `_device_in_scope`) and not from a copy of their rules; the short list of extra pages is a table that a test holds to the three gates that
+  decide it. The hosts are counted over the hosts the caller can see, so a tenant administrator previews inside their own tenant, and an account of another tenant is answered like one that does not exist
+  (`GET /api/access/preview?user=` or `?role=`, administrators only; a 404 for either). The window puts everything the server sends in the page as text and never as markup. **Found on the way:** a custom
+  role whose stored scope was not a map (a roles file edited by hand) made every request of every account that held it answer 500; `_resolve_role` reads such a scope as one that admits no host, as it already
+  did for a scope of a kind nobody knows. **Held by** `tests/test_v802_access_preview.py` (30 tests: every permission it reports against `require_perm`, the extra pages against the three gates, every scope
+  kind with tenant isolation on and off, and the window run under node with hostile text; 29 planted faults were each caught).
 - **A host can be accepted on the CVE page: its findings stop counting, and a finding that comes after is marked.** In a host's view, **Accept host** asks for a reason and writes an
   accepted-risk record for each finding the host lists, with the host as its scope. They stop counting wherever an accepted risk does not count: the CVE page and its tiles, the Security
   badge, **Needs attention**, the risk score, the checks, the digest and the reports. What the host's scan counted per package leaves the line under the tiles too, and the page says how many

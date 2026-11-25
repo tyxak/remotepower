@@ -1983,6 +1983,16 @@ for _rp_name in (
     globals()[_rp_name] = getattr(reports_handlers_mod, _rp_name)
 del _rp_name
 
+# 8.0.2: what a role or an account can do and see.
+_ap_spec = _tk_ilu.spec_from_file_location(
+    'access_preview_handlers', Path(__file__).parent / 'access_preview_handlers.py')
+access_preview_handlers_mod = _tk_ilu.module_from_spec(_ap_spec)
+_ap_spec.loader.exec_module(access_preview_handlers_mod)
+access_preview_handlers_mod.bind(globals())
+for _ap_name in ('handle_access_preview',):
+    globals()[_ap_name] = getattr(access_preview_handlers_mod, _ap_name)
+del _ap_name
+
 # 8.0.2: approving or rejecting a host that enrolled with a token that asks for approval.
 _ea_spec = _tk_ilu.spec_from_file_location(
     'enrol_approval_handlers', Path(__file__).parent / 'enrol_approval_handlers.py')
@@ -8268,8 +8278,12 @@ def _resolve_role(role_name):
         return {'permissions': set(), 'scope': {'type': 'all'}, 'admin': False}
     for r in (load(ROLES_FILE) or {}).get('roles', []):
         if r.get('name') == role_name:
-            return {'permissions': _expand_perms(r.get('permissions')),
-                    'scope': r.get('scope') or {'type': 'all'}, 'admin': False}
+            # 8.0.2: no scope at all is every host (a role from before scopes existed), a scope that is not a map is none: it was read as a map by every caller, and a role edited by hand
+            # to a text answered 500 to every request of every account that held it. A scope of a kind nobody knows admits no host (_device_in_scope), so this one does not either.
+            scope = r.get('scope') or {'type': 'all'}
+            if not isinstance(scope, dict):
+                scope = {'type': 'invalid'}
+            return {'permissions': _expand_perms(r.get('permissions')), 'scope': scope, 'admin': False}
     return {'permissions': set(), 'scope': {'type': 'all'}, 'admin': False}
 
 
@@ -79833,6 +79847,7 @@ def _build_exact_routes():
         ('GET', '/api/host-config/export'): handle_host_config_export,
         (None, '/api/enroll/pin'): handle_enroll_pin,
         ('GET', '/api/enrollment-tokens'): handle_enroll_token_list,
+        ('GET', '/api/access/preview'): handle_access_preview,
         ('POST', '/api/enrollment-tokens'): handle_enroll_token_create,
         ('POST', '/api/exec'): handle_custom_cmd,
         ('POST', '/api/exec/batch'): handle_exec_batch,

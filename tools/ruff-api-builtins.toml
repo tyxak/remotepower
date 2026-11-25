@@ -332,6 +332,7 @@ builtins = [
     "edge_intel_status",
     "edge_list_status",
     "filter_acked_lines",
+    "handle_access_preview",
     "handle_acme_cancel",
     "handle_acme_detail",
     "handle_acme_dns_credentials_get",

@@ -1,7 +1,7 @@
 # API reference
 
 > **This page is a curated tour of the most-used endpoints, not the full surface.**
-> RemotePower exposes **799 paths**. The complete, always-current reference is
+> RemotePower exposes **800 paths**. The complete, always-current reference is
 > generated from the live route table — browse it interactively at
 > **`/swagger.html`**, or fetch the OpenAPI 3.1 document at
 > **`/api/openapi.json`**. Everything shipped is in there; this page is hand-written
@@ -113,6 +113,7 @@ Every route is also reachable under the permanent `/api/v1/...` alias.
 | `POST` | `/api/users` | admin | Create user (pass `role` — a built-in role or any custom role you've defined). A password over 72 bytes is a 400. A key that has a host scope can create only an account whose role stays inside that scope |
 | `PATCH` | `/api/users/:name` | admin | Change an account's role. Making someone an administrator asks for the step-up, and a key with a host scope can only move an account to a role inside its scope |
 | `DELETE` | `/api/users/:name` | admin | Delete user |
+| `GET` | `/api/access/preview` | admin | What an account or a role can do and see: `?user=<account>` or `?role=<name>` (one of the two). Answers `admin`, `read_only`, `oversight` (the pages beyond the fleet that the auditor and finance roles read), `permissions` (every action permission with `granted`), the `scope`, the `tenant` and `hosts` (`count`, `of`, the first 15 `names` in order, `more`), counted over the hosts the caller can see. The permissions, scope and hosts come from the checks that refuse a request. An account of another tenant and one that does not exist are both a 404 *(8.0.2)* |
 | `POST` | `/api/users/passwd` | | Change a password: your own with `old_password`, or another account's as an administrator who has confirmed their own password in the last ten minutes (`POST /api/auth/step-up`). An API key cannot, so it gets a 403 with `step_up_required`. A password the account used recently is a 400 when `password_history` is set, and more than ten such checks a minute from one caller is a 429. A new password over 72 bytes is a 400 |
 
 ### API Keys
