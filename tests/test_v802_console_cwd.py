@@ -34,6 +34,7 @@ from request_harness import RequestCase  # noqa: E402
 _NODE = shutil.which("node")
 _PWSH = shutil.which("pwsh") or next((p for p in ("/home/jaove/.local/bin/pwsh",) if os.path.exists(p)), None)
 _SH = shutil.which("sh")
+MK = "rp-cwd-0123456789abcdef"      # a token of the form the server makes; the tests that need to be sure it is not guessable make their own
 
 
 # ── the module ──────────────────────────────────────────────────────────────────────────────────────────────────────────
@@ -64,39 +65,103 @@ class TestWhatItIs(unittest.TestCase):
     def test_the_wrapper_for_powershell(self):
         self.assertEqual(C.wrap("ps:Get-Process", "C:\\Windows"), "ps:Set-Location -LiteralPath 'C:\\Windows' -ErrorAction Stop\nGet-Process")
         self.assertEqual(C.wrap("ps:Get-Process", "O'Brien"), "ps:Set-Location -LiteralPath 'O''Brien' -ErrorAction Stop\nGet-Process")
-        self.assertEqual(C.wrap("ps:cd ..", "C:\\a", report=True), "ps:Set-Location -LiteralPath 'C:\\a' -ErrorAction Stop\ncd ..\n(Get-Location).Path")
-        self.assertEqual(C.wrap("ps:cd C:\\x", "", report=True), "ps:cd C:\\x\n(Get-Location).Path", "the first cd of a console that has no directory yet")
+        tail = '\n"`n' + MK + '$((Get-Location).Path)"'
+        self.assertEqual(C.wrap("ps:cd ..", "C:\\a", report=True, marker=MK), "ps:Set-Location -LiteralPath 'C:\\a' -ErrorAction Stop\ncd .." + tail)
+        self.assertEqual(C.wrap("ps:cd C:\\x", "", report=True, marker=MK), "ps:cd C:\\x" + tail, "the first cd of a console that has no directory yet")
         self.assertEqual(C.wrap("ps:Get-Process", ""), "ps:Get-Process")
 
     def test_the_wrapper_for_the_shell(self):
         self.assertEqual(C.wrap("exec:ls -l", "/var/log"), "exec:cd '/var/log' && {\nls -l\n}")
         self.assertEqual(C.wrap("exec:ls", "/it's"), "exec:cd '/it'\\''s' && {\nls\n}")
-        self.assertEqual(C.wrap("exec:cd ..", "/var/log", report=True), "exec:cd '/var/log' && {\ncd ..\n}; rc=$?; pwd; exit $rc")
-        self.assertEqual(C.wrap("exec:cd /tmp", "", report=True), "exec:{\ncd /tmp\n}; rc=$?; pwd; exit $rc")
+        tail = "; rc=$?; printf '\\n%s%s\\n' '" + MK + "' \"$PWD\"; exit $rc"
+        self.assertEqual(C.wrap("exec:cd ..", "/var/log", report=True, marker=MK), "exec:cd '/var/log' && {\ncd ..\n}" + tail)
+        self.assertEqual(C.wrap("exec:cd /tmp", "", report=True, marker=MK), "exec:{\ncd /tmp\n}" + tail)
         self.assertEqual(C.wrap("exec:ls", ""), "exec:{\nls\n}")
 
     def test_no_wrapper_for_cmd_for_a_bare_command_or_a_directory_that_is_refused(self):
         for cmd, cwd in (("cmd:dir", "C:\\"), ("cmd:dir", ""), ("ls", "/"), ("", "/"), (None, "/"), ("ps:x", "a\nb"), ("exec:x", "a" * 300), ("ps:x", "a\u2018b")):
             self.assertIsNone(C.wrap(cmd, cwd), (cmd, cwd))
 
-    def test_the_directory_a_command_ended_in_is_the_last_line_and_is_taken_out(self):
-        got, cwd = C.take_report({"cmd": "x", "output": "line one\nC:\\Users\\bob\n", "rc": 0}, "ps")
+    def test_a_report_needs_a_token_of_the_form_the_server_makes(self):
+        for bad in ("", "x", "rp-cwd-XYZ", "rp-cwd-0123456789abcdeg", "rp-cwd-0123456789abcde", "rp-cwd-0123456789abcdef0", "RP-CWD-0123456789ABCDEF", None, 5,
+                    MK + "'; calc; '", MK + "\n", "\n" + MK, MK + '"`n'):
+            for cmd in ("ps:cd ..", "exec:cd .."):
+                self.assertIsNone(C.wrap(cmd, "", report=True, marker=bad), (cmd, bad))
+        self.assertEqual(C.wrap("ps:ls", "", marker="not a token"), "ps:ls", "no report, no use for a token")
+        self.assertEqual(C.wrap("exec:ls", "/x", marker="not a token"), "exec:cd '/x' && {\nls\n}")
+
+    def test_a_new_token_is_of_that_form_and_new_every_time(self):
+        tokens = {C.new_marker() for _ in range(300)}
+        self.assertEqual(len(tokens), 300)
+        for t in tokens:
+            self.assertRegex(t, r"\Arp-cwd-[0-9a-f]{16}\Z")
+
+    def test_a_timeout_in_front_of_a_shell_command_stays_in_front_of_the_wrapper(self):
+        """The agent reads `to=<seconds>:` off the front of the shell text; behind the wrapper's brace it would be a command."""
+        self.assertEqual(C.wrap("exec:to=600:ls", "/srv"), "exec:to=600:cd '/srv' && {\nls\n}")
+        self.assertEqual(C.wrap("exec:to=5:cd ..", "", report=True, marker=MK), "exec:to=5:{\ncd ..\n}; rc=$?; printf '\\n%s%s\\n' '" + MK + "' \"$PWD\"; exit $rc")
+        for text in ("to=123456:ls", "to=:ls", "to=abc:ls", " to=5:ls", "TO=5:ls", "x to=5:ls"):
+            self.assertEqual(C.wrap("exec:" + text, "/srv"), "exec:cd '/srv' && {\n" + text + "\n}", text)
+        agent = (_ROOT / "client" / "remotepower-agent.py").read_text(encoding="utf-8")
+        pattern = re.search(r"_tag_re\.match\(r'(\^to=\(\\d\{1,5\}\):\(\.\*\)\$)'", agent)
+        self.assertIsNotNone(pattern, "the agent still reads the timeout prefix with this pattern")
+        wrapped = C.wrap("exec:to=600:ls", "/srv")[len("exec:"):]
+        found = re.match(pattern.group(1), wrapped, re.DOTALL)
+        self.assertEqual((found.group(1), found.group(2)), ("600", "cd '/srv' && {\nls\n}"))
+
+    def test_the_directory_a_command_ended_in_is_behind_the_token_on_the_last_line_and_is_taken_out(self):
+        got, cwd = C.take_report({"cmd": "x", "output": "line one\n" + MK + "C:\\Users\\bob\n", "rc": 0}, "ps", MK)
         self.assertEqual((got["output"], cwd, got["rc"], got["cmd"]), ("line one", "C:\\Users\\bob", 0, "x"))
-        got, cwd = C.take_report({"cmd": "x", "output": "/var/log\r\n", "rc": None}, "sh")
+        got, cwd = C.take_report({"cmd": "x", "output": "\n" + MK + "/var/log\r\n", "rc": None}, "sh", MK)
         self.assertEqual((got["output"], cwd), ("", "/var/log"))
-        got, cwd = C.take_report({"cmd": "x", "output": "a\r\nb\r\n/srv", "rc": 0}, "sh")
+        got, cwd = C.take_report({"cmd": "x", "output": "a\r\nb\r\n\r\n" + MK + "/srv", "rc": 0}, "sh", MK)
         self.assertEqual((got["output"], cwd), ("a\nb", "/srv"))
 
-    def test_a_record_that_has_no_directory_to_give_is_left_as_it_is(self):
-        for record in ({"output": "x\n/tmp", "rc": 1}, {"output": "x\n/tmp", "rc": "0"}, {"output": 5, "rc": 0}, {"rc": 0}, {"output": "", "rc": 0}, {"output": "x\n" + "a" * 300, "rc": 0},
-                       {"output": "x\nbad\x00dir", "rc": 0}, "text", None, 5, [1]):
-            got, cwd = C.take_report(record, "sh")
+    def test_output_that_is_not_behind_the_token_is_never_a_directory(self):
+        other = "rp-cwd-fedcba9876543210"
+        for record in ({"output": "x\n/tmp", "rc": 0},                                   # looks like a directory, has no token
+                       {"output": "x\n" + other + "/tmp", "rc": 0},                      # another request's token
+                       {"output": MK + "/tmp\nmore", "rc": 0},                           # the token is not on the last line
+                       {"output": "x " + MK + "/tmp", "rc": 0},                           # the token is not at the start of the line
+                       {"output": "x\n " + MK + "/tmp", "rc": 0},
+                       {"output": "x\n" + MK.upper() + "/tmp", "rc": 0},
+                       {"output": 5, "rc": 0}, {"rc": 0}, {"output": "", "rc": 0}, {"output": None, "rc": 0}, "text", None, 5, [1]):
+            got, cwd = C.take_report(record, "sh", MK)
             self.assertEqual((got, cwd), (record, ""), repr(record))
+        for bad in ("", "x", other[:-1], None, 5):
+            record = {"output": "x\n" + MK + "/tmp", "rc": 0}
+            self.assertEqual(C.take_report(record, "sh", bad), (record, ""), "a token that is not of the form takes nothing: %r" % (bad,))
+
+    def test_a_failed_command_or_an_unusable_directory_gives_none_and_the_token_line_is_still_taken_out(self):
+        for rc in (1, 127, -9, "0", 0.5, 2):
+            got, cwd = C.take_report({"output": "x\n" + MK + "/tmp", "rc": rc}, "sh", MK)
+            self.assertEqual((got["output"], cwd), ("x", ""), rc)
+        for where in ("", "a" * 261, "bad\x00dir", "a\x1bb"):
+            got, cwd = C.take_report({"output": "x\n" + MK + where, "rc": 0}, "sh", MK)
+            self.assertEqual((got["output"], cwd), ("x", ""), repr(where))
+        got, cwd = C.take_report({"output": "x\n" + MK + "a\u2018b", "rc": 0}, "ps", MK)
+        self.assertEqual(cwd, "", "a typographic quote is not taken for PowerShell")
+        got, cwd = C.take_report({"output": "x\n" + MK + "a\u2018b", "rc": 0}, "sh", MK)
+        self.assertEqual(cwd, "a\u2018b")
+
+    def test_a_directory_that_holds_the_text_of_the_token_is_all_of_what_follows_it(self):
+        got, cwd = C.take_report({"output": "x\n" + MK + "/srv/" + MK, "rc": 0}, "sh", MK)
+        self.assertEqual(cwd, "/srv/" + MK)
+
+    def test_nothing_behind_the_token_is_no_directory(self):
+        got, cwd = C.take_report({"output": "x\n" + MK, "rc": 0}, "sh", MK)
+        self.assertEqual((got["output"], cwd), ("x", ""))
+
+    def test_the_blanks_at_the_ends_of_a_directory_are_part_of_it(self):
+        got, cwd = C.take_report({"output": "x\n" + MK + "/srv/odd \r\n", "rc": 0}, "sh", MK)
+        self.assertEqual(cwd, "/srv/odd ", "a name that ends in a blank is the name")
+        got, cwd = C.take_report({"output": "x\n" + MK + " /srv/odd", "rc": 0}, "sh", MK)
+        self.assertEqual(cwd, " /srv/odd")
 
     def test_the_record_is_copied_and_not_changed(self):
-        record = {"cmd": "x", "output": "a\n/tmp", "rc": 0}
-        got, _ = C.take_report(record, "sh")
-        self.assertEqual(record["output"], "a\n/tmp")
+        record = {"cmd": "x", "output": "a\n" + MK + "/tmp", "rc": 0}
+        got, _ = C.take_report(record, "sh", MK)
+        self.assertEqual(record["output"], "a\n" + MK + "/tmp")
         self.assertIsNot(got, record)
 
 
@@ -172,26 +237,41 @@ class TestUnderPowerShell(_Run):
     def test_a_cd_reports_where_it_ended_up(self):
         a = self.dirs["plain"]
         (a / "sub dir").mkdir()
-        rc, out, err = self.run_text(C.wrap("ps:cd 'sub dir'", str(a), report=True))
+        rc, out, err = self.run_text(C.wrap("ps:cd 'sub dir'", str(a), report=True, marker=MK))
         self.assertEqual(rc, 0, err)
-        got, cwd = C.take_report({"output": out, "rc": rc}, "ps")
+        got, cwd = C.take_report({"output": out, "rc": rc}, "ps", MK)
         self.assertEqual(cwd, str(a / "sub dir"))
         self.assertEqual(got["output"], "")
-        rc, out, err = self.run_text(C.wrap("ps:cd ..", str(a / "sub dir"), report=True))
-        self.assertEqual(C.take_report({"output": out, "rc": rc}, "ps")[1], str(a))
+        rc, out, err = self.run_text(C.wrap("ps:cd ..", str(a / "sub dir"), report=True, marker=MK))
+        self.assertEqual(C.take_report({"output": out, "rc": rc}, "ps", MK)[1], str(a))
 
     def test_the_first_cd_of_a_console_with_no_directory(self):
-        rc, out, err = self.run_text(C.wrap("ps:cd '%s'" % self.dirs["with space"], "", report=True))
-        self.assertEqual(C.take_report({"output": out, "rc": rc}, "ps")[1], str(self.dirs["with space"]), err)
+        rc, out, err = self.run_text(C.wrap("ps:cd '%s'" % self.dirs["with space"], "", report=True, marker=MK))
+        self.assertEqual(C.take_report({"output": out, "rc": rc}, "ps", MK)[1], str(self.dirs["with space"]), err)
 
     def test_a_cd_that_fails_leaves_the_directory_where_it_was(self):
         a = self.dirs["plain"]
-        rc, out, err = self.run_text(C.wrap("ps:cd nowhere-at-all", str(a), report=True))
-        self.assertEqual(C.take_report({"output": out, "rc": rc}, "ps")[1], str(a), "the last line is the directory the console was in")
+        rc, out, err = self.run_text(C.wrap("ps:cd nowhere-at-all", str(a), report=True, marker=MK))
+        self.assertEqual(C.take_report({"output": out, "rc": rc}, "ps", MK)[1], str(a), "the last line is the directory the console was in")
+
+    def test_the_last_line_of_a_file_is_not_a_directory_when_the_command_stops_early(self):
+        a, elsewhere = self.dirs["plain"], self.dirs["with space"]
+        notes = a / "notes.txt"
+        notes.write_text("hello\n%s\n" % elsewhere, encoding="utf-8")                 # a file whose last line names a directory that exists
+        rc, out, err = self.run_text(C.wrap("ps:cd ..; Get-Content -LiteralPath '%s'; exit 0" % notes, str(a), report=True, marker=MK))
+        self.assertEqual(rc, 0, err)
+        self.assertIn(str(elsewhere), out)
+        record = {"output": out, "rc": rc}
+        self.assertEqual(C.take_report(record, "ps", MK), (record, ""), "the command ended before the line that names the directory")
+
+    def test_output_with_no_newline_at_its_end_does_not_swallow_the_token(self):
+        rc, out, err = self.run_text(C.wrap("ps:cd ..; Write-Host -NoNewline 'glued'", str(self.dirs["plain"]), report=True, marker=MK))
+        got, cwd = C.take_report({"output": out, "rc": rc}, "ps", MK)
+        self.assertEqual((got["output"], cwd), ("glued", str(self.root)), err)
 
     def test_a_comment_at_the_end_of_the_command_does_not_eat_the_report(self):
-        rc, out, err = self.run_text(C.wrap("ps:cd .. # up", str(self.dirs["plain"]), report=True))
-        self.assertEqual(C.take_report({"output": out, "rc": rc}, "ps")[1], str(self.root), err)
+        rc, out, err = self.run_text(C.wrap("ps:cd .. # up", str(self.dirs["plain"]), report=True, marker=MK))
+        self.assertEqual(C.take_report({"output": out, "rc": rc}, "ps", MK)[1], str(self.root), err)
 
 
 @unittest.skipUnless(_SH, "sh is not available here")
@@ -233,29 +313,62 @@ class TestUnderTheShell(_Run):
         for code in (0, 1, 7, 42):
             rc, out, err = self.run_text(C.wrap("exec:exit %d" % code, d))
             self.assertEqual(rc, code, err)
-            rc, out, err = self.run_text(C.wrap("exec:(exit %d)" % code, d, report=True))
+            rc, out, err = self.run_text(C.wrap("exec:(exit %d)" % code, d, report=True, marker=MK))
             self.assertEqual(rc, code, "the exit code is kept when the directory is reported too")
 
     def test_a_cd_reports_where_it_ended_up_and_a_failing_command_is_not_taken_for_one(self):
         a = self.dirs["plain"]
         (a / "sub dir").mkdir()
-        rc, out, err = self.run_text(C.wrap("exec:cd 'sub dir'", str(a), report=True))
-        self.assertEqual(C.take_report({"output": out, "rc": rc}, "sh"), ({"output": "", "rc": 0}, str(a / "sub dir")))
-        rc, out, err = self.run_text(C.wrap("exec:cd ..", str(a / "sub dir"), report=True))
-        self.assertEqual(C.take_report({"output": out, "rc": rc}, "sh")[1], str(a))
-        rc, out, err = self.run_text(C.wrap("exec:cd nowhere-at-all", str(a), report=True))
+        rc, out, err = self.run_text(C.wrap("exec:cd 'sub dir'", str(a), report=True, marker=MK))
+        self.assertEqual(C.take_report({"output": out, "rc": rc}, "sh", MK), ({"output": "", "rc": 0}, str(a / "sub dir")))
+        rc, out, err = self.run_text(C.wrap("exec:cd ..", str(a / "sub dir"), report=True, marker=MK))
+        self.assertEqual(C.take_report({"output": out, "rc": rc}, "sh", MK)[1], str(a))
+        rc, out, err = self.run_text(C.wrap("exec:cd nowhere-at-all", str(a), report=True, marker=MK))
         self.assertNotEqual(rc, 0)
-        self.assertEqual(C.take_report({"output": out, "rc": rc}, "sh")[1], "", "a cd that failed has no new directory")
+        self.assertEqual(C.take_report({"output": out, "rc": rc}, "sh", MK)[1], "", "a cd that failed has no new directory")
 
     def test_the_first_cd_of_a_console_with_no_directory(self):
-        rc, out, err = self.run_text(C.wrap("exec:cd '%s'" % self.dirs["with space"], "", report=True))
-        self.assertEqual(C.take_report({"output": out, "rc": rc}, "sh")[1], str(self.dirs["with space"]), err)
+        rc, out, err = self.run_text(C.wrap("exec:cd '%s'" % self.dirs["with space"], "", report=True, marker=MK))
+        self.assertEqual(C.take_report({"output": out, "rc": rc}, "sh", MK)[1], str(self.dirs["with space"]), err)
+
+    def test_the_last_line_of_a_file_is_not_a_directory_when_the_command_stops_early(self):
+        a, elsewhere = self.dirs["plain"], self.dirs["with space"]
+        notes = a / "notes.txt"
+        notes.write_text("hello\n%s\n" % elsewhere, encoding="utf-8")                 # a file whose last line names a directory that exists
+        rc, out, err = self.run_text(C.wrap("exec:cd ..; cat '%s'; exit 0" % notes, str(a), report=True, marker=MK))
+        self.assertEqual(rc, 0, err)
+        self.assertTrue(out.rstrip().endswith(str(elsewhere)), out)
+        record = {"output": out, "rc": rc}
+        self.assertEqual(C.take_report(record, "sh", MK), (record, ""), "the shell ended before the line that names the directory")
+
+    def test_the_last_line_of_a_file_does_not_move_the_console_when_the_cd_comes_first(self):
+        a, elsewhere = self.dirs["plain"], self.dirs["with space"]
+        notes = a / "notes.txt"
+        notes.write_text("hello\n%s\n" % elsewhere, encoding="utf-8")
+        rc, out, err = self.run_text(C.wrap("exec:cd ..; cat '%s'" % notes, str(a), report=True, marker=MK))
+        got, cwd = C.take_report({"output": out, "rc": rc}, "sh", MK)
+        self.assertEqual(cwd, str(self.root), "the directory is where the cd ended, not what the file says")
+        self.assertTrue(got["output"].endswith(str(elsewhere)), got)
+
+    def test_output_with_no_newline_at_its_end_does_not_swallow_the_token(self):
+        rc, out, err = self.run_text(C.wrap("exec:cd ..; printf glued", str(self.dirs["plain"]), report=True, marker=MK))
+        got, cwd = C.take_report({"output": out, "rc": rc}, "sh", MK)
+        self.assertEqual((got["output"], cwd), ("glued", str(self.root)), err)
+
+    def test_a_failed_cd_shows_no_token_line_once_the_record_is_read(self):
+        a = self.dirs["plain"]
+        rc, out, err = self.run_text(C.wrap("exec:cd nowhere-at-all", str(a), report=True, marker=MK))
+        self.assertNotEqual(rc, 0)
+        self.assertIn(MK, out, "the shell prints the line even when the cd failed")
+        got, cwd = C.take_report({"output": out, "rc": rc}, "sh", MK)
+        self.assertEqual(cwd, "")
+        self.assertNotIn(MK, got["output"], "and the person who typed the cd is not shown it")
 
     def test_a_comment_at_the_end_of_the_command_does_not_eat_the_closing_brace(self):
         rc, out, err = self.run_text(C.wrap("exec:pwd # where am I", str(self.dirs["plain"])))
         self.assertEqual((rc, out.strip()), (0, str(self.dirs["plain"])), err)
-        rc, out, err = self.run_text(C.wrap("exec:cd .. # up", str(self.dirs["plain"]), report=True))
-        self.assertEqual(C.take_report({"output": out, "rc": rc}, "sh")[1], str(self.root), err)
+        rc, out, err = self.run_text(C.wrap("exec:cd .. # up", str(self.dirs["plain"]), report=True, marker=MK))
+        self.assertEqual(C.take_report({"output": out, "rc": rc}, "sh", MK)[1], str(self.root), err)
 
     def test_a_command_with_two_parts_runs_both_in_the_directory(self):
         rc, out, err = self.run_text(C.wrap("exec:pwd; pwd; echo done", str(self.dirs["plain"])))
@@ -274,6 +387,7 @@ class _Console(RequestCase):
         self.put(self.hosts)
         self.agent_output = {"cmd": "x", "output": "ok", "rc": 0}
         self.seen = []
+        self.marks = []        # the token of each request, read from the text that was queued; "<<M>>" in agent_output stands for it
         self._sleep = self.api.time.sleep
 
         def agent_answers(_seconds=0):
@@ -281,8 +395,14 @@ class _Console(RequestCase):
             lp = self.api.load(self.api.LONGPOLL_FILE)
             for dev_id, slot in list(lp.items()):
                 if not slot.get("ready"):
-                    self.seen.append((dev_id, list((self.api.load(self.api.CMDS_FILE) or {}).get(dev_id) or [])))
-                    slot.update({"ready": True, "output": dict(self.agent_output)})
+                    queued = list((self.api.load(self.api.CMDS_FILE) or {}).get(dev_id) or [])
+                    self.seen.append((dev_id, queued))
+                    found = re.findall(r"rp-cwd-[0-9a-f]{16}", "\n".join(queued))[-1:]     # the queue keeps earlier requests: the newest one is this request's
+                    self.marks.append(found[0] if found else "")
+                    answer = dict(self.agent_output)
+                    if isinstance(answer.get("output"), str):
+                        answer["output"] = answer["output"].replace("<<M>>", found[0] if found else "<<no token was queued>>")
+                    slot.update({"ready": True, "output": answer})
             self.api.save(self.api.LONGPOLL_FILE, lp)
 
         self.api.time.sleep = agent_answers
@@ -317,28 +437,59 @@ class TestTheHandler(_Console):
         self.assertEqual(self.queued("l1"), ["exec:cd '/srv' && {\nls\n}"])
 
     def test_a_cd_gets_the_new_directory_back_and_the_output_without_it(self):
-        self.agent_output = {"cmd": "x", "output": "Cannot find nothing\nC:\\Users\\bob\\Documents\r\n", "rc": 0}
+        self.agent_output = {"cmd": "x", "output": "Cannot find nothing\n\n<<M>>C:\\Users\\bob\\Documents\r\n", "rc": 0}
         status, out = self.exec("ps:cd Documents", cwd="C:\\Users\\bob", report_cwd=True)
         self.assertEqual(status, 200, out)
         self.assertEqual(out["cwd"], "C:\\Users\\bob\\Documents")
         self.assertEqual(out["output"]["output"], "Cannot find nothing")
-        self.assertEqual(self.queued(), ["ps:Set-Location -LiteralPath 'C:\\Users\\bob' -ErrorAction Stop\ncd Documents\n(Get-Location).Path"])
+        self.assertRegex(self.marks[-1], r"\Arp-cwd-[0-9a-f]{16}\Z")
+        self.assertEqual(self.queued(), ["ps:Set-Location -LiteralPath 'C:\\Users\\bob' -ErrorAction Stop\ncd Documents\n\"`n" + self.marks[-1] + "$((Get-Location).Path)\""])
+        self.assertNotIn(self.marks[-1], json.dumps(out), "the token is not in the answer")
 
     def test_a_cd_that_failed_gives_no_directory(self):
-        self.agent_output = {"cmd": "x", "output": "cd: nowhere: No such file\n/home/bob", "rc": 1}
+        self.agent_output = {"cmd": "x", "output": "cd: nowhere: No such file\n\n<<M>>/home/bob", "rc": 1}
         status, out = self.exec("exec:cd nowhere", dev="l1", cwd="/home/bob", report_cwd=True)
         self.assertEqual(status, 200, out)
         self.assertNotIn("cwd", out)
-        self.assertEqual(out["output"]["output"], "cd: nowhere: No such file\n/home/bob", "the output is whole")
+        self.assertEqual(out["output"]["output"], "cd: nowhere: No such file", "what the person is shown is what the command said, without the token line")
 
     def test_what_an_agent_says_that_is_not_a_directory_is_not_one(self):
-        for text in ("done", "a" * 400, "x\x00y", "\n"):
-            self.agent_output = {"cmd": "x", "output": "out\n" + text, "rc": 0}
+        for text, taken in (("a" * 400, False), ("x\x00y", False), ("", False), ("a\x1bb", False), ("/tmp", True), ("done", True)):
+            self.agent_output = {"cmd": "x", "output": "out\n<<M>>" + text, "rc": 0}
             status, out = self.exec("exec:cd /tmp", dev="l1", report_cwd=True)
             self.assertEqual(status, 200, out)
-            self.assertEqual(out.get("cwd", "").strip("\r"), out.get("cwd", ""))
-            if text in ("a" * 400, "x\x00y"):
-                self.assertNotIn("cwd", out, text)
+            self.assertEqual(out.get("cwd"), text if taken else None, repr(text))
+
+    def test_the_last_line_of_the_output_is_a_directory_only_behind_the_token_of_this_request(self):
+        other = "rp-cwd-0000000000000000"
+        for output in ("a\n/etc", "a\n" + other + "/etc", "a\n/etc\n<<M>>/real\nmore", "a\n <<M>>/etc"):
+            self.agent_output = {"cmd": "x", "output": output, "rc": 0}
+            status, out = self.exec("exec:cd /tmp", dev="l1", report_cwd=True)
+            self.assertEqual(status, 200, (output, out))
+            self.assertNotIn("cwd", out, output)
+            self.assertEqual(out["output"]["output"], output.replace("<<M>>", self.marks[-1]), "output that does not end in the token is returned as the host sent it")
+
+    def test_every_request_has_a_token_of_its_own_and_the_client_cannot_choose_it(self):
+        self.agent_output = {"cmd": "x", "output": "<<M>>/tmp", "rc": 0}
+        for extra in ({}, {"marker": "rp-cwd-0000000000000000"}, {"cwd_marker": "rp-cwd-0000000000000000", "report_token": "rp-cwd-0000000000000000", "report_marker": "rp-cwd-0000000000000000"}):
+            status, out = self.exec("exec:cd /tmp", dev="l1", report_cwd=True, **extra)
+            self.assertEqual((status, out.get("cwd")), (200, "/tmp"), (extra, out))
+        self.assertEqual(len(self.marks), 3)
+        self.assertEqual(len(set(self.marks)), 3, "a token is not used twice")
+        self.assertNotIn("rp-cwd-0000000000000000", self.marks)
+
+    def test_a_command_that_is_not_a_report_carries_no_token(self):
+        status, out = self.exec("exec:ls", dev="l1", cwd="/srv")
+        self.assertEqual(status, 200, out)
+        self.assertNotIn("rp-cwd-", json.dumps(self.queued("l1")))
+
+    def test_a_token_that_cannot_be_used_refuses_the_request_and_queues_nothing(self):
+        real = self.api.console_cwd_mod.new_marker
+        self.api.console_cwd_mod.new_marker = lambda: "short"
+        self.addCleanup(setattr, self.api.console_cwd_mod, "new_marker", real)
+        status, out = self.exec("exec:cd /tmp", dev="l1", report_cwd=True)
+        self.assertEqual(status, 400, out)
+        self.assertEqual(self.queued("l1"), [])
 
     def test_a_directory_that_is_refused_queues_nothing(self):
         for cwd in ("a\nb", "a" * 261, ["x"], {"a": 1}, 5, "x\u2018y"):
@@ -400,7 +551,7 @@ class TestTheHandler(_Console):
         self.assertEqual(status, 404, out)
 
     def test_the_report_switch_is_read_as_a_flag(self):
-        self.agent_output = {"cmd": "x", "output": "/tmp", "rc": 0}
+        self.agent_output = {"cmd": "x", "output": "<<M>>/tmp", "rc": 0}
         for value, want in ((True, True), (1, True), (False, False), ("", False), (None, False), (0, False)):
             status, out = self.exec("exec:cd /tmp", dev="l1", report_cwd=value)
             self.assertEqual(status, 200, (value, out))

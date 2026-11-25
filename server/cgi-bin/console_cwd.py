@@ -10,6 +10,9 @@ Two things have to hold, and the tests hold them by running the wrapped text und
   directory that holds a control character, or, for PowerShell, one of the typographic single quotes that PowerShell also takes for the end of a string, is refused. The command that
   follows is the one the person typed, which the allowlist and the change approval have already looked at: the server wraps after them, and the allowlist reads the command, not the wrapper.
 * The wrapper keeps the exit code of the command, and a directory that does not exist runs nothing.
+* The line that says where a `cd` ended is told apart from the command's own output by a token that the server makes for the request (`new_marker`) and that nothing the command reads
+  or prints was written with in mind: the last line of a file, or of a program that exits early, is not taken for a directory. Without the token the last line of any output would
+  have moved the console to wherever that line named.
 
 There is no wrapper for cmd.exe: `&&` and `&` have the same rank there, so a command with a second part would run in the wrong place when the `cd` fails, and that cannot be tried
 here. A person who wants a directory in cmd.exe types `cd /d` in the command.
@@ -18,6 +21,7 @@ here. A person who wants a directory in cmd.exe types `cd /d` in the command.
 from __future__ import annotations
 
 import re
+import secrets
 from typing import Any
 
 MAX_CWD = 260
@@ -25,6 +29,18 @@ MAX_CWD = 260
 _PS_QUOTES = "'\u2018\u2019\u201a\u201b"
 _CONTROL = re.compile(r"[\x00-\x1f\x7f-\x9f\u2028\u2029]")
 _PREFIXES = (("ps:", "ps"), ("cmd:", "cmd"), ("exec:", "sh"))
+_MARKER = re.compile(r"rp-cwd-[0-9a-f]{16}")
+# The agent reads `to=<seconds>:` off the front of a shell command as its timeout; the wrapper has to leave it in front.
+_TIMEOUT_PREFIX = re.compile(r"to=[0-9]{1,5}:")
+
+
+def _is_marker(value: object) -> bool:
+    return isinstance(value, str) and _MARKER.fullmatch(value) is not None
+
+
+def new_marker() -> str:
+    """A token for one request: a fixed prefix and 16 random hex digits. The server makes it, the wrapped command prints it in front of the directory, and `take_report` looks for it."""
+    return "rp-cwd-" + secrets.token_hex(8)
 
 
 def shell_of(command: object) -> str:
@@ -52,11 +68,14 @@ def clean_cwd(value: object, shell: str) -> str | None:
     return value
 
 
-def wrap(command: str, cwd: str, report: bool = False) -> str | None:
-    """`command` (with its `ps:` or `exec:` prefix) run in `cwd`, and with `report` the directory it ended in as the last line of the output; None for cmd.exe and for anything that is not a
-    command of the console. The wrapped text is what the agent runs and what an approver reads."""
+def wrap(command: str, cwd: str, report: bool = False, marker: str = "") -> str | None:
+    """`command` (with its `ps:` or `exec:` prefix) run in `cwd`, and with `report` the directory it ended in as the last line of the output, behind `marker`; None for cmd.exe, for anything
+    that is not a command of the console and for a report without a marker of the form `new_marker` makes. The wrapped text is what the agent runs and what an approver reads.
+    """
     shell = shell_of(command)
     if shell not in ("ps", "sh") or (cwd and clean_cwd(cwd, shell) != cwd):
+        return None
+    if report and not _is_marker(marker):
         return None
     if shell == "ps":
         text = command[len("ps:") :]
@@ -65,30 +84,40 @@ def wrap(command: str, cwd: str, report: bool = False) -> str | None:
             out += "Set-Location -LiteralPath '%s' -ErrorAction Stop\n" % cwd.replace("'", "''")
         out += text
         if report:
-            out += "\n(Get-Location).Path"
+            # `n puts the token on a line of its own, whatever the command left unfinished
+            out += '\n"`n%s$((Get-Location).Path)"' % marker
         return "ps:" + out
     text = command[len("exec:") :]
+    timeout = _TIMEOUT_PREFIX.match(text)
+    if timeout:
+        text = text[timeout.end() :]
     body = "{\n%s\n}" % text
     if cwd:
         body = "cd '%s' && %s" % (cwd.replace("'", "'\\''"), body)
     if report:
-        body += "; rc=$?; pwd; exit $rc"
-    return "exec:" + body
+        body += "; rc=$?; printf '\\n%s%s\\n' '" + marker + '\' "$PWD"; exit $rc'
+    return "exec:" + (timeout.group(0) if timeout else "") + body
 
 
-def take_report(output: Any, shell: str) -> tuple[Any, str]:
-    """(output without the directory line, the directory) for the record an agent sends ({cmd, output, rc}); (output as it is, "") when the command failed, when there is no text or when the
-    last line is not an acceptable directory. The record is copied, never changed."""
+def take_report(output: Any, shell: str, marker: str = "") -> tuple[Any, str]:
+    """(record without the line that names the directory, the directory) for the record an agent sends ({cmd, output, rc}).
+
+    The directory is the text behind `marker` on the LAST line, and it is taken only when the command succeeded (rc 0, or none) and the text is acceptable as a directory. The line is taken out of
+    the output whether or not the directory is adopted, so a failed `cd` does not show a token. Output whose last line does not start with the marker is returned as it is with no directory: the
+    command ended early, was cut, or never ran through the wrapper. The record is copied, never changed.
+    """
     if (
         not isinstance(output, dict)
-        or output.get("rc") not in (0, None)
         or not isinstance(output.get("output"), str)
+        or not _is_marker(marker)
     ):
         return output, ""
-    lines = output["output"].rstrip().replace("\r\n", "\n").split("\n")
-    last = lines[-1].strip("\r") if lines else ""
-    if not last or clean_cwd(last, shell) != last:
+    lines = output["output"].rstrip("\r\n").replace("\r\n", "\n").split("\n")
+    if not lines[-1].startswith(marker):
         return output, ""
+    where = lines[-1][len(marker) :]
     kept = dict(output)
-    kept["output"] = "\n".join(lines[:-1])
-    return kept, last
+    kept["output"] = "\n".join(lines[:-1]).rstrip("\n")
+    if output.get("rc") not in (0, None) or clean_cwd(where, shell) != where:
+        return kept, ""
+    return kept, where

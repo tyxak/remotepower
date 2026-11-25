@@ -385,9 +385,13 @@ what it can see and reports the kernel it runs. The release page is [docs/v8.0.2
   `Set-Location`) asks the host where it ended up and takes that for the next command. The server puts the directory in front of the command, as `Set-Location -LiteralPath '...' -ErrorAction Stop`
   or `cd '...' && { ... }`, after the allowlist and the change approval have read the command as it was typed, so the directory is not a way round either, and an approver reads the wrapped text.
   The directory is data: it goes into one quoted string, a quote in it is doubled (PowerShell) or closed and opened again (sh), a control character or, for PowerShell, one of the typographic
-  quotes that PowerShell also takes for the end of a string is refused (400), and a directory that does not exist runs nothing. The exit code of the command is kept. cmd.exe is refused with a
+  quotes that PowerShell also takes for the end of a string is refused (400), and a directory that does not exist runs nothing. The exit code of the command is kept. The line that names the directory
+  a `cd` ended in carries a token that the server makes for each request (never taken from the body) and that the output cannot know, so the last line of a file, or of a command that ends early,
+  is not taken for a directory: before the token, any output that ended in a path moved the console there, and the next command ran in it. A `to=<seconds>:` prefix on a shell command stays in front of
+  the wrapper, where the agent reads it. cmd.exe is refused with a
   sentence that says why (`&&` and `&` have the same rank there, so a command with a second part would run in the wrong place when the `cd` fails, which cannot be tried here). **Held by**
-  `tests/test_v802_console_cwd.py`, which runs the wrapped text under PowerShell and under sh with directories that have spaces, an apostrophe, brackets and the text of an injection.
+  `tests/test_v802_console_cwd.py` (72 tests), which runs the wrapped text under PowerShell and under sh with directories that have spaces, an apostrophe, brackets and the text of an injection, and with a
+  file whose last line names a directory that exists.
 
 ### Windows hosts
 

@@ -62810,6 +62810,8 @@ def handle_longpoll_exec():
     _shell = console_cwd_mod.shell_of(_queued_cmd)
     _cwd = console_cwd_mod.clean_cwd(body.get('cwd'), _shell)
     _report_cwd = bool(body.get('report_cwd'))
+    # The line that names the directory a cd ended in carries a token that is made here for this request, never taken from the body: output that merely looks like a directory is not one.
+    _cwd_marker = console_cwd_mod.new_marker() if _report_cwd else ''
     if _cwd is None:
         respond(400, {'error': 'That working directory is not accepted (text of at most 260 characters, no line breaks)'})
     if (_cwd or _report_cwd) and _shell not in ('ps', 'sh'):
@@ -62830,7 +62832,9 @@ def handle_longpoll_exec():
 
     # What the agent runs (and an approver reads) is the command in its directory.
     if _cwd or _report_cwd:
-        _queued_cmd = console_cwd_mod.wrap(_queued_cmd, _cwd, _report_cwd)
+        _queued_cmd = console_cwd_mod.wrap(_queued_cmd, _cwd, _report_cwd, _cwd_marker)
+        if _queued_cmd is None:
+            respond(400, {'error': 'That working directory is not accepted (text of at most 260 characters, no line breaks)'})
 
     # v6.2.3: honour maker-checker change approval exactly as handle_custom_cmd
     # does — otherwise the run-and-wait path would be a bypass of the approval
@@ -62904,7 +62908,7 @@ def handle_longpoll_exec():
                 _answer = {'ok': True, 'output': output}
                 if _report_cwd:
                     # the directory the command ended in is the last line of what it printed: it is taken out of the output and said on its own
-                    output, _now_in = console_cwd_mod.take_report(output, _shell)
+                    output, _now_in = console_cwd_mod.take_report(output, _shell, _cwd_marker)
                     _answer['output'] = output
                     if _now_in:
                         _answer['cwd'] = _now_in
