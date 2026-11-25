@@ -494,16 +494,21 @@ def _public_item(i, running, extra=()):
     }
 
 
+def _counts(i, now):
+    """True when the mark counts an item, as _public_item makes it: found in the last MAX_AGE_S seconds, more than a record made when a feed was first read or an item too old to
+    act on, naming software that runs on a host, and not cleared by an operator. The mark of the tab and the sidebar and the Home widget all ask this, so they cannot disagree."""
+    at = i["seen_at"]
+    return bool(i["running"]) and i["cleared_at"] is None and i["outcome"] not in ("baseline", "stale") and at is not None and now - at <= N.MAX_AGE_S
+
+
 def _attention_of(items, now):
-    """(how many, the newest seen_at) of the items, as _public_item makes them, that the mark counts: found in the last MAX_AGE_S seconds, more than a record made when a feed was
-    first read or an item too old to act on, naming software that runs on a host, and not cleared by an operator."""
+    """(how many, the newest seen_at) of the items, as _public_item makes them, that the mark counts (see _counts)."""
     n, newest = 0, None
     for i in items:
-        at = i["seen_at"]
-        if not i["running"] or i["cleared_at"] is not None or i["outcome"] in ("baseline", "stale") or at is None or now - at > N.MAX_AGE_S:
+        if not _counts(i, now):
             continue
         n += 1
-        newest = at if newest is None or at > newest else newest
+        newest = i["seen_at"] if newest is None or i["seen_at"] > newest else newest
     return n, newest
 
 
@@ -524,6 +529,53 @@ def attention(now):
     except Exception as e:
         sys.stderr.write(f"[remotepower] news watch: the mark could not be worked out: {type(e).__name__}\n")
         return 0, None
+
+
+WIDGET_RUNNING_SHOWN = 3  # names of running software the widget shows under the newest item
+
+
+def widget(now=None):
+    """The small Security news widget on Home (8.0.2): how many items the mark counts (the number the tab and the sidebar show), how many critical items were found in the last
+    MAX_AGE_S seconds, how many feeds failed at their last read, when the feeds were last read, and the newest item the mark counts. It is the platform operator's, as the page
+    is (the software an item names comes from every host of the installation), so anyone else gets {} and the widget says who can read it. {'on': False} while the watch is off.
+    Never raises: a widget must not take the dashboard down."""
+    try:
+        if not _is_operator():
+            return {}
+        now = int(now or time.time())
+        cfg = N.settings(A._config_ro().get("news_watch"))
+        if not cfg["enabled"]:
+            return {"on": False}
+        st = _store_dict((A._load_ro(A.NEWS_WATCH_FILE) or {}) if A.backend_exists(A.NEWS_WATCH_FILE) else {})
+        listed = [i for i in (st.get("items") if isinstance(st.get("items"), list) else []) if isinstance(i, dict)][: N.MAX_LISTED]
+        running = _running_now(now) if listed else {}
+        extra = set(cfg["words"])
+        items = [_public_item(i, running, extra) for i in listed]
+        recent = sum(1 for i in items if i["seen_at"] is not None and now - i["seen_at"] <= N.MAX_AGE_S and i["outcome"] not in ("baseline", "stale"))
+        counted = [i for i in items if _counts(i, now)]
+        top = max(counted, key=lambda i: i["seen_at"]) if counted else None
+        fst = _store_dict(st.get("feeds"))
+        failing = 0
+        for url in cfg["feeds"]:
+            err = _store_dict(fst.get(url)).get("last_error")
+            failing += 1 if isinstance(err, str) and err else 0
+        return {
+            "on": True,
+            "needs_a_look": len(counted),
+            "recent": recent,
+            "failing": failing,
+            "feeds": len(cfg["feeds"]),
+            "last_run": _num(st.get("last_run")),
+            "newest": None if top is None else {
+                "title": top["title"],
+                "link": top["link"],
+                "seen_at": top["seen_at"],
+                "running": top["running"][:WIDGET_RUNNING_SHOWN],
+            },
+        }
+    except Exception as e:
+        sys.stderr.write(f"[remotepower] news watch: the widget could not be worked out: {type(e).__name__}\n")
+        return {}
 
 
 def _view(now):

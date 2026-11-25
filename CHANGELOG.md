@@ -605,6 +605,13 @@ what it can see and reports the kernel it runs. The release page is [docs/v8.0.2
   `tests/test_v802_news_watch_rules.py`, `tests/test_v802_news_watch_sweep.py` and `tests/test_v802_news_watch_wiring.py`; the rules were checked against
   fifty real headlines, and fourteen planted faults (no baseline, no clock between scans, no size limit, a tenant administrator who may save, and others)
   were each caught by a test.
+- **The Security news watch has a widget for Home.** **Security news** in **Customize** adds a small card with the number the red ! on the tab and the sidebar shows (items that name
+  software that runs on a host and that nobody cleared), the critical items found in the last three days, the feeds that failed at their last read (a row that only shows when there is
+  one), when the feeds were last read, and the newest item that counts, with its link and what runs on how many hosts. **Open Security news** goes to the tab. It is off until you add it and it
+  is in the **Security** layout. It is the platform operator's, as the tab is: anyone else gets no datum (`/api/home` reaches every role) and the card says who can read it, and a watch that is off
+  says so. The server builds it only while a dashboard shows it, and it reads the same rule as the sidebar (`_counts`), so the two cannot show different numbers. What a feed sent goes into the
+  page as text and a link only if it is http or https. **Held by** `tests/test_v802_news_widget.py` (33 tests; 16 planted faults, among them a cleared item that still counts, the datum given to a
+  viewer, a headline that is not escaped and a mark that stops using the shared rule, were each caught).
 - **A host can be accepted on the CVE page: its findings stop counting, and a finding that comes after is marked.** In a host's view, **Accept host** asks for a reason and writes an
   accepted-risk record for each finding the host lists, with the host as its scope. They stop counting wherever an accepted risk does not count: the CVE page and its tiles, the Security
   badge, **Needs attention**, the risk score, the checks, the digest and the reports. What the host's scan counted per package leaves the line under the tiles too, and the page says how many

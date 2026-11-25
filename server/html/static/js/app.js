@@ -20555,6 +20555,11 @@ function _trafficWidget(tw) {
   const paint = () => _setWidget('home-w-traffic-body', trafficWidgetHtml(tw));
   if (typeof trafficWidgetHtml === 'function') paint(); else _loadJsModule('app-traffic.js').then(paint);
 }
+// 8.0.2: the Security news widget is drawn by app-newswatch.js (the tab's module), fetched the first time the widget has something to show
+function _newsWatchWidget(nw) {
+  const paint = () => _setWidget('home-w-newswatch-body', newsWatchWidgetHtml(nw));
+  if (typeof newsWatchWidgetHtml === 'function') paint(); else _loadJsModule('app-newswatch.js').then(paint);
+}
 
 function _miniRows(rows) {
   if (!rows.length) return '<div class="hint">Nothing to show.</div>';
@@ -21006,6 +21011,12 @@ function _renderHomeWidgets(home) {
   const tw = W.traffic || {};
   if (tw.on) _trafficWidget(tw);
   else _setWidget('home-w-traffic-body', tw.on === false ? '<div class="hint">Traffic is off.</div>' : _miniRows([]));
+  // 8.0.2: the Security news in brief. {on: false} is "switched off"; no datum at all is anyone but the platform operator, who is the only one that reads the news.
+  const nws = W.newswatch;
+  if (nws && nws.on) _newsWatchWidget(nws);
+  else _setWidget('home-w-newswatch-body', nws && nws.on === false
+    ? '<div class="hint">Security news is off.</div><div class="hint pointer" data-action-btn="_homeNavAction" data-home-act="cve-news" tabindex="0">Open Security news →</div>'
+    : '<div class="hint">Only the platform operator can read the security news.</div>');
   // Actionable alerts feed — open alerts with inline ack / resolve / investigate.
   const af = (home.tickets && home.tickets.open) || [];
   _setWidget('home-w-alertsfeed-body', af.length
@@ -21121,6 +21132,7 @@ const DASH_WIDGETS = [
   { key: 'helpdesk', label: 'Helpdesk tickets open',  opt: true, size: 'sm' },
   { key: 'threatintel', label: 'Threat Intel',           opt: true, size: 'sm' },
   { key: 'traffic',     label: 'Traffic',                opt: true, size: 'sm' },
+  { key: 'newswatch',   label: 'Security news',          opt: true, size: 'sm' },
   // v6.4.2: onboarding checklist. NOT `opt` — a new operator must not have to
   // discover it to see it, which was the whole finding. Same order as
   // api.DASHBOARD_WIDGETS (a guardrail test pins the two lists equal).

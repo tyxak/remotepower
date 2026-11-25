@@ -632,6 +632,11 @@ has none, and it gets one when a host starts to run that software. A new item sh
 browser and every operator account: the item shows its ! again, in the state it had before. The mark on the sidebar and the tab goes by that state, so a browser that had not shown
 the item yet is told again, and a browser that had shown it before it was cleared is not.
 
+**A card for Home.** **Customize** on Home has a **Security news** card. It shows how many items need a look (the number the ! on the sidebar and the tab shows), how many critical
+items were found in the last three days, how many feeds failed at their last read (a row that only shows when one did), when the feeds were last read and the newest item that
+names software that runs on a host, with a link to it and the number of hosts. **Open Security news** goes to the tab. The card is off until you add it, and it is part of the
+**Security** layout. Only the platform operator reads the news, so anyone else who adds it sees a line that says so, and a watch that is switched off says that it is off.
+
 Most package names start with an everyday word: `console-setup`, `command-not-found`, `software-properties-common`, `xml-core`. They do not make an article about
 a management console or a command line relevant. The first word of a package name counts only when it is software people write about, or when something runs
 under that name, so software that is not on the list still counts as soon as it runs.

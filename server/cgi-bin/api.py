@@ -804,6 +804,8 @@ DASHBOARD_WIDGETS          = ('upcoming', 'tickets', 'offline', 'updates', 'cves
                               'threatintel',
                               # 8.0.0: Traffic in brief (rates, connections, watch list matches, the busiest addresses)
                               'traffic',
+                              # 8.0.2: the Security news in brief (items that name software on the hosts, feeds that fail), the platform operator's
+                              'newswatch',
                               # v4.1.0: Ask-AI box — toggleable, but pinned in the footer
                               'askai')
 DASHBOARD_WIDGET_SIZES     = ('sm', 'md', 'lg')
@@ -58339,6 +58341,12 @@ def _dashboard_extra_widgets(devices_raw, cfg, now, want=None):
     # 8.0.0: Traffic in brief, for the caller's own hosts. {'on': False} while the module is off.
     if _g('traffic'):
         out['traffic'] = traffic_widget(devices_raw, now)
+    # 8.0.2: the Security news in brief. The platform operator's, as its page is: the software an item names comes from every host of the installation, so the datum is absent for
+    # anyone else (the VPN widget does the same for a role that may not read its page) and the widget says who can read it. {'on': False} while the watch is off.
+    if _g('newswatch'):
+        _nw_w = news_watch_handlers_mod.widget(now)
+        if _nw_w:
+            out['newswatch'] = _nw_w
     _oom_win = _oom_recent_window()   # hoisted: read config once per widget build
     # Load the hardware record once and share it across the smart/ups/temp, tls
     # and checks-roll-up widgets — avoids re-deep-copying hardware.json per

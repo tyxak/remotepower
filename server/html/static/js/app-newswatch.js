@@ -7,6 +7,7 @@
 //   newsWatchRun()     read the feeds now (the platform operator's)
 //   newsWatchClear()   clear the red ! of one item, or of every item that shows one (the platform operator's)
 //   newsWatchRestore() bring the red ! back for one cleared item, or for every cleared one (the platform operator's)
+//   newsWatchWidgetHtml(nw)  the markup of the small widget on Home (app.js draws it, and fetches this file the first time the widget has a datum)
 //
 // A headline, a link, a feed's name and the name of a program all came from outside, so they are only ever put in the page with escHtml, and a link only through _safeHttpHref.
 // The form is filled from the server when the tab is first drawn, after a save and when Refresh is pressed, and never by a redraw that follows a visit: what an operator is
@@ -98,6 +99,29 @@ function _nwItemHtml(i) {
   const when = i.published || i.seen_at;
   const meta = [ran, soft, cves, i.feed ? `<span class="hint" data-no-i18n>${escHtml(i.feed)}</span>` : '', when ? timeAgoHtml(when) : '', done].filter(Boolean).join(' · ');
   return `<div class="mb-8"><div>${head}</div><div class="mt-6">${reasons} ${outcome}${clear}${back}</div><div class="hint mt-6">${meta}</div></div>`;
+}
+
+// The small Security news widget on Home (8.0.2). One datum from the server (needs_a_look, recent, failing, last_run and the newest item the mark counts), drawn the way the tab
+// draws an item: the headline and the program names came from outside, so they only go in the page through escHtml, and the link through _safeHttpHref.
+function newsWatchWidgetHtml(nw) {
+  const num = v => escHtml(String(Number.isFinite(v) ? v : 0));
+  const n = Number.isFinite(nw.needs_a_look) ? nw.needs_a_look : 0;
+  const rows = [{ l: 'Critical items in the last 3 days', r: num(nw.recent) }];
+  if (nw.failing > 0) rows.push({ l: 'Feeds failing', r: num(nw.failing), cls: 'c-amber' });
+  rows.push({ l: 'Last read', r: nw.last_run ? timeAgoHtml(nw.last_run) : 'Not read yet' });
+  const top = nw.newest;
+  let head = '';
+  if (top && typeof top.title === 'string') {
+    const href = typeof top.link === 'string' ? _safeHttpHref(top.link) : '';     // _safeHttpHref reads a missing link as the address "null", which is a page of this site
+    const title = escHtml(top.title);
+    const runs = _nwRunning(top);
+    head = '<div class="mt-6"><span class="c-red fw-600" aria-hidden="true">!</span> '
+      + (href ? `<a href="${href}" target="_blank" rel="noopener noreferrer" class="fw-500" data-no-i18n>${title}</a>` : `<span class="fw-500" data-no-i18n>${title}</span>`)
+      + (runs.length ? `<div class="hint mt-6">${_nwRunningHtml(runs)}</div>` : '') + '</div>';
+  }
+  return `<div class="dash-big ${n ? 'c-red' : 'c-success'}">${num(n)}</div><div class="hint">Items that name software on your hosts</div>`
+    + _miniRows(rows) + head
+    + '<div class="hint pointer mt-6" data-action-btn="_homeNavAction" data-home-act="cve-news" tabindex="0">Open Security news →</div>';
 }
 
 function _nwFillForm(d) {
