@@ -68,17 +68,42 @@ def clean_cwd(value: object, shell: str) -> str | None:
     return value
 
 
-def wrap(command: str, cwd: str, report: bool = False, marker: str = "") -> str | None:
-    """`command` (with its `ps:` or `exec:` prefix) run in `cwd`, and with `report` the directory it ended in as the last line of the output, behind `marker`; None for cmd.exe, for anything
-    that is not a command of the console and for a report without a marker of the form `new_marker` makes. The wrapped text is what the agent runs and what an approver reads.
-    """
+def effective_shell(command: object, family: str) -> str:
+    """The language the host reads the text of `command` in, as "ps" or "sh"; "cmd" for cmd.exe; "" when no wrapper fits.
+
+    The word in front says what the SERVER thinks it is, and the agent decides: the Windows agent hands `exec:` to PowerShell (it has no other shell), so on a Windows host an `exec:`
+    command is PowerShell and has to be quoted for PowerShell. Quoted for sh it is code: the sh way of writing a quote inside a quote (`'\\''`) ends the string in PowerShell. `ps:` is
+    PowerShell on any host, and a host that is not Windows has no such verb ("")."""
     shell = shell_of(command)
-    if shell not in ("ps", "sh") or (cwd and clean_cwd(cwd, shell) != cwd):
+    if shell == "sh" and family == "windows":
+        return "ps"
+    if shell == "ps" and family != "windows":
+        return ""
+    return shell
+
+
+def wrap(
+    command: str, cwd: str, report: bool = False, marker: str = "", shell: str = ""
+) -> str | None:
+    """`command` (with its `ps:` or `exec:` prefix) run in `cwd`, and with `report` the directory it ended in as the last line of the output, behind `marker`; None for cmd.exe, for anything
+    that is not a command of the console and for a report without a marker of the form `new_marker` makes. `shell` is `effective_shell` of the host (the word in front when it is not given).
+    The wrapped text is what the agent runs and what an approver reads."""
+    verb = shell_of(command)
+    shell = shell or verb
+    if verb not in ("ps", "sh") or shell not in ("ps", "sh") or (verb == "ps" and shell != "ps"):
+        return None
+    if cwd and clean_cwd(cwd, shell) != cwd:
         return None
     if report and not _is_marker(marker):
         return None
+    text = command[len("ps:") :] if verb == "ps" else command[len("exec:") :]
+    lead = "ps:" if verb == "ps" else "exec:"
+    if verb == "sh":
+        timeout = _TIMEOUT_PREFIX.match(text)
+        if timeout:
+            text = text[timeout.end() :]
+            lead += timeout.group(0)
     if shell == "ps":
-        text = command[len("ps:") :]
         out = ""
         if cwd:
             out += "Set-Location -LiteralPath '%s' -ErrorAction Stop\n" % cwd.replace("'", "''")
@@ -86,17 +111,13 @@ def wrap(command: str, cwd: str, report: bool = False, marker: str = "") -> str 
         if report:
             # `n puts the token on a line of its own, whatever the command left unfinished
             out += '\n"`n%s$((Get-Location).Path)"' % marker
-        return "ps:" + out
-    text = command[len("exec:") :]
-    timeout = _TIMEOUT_PREFIX.match(text)
-    if timeout:
-        text = text[timeout.end() :]
+        return lead + out
     body = "{\n%s\n}" % text
     if cwd:
         body = "cd '%s' && %s" % (cwd.replace("'", "'\\''"), body)
     if report:
         body += "; rc=$?; printf '\\n%s%s\\n' '" + marker + '\' "$PWD"; exit $rc'
-    return "exec:" + (timeout.group(0) if timeout else "") + body
+    return lead + body
 
 
 def take_report(output: Any, shell: str, marker: str = "") -> tuple[Any, str]:

@@ -509,7 +509,7 @@ class TestAParameterCannotBecomeAShellCommand(unittest.TestCase):
         missing = []
         for action in autonomy.ACTION_CLASSES:
             for fam, tmpl in _templates_for(action):
-                if '{' not in tmpl or not tmpl.startswith('exec:'):
+                if not re.search(r'\{\w+\}', tmpl) or not tmpl.startswith('exec:'):     # a parameter, as _resolve_params reads one: the upgrade script has shell braces and no parameter
                     continue
                 head = tmpl[:tmpl.index('{')]
                 if ' -- ' not in head:

@@ -28655,12 +28655,16 @@ _UPGRADE_CMD = (
     # agent's own service: when the agent's service is one of them (an update of Python or OpenSSL is enough), the restart ends everything that runs inside it, this run too, and
     # the steps after it (autoremove, the reboot of a patch window) never happen. Some newer versions of needrestart hold back the service that started them; this holds on every
     # version. The file is the one Ubuntu documents for leaving a unit out (override_rc), is named for this run, and is taken away when the run ends. A run that was killed leaves
-    # one behind, which the next run removes. A host without needrestart has no such directory and nothing is written.
+    # one behind, and the next run removes the files of runs that are over (the number in the name is no process) and leaves the file of one that is still going. The key is
+    # written in quotes: the action catalog reads every {word} of a command as a parameter to be filled in. A host without needrestart has no such directory and nothing is written.
     '  NRC=""; NRD="${RP_NEEDRESTART_CONFD:-/etc/needrestart/conf.d}"; '
     '  if [ -d "$NRD" ]; then '
-    '    rm -f "$NRD"/zz-remotepower-run-*.conf 2>/dev/null; '
+    '    for f in "$NRD"/zz-remotepower-run-*.conf; do '
+    '      [ -e "$f" ] || continue; p="${f##*-}"; p="${p%.conf}"; '
+    '      case "$p" in ""|*[!0-9]*) rm -f "$f";; *) kill -0 "$p" 2>/dev/null || rm -f "$f";; esac; '
+    '    done; '
     '    NRC="$NRD/zz-remotepower-run-$$.conf"; '
-    '    printf \'%s\\n\' \'$nrconf{override_rc}{qr(^remotepower-agent\\.service$)} = 0;\' > "$NRC" 2>/dev/null || NRC=""; '
+    '    printf \'%s\\n\' \'$nrconf{"override_rc"}{qr(^remotepower-agent\\.service$)} = 0;\' > "$NRC" 2>/dev/null || NRC=""; '
     '  fi; '
     '  trap "rm -f $APT_CONFIG $NRC" EXIT; '
     '  printf \'APT::Sandbox::User "root";\\n'
@@ -42396,13 +42400,20 @@ def handle_custom_cmd():
     actor = require_perm('command', ids)   # v3.4.2 RBAC: arbitrary exec
 
     devices = load(DEVICES_FILE)
+    # 8.0.2 (review): a quarantined host, server maintenance mode, an agent in audit mode: what every other path that queues a command asks first. A host that is refused is
+    # named in `refused` with the words the queue uses, and the others go on.
+    refused = {}
+    for dev_id in ids:
+        _blocked = _command_block_reason(devices[dev_id], _queued) if dev_id in devices else None
+        if _blocked:
+            refused[dev_id] = _blocked[1]
     # v3.7.0 maker-checker: when change approval is enabled, an arbitrary exec
     # is parked as a pending confirmation that a *different* admin must approve,
     # rather than queued immediately.
     if _config_ro().get('change_approval_enabled'):
         conf_ids = []
         for dev_id in ids:
-            if dev_id not in devices:
+            if dev_id not in devices or dev_id in refused:
                 continue
             # v3.8.0: enforce the same allowlist/denylist the immediate-exec
             # path applies, so parking-for-approval can't smuggle a command the
@@ -42411,12 +42422,14 @@ def handle_custom_cmd():
             if not ok:
                 respond(400, {'ok': False, 'error': reason})
             conf_ids.append(_create_confirmation(
-                'exec_command', dev_id, {'command': _queued},
+                'exec_command', dev_id, {'command': _queued, 'summary': cmd_str[:200]},
                 actor, None, None))
         audit_log(actor, 'change_approval_requested', f'exec on {plural(len(conf_ids), "host", "hosts")}')
-        respond(202, {'ok': False, 'approval_required': True,
-                      'confirmation_ids': conf_ids,
-                      'message': 'Change queued for approval by another admin.'})
+        if refused and not conf_ids:
+            respond(409, {'ok': False, 'error': next(iter(refused.values())), 'refused': refused})
+        respond(202, dict({'ok': False, 'approval_required': True,
+                           'confirmation_ids': conf_ids,
+                           'message': 'Change queued for approval by another admin.'}, **({'refused': refused} if refused else {})))
     # v7.0.2: the read-modify-write is under ONE lock. Nine writers to the
     # command queue did load/mutate/save with nothing held across the pair,
     # while the heartbeat's drain pops under this same lock — its comment
@@ -42431,6 +42444,8 @@ def handle_custom_cmd():
                 results[dev_id] = {'ok': False, 'error': 'Invalid host ID'}; continue
             if dev_id not in devices:
                 results[dev_id] = {'ok': False, 'error': 'Host not found'}; continue
+            if dev_id in refused:
+                results[dev_id] = {'ok': False, 'error': refused[dev_id]}; continue
             ok, reason = _check_exec_allowlist(dev_id, cmd_str, devices)
             if not ok:
                 results[dev_id] = {'ok': False, 'error': reason}; continue
@@ -62805,18 +62820,6 @@ def handle_longpoll_exec():
     if not cmd_str: respond(400, {'error': 'cmd required'})
     if len(cmd_str) > 512: respond(400, {'error': 'cmd too long'})
 
-    # 8.0.2: the console keeps a working directory. It is checked before anything else, and it is put in front of the command only after the allowlist and the change approval below
-    # have looked at the command as it was typed: a directory is never a way round either of them.
-    _shell = console_cwd_mod.shell_of(_queued_cmd)
-    _cwd = console_cwd_mod.clean_cwd(body.get('cwd'), _shell)
-    _report_cwd = bool(body.get('report_cwd'))
-    # The line that names the directory a cd ended in carries a token that is made here for this request, never taken from the body: output that merely looks like a directory is not one.
-    _cwd_marker = console_cwd_mod.new_marker() if _report_cwd else ''
-    if _cwd is None:
-        respond(400, {'error': 'That working directory is not accepted (text of at most 260 characters, no line breaks)'})
-    if (_cwd or _report_cwd) and _shell not in ('ps', 'sh'):
-        respond(400, {'error': 'The working directory is kept for PowerShell and the shell, not for cmd.exe'})
-
     devices = load(DEVICES_FILE)
     if dev_id not in devices: respond(404, {'error': 'Host not found'})
     # SECURITY: this handler resolves device_id from the BODY and is NOT under
@@ -62826,13 +62829,32 @@ def handle_longpoll_exec():
     # _resolve_targets → _scope_filter_devices chokepoint the command family uses.
     _scope_block_device(dev_id, strict=True)
 
+    # 8.0.2 (review): what every other path that queues a command asks first: a quarantined host, server maintenance mode, an agent in audit mode, a verb the agent
+    # does not have. This route and the plain exec route queued for all four.
+    _blocked = _command_block_reason(devices[dev_id], _queued_cmd)
+    if _blocked:
+        respond(_blocked[0], dict({'error': _blocked[1]}, **({'maintenance': True} if _blocked[0] == 503 else {})))
+
     # Apply the same allowlist check as handle_custom_cmd
     ok, reason = _check_exec_allowlist(dev_id, cmd_str, devices)
     if not ok: respond(403, {'error': reason})
 
-    # What the agent runs (and an approver reads) is the command in its directory.
+    # 8.0.2: the console keeps a working directory. It is put in front of the command only after the allowlist above (and the change approval below) have looked at the command as it
+    # was typed: a directory is never a way round either of them. The shell is the HOST's: the Windows agent reads exec: as PowerShell, so there the directory is quoted for PowerShell.
+    _shell = console_cwd_mod.effective_shell(_queued_cmd, _device_os_family(devices[dev_id]))
+    _cwd = console_cwd_mod.clean_cwd(body.get('cwd'), _shell)
+    _report_cwd = bool(body.get('report_cwd'))
+    # The line that names the directory a cd ended in carries a token that is made here for this request, never taken from the body: output that merely looks like a directory is not one.
+    _cwd_marker = console_cwd_mod.new_marker() if _report_cwd else ''
+    if _cwd is None:
+        respond(400, {'error': 'That working directory is not accepted (text of at most 260 characters, no line breaks)'})
+    if (_cwd or _report_cwd) and _shell not in ('ps', 'sh'):
+        respond(400, {'error': 'The working directory is kept for PowerShell and the shell, not for cmd.exe'})
+
+    # What the agent runs is the command in its directory.
+    _typed_cmd = _queued_cmd
     if _cwd or _report_cwd:
-        _queued_cmd = console_cwd_mod.wrap(_queued_cmd, _cwd, _report_cwd, _cwd_marker)
+        _queued_cmd = console_cwd_mod.wrap(_typed_cmd, _cwd, _report_cwd, _cwd_marker, _shell)
         if _queued_cmd is None:
             respond(400, {'error': 'That working directory is not accepted (text of at most 260 characters, no line breaks)'})
 
@@ -62842,12 +62864,20 @@ def handle_longpoll_exec():
     # confirmation and return; there is nothing to wait for (a different admin
     # must approve, after which it runs via the normal queue → command history).
     if _config_ro().get('change_approval_enabled'):
-        cid = _create_confirmation('exec_command', dev_id, {'command': _queued_cmd},
-                                   actor, None, None)
+        # The typed command is parked, with its directory, and the wrapper is made when it is approved: an approver reads what was typed, the allowlist is read against it again,
+        # and a command with a directory goes through the same code as one without. The row says what it is: an approver who sees only "exec_command" signs off on the name.
+        _parked = {'command': _typed_cmd, 'summary': (cmd_str[:150] + ('  in ' + _cwd[:40] if _cwd else ''))}
+        if _cwd:
+            _parked['cwd'] = _cwd
+        cid = _create_confirmation('exec_command', dev_id, _parked, actor, None, None)
         audit_log(actor, 'change_approval_requested', f'exec(wait) on device={dev_id}')
         respond(202, {'ok': False, 'approval_required': True,
                       'confirmation_ids': [cid],
                       'message': 'Change queued for approval by another admin.'})
+
+    # The queue of one host is capped for every other writer; this one filled it past the cap.
+    if len((load(CMDS_FILE) or {}).get(dev_id) or []) >= MAX_QUEUED_PER_DEVICE:
+        respond(429, {'error': 'Too many commands are already waiting for this host. It may be offline: cancel or clear its queued commands first.'})
 
     lp = load(LONGPOLL_FILE)
     lp[dev_id] = {'cmd': cmd_str, 'ready': False, 'output': None, 'ts': int(time.time())}
@@ -62864,6 +62894,8 @@ def handle_longpoll_exec():
         if dev_id not in cmds: cmds[dev_id] = []
         cmds[dev_id].append(_queued_cmd)
     log_command(actor, dev_id, devices[dev_id].get('name', dev_id), f'exec(wait):{cmd_str[:40]}')
+    # The directory a command runs in is part of what it does: the audit line names it (the command history keeps only the first 40 characters of the command).
+    audit_log(actor, 'exec', f'{dev_id}: {cmd_str[:80]}' + (f' cwd={_cwd[:80]}' if _cwd else ''))
 
     # v5.0.0 (#R4): graceful shutdown. On SIGTERM (controller restart/upgrade)
     # the worker would otherwise kill this child mid-sleep, orphaning the waiting
@@ -69296,7 +69328,11 @@ def _mcp_command_preview(action, params):
         return 'reboot'
     if action == 'queue_command':
         return str((params or {}).get('command') or '')
-    return 'exec:'   # run_saved_script / exec_command / ai_exec_action
+    if action == 'exec_command':
+        # ps: and cmd: are verbs that only a Windows agent has, so the gate has to see them; any other exec is the representative string
+        _cmd = str((params or {}).get('command') or '')
+        return _cmd if _cmd.startswith(('ps:', 'cmd:')) else 'exec:'
+    return 'exec:'   # run_saved_script / ai_exec_action
 
 
 def _create_confirmation(action, device_id, params, actor, ai_host, ai_prompt,
@@ -69456,7 +69492,16 @@ def _mcp_execute(action, device_id, params, actor, ai_host, ai_prompt):
             _ok, _reason = _check_exec_allowlist(device_id, _bare, devs)
             if not _ok:
                 return {'ok': False, 'error': _reason}
-        queued = cmd if cmd.startswith(('exec:', 'reboot', 'shutdown')) else 'exec:' + cmd
+        # 8.0.2 (review): ps: and cmd: are verbs of their own. They were given an exec: in front, so a console command that was approved ran as `exec:ps:...`.
+        queued = cmd if cmd.startswith(('exec:', 'ps:', 'cmd:', 'reboot', 'shutdown')) else 'exec:' + cmd
+        _park_cwd = (params or {}).get('cwd')
+        if _park_cwd:
+            # The directory of the Agent console, kept apart from the command while it waited: it is cleaned again for the host it will run on (the OS may have been reported
+            # differently since) and put in front of the typed command here, after the allowlist above has read the command as it was typed.
+            _shell_now = console_cwd_mod.effective_shell(queued, _device_os_family(dev))
+            queued = console_cwd_mod.wrap(queued, _park_cwd, False, '', _shell_now) if _shell_now in ('ps', 'sh') else None     # wrap cleans the directory again
+            if queued is None:
+                return {'ok': False, 'error': 'The working directory of this command is not accepted for this host'}
         with _LockedUpdate(CMDS_FILE) as cmds:
             cmds.setdefault(device_id, [])
             if queued not in cmds[device_id]:

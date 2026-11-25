@@ -528,17 +528,21 @@ class TestTheHandler(_Console):
             self.assertEqual(queued, "ps:Set-Location -LiteralPath '%s' -ErrorAction Stop\nGet-Process" % cwd.replace("'", "''"))
             self.assertEqual(queued.count("\n"), 1, "one more line, the command, and nothing a directory wrote")
 
-    def test_change_approval_parks_the_command_with_its_directory(self):
+    def test_change_approval_parks_the_typed_command_with_its_directory_and_says_what_it_is(self):
         self.put(self.hosts, change_approval_enabled=True)
         status, out = self.exec("ps:Get-Process", cwd="C:\\Windows")
         self.assertEqual(status, 202, out)
         self.assertTrue(out.get("approval_required"))
         self.assertEqual(self.queued(), [], "nothing runs before a second administrator agrees")
+        rows = self._parked()
+        self.assertEqual(len(rows), 1)
+        self.assertEqual(rows[0]["params"], {"command": "ps:Get-Process", "cwd": "C:\\Windows", "summary": "ps:Get-Process  in C:\\Windows"})
+        self.assertNotIn("Set-Location", json.dumps(rows), "the wrapper is made when the change is approved")
+
+    def _parked(self):
         conf = self.api.load(self.api.CONFIRMATIONS_FILE)
         rows = conf.get("confirmations", conf) if isinstance(conf, dict) else conf
-        text = json.dumps(rows)
-        self.assertIn("Set-Location -LiteralPath", text)
-        self.assertIn("C:\\\\Windows", text)
+        return list(rows.values()) if isinstance(rows, dict) else list(rows)
 
     def test_only_an_administrator_may_ask(self):
         for token in ("v", "mc", "au", "fi"):
@@ -556,6 +560,261 @@ class TestTheHandler(_Console):
             status, out = self.exec("exec:cd /tmp", dev="l1", report_cwd=value)
             self.assertEqual(status, 200, (value, out))
             self.assertEqual("cwd" in out, want, repr(value))
+
+
+# ── what the three readers of the release found ───────────────────────────────────────────────────────────────────────
+
+_HOSTILE_FOR_PS = "x'; New-Item -ItemType File -Name PWNED_BY_CWD | Out-Null; if($true){ #"     # the reader's construct: sh's way to write a quote ends a PowerShell string
+
+
+class TestWhichShellReadsTheDirectory(unittest.TestCase):
+    def test_the_shell_is_the_one_the_host_has(self):
+        for cmd, family, want in (("exec:ls", "linux", "sh"), ("exec:ls", "darwin", "sh"), ("exec:ls", "windows", "ps"), ("ps:x", "windows", "ps"), ("ps:x", "linux", ""),
+                                  ("ps:x", "darwin", ""), ("cmd:x", "windows", "cmd"), ("cmd:x", "linux", "cmd"), ("ls", "windows", ""), ("", "linux", ""), (None, "windows", "")):
+            self.assertEqual(C.effective_shell(cmd, family), want, (cmd, family))
+
+    def test_exec_for_a_windows_host_is_wrapped_as_powershell_with_exec_in_front(self):
+        got = C.wrap("exec:whoami", "C:\\x", shell="ps")
+        self.assertEqual(got, "exec:Set-Location -LiteralPath 'C:\\x' -ErrorAction Stop\nwhoami")
+        self.assertEqual(C.wrap("exec:to=5:whoami", "C:\\x", shell="ps"), "exec:to=5:Set-Location -LiteralPath 'C:\\x' -ErrorAction Stop\nwhoami")
+        self.assertEqual(C.wrap("exec:cd ..", "", True, MK, "ps"), 'exec:cd ..\n"`n' + MK + '$((Get-Location).Path)"')
+
+    def test_only_exec_has_a_timeout_in_front_and_ps_keeps_the_text_as_it_is(self):
+        self.assertEqual(C.wrap("ps:to=5:Get-Process", "C:\\x"), "ps:Set-Location -LiteralPath 'C:\\x' -ErrorAction Stop\nto=5:Get-Process")
+
+    def test_a_shell_that_does_not_fit_the_word_in_front_is_refused(self):
+        self.assertIsNone(C.wrap("ps:ls", "/x", shell="sh"), "ps: is PowerShell on any host")
+        self.assertIsNone(C.wrap("cmd:dir", "C:\\", shell="ps"))
+        self.assertIsNone(C.wrap("exec:ls", "/x", shell="cmd"))
+        self.assertIsNone(C.wrap("exec:ls", "a\u2018b", shell="ps"), "the typographic quotes are refused for the shell that is used, not for the word in front")
+        self.assertEqual(C.wrap("exec:ls", "a\u2018b", shell="sh"), "exec:cd 'a\u2018b' && {\nls\n}")
+
+
+@unittest.skipUnless(_PWSH, "PowerShell is not available here")
+class TestTheReadersConstructUnderPowerShell(unittest.TestCase):
+    def test_the_directory_that_was_code_for_a_windows_host_is_a_string_now(self):
+        root = Path(tempfile.mkdtemp(prefix="rp-concwd-ps-"))
+        self.addCleanup(shutil.rmtree, str(root), True)
+        wrapped = C.wrap("exec:Write-Output ran", _HOSTILE_FOR_PS, shell="ps")
+        r = subprocess.run([str(_PWSH), "-NoProfile", "-NonInteractive", "-Command", wrapped[len("exec:") :]], capture_output=True, text=True, timeout=120, cwd=str(root))
+        self.assertNotEqual(r.returncode, 0, "a directory that is not there stops the command")
+        self.assertNotIn("ran", r.stdout)
+        self.assertEqual(list(root.iterdir()), [], "nothing was written by the text of a directory")
+        old = "exec:cd '" + _HOSTILE_FOR_PS.replace("'", "'\\''") + "' && {\nWrite-Output ran\n}"     # what the shell wrapper made of it
+        r = subprocess.run([str(_PWSH), "-NoProfile", "-NonInteractive", "-Command", old[len("exec:") :]], capture_output=True, text=True, timeout=120, cwd=str(root))
+        self.assertTrue((root / "PWNED_BY_CWD").exists(), "the control: the shell wrapper IS code for PowerShell, which is why the host's shell is chosen")
+
+
+class TestTheHostsShellThroughTheHandler(_Console):
+    def setUp(self):
+        super().setUp()
+        self.hosts["wl"] = dict(self.hosts["w1"], name="winlocked", allowed_commands=["exec:whoami"])
+        self.put(self.hosts)
+
+    def test_exec_on_a_windows_host_is_quoted_for_powershell(self):
+        status, out = self.exec("exec:whoami", dev="w1", cwd=_HOSTILE_FOR_PS)
+        self.assertEqual(status, 200, out)
+        self.assertEqual(self.queued("w1"), ["exec:Set-Location -LiteralPath '%s' -ErrorAction Stop\nwhoami" % _HOSTILE_FOR_PS.replace("'", "''")])
+
+    def test_the_allowlist_still_reads_the_typed_command_and_a_directory_is_not_a_way_round(self):
+        status, out = self.exec("exec:whoami", dev="wl", cwd=_HOSTILE_FOR_PS)
+        self.assertEqual(status, 200, out)
+        self.assertEqual(self.queued("wl")[-1].count("\n"), 1, "a second line, the command, and nothing a directory wrote")
+        status, out = self.exec("exec:whoami; calc", dev="wl", cwd="C:\\x")
+        self.assertEqual(status, 403, out)
+
+    def test_a_typographic_quote_is_refused_for_a_windows_host_whatever_the_word_in_front(self):
+        for cmd in ("exec:ls", "ps:ls", "ls"):
+            status, out = self.exec(cmd, dev="w1", cwd="a\u2018b")
+            self.assertEqual(status, 400, (cmd, out))
+        status, out = self.exec("exec:ls", dev="l1", cwd="a\u2018b")
+        self.assertEqual(status, 200, "for a shell it is a letter of the name")
+
+    def test_the_timeout_in_front_of_exec_stays_in_front_for_a_windows_host(self):
+        status, out = self.exec("exec:to=5:whoami", dev="w1", cwd="C:\\x")
+        self.assertEqual(status, 200, out)
+        self.assertEqual(self.queued("w1"), ["exec:to=5:Set-Location -LiteralPath 'C:\\x' -ErrorAction Stop\nwhoami"])
+
+    def test_a_report_on_a_windows_host_is_read_with_the_powershell_rules(self):
+        self.agent_output = {"cmd": "x", "output": "<<M>>C:\\Users\\bob", "rc": 0}
+        status, out = self.exec("exec:cd C:\\Users\\bob", dev="w1", report_cwd=True)
+        self.assertEqual((status, out.get("cwd")), (200, "C:\\Users\\bob"), out)
+        self.assertIn("(Get-Location).Path", self.queued("w1")[-1])
+        self.agent_output = {"cmd": "x", "output": "<<M>>a\u2018b", "rc": 0}
+        status, out = self.exec("exec:cd x", dev="w1", report_cwd=True)
+        self.assertNotIn("cwd", out, "a directory with a typographic quote is not taken for PowerShell")
+
+    def test_ps_for_a_host_that_has_no_powershell_is_refused_by_the_gate_and_nothing_is_queued(self):
+        status, out = self.exec("ps:Get-Process", dev="l1", cwd="/srv")
+        self.assertEqual(status, 409, out)
+        self.assertIn("ps", out["error"])
+        self.assertEqual(self.queued("l1"), [])
+
+
+class TestTheApprovedCommandIsTheCommandThatWasTyped(_Console):
+    def setUp(self):
+        super().setUp()
+        self.hosts["locked"]["allowed_commands"] = ["ps:Get-Process"]
+        self.put(self.hosts, change_approval_enabled=True)
+
+    def approve(self, cid, token="ta"):
+        return self.request("/api/confirmations/%s/approve" % cid, "POST", token=token, body={})
+
+    def park(self, cmd, dev="w1", **extra):
+        status, out = self.exec(cmd, dev=dev, **extra)
+        self.assertEqual(status, 202, out)
+        return out["confirmation_ids"][0]
+
+    def test_a_ps_command_is_queued_whole_in_its_directory(self):
+        cid = self.park("ps:Get-Process", cwd="C:\\Users\\bob")
+        status, out = self.approve(cid)
+        self.assertEqual(status, 200, out)
+        self.assertEqual(self.queued("w1"), ["ps:Set-Location -LiteralPath 'C:\\Users\\bob' -ErrorAction Stop\nGet-Process"], "not exec:ps:...")
+
+    def test_a_ps_or_cmd_command_with_no_directory_is_not_given_an_exec_in_front(self):
+        for cmd, dev in (("ps:Get-Process", "w1"), ("cmd:dir", "w1")):
+            self.api.save(self.api.CMDS_FILE, {})
+            status, out = self.approve(self.park(cmd, dev=dev))
+            self.assertEqual(status, 200, out)
+            self.assertEqual(self.queued(dev), [cmd])
+        self.api.save(self.api.CMDS_FILE, {})
+        status, out = self.approve(self.park("ls -l", dev="l1"))
+        self.assertEqual(self.queued("l1"), ["exec:ls -l"], "a bare command is an exec: as before")
+
+    def test_the_shell_is_chosen_for_the_host_it_runs_on_when_it_is_approved(self):
+        status, out = self.approve(self.park("exec:ls", dev="l1", cwd="/srv"))
+        self.assertEqual(self.queued("l1"), ["exec:cd '/srv' && {\nls\n}"])
+        status, out = self.approve(self.park("exec:whoami", dev="w1", cwd="C:\\x"))
+        self.assertEqual(self.queued("w1"), ["exec:Set-Location -LiteralPath 'C:\\x' -ErrorAction Stop\nwhoami"])
+
+    def test_the_allowlist_is_read_against_the_typed_command_at_approval_too(self):
+        cid = self.park("ps:Get-Process", dev="locked", cwd="C:\\Windows")
+        status, out = self.approve(cid)
+        self.assertEqual(status, 200, "the wrapped text was read against the allowlist before, and always refused: %s" % out)
+        self.assertEqual(self.queued("locked"), ["ps:Set-Location -LiteralPath 'C:\\Windows' -ErrorAction Stop\nGet-Process"])
+        self.api.save(self.api.CMDS_FILE, {})
+        cid = self.park("ps:Get-Process", dev="locked", cwd="C:\\Windows")
+        self.hosts["locked"]["allowed_commands"] = ["ps:Other"]
+        self.put(self.hosts, change_approval_enabled=True)
+        status, out = self.approve(cid)
+        self.assertNotEqual(status, 200, "an allowlist that tightened while the change waited is read again")
+        self.assertEqual(self.queued("locked"), [])
+
+    def test_a_directory_in_a_parked_row_that_is_not_one_runs_nothing(self):
+        for cwd in ("x'\n; calc", "a" * 300, 5, ["x"], {"a": 1}, "a\u2018b"):
+            self.api.save(self.api.CMDS_FILE, {})
+            result = self.api._mcp_execute("exec_command", "w1", {"command": "ps:Get-Process", "cwd": cwd}, "ta", None, None)
+            self.assertFalse(result.get("ok"), (cwd, result))
+            self.assertEqual(self.queued("w1"), [], cwd)
+
+    def test_a_ps_command_is_not_approved_for_a_host_that_has_no_powershell(self):
+        cid = self.park("ps:Get-Process", dev="w1", cwd="C:\\Users\\bob")
+        self.hosts["w1"]["os"] = "Ubuntu 24.04"
+        self.put(self.hosts, change_approval_enabled=True)
+        status, out = self.approve(cid)
+        self.assertNotEqual(status, 200, out)
+        self.assertEqual(self.queued("w1"), [], "the host was Windows when it was asked and is not now")
+
+    def test_a_ps_command_with_no_directory_is_not_approved_for_such_a_host_either(self):
+        cid = self.park("ps:Get-Process", dev="w1")
+        self.hosts["w1"]["os"] = "Ubuntu 24.04"
+        self.put(self.hosts, change_approval_enabled=True)
+        status, out = self.approve(cid)
+        self.assertNotEqual(status, 200, out)
+        self.assertEqual(self.queued("w1"), [], "the gate that every queue writer asks sees the verb of the parked command, not only 'exec:'")
+
+    def test_the_directory_is_refused_for_a_host_without_powershell_even_when_the_gate_says_nothing(self):
+        real = self.api._command_block_reason
+        self.api._command_block_reason = lambda dev, command: None
+        self.addCleanup(setattr, self.api, "_command_block_reason", real)
+        result = self.api._mcp_execute("exec_command", "l1", {"command": "ps:Get-Process", "cwd": "/srv"}, "ta", None, None)
+        self.assertFalse(result.get("ok"), result)
+        self.assertEqual(self.queued("l1"), [])
+
+    def test_a_directory_for_cmd_exe_is_refused_at_approval_as_well(self):
+        result = self.api._mcp_execute("exec_command", "w1", {"command": "cmd:dir", "cwd": "C:\\"}, "ta", None, None)
+        self.assertFalse(result.get("ok"), result)
+        self.assertEqual(self.queued("w1"), [])
+
+    def test_the_row_of_the_plain_exec_route_says_what_it_is_too(self):
+        status, out = self.request("/api/exec", "POST", body={"device_ids": ["l1"], "cmd": "systemctl restart nginx"})
+        self.assertEqual(status, 202, out)
+        rows = self._parked()
+        self.assertEqual([r["params"]["summary"] for r in rows if r["action"] == "exec_command"], ["systemctl restart nginx"])
+
+    def _parked(self):
+        conf = self.api.load(self.api.CONFIRMATIONS_FILE)
+        rows = conf.get("confirmations", conf) if isinstance(conf, dict) else conf
+        return list(rows.values()) if isinstance(rows, dict) else list(rows)
+
+
+class TestTheCommandGateOfTheExecRoutes(_Console):
+    """The shared gate that every other path that queues a command asks first (a quarantined host, server maintenance mode, an agent in audit mode)."""
+
+    def setUp(self):
+        super().setUp()
+        self.hosts["q"] = dict(self.hosts["l1"], name="quarantined", quarantined=True)
+        self.hosts["a"] = dict(self.hosts["l1"], name="audit", sysinfo={"audit_mode": True})
+        self.put(self.hosts)
+
+    def test_the_console_route_queues_nothing_for_a_quarantined_host_or_one_in_audit_mode(self):
+        for dev in ("q", "a"):
+            status, out = self.exec("exec:ls", dev=dev)
+            self.assertEqual(status, 409, (dev, out))
+            self.assertEqual(self.queued(dev), [], dev)
+        status, out = self.exec("exec:ls", dev="l1")
+        self.assertEqual(status, 200, "the control: a healthy host is as before")
+
+    def test_the_console_route_queues_nothing_in_maintenance_mode(self):
+        self.put(self.hosts, maintenance_mode=True, maintenance_reason="upgrade")
+        status, out = self.exec("exec:ls", dev="l1")
+        self.assertEqual(status, 503, out)
+        self.assertTrue(out.get("maintenance"))
+        self.assertEqual(self.queued("l1"), [])
+
+    def test_the_console_route_keeps_the_queue_of_a_host_to_its_cap(self):
+        cap = self.api.MAX_QUEUED_PER_DEVICE
+        self.api.save(self.api.CMDS_FILE, {"l1": ["exec:x%d" % i for i in range(cap)]})
+        status, out = self.exec("exec:ls", dev="l1")
+        self.assertEqual(status, 429, out)
+        self.assertEqual(len(self.queued("l1")), cap)
+        self.assertEqual(self.api.load(self.api.LONGPOLL_FILE), {}, "no slot is left waiting for an answer that cannot come")
+
+    def test_the_plain_exec_route_names_the_hosts_that_are_refused_and_goes_on_with_the_others(self):
+        status, out = self.request("/api/exec", "POST", body={"device_ids": ["q", "l1", "a"], "cmd": "ls"})
+        self.assertEqual(status, 200, out)
+        res = out["results"]
+        self.assertEqual((res["l1"]["ok"], res["q"]["ok"], res["a"]["ok"]), (True, False, False), res)
+        self.assertIn("quarantined", res["q"]["error"])
+        self.assertEqual((self.queued("q"), self.queued("a"), self.queued("l1")), ([], [], ["exec:ls"]))
+
+    def test_the_plain_exec_route_for_one_refused_host_says_why(self):
+        status, out = self.request("/api/exec", "POST", body={"device_ids": ["q"], "cmd": "ls"})
+        self.assertEqual(status, 400, out)
+        self.assertIn("quarantined", out["error"])
+        self.assertEqual(self.queued("q"), [])
+
+    def test_a_refused_host_is_not_parked_for_approval(self):
+        self.put(self.hosts, change_approval_enabled=True)
+        status, out = self.request("/api/exec", "POST", body={"device_ids": ["q"], "cmd": "ls"})
+        self.assertEqual(status, 409, out)
+        self.assertEqual(out.get("confirmation_ids", []) if "confirmation_ids" in out else [], [])
+        status, out = self.request("/api/exec", "POST", body={"device_ids": ["q", "l1"], "cmd": "ls"})
+        self.assertEqual(status, 202, out)
+        self.assertEqual(len(out["confirmation_ids"]), 1)
+        self.assertIn("q", out["refused"])
+
+
+class TestTheAuditLineNamesTheDirectory(_Console):
+    def test_the_audit_line_of_a_console_command_names_its_directory(self):
+        seen = []
+        self.api.audit_log = lambda actor, action, detail="", *a, **k: seen.append((actor, action, detail))
+        status, out = self.exec("ps:Get-Process", cwd="C:\\Users\\bob")
+        self.assertEqual(status, 200, out)
+        self.assertIn(("admin", "exec", "w1: ps:Get-Process cwd=C:\\Users\\bob"), seen)
+        seen.clear()
+        status, out = self.exec("ps:Get-Process")
+        self.assertIn(("admin", "exec", "w1: ps:Get-Process"), seen, "no directory, no word about one")
 
 
 # ── the page ────────────────────────────────────────────────────────────────────────────────────────────────────────────

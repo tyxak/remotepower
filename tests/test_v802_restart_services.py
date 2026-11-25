@@ -13,6 +13,7 @@ The agent's functions run here on the text a real needrestart prints; the upgrad
 /etc/needrestart/conf.d; the payload goes through the real heartbeat handler. The planted faults are in `<scratchpad>/spec_db.py`.
 """
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -445,7 +446,7 @@ class TestTheCorpusKnowsIt(unittest.TestCase):
 
 # ── the upgrade command ─────────────────────────────────────────────────────────────────────────────────────────────────
 
-LINE = "$nrconf{override_rc}{qr(^remotepower-agent\\.service$)} = 0;"
+LINE = '$nrconf{"override_rc"}{qr(^remotepower-agent\\.service$)} = 0;'
 
 
 class _Shell(unittest.TestCase):
@@ -507,15 +508,38 @@ class TestTheUpgradeLeavesTheAgentsServiceAlone(_Shell):
                 self.assertEqual(r.returncode, rc, r.stdout + r.stderr)
                 self.assertEqual(self.left(), [], "a failed run leaves nothing either")
 
+    def _dead_pid(self):
+        p = subprocess.Popen(["/bin/sh", "-c", "exit 0"])
+        p.wait()
+        return p.pid
+
     def test_a_file_a_run_that_was_killed_left_behind_is_removed_and_other_files_are_not(self):
-        (self.confd / "zz-remotepower-run-4242.conf").write_text("stale\n")
+        dead = self._dead_pid()
+        (self.confd / ("zz-remotepower-run-%d.conf" % dead)).write_text("stale\n")
+        (self.confd / "zz-remotepower-run-x9.conf").write_text("no process number\n")
+        (self.confd / "zz-remotepower-run-.conf").write_text("none at all\n")
         (self.confd / "50-keep.conf").write_text("$nrconf{restart} = 'l';\n")
         (self.confd / "zz-remotepower-run-notes.txt").write_text("not ours\n")
         self.apt_that_looks()
         self.assertEqual(self.run_sh(api._UPGRADE_CMD).returncode, 0)
         self.assertNotIn("stale", self.called())
+        self.assertNotIn("no process number", self.called())
         self.assertEqual(self.left(), ["50-keep.conf", "zz-remotepower-run-notes.txt"])
         self.assertEqual((self.confd / "50-keep.conf").read_text(), "$nrconf{restart} = 'l';\n", "the host's own settings are not touched")
+
+    def test_the_file_of_a_run_that_is_still_going_is_left_alone(self):
+        sleeper = subprocess.Popen(["/bin/sh", "-c", "sleep 30"])
+        self.addCleanup(sleeper.kill)
+        mine = self.confd / ("zz-remotepower-run-%d.conf" % sleeper.pid)
+        mine.write_text("the other run's\n")
+        self.apt_that_looks()
+        self.assertEqual(self.run_sh(api._UPGRADE_CMD).returncode, 0)
+        self.assertEqual(self.left(), [mine.name], "a second run does not take the file of the first away")
+        self.assertIn("the other run's", self.called(), "and apt of the second run can see both")
+
+    def test_no_word_in_braces_is_left_in_the_command_for_the_action_catalog_to_fill(self):
+        """The autonomy catalog builds its patch action from this text and reads every {word} as a parameter: the perl key was one, and the action refused with missing_parameter."""
+        self.assertEqual(re.findall(r"\{(\w+)\}", api._UPGRADE_CMD), [])
 
     def test_a_host_without_needrestart_has_no_directory_and_nothing_is_written(self):
         gone = self.dir / "no" / "such" / "dir"
@@ -576,6 +600,27 @@ class TestTheUpgradeLeavesTheAgentsServiceAlone(_Shell):
         r = subprocess.run(["perl", "-e", script, *names], capture_output=True, text=True, timeout=30)
         self.assertEqual(r.returncode, 0, r.stderr)
         self.assertEqual(r.stdout.splitlines(), ["1,0,0,0,0,0,0", "1"])
+
+
+class TestTheAutonomyPatchActionRunsTheUpgradeScriptAsItIs(unittest.TestCase):
+    """The autonomy catalog resolves a template with str.format. The upgrade script holds braces of its own (a shell's ${var:-x}, a perl hash subscript): the action refused with
+    missing_parameter, or the sweep raised, on every patch alert of a Linux host."""
+
+    def test_the_script_is_returned_whole_with_no_problem(self):
+        dev = {"name": "h", "os": "Ubuntu 24.04"}
+        tmpl = api._command_for("patch", "linux", dev)
+        self.assertEqual(tmpl, "exec:" + api._linux_upgrade_cmd(dev))
+        self.assertIn("${RP_NEEDRESTART_CONFD:-", tmpl, "the script does hold braces")
+        cmd, problem = api._resolve_params(tmpl, {"name": "web01"}, "d1")
+        self.assertIsNone(problem)
+        self.assertEqual(cmd, tmpl, "not a character of it is changed")
+
+    def test_a_template_with_a_parameter_is_still_filled(self):
+        cmd, problem = api._resolve_params("exec:pkill -TERM -x -- {process}", {"process": "php-fpm8.3"}, "d1")
+        self.assertIsNone(problem)
+        self.assertEqual(cmd, "exec:pkill -TERM -x -- php-fpm8.3")
+        cmd, problem = api._resolve_params("exec:pkill -TERM -x -- {process}", {}, "d1")
+        self.assertEqual((cmd, problem), ("", "missing_parameter"))
 
 
 class TestTheDocs(unittest.TestCase):

@@ -96,7 +96,7 @@ class TestAgentConsoleCommandsRun(unittest.TestCase):
         for a in ("DEVICES_FILE", "CMDS_FILE", "CONFIG_FILE", "LONGPOLL_FILE"):
             self._files[a] = getattr(api, a)
             setattr(api, a, self.d / pathlib.Path(getattr(api, a)).name)
-        api.save(api.DEVICES_FILE, {"d1": {"name": "h", "monitored": True}})
+        api.save(api.DEVICES_FILE, {"d1": {"name": "h", "monitored": True, "os": "Windows 11"}})
         api.save(api.CONFIG_FILE, {})
         for f in (api.DEVICES_FILE, api.CONFIG_FILE):
             api._invalidate_load_cache(f)

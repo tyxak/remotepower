@@ -815,6 +815,10 @@ def _resolve_params(tmpl, payload, dev_id):
     if not tmpl:
         return '', 'no_command_template'
     fields = set(re.findall(r'\{(\w+)\}', tmpl))
+    if not fields:
+        # 8.0.2: a template with no parameter is a fixed command and is not run through str.format: the upgrade script is one, and it holds braces of its own (a shell's ${var:-x},
+        # a perl hash subscript) that format would read as fields or refuse.
+        return tmpl, None
     vals = {}
     for f in sorted(fields):
         if f == 'runtime':
