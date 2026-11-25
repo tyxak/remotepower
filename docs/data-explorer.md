@@ -7,7 +7,7 @@ It is **read-only**, and it is scoped to what you can already see: a query
 cannot return a host your role or tenant would hide from you elsewhere.
 
 Not to be confused with **[Fleet Query](fleet-query.md)** (**Fleet → Query**), which is the quick
-host filter made of ready-made boxes. Data Explorer works on fourteen kinds of rows, not only hosts,
+host filter made of ready-made boxes. Data Explorer works on fifteen kinds of rows, not only hosts,
 and its API accepts nested AND/OR/NOT conditions.
 
 ## Using the page
@@ -25,7 +25,7 @@ and its API accepts nested AND/OR/NOT conditions.
 The page builds a flat AND list because that covers most questions. For OR and NOT, call the API
 (see [API](#api)); the same engine runs both.
 
-## The fourteen entities
+## The fifteen entities
 
 The page lists them by these names.
 
@@ -45,6 +45,7 @@ The page lists them by these names.
 | `traffic` | (host, direction, remote address, port, program) | "which hosts talk to an address they never used before, and how much do they send it" |
 | `detections` | (host, finding of the last Detections sweep) | "which hosts have a critical finding, and which rule found it" |
 | `hardware` | host | "which hosts have this CPU", "which hosts are this make and model", "which hosts have a disk of this model" |
+| `sql_servers` | (Windows host, SQL Server instance) | "which hosts run a SQL Server that Microsoft no longer patches", "which instances never got an update" |
 
 ## Conditions
 
@@ -338,6 +339,18 @@ by make and model.
 The serial number is shown to the people who see it on the host's Hardware tab, for the hosts their role and tenant let them see.
 Serial numbers of memory modules and disks are not in the entity. No agent reports a BIOS version, so the entity has no field to ask
 for an old BIOS.
+
+### `sql_servers`
+
+`device_id`, `device_name`, `group`, `site`, `os`, `monitored`, `instance`, `edition`, `build`, `product`, `support`, `support_end`, `rtm`, `wow64`,
+`newest_build`, `behind`.
+
+One row for each SQL Server instance a Windows agent found on a host you can see, read from the host's registry. `build` is the version the engine runs (`16.0.4135.4`) and `product`
+the release it belongs to (`SQL Server 2022`; empty for a release the server does not know). `support` is `supported`, `soon` (the last day of security updates is within 180 days),
+`ended` or `unknown`, and `support_end` is that last day. `rtm` is true when the instance still runs the build its release shipped with, so no service pack and no cumulative update has
+been installed. `newest_build` is the newest build of the same release on the hosts you can see, and `behind` is true when this instance runs an older one; nothing outside the hosts you
+can see is compared. Examples: `{"field": "support", "op": "eq", "value": "ended"}` finds the instances nobody patches any more, and
+`{"and": [{"field": "behind", "op": "eq", "value": true}, {"field": "product", "op": "eq", "value": "SQL Server 2019"}]}` the 2019 instances that are behind another host's.
 
 ## Saved queries
 

@@ -332,6 +332,18 @@ budget of 40 seconds, and a probe that fails or that the host cannot answer send
 
 Both are fields of the [Data Explorer](data-explorer.md#windows-hosts) (`shares_count`, `tpm_present`, `tpm_ready`) and
 criteria of [Fleet Query](fleet-query.md) (**Shares >**, **TPM**). There is no alert and no check for either.
+### SQL Server
+
+A database server is patched on its own schedule: Windows Update does not carry its cumulative updates unless someone switched that on, so a host can be fully patched in the Windows
+sense and run a SQL Server from years ago. With the system information the agent reads, for every instance of the SQL Server database engine, what its setup wrote into the registry:
+the name of the instance, its edition and the build the engine runs. Both views of the registry are read, so a 32-bit instance on a 64-bit Windows is found. Nothing else is done: no SQL
+login is used and no connection is made to the server. A host without SQL Server sends an empty list, and a host whose keys could not be read sends nothing, which is not read as "none".
+
+The server says what the build means. The **SQL Server** row on the host's Checks page is red when an instance runs a release that Microsoft no longer issues security updates for,
+amber in the 180 days before that and for an instance that still runs the build its release shipped with (no update was ever installed), and green otherwise. The dates are those of
+Microsoft's lifecycle pages and are part of the server; a release the server does not know is listed with its build and no date. The server has no list of the newest cumulative update,
+so "behind" in the [Data Explorer](data-explorer.md#sql_servers) means that another host you can see runs a newer build of the same release.
+
 ### Persistence inventory
 
 A person who has got into a Windows host usually leaves something that starts again by itself. The agent lists those places at most every 15 minutes, and RemotePower tells you when a new entry appears. The list is on the **Persistence** section of the host's page (open the host, on the first tab).

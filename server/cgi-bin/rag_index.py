@@ -54,6 +54,7 @@ import time
 import app_catalog
 import checks
 import service_restarts
+import sql_server
 import windows_host
 import pkg_refresh as pkg_refresh_mod
 import agent_capabilities as agent_capabilities_mod
@@ -1138,6 +1139,11 @@ def build_live_state_corpus(devices, facets=None, now=0, drift_by_dev=None):
         _restarting = service_restarts.count(si.get('restart_services'))
         if _restarting is not None:
             patch_lines.append(f"services that run code an update replaced: {_restarting}")
+        # 8.0.2: the SQL Server instances of a Windows host by release and whether Microsoft still patches it, so "which hosts run a SQL Server that is no longer patched" is answered from
+        # fleet knowledge. The release and the date, never the name of an instance: that is the host's own text.
+        _sql = sql_server.summary(si.get('sql_server'), now)
+        if _sql is not None:
+            patch_lines.append(f"SQL Server: {_sql}")
         # How the last refresh of the package lists went ("Check for updates now", or the setting that does it before a scan): a record of
         # {at, status, source, error_class} with every value from a fixed set, so "which hosts failed to refresh their lists" can be answered
         # from fleet knowledge. The date, not "N minutes ago": a relative time would change this line, and re-embed the chunk, on every rebuild.

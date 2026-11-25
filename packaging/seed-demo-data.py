@@ -2899,6 +2899,7 @@ def _demo_second_half_signals(dev, rec):
     if 'windows' in os_name:
         _demo_windows_signals(rec)
         _demo_browser_extensions(dev['id'], rec)
+        _demo_sql_server(dev['id'], rec)
     elif 'macos' not in os_name and 'mac os' not in os_name:
         _demo_linux_signals(dev, rec)
         _demo_restart_services(dev['id'], rec)
@@ -2935,6 +2936,17 @@ def _demo_browser_extensions(dev_id, rec):
     rec['sysinfo']['browser_extensions'] = bx.clean({'items': [
         {'browser': b, 'user': user, 'profile': prof, 'id': ext_id, 'name': name, 'version': ver, 'enabled': on, 'permissions': perms, 'hosts': hosts}
         for b, user, prof, ext_id, name, ver, on, perms, hosts in rows], 'cut': False})
+
+
+# The SQL Server instances of the demo's Windows laptop (sysinfo.sql_server, get_sql_server in the Windows agent, cleaned by sql_server.clean): a developer's Express instance that was
+# installed from the original release and never updated, which the Checks page shows as "no update installed".
+_DEMO_SQL_SERVER = {'wks01': [{'name': 'SQLEXPRESS', 'build': '15.0.2000.5', 'edition': 'Express Edition (64-bit)', 'wow64': False}]}
+
+
+def _demo_sql_server(dev_id, rec):
+    rows = _DEMO_SQL_SERVER.get(dev_id)
+    if rows is not None:
+        rec['sysinfo']['sql_server'] = _server_module('sql_server').clean({'instances': rows})
 
 
 # The services that run code an update replaced, from needrestart on the host (the Linux agent asks it about once an hour; only a host that has the tool says anything). nginx.lab is the one

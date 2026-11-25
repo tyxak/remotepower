@@ -42,8 +42,12 @@ class FakeWinreg:
     REG_SZ = SZ
     REG_DWORD = DWORD
 
-    def __init__(self, tree):
+    def __init__(self, tree, tree32=None):
         self.tree = {path.lower(): {name.lower(): item for name, item in values.items()} for path, values in tree.items()}
+        # the names of the values as they were written (a real registry keeps the case, a lookup does not care), and the 32-bit view when a test gives it its own keys
+        self.names = {path.lower(): {name.lower(): name for name in values} for path, values in tree.items()}
+        self.tree32 = None if tree32 is None else {path.lower(): {name.lower(): item for name, item in values.items()} for path, values in tree32.items()}
+        self.names32 = None if tree32 is None else {path.lower(): {name.lower(): name for name in values} for path, values in tree32.items()}
         self.opened = []
         self.access = []
         self.reached_for = []
@@ -55,8 +59,8 @@ class FakeWinreg:
         raise AttributeError(name)
 
     class _Handle:
-        def __init__(self, path):
-            self.path, self.closed = path, False
+        def __init__(self, path, view=64):
+            self.path, self.closed, self.view = path, False, view
 
     def OpenKey(self, key, sub_key, reserved=0, access=0x20019):  # noqa: N802 (the real name)
         self.access.append(access)
@@ -64,13 +68,16 @@ class FakeWinreg:
             raise OSError(87, "The parameter is incorrect")
         if key == self.HKEY_LOCAL_MACHINE:
             full = sub_key.lower()
+            view = 32 if (access & self.KEY_WOW64_32KEY and self.tree32 is not None) else 64
         else:
             if key.closed:
                 raise OSError("handle is closed")
             full = key.path + "\\" + sub_key.lower()
-        if not any(p == full or p.startswith(full + "\\") for p in self.tree):
+            view = key.view
+        tree = self.tree32 if view == 32 else self.tree
+        if not any(p == full or p.startswith(full + "\\") for p in tree):
             raise FileNotFoundError(2, "The system cannot find the file specified")
-        handle = self._Handle(full)
+        handle = self._Handle(full, view)
         self.opened.append(handle)
         return handle
 
@@ -79,9 +86,20 @@ class FakeWinreg:
             raise OSError("handle is closed")
         self.reads.append((key.path, name))
         try:
-            return self.tree[key.path][name.lower()]
+            return (self.tree32 if key.view == 32 else self.tree)[key.path][name.lower()]
         except KeyError:
             raise FileNotFoundError(2, "The system cannot find the file specified") from None
+
+    def EnumValue(self, key, index):  # noqa: N802
+        """(name, value, type) of the value at `index` of an open key, the name as it was written; OSError (259, no more data) past the last one, as the real module does."""
+        if key.closed:
+            raise OSError("handle is closed")
+        tree, names = (self.tree32, self.names32) if key.view == 32 else (self.tree, self.names)
+        values = list((tree or {}).get(key.path, {}).items())
+        if index < 0 or index >= len(values):
+            raise OSError(259, "No more data is available")
+        lowered, (value, kind) = values[index]
+        return names[key.path].get(lowered, lowered), value, kind
 
     def CloseKey(self, key):  # noqa: N802
         key.closed = True

@@ -562,6 +562,16 @@ what it can see and reports the kernel it runs. The release page is [docs/v8.0.2
   of their own (`systemd-run --wait`), which would also survive a restart of the agent for other reasons but changes how a timeout kills a run, and that cannot be tried without real hosts.
   **Held by** `tests/test_v802_restart_services.py`.
 
+- **A Windows host says which SQL Server instances it runs, which release and build, and whether Microsoft still patches it.** Windows Update does not carry SQL Server's cumulative updates
+  unless someone switched that on, so a host can be fully patched in the Windows sense and run a database server from years ago. The Windows agent reads, for every instance of the database
+  engine, what its setup wrote into the registry (the name, the edition, the build the engine runs), in both views of the registry, and sends it with the system information; there is
+  no SQL login and no connection to the server, and a host whose keys cannot be read sends nothing, which is not read as "none". The server names the release (SQL Server 2005 to 2025),
+  says whether Microsoft still issues security updates for it (the dates are Microsoft's lifecycle dates and are in the server; a release it does not know is listed with its build and no
+  date), and whether the instance still runs the build its release shipped with. The Checks page has a **SQL Server** row (red when the release is no longer patched, amber in the 180 days
+  before that and for an instance that was never updated), the Data Explorer a `sql_servers` entity with `support`, `rtm` and `behind` (another host you can see runs a newer build of the
+  same release; nothing outside the hosts you can see is compared), and fleet knowledge a line. The server has no feed for the newest cumulative update, so "behind" is relative to the
+  fleet. **Held by** `tests/test_v802_sql_server.py`.
+
 ### Vulnerabilities
 
 - **A scan says which packages it checked, and why not the others.** A scan said what it found, and "none found" read as "clean" for packages that

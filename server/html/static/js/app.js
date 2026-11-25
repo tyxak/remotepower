@@ -11252,6 +11252,7 @@ let _qeFieldsByEntity = {};
 let _qeLastRows = [];
 // What one row of an entity is, for the entities that have a line to say it. The sentence is the whole text node, so the page translation reaches it.
 const _QE_ENTITY_HINTS = {
+  sql_servers: "One row for each SQL Server instance on a Windows host: its release, edition and build, whether Microsoft still issues security updates for the release, and whether another host you can see runs a newer build of it. The agent reads the registry, so a host that has no SQL Server has no row.",
   hardware: "One row for each host: its maker, model and serial number, its processor, memory modules, disks and graphics cards. A host that has not reported its hardware has empty cells. Serial numbers are shown to the people who see them on the host's Hardware tab.",
 };
 

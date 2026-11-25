@@ -935,6 +935,7 @@ import software_inventory   # the application lists of Windows and macOS hosts: 
 import windows_host as windows_host_mod   # what a Windows agent says about the host: the update search, the build, the shares, the TPM (pure)
 import browser_extensions as browser_extensions_mod   # the browser extensions of a host: what a list may hold and what deserves a look (pure)
 import service_restarts as service_restarts_mod   # the services that still run code an update replaced: what a host's report may hold (pure)
+import sql_server as sql_server_mod   # the SQL Server instances of a Windows host: release, edition, build and whether Microsoft still patches it (pure)
 import importers
 import geoip as geoip_mod   # W6-41: offline MMDB reader (GeoIP enrichment)
 import prometheus_export
@@ -24439,6 +24440,10 @@ def handle_heartbeat():
             _restarts = service_restarts_mod.clean(si.get('restart_services'))
             if _restarts is not None:
                 safe_si['restart_services'] = _restarts
+            # The SQL Server instances of a Windows host (name, edition, build), read from its registry.
+            _sql = sql_server_mod.clean(si.get('sql_server'))
+            if _sql is not None:
+                safe_si['sql_server'] = _sql
             if 'network' in si and isinstance(si['network'], list):
                 safe_net = []
                 for iface in si['network'][:20]:  # max 20 interfaces
@@ -36606,6 +36611,15 @@ _QE_HARDWARE_FIELDS = {k: (lambda r, k=k: r.get(k)) for k in (
     'mem_total_mb', 'memory_modules', 'memory_installed_mb', 'memory_type', 'memory_speed', 'disk_total_gb', 'disk_count', 'disk_models',
     'raid_arrays', 'gpu_count', 'gpu_models', 'reported_at')}
 
+def _qe_sql_servers_rows():
+    """8.0.2: one row for each (host, SQL Server instance) the Windows agents found, for the hosts the caller may see: the release, the edition, the build, whether Microsoft
+    still issues security updates for the release, and whether another host the caller sees runs a newer build of it. Nothing outside those hosts is compared."""
+    return sql_server_mod.explorer_rows(_scope_filter_devices(_load_ro(DEVICES_FILE) or {}), int(time.time()))
+
+
+_QE_SQL_FIELDS = {k: (lambda r, k=k: r.get(k)) for k in (
+    'device_id', 'device_name', 'group', 'site', 'os', 'monitored', 'instance', 'edition', 'build', 'product', 'support', 'support_end', 'rtm', 'wow64', 'newest_build', 'behind')}
+
 # An entity that belongs to a module is listed, and answers, only while that module is on.
 _QE_ENTITY_MODULE = {'traffic': 'traffic', 'detections': 'detections'}
 
@@ -36633,6 +36647,8 @@ _QE_ENTITIES = {
     'traffic':    (_qe_traffic_rows, _QE_TRAFFIC_FIELDS),
     'detections': (_qe_detections_rows, _QE_DETECTIONS_FIELDS),
     'hardware':   (_qe_hardware_rows, _QE_HARDWARE_FIELDS),
+    # 8.0.2
+    'sql_servers': (_qe_sql_servers_rows, _QE_SQL_FIELDS),
 }
 
 QUERY_TEMPLATES_FILE = DATA_DIR / 'query_templates.json'   # v6.1.1

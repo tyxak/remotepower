@@ -43,7 +43,8 @@ class TestTheLineIsThere(unittest.TestCase):
 
     def test_hardware_is_the_entity_with_a_sentence_and_the_sentence_says_what_a_row_is(self):
         hints = _hints()
-        self.assertEqual(sorted(hints), ['hardware'])
+        self.assertEqual(sorted(hints), ['hardware', 'sql_servers'])
+        self.assertIn('One row for each SQL Server instance', hints['sql_servers'])
         self.assertIn('One row for each host', hints['hardware'])
         self.assertIn('empty cells', hints['hardware'])
         self.assertIn('Hardware tab', hints['hardware'], 'it says who sees the serial numbers')

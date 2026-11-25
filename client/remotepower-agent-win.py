@@ -2783,6 +2783,107 @@ def get_win_build():
     return out
 
 
+# ── SQL Server (8.0.2) ────────────────────────────────────────────────────────────────────────────────────────────────
+# The instances of the SQL Server database engine on this host, from what the setup of SQL Server wrote into the registry: the name of the instance, its edition and the build
+# the engine runs. The registry is read and nothing else: no SQL login is used and no connection is made to the server. The build is what tells a person whether the instance was
+# ever updated and which release it is, so the server says that (sql_server.describe); the agent only reports. A host with no SQL Server answers {'instances': []}; a host whose keys
+# cannot be read answers nothing, so that "could not look" is never read as "none".
+
+MAX_SQL_INSTANCES = 16
+_SQL_ROOT = 'SOFTWARE\\Microsoft\\Microsoft SQL Server'
+_SQL_BUILD = re.compile(r'[0-9]{1,2}\.[0-9]{1,2}\.[0-9]{1,5}(?:\.[0-9]{1,5})?')
+_SQL_NAME = re.compile(r'[A-Za-z0-9_$#@-]{1,64}')
+
+
+def _reg_values(winreg, key, limit=64):
+    """The (name, value) pairs of an open key, at most `limit`. A key that cannot be enumerated gives what was read before the failure."""
+    out = []
+    for index in range(limit):
+        try:
+            name, value, _kind = winreg.EnumValue(key, index)
+        except OSError:
+            break
+        out.append((name, value))
+    return out
+
+
+def _sql_open(winreg, path, view):
+    """An open key of HKEY_LOCAL_MACHINE in one view of the registry, or None when it is not there. Raises OSError for any other reason (no right to read it)."""
+    try:
+        return winreg.OpenKey(winreg.HKEY_LOCAL_MACHINE, path, 0, winreg.KEY_READ | view)
+    except FileNotFoundError:
+        return None
+
+
+def _sql_build(winreg, instance_id, view):
+    """The build of one instance: the version the engine reports (MSSQLServer\\CurrentVersion), else the patch level the setup recorded, else its version."""
+    for path, name in ((_SQL_ROOT + '\\' + instance_id + '\\MSSQLServer\\CurrentVersion', 'CurrentVersion'),
+                       (_SQL_ROOT + '\\' + instance_id + '\\Setup', 'PatchLevel'),
+                       (_SQL_ROOT + '\\' + instance_id + '\\Setup', 'Version')):
+        try:
+            key = _sql_open(winreg, path, view)
+        except OSError:
+            continue
+        if key is None:
+            continue
+        try:
+            text = _reg_text(winreg, key, name)
+        finally:
+            winreg.CloseKey(key)
+        if _SQL_BUILD.fullmatch(text):
+            return text
+    return ''
+
+
+def get_sql_server():
+    """{'instances': [{name, build, edition, wow64}]} for the SQL Server database engines of this host (at most MAX_SQL_INSTANCES, by name), {'instances': []} when there is none, or {}
+    when this is not Windows or the keys could not be read. Both views of the registry are read: a 32-bit instance on a 64-bit Windows lives in the 32-bit one."""
+    try:
+        import winreg
+    except Exception:
+        return {}
+    views = [(getattr(winreg, 'KEY_WOW64_64KEY', 0), False)]
+    if getattr(winreg, 'KEY_WOW64_32KEY', 0):
+        views.append((winreg.KEY_WOW64_32KEY, True))
+    found = {}
+    unreadable = False
+    for view, wow64 in views:
+        try:
+            names = _sql_open(winreg, _SQL_ROOT + '\\Instance Names\\SQL', view)
+        except OSError:
+            unreadable = True
+            continue
+        if names is None:
+            continue
+        try:
+            pairs = _reg_values(winreg, names)
+        finally:
+            winreg.CloseKey(names)
+        for name, instance_id in pairs:
+            if not (isinstance(name, str) and _SQL_NAME.fullmatch(name) and isinstance(instance_id, str) and _SQL_NAME.fullmatch(instance_id.replace('.', '_'))):
+                continue
+            if name.lower() in found:
+                continue
+            build = _sql_build(winreg, instance_id, view)
+            if not build:
+                continue
+            edition = ''
+            try:
+                key = _sql_open(winreg, _SQL_ROOT + '\\' + instance_id + '\\Setup', view)
+            except OSError:
+                key = None
+            if key is not None:
+                try:
+                    edition = _reg_text(winreg, key, 'Edition')[:80]
+                finally:
+                    winreg.CloseKey(key)
+            found[name.lower()] = {'name': name, 'build': build, 'edition': edition, 'wow64': wow64}
+    if not found and unreadable:
+        return {}
+    rows = sorted(found.values(), key=lambda r: (r['name'].lower(), r['name']))
+    return {'instances': rows[:MAX_SQL_INSTANCES]}
+
+
 # ─── exported file shares and the TPM ────────────────────────────────────────────────────────────────────────────
 #
 # Two slow probes, each its own PowerShell, run with the system information (every twelfth poll) and held to a time budget between them:
@@ -3139,6 +3240,13 @@ def collect_sysinfo():
         wb = get_win_build()
         if wb:
             info['win_build'] = wb
+    except Exception:
+        pass
+    # The SQL Server instances the host runs (name, edition, build), from the registry. {'instances': []} says there is none; a host whose keys could not be read sends nothing.
+    try:
+        sql = get_sql_server()
+        if sql:
+            info['sql_server'] = sql
     except Exception:
         pass
     # The file shares the host exports and its TPM, from two slow probes held to a time budget; each leaves its key out when the host

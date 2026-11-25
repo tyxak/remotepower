@@ -25,6 +25,7 @@ import time
 
 import posture_signals
 import service_restarts
+import sql_server
 import windows_host
 from textfmt import plural
 
@@ -625,6 +626,10 @@ def _host_checks(
     restarts = service_restarts.row(si)
     if restarts is not None:
         add("restart_services", "Services to restart", "patch", restarts[0], restarts[1])
+    # 8.0.2: the SQL Server instances of a Windows host: which release, whether Microsoft still patches it and whether it was ever updated. A host that sent no report has no row.
+    sql = sql_server.row(si, now)
+    if sql is not None:
+        add("sql_server", "SQL Server", "patch", sql[0], sql[1])
     # v6.2.2: kernel-module visibility — FORCED ( ignores the
     # per-host disable list). An agent context that can't see /lib/modules
     # builds module-less, unbootable initrds on the next package upgrade;
