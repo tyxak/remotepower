@@ -408,6 +408,15 @@ const LOG_RULE_TEMPLATES = [
   { id: 'audit-log-cleared', label: 'Audit log cleared (1102)', unit: 'eventlog.Security.1102', pattern: '^\\[1102\\] audit log cleared', threshold: 1, severity: 'CRIT',
     message: '{device}: the audit log was cleared. {sample0}',
     note: 'Reads event 1102 from the Security log, raised when the audit log is cleared. Windows always logs it. Someone who clears the log is often hiding what they did.' },
+  // A program is named by its file name (the line has it as program="x.exe", apart from the path, which is cut). PROGRAM is the part to replace; (?i: ) makes the name ignore case, as a Windows file name does.
+  { id: 'program-started', label: 'A program started (4688), by name', unit: 'eventlog.Security.4688',
+    pattern: '^\\[4688\\] process started rid=[0-9]+ pid=\\S+ program="(?i:PROGRAM\\.exe)"', threshold: 1, severity: 'WARN',
+    message: '{device}: a program you watch for was started. {sample0}',
+    note: 'Reads event 4688 from the Security log, raised when a process starts. Replace PROGRAM in the pattern with the name of the program, without .exe, and the rule fires when that program starts; until you do, it matches nothing. It needs the audit policy Audit Process Creation, which is off by default. No command line is read, because command lines carry passwords. A host that starts many processes can have more than the 50 events one report holds; the rest follows in the next report.' },
+  { id: 'program-ended', label: 'A program ended (4689), by name', unit: 'eventlog.Security.4689',
+    pattern: '^\\[4689\\] process ended rid=[0-9]+ pid=\\S+ status=\\S+ program="(?i:PROGRAM\\.exe)"', threshold: 1, severity: 'WARN',
+    message: '{device}: a program you watch for ended. {sample0}',
+    note: 'Reads event 4689 from the Security log, raised when a process ends. Replace PROGRAM in the pattern with the name of the program, without .exe, and the rule fires when that program ends, as a security agent or a backup job might; until you do, it matches nothing. It needs the audit policy Audit Process Termination, which is off by default. status is the exit code the process ended with. A host that ends many processes can have more than the 50 events one report holds; the rest follows in the next report.' },
 ];
 // The options are built once, from the table above. Adding a rule shows the picker, editing one hides it (a rule that exists is not started from a template).
 function _logRuleTemplatesInit(show) {

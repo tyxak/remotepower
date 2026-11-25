@@ -1417,12 +1417,12 @@ class TestTheSamplesDoNotDependOnTheDay(unittest.TestCase):
 @unittest.skipUnless(_NODE, 'node is not installed')
 class TestTheTemplates(_Server):
     BRIEF = {4625: 'failed logons', 4740: 'account lockout', 7045: 'service installed (System)', 4697: 'service installed (Security)', 4698: 'scheduled task created',
-             4720: 'local user created', 4732: 'member added to Administrators', 1102: 'audit log cleared'}
+             4720: 'local user created', 4732: 'member added to Administrators', 1102: 'audit log cleared', 4688: 'a program started', 4689: 'a program ended'}
 
     def test_there_is_one_template_for_each_event_of_the_brief(self):
         ids = sorted(win_events.parse_unit(t['unit'])[1] for t in _templates())
         self.assertEqual(ids, sorted(self.BRIEF))
-        self.assertEqual(len({t['id'] for t in _templates()}), 8)
+        self.assertEqual(len({t['id'] for t in _templates()}), 10)
 
     def test_each_is_a_rule_the_server_accepts_as_it_stands(self):
         for t in _templates():
@@ -1439,13 +1439,13 @@ class TestTheTemplates(_Server):
                 self.assertTrue(t['pattern'].startswith('^\\['), 'anchored at the start of the line')
                 self.assertIn('event %d' % win_events.parse_unit(t['unit'])[1], t['note'])
 
-    def test_each_template_matches_the_line_of_its_own_event_and_no_other_of_the_eight(self):
+    def test_each_template_matches_the_line_of_its_own_event_and_no_other_of_the_ten(self):
         lines = {}
-        for build, eid, channel in S.EIGHT:
+        for build, eid, channel in S.TEN:
             lines.setdefault(eid, []).append(win._winevt_line(win._winevt_parse(build())[0]))
         for t in _templates():
             unit_id = win_events.parse_unit(t['unit'])[1]
-            rx = re.compile(t['pattern'])
+            rx = re.compile(t['pattern'].replace('PROGRAM', 'cmd'))     # a template that names a program by a word to replace matches the sample once the word is the sample's
             for eid, ls in lines.items():
                 for ln in ls:
                     with self.subTest(template=t['id'], line_of=eid):
@@ -1459,7 +1459,7 @@ class TestTheTemplates(_Server):
 
     def test_the_templates_ask_for_exactly_the_events_they_name(self):
         rules = [{'unit': t['unit']} for t in _templates()]
-        self.assertEqual(win_events.watch_for(rules), {'Security': [1102, 4625, 4697, 4698, 4720, 4732, 4740], 'System': [7045]})
+        self.assertEqual(win_events.watch_for(rules), {'Security': [1102, 4625, 4688, 4689, 4697, 4698, 4720, 4732, 4740], 'System': [7045]})
 
     def test_the_messages_use_only_placeholders_the_server_allows(self):
         for t in _templates():
@@ -1491,7 +1491,7 @@ class TestSixLanguages(unittest.TestCase):
 
     @unittest.skipUnless(_NODE, 'node is not installed')
     def test_every_string_the_picker_shows_has_all_six_languages(self):
-        self.assertEqual(len(self.strings()), 3 + 17)
+        self.assertEqual(len(self.strings()), 3 + 21)      # the sentences of the dialog and the label and the note of each of the ten rules (two of them share a sentence)
         missing = {s: sorted(set(LANGS) - self.rows.get(s, set())) for s in self.strings() if not set(LANGS) <= self.rows.get(s, set())}
         self.assertEqual(missing, {})
 

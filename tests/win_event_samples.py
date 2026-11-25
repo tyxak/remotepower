@@ -127,6 +127,23 @@ def audit_log_cleared(rid=8001, by='Administrator', domain='DESK01', **kw):
 
 
 # the eight, in the order of the brief: (builder, event id, channel)
+def process_started(rid=9001, image=r'C:\Windows\System32\cmd.exe', parent=r'C:\Windows\explorer.exe', user='bob', domain='CORP', pid='0x1a2c', command=None, **kw):
+    """4688 as Windows 10 and later write it: the creator's account, the new process (id and image), the elevation type, the command line (it is there only when the policy
+    *Include command line in process creation events* is on, and the agent does not read it) and the parent."""
+    return event_xml(4688, rid, 'Security', PROVIDERS['Security'], [
+        ('SubjectUserSid', SID_USER), ('SubjectUserName', user), ('SubjectDomainName', domain), ('SubjectLogonId', '0x5b3c2d'),
+        ('NewProcessId', pid), ('NewProcessName', image), ('TokenElevationType', '%%1938'), ('ProcessId', '0x1b0'),
+        ('CommandLine', image if command is None else command), ('TargetUserSid', 'S-1-0-0'), ('TargetUserName', '-'), ('TargetDomainName', '-'),
+        ('TargetLogonId', '0x0'), ('ParentProcessName', parent), ('MandatoryLabel', 'S-1-16-12288')], **kw)
+
+
+def process_ended(rid=9101, image=r'C:\Windows\System32\cmd.exe', user='bob', domain='CORP', pid='0x1a2c', status='0x0', **kw):
+    """4689: the account that ended the process, its exit status, its id and its image."""
+    return event_xml(4689, rid, 'Security', PROVIDERS['Security'], [
+        ('SubjectUserSid', SID_USER), ('SubjectUserName', user), ('SubjectDomainName', domain), ('SubjectLogonId', '0x5b3c2d'),
+        ('Status', status), ('ProcessId', pid), ('ProcessName', image)], **kw)
+
+
 EIGHT = (
     (failed_logon, 4625, 'Security'),
     (account_locked_out, 4740, 'Security'),
@@ -136,4 +153,10 @@ EIGHT = (
     (user_created, 4720, 'Security'),
     (member_added, 4732, 'Security'),
     (audit_log_cleared, 1102, 'Security'),
+)
+
+# the eight and the two that watch a program (8.0.2)
+TEN = EIGHT + (
+    (process_started, 4688, 'Security'),
+    (process_ended, 4689, 'Security'),
 )

@@ -2263,6 +2263,12 @@ _WINEVT_FORMATS = {
     4732: ('member added', (('group_sid', 'TargetSid', 'tok'), ('member_sid', 'MemberSid', 'tok'), ('group', 'TargetUserName', 'q'), ('member', 'MemberName', 'q'),
                             ('by', 'SubjectUserName', 'q'))),
     1102: ('audit log cleared', (('by', 'SubjectUserName', 'q'), ('domain', 'SubjectDomainName', 'q'))),
+    # 8.0.2: a process started and a process ended. `@Program` is the file name on its own, because the path is cut at 64 characters (a program in a deep folder would lose its name) and a rule names
+    # a program by its file name. The command line (`CommandLine` of 4688) is not read: command lines carry passwords, and every process of the host has one.
+    4688: ('process started', (('pid', 'NewProcessId', 'tok'), ('program', '@Program', 'q'), ('image', 'NewProcessName', 'q'), ('parent', 'ParentProcessName', 'q'),
+                               ('user', 'SubjectUserName', 'q'), ('domain', 'SubjectDomainName', 'q'))),
+    4689: ('process ended', (('pid', 'ProcessId', 'tok'), ('status', 'Status', 'tok'), ('program', '@Program', 'q'), ('image', 'ProcessName', 'q'),
+                             ('user', 'SubjectUserName', 'q'), ('domain', 'SubjectDomainName', 'q'))),
 }
 
 
@@ -2431,8 +2437,10 @@ def _winevt_line(ev):
     if eid == 4698:                                   # the program a new scheduled task runs is inside its XML definition
         m = _WINEVT_TASK_CMD.search(str(data.get('TaskContent') or ''))
         data['@TaskCommand'] = ((m.group(1) + ' ' + (m.group(2) or '')).strip()) if m else ''
+    if eid in (4688, 4689):                           # the file name of the program on its own: a path is cut at 64 characters, and a rule names a program by its file name
+        data['@Program'] = str(data.get('NewProcessName' if eid == 4688 else 'ProcessName') or '').replace('/', '\\').rsplit('\\', 1)[-1]
     parts = ['[%d]' % eid]
-    if label is None:                                 # not one of the eight: the provider, and what the event carries
+    if label is None:                                 # not one of the ten: the provider, and what the event carries
         parts.append(_winevt_q(ev['provider']))
         fields = tuple((_winevt_tok(k).lower()[:24], k, 'q') for k in list(data)[:6])
     else:

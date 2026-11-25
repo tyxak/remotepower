@@ -78,6 +78,8 @@ way: type its unit as the source.
 | Local user created | `eventlog.Security.4720` | at least 1 | WARN | on by default |
 | Member added to Administrators | `eventlog.Security.4732` | at least 1 | CRIT | on by default |
 | Audit log cleared | `eventlog.Security.1102` | at least 1 | CRIT | always logged |
+| A program started, by name | `eventlog.Security.4688` | at least 1 | WARN | the audit policy *Audit Process Creation*; replace `PROGRAM` in the pattern *(8.0.2)* |
+| A program ended, by name | `eventlog.Security.4689` | at least 1 | WARN | the audit policy *Audit Process Termination*; replace `PROGRAM` in the pattern *(8.0.2)* |
 
 How it works:
 
@@ -127,6 +129,24 @@ and the password of a URL). The fixed words and the
 values the system itself writes (an address, a security ID, a status) come first. The
 ready-made patterns start with `^`, so something a person typed cannot match them. The
 Logs page and the alerts show the line as text.
+
+### Watching a program start or end
+
+Events 4688 (a process started) and 4689 (a process ended) are written for **every** process, and only when the audit policy says so (*Audit Process Creation* and *Audit Process Termination*,
+under Detailed Tracking: they are off by default). The two ready-made rules, **A program started, by name** and **A program ended, by name**, watch for one program. Pick one, replace `PROGRAM`
+in the pattern with the file name without `.exe`, and the rule fires each time that program starts or ends. Until you replace it, it matches nothing. The lines look like this:
+
+```
+[4688] process started rid=1048577 pid=0x1a2c program="psexec.exe" image="C:\Tools\psexec.exe" parent="C:\Windows\explorer.exe" user="bob" domain="CORP"
+[4689] process ended rid=1048590 pid=0x1a2c status=0x0 program="psexec.exe" image="C:\Tools\psexec.exe" user="bob" domain="CORP"
+```
+
+- The pattern names the **file name** (`program=`), which is written whole, and not the path (`image=`), which is cut at 64 characters like every text of a line. `(?i: )` in the
+  ready-made pattern makes the name ignore case, as a Windows file name does.
+- **No command line is read.** A command line carries the passwords people type, and every process has one.
+- Windows writes these events for every process, and one report holds at most 50 events of an id. A host that starts or ends more than that between two check-ins is read in
+  order, a report at a time, so an alert about a busy host can be late, and what the Security log has already overwritten is gone.
+- **The two together** tell how long a program ran: a rule on each, and the `pid` of the two lines is the same.
 
 ## Clearing a noisy line
 

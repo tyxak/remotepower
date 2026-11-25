@@ -513,6 +513,13 @@ what it can see and reports the kernel it runs. The release page is [docs/v8.0.2
   older tests that said "Linux only" are changed to the new rule. **Held by** `tests/test_v802_windows_install.py` (47 tests: the command and its refusals, the arguments of both managers, the runner with a stand-in
   for the process, the real handlers for Windows, Linux and mixed targets, approval, and the job read by host; 62 planted faults were each caught).
 
+- **A Windows host can be watched for a program that starts or ends.** The event rules read events 4688 (a process started) and 4689 (a process ended) of the Security log, and the Add rule dialog
+  has two ready-made rules, **A program started, by name** and **A program ended, by name**. The line the agent writes has the program's file name on its own (`program="psexec.exe"`), because the
+  path is cut at 64 characters like every text of a line and a program in a deep folder would lose its name; the rule's pattern names the file and ignores its case, and it matches nothing until
+  `PROGRAM` is replaced. The two events are written only when the audit policy *Audit Process Creation* or *Audit Process Termination* is on, which it is not by default, and the notes say so.
+  **No command line is read**: command lines carry passwords and every process has one. One report holds at most 50 events of an id, so a host that starts many processes is read a report at a
+  time. Nothing else changed in how the event log is read. **Held by** `tests/test_v802_process_events.py`.
+
 ### Linux hosts
 
 - **Check for updates now refreshes a host's package lists.** Scan packages reads what the package manager already has, which on an apt host is the

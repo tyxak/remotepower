@@ -410,7 +410,10 @@ class TestEagerJsPayload(unittest.TestCase):
         # from the eager core, before any loader could be asked for more. The translations are in i18n.js, which is not eager. The budget is 2_821_500, 2,381 over what is measured.
         # 8.0.2 the Windows Update section of the host drawer: 2_824_000. The payload was 2_821_446 and is 2_821_776 now: 330 bytes more, all in app.js: the drawer's call for the
         # section, the module in the lazy list and the sentence that names it. The renderer is app-winupdates.js, which is lazy. The budget is 2_824_000, 2,224 over what is measured.
-        self.assertLess(total, 2_824_000,
+        # 8.0.2 the SQL Server hint of the Data Explorer, the BIOS line of the Hardware tab, the View only switch and the two rules that watch a program: 2_828_000. The payload was 2_822_510 and
+        # is 2_825_451 now: 2,941 bytes more. The Data Explorer's sentence for the SQL Server entity is 309 (app.js), the drawer's BIOS line 211 (app.js), the View only switch of the remote desktop
+        # 585 (app-remote.js, eager), and the two rules of the Add log rule dialog with the note each one shows 1,836 (app-logs.js, eager, with the other eight). The budget is 2_828_000, 2,549 over.
+        self.assertLess(total, 2_828_000,
                         'the eager JS payload regressed past its budget')
 
 
