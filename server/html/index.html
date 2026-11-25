@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <!-- The translation dictionary, loaded on demand by app.js (_ensureI18n). Its URL
      lives here so the cache-bust tools stamp it like every other asset. -->
-<meta name="rp-i18n" content="static/js/i18n.js?v=8.0.2-48">
+<meta name="rp-i18n" content="static/js/i18n.js?v=8.0.2-49">
 <!-- v2.0: real favicon. v2.4.4: favicon.ico restored — browsers
      auto-request /favicon.ico, so it must exist as a real file. -->
 <link rel="icon" type="image/x-icon" href="favicon.ico">
@@ -28,7 +28,7 @@
 <!-- (v6.0.0: the self-hosted Inter/JetBrains/IBM Plex/Space Grotesk sheets are
      no longer loaded — the design uses the system font stacks. The vendored
      files stay on disk until the final industrial cleanup.) -->
-<link rel="stylesheet" href="static/css/styles.css?v=8.0.2-48">
+<link rel="stylesheet" href="static/css/styles.css?v=8.0.2-49">
 
 </head>
 <body>
@@ -5180,11 +5180,11 @@
               <p><strong>Remember passwords and set a maximum age.</strong> Under <em>Settings</em> &rarr; <em>Security</em> &rarr; <em>Password policy</em>, <em>Passwords remembered</em> (0 to 24) stops a person from choosing a recent password again, and <em>Maximum password age</em> (0 to 3650 days) makes a local password past the limit be changed at the next sign-in. Both are off until you set them, only the platform operator sets them, and accounts that sign in through LDAP, OIDC, SAML or a passkey are not aged. Password changes and administrators&rsquo; resets are on the audit log now. A new password over 72 bytes is refused with a message instead of an error page.</p>
               <p><strong>Software on Windows and macOS hosts.</strong> The Windows agent reads the programs in the Uninstall keys of the registry, and the Mac agent the applications in the Applications folders and the Homebrew packages. The lists reach the software search, the Software center, the software policy, software metering, the SBOM and the Data Explorer. Names match without regard to case, and dotted versions compare as numbers. No vulnerability database is matched against applications, so the CVE page says <em>not checked</em> for these hosts instead of showing no findings. Install, uninstall and hold are Linux commands: a request that queues nothing is now an error that says why. Update the Windows and macOS agents to get it.</p>
               <p><strong>How long patching takes.</strong> The Patches page has a <em>Mean time to patch</em> card: the mean, the median and the 90th percentile of the time from the first hourly check that saw an update waiting on a host to the check that saw none waiting, over the last 30 or 90 days, with the number of completed patches behind them. Below five completed patches it shows no number. History starts when you upgrade. <code>GET /api/patch-report</code> carries the same figures as <code>mttp</code>.</p>
-              <p><strong>Hosts by hardware in the Data Explorer.</strong> A new <em>hardware</em> entity has one row for each host you can see, with 24 fields from what the agents already report: maker, model and serial number, CPU model and count, memory modules, disks, RAID arrays and graphics cards. Ask for hosts by CPU model, by make and model, or with a disk of a given model. There is no BIOS version, because no agent reports one. Digits typed alone in a condition, such as a processor model 7302, now find hosts.</p>
-              <p><strong>Windows hosts.</strong> Defender definition updates are no longer counted as pending updates, and each Windows Update search says when it ran and whether it worked; a failed search keeps the old count and says when it was taken, and after 3 days the host reads <em>No data</em> instead of patched. Hosts report their build (<em>Windows 11 Pro 23H2 (build 22631.3593)</em>), the file shares they export and their TPM, and the Data Explorer and Fleet Query can find hosts by them. A custom check can read one <em>Windows registry value</em> (<code>HKLM</code> only, read only), with six hardening baselines. A log rule on a unit such as <code>eventlog.Security.4625</code> matches Windows events, with eight ready-made rules. The host&rsquo;s drawer has a <em>Persistence</em> section that lists what starts by itself (Run keys, services that run from a user folder, scheduled tasks that are not Microsoft&rsquo;s, startup folders), and a new entry after the first list raises one alert, at most once an hour. Update the Windows agent to get all of this.</p>
-              <p><strong>Linux hosts and vulnerabilities.</strong> <em>Check for updates now</em> in a host&rsquo;s Packages section refreshes its package lists with the distribution&rsquo;s own command and shows when and how it went; on Arch the refresh uses <code>checkupdates</code> and not <code>pacman -Sy</code>. The host drawer has a new section, <em>What this agent can see</em>, with the tools the agent finds, the logs it can open and what to install for the rest. The CVE scan says for each host how many of its packages were checked and why not the others, so a host with nothing found no longer reads as clean when part of it was never looked at; run <em>Scan all hosts</em> once to get it. A finding against the kernel is matched against the kernel the host runs, and one that a newer installed kernel already fixes reads <em>Reboot to apply</em>, with a sixth tile of its own; it counts and alerts like a finding an update clears. Update the Linux agent to get all of this.</p>
-              <p><strong>Smaller changes.</strong> <em>My Account</em> &rarr; <em>Profile</em> &rarr; <em>Language</em> has <em>Date order</em> (day, month or year first) and <em>Clock</em> (24 or 12 hour), saved to your account and apart from the language. The smart-group editor has a <em>Preview members</em> button that shows how many hosts the rules match, and the first 50, before you save. <em>Settings</em> &rarr; <em>Notifications</em> marks a destination that keeps failing, with how many deliveries failed in a row and the kind of the last error. Keyboard focus rings are no longer cut off in four scrolling lists, and focus returns to a button whose handler disabled it. A refused export is no longer saved as a file. A software metering rule can carry what one licence costs (<code>nginx = 10 @ 49.99</code>), and the table then shows what the shortfall and the spare licences cost, to an administrator and the finance role of your own organisation only.</p>
-              <p><strong>What changes for you.</strong> Hard-reload the dashboard once. Update the agents: the Windows agent for its software list and everything under <em>Windows hosts</em>, the Linux agent for refreshing package lists, <em>What this agent can see</em> and the kernel it runs, and the macOS agent for its software list (nothing new in it since). Persistence and event log rules do nothing until a Windows agent of this version reports or reads, and a Linux host with an older agent shows <em>This agent has not reported what it can see</em>. Run <em>Scan all hosts</em> once so each host states which packages were checked; an upgrade starts no scan. Nothing turns on by itself: the password rules and the package list refresh before a scan are off until you set them, and Mean time to patch fills in as hosts patch. <strong>Not run on real hosts.</strong> Nothing ran on a real Windows or macOS host (the registry, the event log, PowerShell, <code>schtasks</code>, the application folders and Homebrew were stand-ins), no distribution&rsquo;s package manager ran for the refresh, the kernel mapping was checked against recorded data and constructed hosts, and the stores ran on JSON and SQLite, not on Postgres. <strong>Translations.</strong> The text this release added is available in Chinese, Hindi, Spanish, Arabic, German and French. A native speaker has not read it yet; if a line reads wrong, tell us.</p>
+              <p><strong>Hosts by hardware in the Data Explorer.</strong> A new <em>hardware</em> entity has one row for each host you can see, with 28 fields from what the agents already report: maker, model and serial number, the BIOS (vendor, version, release date and age in days), CPU model and count, memory modules, disks, RAID arrays and graphics cards. Ask for hosts by CPU model, by make and model, with a disk of a given model, or with a BIOS older than three years. Digits typed alone in a condition, such as a processor model 7302, now find hosts. A <em>sql_servers</em> entity lists the SQL Server instances of Windows hosts with the release, the build and whether Microsoft still patches it.</p>
+              <p><strong>Windows hosts.</strong> Defender definition updates are no longer counted as pending updates, and each Windows Update search says when it ran and whether it worked; a failed search keeps the old count and says when it was taken, and after 3 days the host reads <em>No data</em> instead of patched. Hosts report their build (<em>Windows 11 Pro 23H2 (build 22631.3593)</em>), the file shares they export and their TPM, and the Data Explorer and Fleet Query can find hosts by them. A custom check can read one <em>Windows registry value</em> (<code>HKLM</code> only, read only), with six hardening baselines. A log rule on a unit such as <code>eventlog.Security.4625</code> matches Windows events, with ten ready-made rules, two of them for a program that starts or ends. Hosts say which updates are pending and how serious they are, and which SQL Server they run, and software can be installed and removed with winget or Chocolatey. The host&rsquo;s drawer has a <em>Persistence</em> section that lists what starts by itself (Run keys, services that run from a user folder, scheduled tasks that are not Microsoft&rsquo;s, startup folders), and a new entry after the first list raises one alert, at most once an hour. Update the Windows agent to get all of this.</p>
+              <p><strong>Linux hosts and vulnerabilities.</strong> The Checks page of a Linux host says which services still run code an update replaced (<em>Services to restart</em>), and every agent lists the extensions in the browsers of each account. A <em>Security news</em> tab on the CVE page reads feeds and names the hosts that run what a critical item is about; hosts can be accepted on the CVE page. <em>Check for updates now</em> in a host&rsquo;s Packages section refreshes its package lists with the distribution&rsquo;s own command and shows when and how it went; on Arch the refresh uses <code>checkupdates</code> and not <code>pacman -Sy</code>. The host drawer has a new section, <em>What this agent can see</em>, with the tools the agent finds, the logs it can open and what to install for the rest. The CVE scan says for each host how many of its packages were checked and why not the others, so a host with nothing found no longer reads as clean when part of it was never looked at; run <em>Scan all hosts</em> once to get it. A finding against the kernel is matched against the kernel the host runs, and one that a newer installed kernel already fixes reads <em>Reboot to apply</em>, with a sixth tile of its own; it counts and alerts like a finding an update clears. Update the Linux agent to get all of this.</p>
+              <p><strong>Smaller changes.</strong> The fleet posture report can be an Excel workbook or a PDF, a saved query can sit on Home, new hosts can wait for your approval, an account or a role has an <em>Access preview</em>, the remote desktop has a <em>View only</em> switch, and the Agent console keeps its directory between commands. <em>My Account</em> &rarr; <em>Profile</em> &rarr; <em>Language</em> has <em>Date order</em> (day, month or year first) and <em>Clock</em> (24 or 12 hour), saved to your account and apart from the language. The smart-group editor has a <em>Preview members</em> button that shows how many hosts the rules match, and the first 50, before you save. <em>Settings</em> &rarr; <em>Notifications</em> marks a destination that keeps failing, with how many deliveries failed in a row and the kind of the last error. Keyboard focus rings are no longer cut off in four scrolling lists, and focus returns to a button whose handler disabled it. A refused export is no longer saved as a file. A software metering rule can carry what one licence costs (<code>nginx = 10 @ 49.99</code>), and the table then shows what the shortfall and the spare licences cost, to an administrator and the finance role of your own organisation only.</p>
+              <p><strong>What changes for you.</strong> Hard-reload the dashboard once. Update the agents: the Windows agent for its software list and everything under <em>Windows hosts</em>, the Linux agent for refreshing package lists, <em>What this agent can see</em>, the kernel it runs and the services that still run replaced code, and the macOS agent for its software list, its firmware and its browser extensions. Every agent now sends the BIOS and the browser extensions. Persistence and event log rules do nothing until a Windows agent of this version reports or reads, and a Linux host with an older agent shows <em>This agent has not reported what it can see</em>. Run <em>Scan all hosts</em> once so each host states which packages were checked; an upgrade starts no scan. Nothing turns on by itself: the password rules and the package list refresh before a scan are off until you set them, and Mean time to patch fills in as hosts patch. <strong>Not run on real hosts.</strong> Nothing ran on a real Windows or macOS host, the second half of the release included (the registry, the event log, PowerShell, <code>schtasks</code>, the application folders and Homebrew were stand-ins), no distribution&rsquo;s package manager ran for the refresh, the kernel mapping was checked against recorded data and constructed hosts, and the stores ran on JSON and SQLite, not on Postgres. <strong>Not in this release.</strong> Windows applications are not matched against a vulnerability database (the CVE page keeps saying <em>not checked</em> for them), and an installer file cannot be sent to hosts. <strong>Translations.</strong> The text this release added is available in Chinese, Hindi, Spanish, Arabic, German and French. A native speaker has not read it yet; if a line reads wrong, tell us.</p>
               <p class="hint">See <code>docs/v8.0.2.md</code>. Older releases &rarr; <code>CHANGELOG.md</code>.</p>
             </div>
           </details>
@@ -13817,39 +13817,39 @@ nextcloud mem=95 sustain=6</pre>
      /api/me reports one, and when the Settings language picker is opened.
      Every RPi18n call site in app.js is already `window.RPi18n && ...`-guarded,
      so its absence degrades to English rather than breaking. -->
-<script defer src="static/js/app.js?v=8.0.2-48"></script>
+<script defer src="static/js/app.js?v=8.0.2-49"></script>
 <!-- v3.4.0: feature modules split out of app.js (plain classic scripts, shared
      global scope, loaded after app.js; page init is DOMContentLoaded-deferred). -->
-<script defer src="static/js/app-calendar.js?v=8.0.2-48"></script>
-<script defer src="static/js/app-cmdb.js?v=8.0.2-48"></script>
-<script defer src="static/js/app-containers.js?v=8.0.2-48"></script>
-<script defer src="static/js/app-network.js?v=8.0.2-48"></script>
+<script defer src="static/js/app-calendar.js?v=8.0.2-49"></script>
+<script defer src="static/js/app-cmdb.js?v=8.0.2-49"></script>
+<script defer src="static/js/app-containers.js?v=8.0.2-49"></script>
+<script defer src="static/js/app-network.js?v=8.0.2-49"></script>
 <!-- v3.13.0: further app.js split (classic scripts, shared global scope, after app.js) -->
-<script defer src="static/js/app-hostconfig.js?v=8.0.2-48"></script>
-<script defer src="static/js/app-compliance.js?v=8.0.2-48"></script>
+<script defer src="static/js/app-hostconfig.js?v=8.0.2-49"></script>
+<script defer src="static/js/app-compliance.js?v=8.0.2-49"></script>
 <!-- v5.1.0: page modules split out of app.js (classic scripts, shared global
      scope, loaded after app.js; renderers are called at runtime via showPage /
      the data-action dispatcher, so declaration order among these is irrelevant). -->
-<script defer src="static/js/app-ai.js?v=8.0.2-48"></script>
-<script defer src="static/js/app-dns.js?v=8.0.2-48"></script>
-<script defer src="static/js/app-drift.js?v=8.0.2-48"></script>
-<script defer src="static/js/app-cve.js?v=8.0.2-48"></script>
-<script defer src="static/js/app-firewall.js?v=8.0.2-48"></script>
-<script defer src="static/js/app-backups.js?v=8.0.2-48"></script>
-<script defer src="static/js/app-iac.js?v=8.0.2-48"></script>
-<script defer src="static/js/app-proxmox.js?v=8.0.2-48"></script>
-<script defer src="static/js/app-virt.js?v=8.0.2-48"></script>
+<script defer src="static/js/app-ai.js?v=8.0.2-49"></script>
+<script defer src="static/js/app-dns.js?v=8.0.2-49"></script>
+<script defer src="static/js/app-drift.js?v=8.0.2-49"></script>
+<script defer src="static/js/app-cve.js?v=8.0.2-49"></script>
+<script defer src="static/js/app-firewall.js?v=8.0.2-49"></script>
+<script defer src="static/js/app-backups.js?v=8.0.2-49"></script>
+<script defer src="static/js/app-iac.js?v=8.0.2-49"></script>
+<script defer src="static/js/app-proxmox.js?v=8.0.2-49"></script>
+<script defer src="static/js/app-virt.js?v=8.0.2-49"></script>
 <!-- v5.6.0: further page modules split out of app.js (same pattern) -->
-<script defer src="static/js/app-logs.js?v=8.0.2-48"></script>
-<script defer src="static/js/app-remote.js?v=8.0.2-48"></script>
-<script defer src="static/js/app-tickets.js?v=8.0.2-48"></script>
+<script defer src="static/js/app-logs.js?v=8.0.2-49"></script>
+<script defer src="static/js/app-remote.js?v=8.0.2-49"></script>
+<script defer src="static/js/app-tickets.js?v=8.0.2-49"></script>
 <!-- v6.4.1: app.js split. app-self.js is EAGER on purpose — app-backups.js
      calls loadSelfStatus()/_selfFmtBytes() from the Backups page, so it cannot
      be keyed on navigating to `self`. The other extracted modules are lazy. -->
-<script defer src="static/js/app-self.js?v=8.0.2-48"></script>
+<script defer src="static/js/app-self.js?v=8.0.2-49"></script>
 <!-- v7.4.0: the shared tooltip. Eager because it listens at the document from the
      first hover; it has no page and no entry in the lazy map. -->
-<script defer src="static/js/app-tooltip.js?v=8.0.2-48"></script>
+<script defer src="static/js/app-tooltip.js?v=8.0.2-49"></script>
 <!-- v6.2.2: LAZY page modules — not loaded at boot. app.js's
      _LAZY_PAGE_MODULES map injects each on first navigation to its page (the
      data-action dispatcher has a load-and-replay fallback for stray cross-page
@@ -13859,6 +13859,6 @@ nextcloud mem=95 sustain=6</pre>
      with this comment; a module BOTH here and there loads twice. -->
 
 
-<script defer src="static/js/sw-register.js?v=8.0.2-48"></script>
+<script defer src="static/js/sw-register.js?v=8.0.2-49"></script>
 </body>
 </html>

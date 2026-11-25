@@ -339,6 +339,22 @@ class TestTheReleaseContainsItsGuards(unittest.TestCase):
         "tests/test_cve_kernel_rpm_units.py",         # an RPM kernel is several packages, and what a scan says of it does not depend on the order of the list
         "tests/test_cve_kernel_reboot_scope.py",      # only a finding of the running kernel can read reboot to apply
         "tests/test_cve_coverage_kernel_e2e.py",      # the CVE page over the demo, in a browser: the coverage line, the six tiles, the kernel line
+        # The second half: what a host reports, what a Windows host does, and who sees what
+        "tests/test_v802_browser_extensions.py",             # the extensions in every account's browsers, run in all three agents, listed on the host and searched across the fleet
+        "tests/test_v802_restart_services.py",               # the services that run replaced code, and the agent's own service left alone by needrestart during an upgrade
+        "tests/test_v802_sql_server.py",                     # the SQL Server instances of a Windows host: release, build, whether Microsoft patches it, the Data Explorer entity
+        "tests/test_v802_bios.py",                           # the BIOS read by the three agents, shown on the Hardware tab and asked about in the Data Explorer
+        "tests/test_v802_process_events.py",                 # a program that starts or ends, by file name, through the event rules
+        "tests/test_v802_view_only.py",                      # the remote desktop opened view only, and the audit line of the ticket
+        "tests/test_v802_console_cwd.py",                    # the Agent console keeps its directory: the wrapped text run under PowerShell and under sh
+        "tests/test_v802_windows_update_detail.py",          # pending updates with KB, severity, categories and size, and the history Windows Update keeps
+        "tests/test_v802_windows_install.py",                # install and remove software on a Windows host with winget or Chocolatey
+        "tests/test_v802_access_preview.py",                 # what an account or a role can do and see, worked out by the functions that refuse a request
+        "tests/test_v802_news_alert_hosts.py",               # a critical news alert names the hosts that run the software, held back like a business service's
+        "tests/test_v802_report_formats.py",                 # the posture report as an Excel workbook and a PDF
+        "tests/test_v802_enrol_approval.py",                 # new hosts held for approval: every agent route refuses a waiting host's token
+        "tests/test_v802_blueprint_token.py",                # the enrollment token a blueprint's render can make
+        "tests/test_v802_home_saved_queries.py",             # a saved query on Home, read as the person who pinned it
         # Demo
         "tests/test_demo_seed_coverage.py",           # the demo seed gives the first half of the release something to show, in the shape the server writes
     )

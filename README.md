@@ -212,7 +212,9 @@ recipes → [docs/cookbook.md](docs/cookbook.md).
   on them, and Windows hosts also report their build, file shares and TPM, take a registry value as a check, feed the event log to log rules
   and list what starts by itself. A Linux host can refresh its package lists on request and says what its agent can see, and a CVE scan says
   which packages it checked and matches the kernel against the one the host runs. The Patches page shows how long patching takes, the Data
-  Explorer lists hosts by their hardware, and software metering can carry what a licence costs. It also closes a flaw that let a tenant
+  Explorer lists hosts by their hardware and their BIOS, and software metering can carry what a licence costs. A security news watch names the
+  hosts that run what a critical item is about, reports can be Excel or PDF, new hosts can wait for your approval, every host lists the extensions
+  in its browsers, and a Windows host says which updates are pending and which SQL Server it runs. It also closes a flaw that let a tenant
   administrator set another tenant's password and download every tenant's data, and one that let an API key with a host scope reach hosts
   outside it. Update the agents.
 - **v8.0.1 "L0gMatters"** — what Threat Intel tells you and what it does about it. Clear empties the table even with the
