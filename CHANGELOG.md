@@ -761,6 +761,10 @@ what it can see and reports the kernel it runs. The release page is [docs/v8.0.2
   `tests/test_v612_perf3.py` is set from the merged tree, with where the bytes of each feature went, and the lint list of bound handler names
   (`tools/ruff-api-builtins.toml`) was regenerated for the smart-group preview.
 
+- **Three GitHub Actions are at their newest release.** `github/codeql-action` (init and analyze) is 4.39.3, `sigstore/cosign-installer` 4.1.3 and `docker/login-action` 4.8.0, each at the commit its tag
+  names (read back with the GitHub API). Dependabot opened the group on production as #62 and again as #63; production takes changes only by a fast-forward from this branch, so the pins landed here and both
+  pull requests were closed there. `tools/pin-actions.py --check` passes.
+
 ## v8.0.1 — "L0gMatters" — 2026-11-16 (pre-release on dev; no standalone release)
 
 A release about what Threat Intel tells you and what it does about it. **Clear** empties the table now, even with the Edge blocklist on. A service that
