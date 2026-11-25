@@ -408,7 +408,9 @@ class TestEagerJsPayload(unittest.TestCase):
         # saved queries card is about 3,800: the renderer (`_savedQueriesHtml`, with a row for a query that is gone and one for a query that no longer runs, and every name through the
         # escaping), the five functions behind Show on Home, Remove and the click on a row, and the button in the list of the Data Explorer. The Data Explorer's list and Home are drawn
         # from the eager core, before any loader could be asked for more. The translations are in i18n.js, which is not eager. The budget is 2_821_500, 2,381 over what is measured.
-        self.assertLess(total, 2_821_500,
+        # 8.0.2 the Windows Update section of the host drawer: 2_824_000. The payload was 2_821_446 and is 2_821_776 now: 330 bytes more, all in app.js: the drawer's call for the
+        # section, the module in the lazy list and the sentence that names it. The renderer is app-winupdates.js, which is lazy. The budget is 2_824_000, 2,224 over what is measured.
+        self.assertLess(total, 2_824_000,
                         'the eager JS payload regressed past its budget')
 
 

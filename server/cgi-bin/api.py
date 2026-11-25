@@ -17071,7 +17071,7 @@ def _bf_active(dev_bf, cutoff, threshold):
 # that every open page re-fetches once a minute. A key belongs here when no
 # client file reads it off this response; verify with a grep over
 # server/html/static/js before adding one.
-_ROSTER_SYSINFO_OMIT = frozenset({'proc_names', 'network_io_ts', 'network_io_gaps', 'disk_io', 'discovered', 'shares'})   # 8.0.0: discovered has its own route; the shares (up to 100 rows a Windows host) are read from /devices/<id>/sysinfo by the drawer
+_ROSTER_SYSINFO_OMIT = frozenset({'proc_names', 'network_io_ts', 'network_io_gaps', 'disk_io', 'discovered', 'shares', 'wu_detail'})   # 8.0.0: discovered has its own route; the shares (up to 100 rows a Windows host) are read from /devices/<id>/sysinfo by the drawer. 8.0.2: so is the detail of the pending Windows updates and their history (up to 90 rows)
 
 
 def handle_devices_list():
@@ -24414,6 +24414,11 @@ def handle_heartbeat():
             _wu_state = windows_host_mod.clean_search_state(si.get('wu_search'), now, dev.get('sysinfo'))
             if _wu_state is not None:
                 safe_si['wu_search'] = _wu_state
+            # What that search found, told in more than a count: the KB numbers, the severity, the categories and the size of each pending update, and the history Windows
+            # Update keeps. A search that failed sends none, and the stored one is kept with the count (keep_last_count).
+            _wu_detail = windows_host_mod.clean_wu_detail(si.get('wu_detail'))
+            if _wu_detail is not None:
+                safe_si['wu_detail'] = _wu_detail
             if 'network' in si and isinstance(si['network'], list):
                 safe_net = []
                 for iface in si['network'][:20]:  # max 20 interfaces

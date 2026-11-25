@@ -1102,17 +1102,137 @@ def _parse_wu_titles(stdout):
             if ln.strip() and not ln.strip().startswith(_WU_ERROR_MARK)][:200]
 
 
-# PowerShell: pending (not-installed, not-hidden) Windows Updates, one title/line. A search that fails prints one
-# line, RP_WU_ERROR:<the HRESULT as 8 hex digits>:<the PowerShell error category>, and exits with 3. The agent turns
-# those into one word (_wu_error_class) and never sends the text of an error: it is in the language of the host and
-# can name paths and accounts. The HRESULT is read from the innermost exception, because a COM call is wrapped in a
-# MethodInvocationException that carries a generic one.
+_WU_RESULTS = {0: 'not_started', 1: 'in_progress', 2: 'succeeded', 3: 'succeeded_with_errors', 4: 'failed', 5: 'aborted'}
+_WU_OPERATIONS = {1: 'install', 2: 'uninstall'}
+_WU_SEVERITIES = ('critical', 'important', 'moderate', 'low')
+_WU_KB = re.compile(r'^(?:KB)?([0-9]{5,8})$', re.I)
+_WU_KB_IN_TITLE = re.compile(r'\bKB([0-9]{5,8})\b', re.I)
+_WU_ISO = re.compile(r'^([0-9]{4})-([0-9]{2})-([0-9]{2})T([0-9]{2}):([0-9]{2}):([0-9]{2})')
+
+
+def _wu_text(value, limit):
+    """One line of at most `limit` characters from a value of the search, with the control characters taken out. '' for what is not text."""
+    if not isinstance(value, str):
+        return ''
+    return ' '.join(re.sub(r'[\x00-\x1f\x7f]', ' ', value).split())[:limit]
+
+
+def _wu_kbs(value, title=''):
+    """The KB numbers of an update: the ones Windows Update lists for it ('5034123', 'KB5034123', separated by commas), else the ones its title names. At most 6. Pure."""
+    found = []
+    for part in re.split(r'[,;\s]+', value if isinstance(value, str) else ''):
+        m = _WU_KB.match(part.strip())
+        if m and m.group(1) not in found:
+            found.append(m.group(1))
+    if not found:
+        for m in _WU_KB_IN_TITLE.finditer(title if isinstance(title, str) else ''):
+            if m.group(1) not in found:
+                found.append(m.group(1))
+    return found[:6]
+
+
+def _wu_epoch(text):
+    """Seconds since 1970 of an ISO 8601 time in UTC as PowerShell writes it ('2026-11-20T08:15:30.1234567Z'); 0 when it is not one. Pure."""
+    m = _WU_ISO.match(text.strip()) if isinstance(text, str) else None
+    if not m:
+        return 0
+    import calendar
+    try:
+        return max(0, calendar.timegm(tuple(int(g) for g in m.groups())))
+    except (ValueError, OverflowError):
+        return 0
+
+
+def _wu_row(line):
+    """The object a line of the search holds, or None."""
+    try:
+        row = json.loads(line)
+    except ValueError:
+        return None
+    return row if isinstance(row, dict) else None
+
+
+def _parse_wu_detail(stdout):
+    """{'titles', 'updates', 'history'} from the answer of _WU_PS. Pure.
+
+    `titles` are the pending updates in the order the search gave them (all of them, at most 200, definition updates among them: the caller decides what counts).
+    `updates` say more of each: title, kb (numbers), severity (critical, important, moderate, low or unspecified), categories, size (bytes, when Windows Update knows
+    it) and downloaded. `history` is the history Windows Update keeps, newest first: title, kb, at (seconds), result (succeeded, succeeded_with_errors, failed,
+    aborted, in_progress, not_started or unknown) and operation (install, uninstall or other). A line that is not JSON is the title of an update and nothing more, as
+    the search wrote them before it said more, and the line of an error is not read."""
+    titles, updates, history = [], [], []
+    for raw in (stdout or '').splitlines():
+        line = raw.strip()
+        if not line or line.startswith(_WU_ERROR_MARK):
+            continue
+        if line.startswith(_WU_HIST_MARK):
+            row = _wu_row(line[len(_WU_HIST_MARK):])
+            if row is None:
+                continue
+            title = _wu_text(row.get('t'), 200)
+            if not title:
+                continue
+            res, op = row.get('r'), row.get('o')
+            history.append({
+                'title': title,
+                'kb': _wu_kbs('', title),
+                'at': _wu_epoch(row.get('d')),
+                'result': _WU_RESULTS.get(res, 'unknown') if isinstance(res, int) and not isinstance(res, bool) else 'unknown',
+                'operation': _WU_OPERATIONS.get(op, 'other') if isinstance(op, int) and not isinstance(op, bool) else 'other',
+            })
+            continue
+        row = _wu_row(line)               # a line that is not a JSON object is a title
+        title = _wu_text(row.get('t'), 200) if row is not None else _wu_text(line, 200)
+        if not title or len(titles) >= 200:
+            continue
+        titles.append(title)
+        if row is None:
+            updates.append({'title': title, 'kb': _wu_kbs('', title), 'severity': 'unspecified', 'categories': []})
+            continue
+        sev = _wu_text(row.get('s'), 20).lower()
+        size = row.get('z')
+        item = {
+            'title': title,
+            'kb': _wu_kbs(row.get('kb'), title),
+            'severity': sev if sev in _WU_SEVERITIES else 'unspecified',
+            'categories': [c for c in (_wu_text(x, 40) for x in str(row.get('c') or '').split(';')) if c][:4],
+        }
+        if isinstance(size, (int, float)) and not isinstance(size, bool) and 0 <= size <= 2 ** 40:
+            item['size'] = int(size)
+        if isinstance(row.get('d'), bool):
+            item['downloaded'] = row['d']
+        updates.append(item)
+    history.sort(key=lambda h: -h['at'])
+    return {'titles': titles, 'updates': updates, 'history': history}
+
+
+# PowerShell: pending (not-installed, not-hidden) Windows Updates, one JSON line each (t title, kb the KB numbers, s the severity
+# Microsoft gives it, c its categories, z the size of the download in bytes, d whether it is downloaded already), then what
+# Windows Update's own history holds, one line each behind RP_WU_HIST: (t title, d the time in UTC, r the result code, o the
+# operation). The history is asked for inside a block of its own with a `trap{continue}`: a search that worked is not a failure
+# because the history could not be read. A `try` catches every terminating error inside it, whatever $ErrorActionPreference says,
+# so the preference alone would not do, and a second `catch` would not either: the one `catch` below stays the only one (the
+# tests read the script at it).
+# A search that fails prints one line, RP_WU_ERROR:<the HRESULT as 8 hex digits>:<the PowerShell error category>, and exits
+# with 3. The agent turns those into one word (_wu_error_class) and never sends the text of an error: it is in the language
+# of the host and can name paths and accounts. The HRESULT is read from the innermost exception, because a COM call is wrapped
+# in a MethodInvocationException that carries a generic one.
+_WU_HIST_MARK = 'RP_WU_HIST:'
+_WU_HISTORY_READ = 100      # entries of the history the script asks for; the definition updates among them are dropped and MAX_WU_HISTORY kept
+MAX_WU_UPDATES = 50         # pending updates one report lists; `upgradable` still counts all of them
+MAX_WU_HISTORY = 40         # entries of the history one report lists, newest first
 _WU_PS = (
     "$ErrorActionPreference='Stop';"
     "try{"
-    "$u=(New-Object -ComObject Microsoft.Update.Session).CreateUpdateSearcher()"
-    ".Search('IsInstalled=0 and IsHidden=0').Updates;"
-    "$u | ForEach-Object { $_.Title }"
+    "$s=New-Object -ComObject Microsoft.Update.Session;"
+    "$u=$s.CreateUpdateSearcher().Search('IsInstalled=0 and IsHidden=0').Updates;"
+    "$u | ForEach-Object { [pscustomobject]@{t=[string]$_.Title;kb=(@($_.KBArticleIDs) -join ',');"
+    "s=[string]$_.MsrcSeverity;c=(@($_.Categories | ForEach-Object { $_.Name }) -join ';');"
+    "z=[int64]$_.MaxDownloadSize;d=[bool]$_.IsDownloaded} | ConvertTo-Json -Compress };"
+    "& { trap{continue};$ErrorActionPreference='SilentlyContinue';$q=$s.CreateUpdateSearcher();$n=[int]$q.GetTotalHistoryCount();"
+    "if($n -gt 0){ $q.QueryHistory(0,[Math]::Min($n," + str(_WU_HISTORY_READ) + ")) | ForEach-Object {"
+    "'" + _WU_HIST_MARK + "'+([pscustomobject]@{t=[string]$_.Title;d=$_.Date.ToUniversalTime().ToString('o');"
+    "r=[int]$_.ResultCode;o=[int]$_.Operation} | ConvertTo-Json -Compress) } } }"
     "}catch{"
     "$e=$_.Exception;while($e.InnerException){$e=$e.InnerException};"
     "Write-Output ('" + _WU_ERROR_MARK + "'+('{0:X8}' -f [int]$e.HResult)+':'+$_.CategoryInfo.Category);"
@@ -1210,6 +1330,9 @@ def _wu_source():
 # clears it before it asks and sends what the search left, so a failed search is reported and an old outcome
 # is never sent twice.
 _wu_search_state = None
+# What the last search that worked found and what Windows Update's history holds, {updates, history}: collect_sysinfo() clears it before it asks and sends what the
+# search leaves. A search that failed leaves None, and the server keeps the detail it has, as it keeps the count.
+_wu_detail_state = None
 
 
 def _record_wu_search(ok, error_class=''):
@@ -1226,6 +1349,7 @@ def windows_update_pending():
     The Defender definition updates are not counted: `upgradable` and `upgradable_names` leave them out and
     `definition_updates` says how many there were. None means the search failed, and why is in
     `_wu_search_state` (a failed search sends no count, and the server keeps the one it has)."""
+    global _wu_detail_state
     if not sys.platform.startswith('win'):
         return None
     try:
@@ -1242,7 +1366,8 @@ def windows_update_pending():
         _record_wu_search(False, _wu_error_class(r.stdout))
         return None
     try:
-        titles = _parse_wu_titles(r.stdout)
+        detail = _parse_wu_detail(r.stdout)
+        titles = detail['titles']
         pending = [t for t in titles if not _is_definition_update(t)]
         out = {'manager': 'windows-update', 'upgradable': len(pending),
                'upgradable_names': pending[:50],
@@ -1258,6 +1383,11 @@ def windows_update_pending():
         _record_wu_search(False, 'unknown')
         return None
     _record_wu_search(True)
+    # what each pending update is (KB, severity, category, size) and what the history holds, without the definition updates: they are not updates anyone schedules
+    _wu_detail_state = {
+        'updates': [u for u in detail['updates'] if not _is_definition_update(u['title'])][:MAX_WU_UPDATES],
+        'history': [h for h in detail['history'] if not _is_definition_update(h['title'])][:MAX_WU_HISTORY],
+    }
     return out
 
 
@@ -2835,8 +2965,9 @@ def collect_sysinfo():
             info['custom_check_results'] = eval_agent_checks(_watched_agent_checks)
         except Exception:
             pass
-    global _wu_search_state
+    global _wu_search_state, _wu_detail_state
     _wu_search_state = None                    # what the search below leaves is this beat's, never an old one's
+    _wu_detail_state = None
     pkgs = windows_update_pending()
     if pkgs is not None:
         info['packages'] = pkgs                # Windows Update pending → Patches page
@@ -2844,6 +2975,9 @@ def collect_sysinfo():
         # when the search ran, whether it worked and why not; a failed one sends no count, and the server
         # keeps the one it has (windows_host.keep_last_count)
         info['wu_search'] = dict(_wu_search_state)
+    if _wu_detail_state is not None:
+        # which updates are pending (KB, severity, category, size) and Windows Update's history; the server keeps the last one after a search that failed
+        info['wu_detail'] = {'updates': list(_wu_detail_state['updates']), 'history': list(_wu_detail_state['history'])}
     lports = collect_listening_ports()
     if lports:
         info['listening_ports'] = lports       # → Exposure page + port audit

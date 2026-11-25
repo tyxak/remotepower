@@ -477,6 +477,15 @@ what it can see and reports the kernel it runs. The release page is [docs/v8.0.2
   heartbeat to the page as a tenant administrator and as a read-only user), `tests/test_entity_update_one.py` (read, compare and write as one step, so
   two reports alert once) and, in a browser, `tests/test_win_security_e2e.py`.
 
+- **A Windows host says which updates are pending and how serious they are, and what Windows Update has done.** The agent reported a count and the titles. The same search now also sends, for each
+  pending update, its KB numbers, the severity Microsoft gives it, its categories, the size of the download and whether it is downloaded, and the history Windows Update keeps (what, when, whether it
+  worked, installed or removed), as `wu_detail`. The host drawer has a **Windows Update** section: when the search ran and how it went, how many updates there are of each severity, the updates with a link to
+  the article of each KB number, and the history, newest first. 50 updates and 40 history entries at most; the Defender definition updates are in neither; a search that failed leaves the last detail
+  as it was, as it leaves the count; and the hosts list does not carry it (`GET /api/devices/{id}/sysinfo` does). The history is asked for inside a block of its own, because a `try` catches every
+  terminating error whatever `$ErrorActionPreference` says: the first version let a history that could not be read fail the whole search, which a compiled stand-in for the COM object found and a
+  PowerShell stand-in had hidden. **Held by** `tests/test_v802_windows_update_detail.py` (54 tests: the parser, the real script under PowerShell with a .NET stand-in that raises `COMException` as the
+  real calls do, the cleaner, the real heartbeat, and the drawer under node with hostile text; 69 planted faults were each caught).
+
 ### Linux hosts
 
 - **Check for updates now refreshes a host's package lists.** Scan packages reads what the package manager already has, which on an apt host is the

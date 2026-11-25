@@ -2620,6 +2620,20 @@ _DEMO_WIN_SHARES = {'count': 2, 'admin_count': 3, 'items': [
 _DEMO_WIN_TPM = {'present': True, 'ready': True, 'enabled': True, 'spec': '2.0'}
 _DEMO_WIN_KERNEL = '10.0.26100'
 _DEMO_DEFINITION_UPDATES = 1      # one Defender definition update (KB2267602) waits, and the count of pending updates leaves it out
+# What the search says of the three pending updates above (client/remotepower-agent-win.py: _parse_wu_detail): the KB numbers Windows Update lists, how serious Microsoft rates
+# each, its categories and the size of the download. The cumulative update has not been downloaded yet; the two others have. The history is what the host did before: the October
+# cumulative and .NET updates went in nine days ago, the monthly removal tool a week before, and an update for the feature release failed three weeks ago.
+_DEMO_WU_UPDATES = [
+    {'kb': ['5046617'], 'severity': 'critical', 'categories': ['Security Updates', 'Windows 11'], 'size': 362144000, 'downloaded': False},
+    {'kb': ['5046691'], 'severity': 'important', 'categories': ['Security Updates', '.NET'], 'size': 71500000, 'downloaded': True},
+    {'kb': ['890830'], 'severity': 'unspecified', 'categories': ['Update Rollups'], 'size': 57000000, 'downloaded': True},
+]
+_DEMO_WU_HISTORY = [      # (title, KB, seconds before the report, result)
+    ('2024-10 Cumulative Update for Windows 11 Version 24H2 for x64-based Systems (KB5044284)', '5044284', 9 * 86400, 'succeeded'),
+    ('2024-10 .NET 8.0.10 Security Update for x64 Client (KB5044361)', '5044361', 9 * 86400 - 120, 'succeeded'),
+    ('Windows Malicious Software Removal Tool x64 - v5.129 (KB890830)', '890830', 16 * 86400, 'succeeded'),
+    ('Update for Windows 11 Version 24H2 (KB5043080)', '5043080', 23 * 86400, 'failed'),
+]
 
 
 def _demo_windows_signals(rec):
@@ -2634,6 +2648,10 @@ def _demo_windows_signals(rec):
     si['packages']['definition_updates'] = _DEMO_DEFINITION_UPDATES
     reported = si['pkg_scan_ts']
     si['wu_search'] = wh.clean_search_state({'at': reported - 25, 'ok': True, 'source': 'windows-update-agent', 'error_class': ''}, reported)
+    si['wu_detail'] = wh.clean_wu_detail({
+        'updates': [dict(row, title=title) for row, title in zip(_DEMO_WU_UPDATES, _DEMO_PENDING_UPDATES['windows'])],
+        'history': [{'title': title, 'kb': [kb], 'at': reported - ago, 'result': result, 'operation': 'install'} for title, kb, ago, result in _DEMO_WU_HISTORY],
+    })
 
 
 # What starts by itself on the host. The agent lists five places (client/remotepower-agent-win.py: collect_persistence) and the server keeps the last list with a log of what changed

@@ -4,7 +4,9 @@ Four small facts, each from one probe of the Windows agent (client/remotepower-a
 
 * Windows Update. A Defender definition update is told apart from the updates an operator installs
   (`is_definition_update`), and the outcome of the search is a state of its own (`clean_search_state`):
-  when it ran, whether it worked and, when it did not, one word for why.
+  when it ran, whether it worked and, when it did not, one word for why. What the search found is told in more
+  than a count (`clean_wu_detail`): the KB numbers, the severity, the categories and the size of each pending
+  update, and the history Windows Update keeps.
 * The build: the build number, the revision, the display version, the edition, the product name and the
   installation type that the registry keeps (`clean_win_build`, `os_label`).
 * The file shares the host exports (`clean_shares`).
@@ -161,11 +163,12 @@ def clean_search_state(raw: object, now: int, prev_si: object = None) -> dict[st
 def keep_last_count(safe_si: dict[str, Any], prev_si: object) -> bool:
     """A search that failed neither clears nor refreshes the count. The stored sysinfo is replaced by
     each report, so the count (`packages`) and the time it was taken (`pkg_scan_ts`) are copied from the
-    stored record into this one when this one has none. True when something was kept."""
+    stored record into this one when this one has none. The detail of the updates (`wu_detail`) is the same count told
+    in more words, so it is kept with it. True when something was kept."""
     if not isinstance(prev_si, dict):
         return False
     kept = False
-    for key in ("packages", "pkg_scan_ts"):
+    for key in ("packages", "pkg_scan_ts", "wu_detail"):
         if key not in safe_si and key in prev_si:
             safe_si[key] = copy.deepcopy(prev_si[key])
             kept = True
@@ -503,3 +506,110 @@ def tpm_flag(si: object, key: str) -> bool | None:
     tpm = si.get("tpm") if isinstance(si, dict) else None
     value = tpm.get(key) if isinstance(tpm, dict) else None
     return value if isinstance(value, bool) else None
+
+
+# ── what is pending, and what Windows Update has done ─────────────────────────────────────────────────────────────
+
+MAX_UPDATES = 50  # the pending updates one host lists; `upgradable` still counts all of them
+MAX_HISTORY = 40  # the entries of the update history one host lists
+MAX_KB = 6
+MAX_CATEGORIES = 4
+MAX_DOWNLOAD = 1 << 40  # bytes: a download past a terabyte is not a size
+SEVERITIES = ("critical", "important", "moderate", "low", "unspecified")
+HISTORY_RESULTS = (
+    "succeeded",
+    "succeeded_with_errors",
+    "failed",
+    "aborted",
+    "in_progress",
+    "not_started",
+    "unknown",
+)
+HISTORY_OPERATIONS = ("install", "uninstall", "other")
+_KB_NUMBER = re.compile(r"[0-9]{5,8}")  # ASCII digits, as `_BUILD`
+
+
+def _kb_numbers(value: object) -> list[str]:
+    """The KB numbers in a list, as digits: each once, at most MAX_KB, in the order given."""
+    out: list[str] = []
+    for item in value if isinstance(value, list) else []:
+        text = item.strip() if isinstance(item, str) else ""
+        if _KB_NUMBER.fullmatch(text) and text not in out:
+            out.append(text)
+            if len(out) >= MAX_KB:
+                break
+    return out
+
+
+def _word(value: object, allowed: tuple[str, ...], default: str) -> str:
+    return value if isinstance(value, str) and value in allowed else default
+
+
+def clean_wu_detail(raw: object) -> dict[str, Any] | None:
+    """What a Windows Update search found and the history it keeps, as they are stored with the host: `updates` (the pending
+    ones, at most MAX_UPDATES: title, kb, severity, categories and, when Windows Update knows them, size in bytes and whether
+    the download is done) and `history` (at most MAX_HISTORY, newest first: title, kb, at, result and operation). A Defender
+    definition update is in neither, as it is not in the count. None when `raw` is not a report.
+
+    Every word that has to be one of a fixed set is `unspecified`, `unknown` or `other` when it is not, a time is a time
+    between 1970 and 2100 (0 when it is not), a size is a whole number of bytes and is left out when it is not, and a title is
+    one line of at most 200 characters. A row with no title is not a row."""
+    if not isinstance(raw, dict) or not any(k in raw for k in ("updates", "history")):
+        return None
+    updates: list[dict[str, Any]] = []
+    update_rows = raw.get("updates")
+    for row in update_rows if isinstance(update_rows, list) else []:
+        title = _text(row.get("title"), 200) if isinstance(row, dict) else ""
+        if not title or is_definition_update(title):
+            continue
+        cat_rows = row.get("categories")
+        cats = [
+            c for c in (_text(x, 40) for x in (cat_rows if isinstance(cat_rows, list) else [])) if c
+        ]
+        item: dict[str, Any] = {
+            "title": title,
+            "kb": _kb_numbers(row.get("kb")),
+            "severity": _word(row.get("severity"), SEVERITIES, "unspecified"),
+            "categories": cats[:MAX_CATEGORIES],
+        }
+        size = row.get("size")
+        if isinstance(size, int) and not isinstance(size, bool) and 0 <= size <= MAX_DOWNLOAD:
+            item["size"] = size
+        if isinstance(row.get("downloaded"), bool):
+            item["downloaded"] = row["downloaded"]
+        updates.append(item)
+        if len(updates) >= MAX_UPDATES:
+            break
+    history: list[dict[str, Any]] = []
+    history_rows = raw.get("history")
+    for row in history_rows if isinstance(history_rows, list) else []:
+        title = _text(row.get("title"), 200) if isinstance(row, dict) else ""
+        if not title or is_definition_update(title):
+            continue
+        history.append(
+            {
+                "title": title,
+                "kb": _kb_numbers(row.get("kb")),
+                "at": _stamp(row.get("at")),
+                "result": _word(row.get("result"), HISTORY_RESULTS, "unknown"),
+                "operation": _word(row.get("operation"), HISTORY_OPERATIONS, "other"),
+            }
+        )
+    history.sort(key=lambda h: -h["at"])
+    return {"updates": updates, "history": history[:MAX_HISTORY]}
+
+
+def detail_counts(si: object) -> dict[str, int] | None:
+    """How many pending updates of each severity the stored detail of a host lists, as {severity: count} for the severities
+    that occur; None when the host sent no detail. The list holds at most MAX_UPDATES, so it counts what it lists.
+    """
+    detail = si.get("wu_detail") if isinstance(si, dict) else None
+    rows = detail.get("updates") if isinstance(detail, dict) else None
+    if not isinstance(rows, list):
+        return None
+    out: dict[str, int] = {}
+    for row in rows:
+        sev = row.get("severity") if isinstance(row, dict) else None
+        key = sev if isinstance(sev, str) and sev in SEVERITIES else "unspecified"
+        out[key] = out.get(key, 0) + 1
+    return out

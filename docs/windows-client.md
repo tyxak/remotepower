@@ -279,6 +279,19 @@ and when you press **Scan now**. Two things about the answer are worth knowing.
   and keep the count and its date beside it (`stale_count`), and the badge of an upgrade you queued waits for a count that
   was taken after the upgrade.
 
+- **Each update is told in full.** From the same search the agent sends, for every pending update, its KB numbers, the severity
+  Microsoft gives it (Critical, Important, Moderate, Low, or Unspecified when Microsoft gives none), its categories, the size of
+  the download and whether it is downloaded already, and the history Windows Update keeps: the update, when, whether it worked
+  (installed, installed with errors, failed, cancelled) and whether it was an installation or a removal. The list holds 50
+  updates and 40 history entries, the Defender definition updates are in neither, and a search that failed leaves the last
+  detail as it was, as it leaves the count. The history is read inside the search, and a history that cannot be read does not
+  make the search a failure.
+
+The host drawer has a **Windows Update** section with what the search found: when it ran and how it went, how many pending
+updates are of each severity, the updates with a link to the article of each KB number, and the history, newest first. It shows
+only for a Windows host that has sent the detail. `GET /api/devices/{id}/sysinfo` carries the same as `wu_detail`; the hosts list
+leaves it out.
+
 You see the search on the host's **Packages** card and in its patch report (*Last search 12 minutes ago, ok*, or in amber
 *Last search failed (access); count taken 5d ago*; the Time display setting under My Account > Appearance shows the
 exact time instead). The Checks page has a row, **Windows Update search**, that turns amber after 3 days without a
