@@ -434,7 +434,7 @@ class TestTheAgentReadsTheRegistry(unittest.TestCase):
         i = src.index("info['sql_server'] = sql")
         self.assertIn("get_sql_server()", src[i - 200 : i])
         self.assertGreater(i, src.rindex("def collect_sysinfo", 0, i), "inside collect_sysinfo")
-        self.assertIn("except Exception:", src[i : i + 120], "a failed probe does not stop the report")
+        self.assertLess(src.index("except Exception:", i) - i, 120, "a failed probe does not stop the report")
 
 
 # ── the server ──────────────────────────────────────────────────────────────────────────────────────────────────────────

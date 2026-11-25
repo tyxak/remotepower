@@ -162,8 +162,11 @@ def handle_webterm_auth():
             'used':      False,
             'source_ip': A._get_client_ip(),
         }
+    # 8.0.2: what the ticket is for, as the audit line says it (only these words; whatever else a caller sends is not written): `vnc_view` is a remote desktop that is looked at and not
+    # touched, so "who watched which screen" is a question the audit log can answer.
+    _purpose = _intent if _intent in ('rdp', 'vnc', 'vnc_view') else ''
     A.audit_log(actor, 'webterm_ticket_issued',
-              f'device={dev_id} expires_in={A.WEBTERM_TICKET_TTL}s')
+              f'device={dev_id} expires_in={A.WEBTERM_TICKET_TTL}s' + (f' intent={_purpose}' if _purpose else ''))
 
     # Build daemon URL. nginx proxies /api/webterm/connect to the daemon,
     # so the browser uses the same host as the dashboard (real TLS,

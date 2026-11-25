@@ -524,6 +524,8 @@ function openVnc(id, name) {
   document.getElementById('vnc-display-port').value = 5900;
   document.getElementById('vnc-ssh-pw').value = '';
   document.getElementById('vnc-admin-pw').value = '';
+  const viewOnlyBox = document.getElementById('vnc-view-only');
+  if (viewOnlyBox) viewOnlyBox.checked = false;       // 8.0.2: each session starts with control, as before; the switch is per session
   const err = document.getElementById('vnc-error');
   if (err) err.style.display = 'none';
   document.querySelector('#vnc-modal .modal-title').textContent = `Remote desktop (VNC) — ${name}`;
@@ -540,6 +542,8 @@ async function vncConnect() {
   const vncPort = parseInt(document.getElementById('vnc-display-port').value) || 5900;
   const sshPw = document.getElementById('vnc-ssh-pw').value;
   const adminPw = document.getElementById('vnc-admin-pw').value;
+  // 8.0.2: watch the screen without being able to type or click. The ticket says so, so the audit line of the session does; noVNC is told not to send keys or the pointer.
+  const viewOnly = !!document.getElementById('vnc-view-only')?.checked;
   const errEl = document.getElementById('vnc-error');
   errEl.style.display = 'none';
 
@@ -555,7 +559,7 @@ async function vncConnect() {
   // Step 1: ticket from the CGI (re-auths the admin password)
   let ticketResp;
   try {
-    ticketResp = await api('POST', '/webterm/auth', { device_id: id, admin_password: adminPw });
+    ticketResp = await api('POST', '/webterm/auth', { device_id: id, admin_password: adminPw, intent: viewOnly ? 'vnc_view' : 'vnc' });
   } catch (e) {
     errEl.textContent = 'Network error contacting server.';
     errEl.style.display = 'block';
@@ -594,7 +598,7 @@ async function vncConnect() {
   closeModal('vnc-modal');
   openModal('vnc-screen');
   document.getElementById('vnc-screen-title').textContent =
-    `${user}@${host}  (${ticketResp.device.name})`;
+    `${user}@${host}  (${ticketResp.device.name})` + (viewOnly ? ' · view only' : '');
   const statusEl = document.getElementById('vnc-screen-status');
   statusEl.textContent = 'connecting…';
   const canvasDiv = document.getElementById('vnc-canvas');
@@ -621,9 +625,10 @@ async function vncConnect() {
       return;
     }
     if (obj.type === 'connected') {
-      statusEl.textContent = `connected (session ${obj.session_id})`;
+      statusEl.textContent = `connected (session ${obj.session_id})` + (viewOnly ? ', view only' : '');
       try {
         const rfb = new RFB(canvasDiv, ws, {});   // raw-channel form
+        rfb.viewOnly = viewOnly;
         rfb.scaleViewport = true;
         rfb.clipViewport = true;
         rfb.addEventListener('disconnect', (e) => {

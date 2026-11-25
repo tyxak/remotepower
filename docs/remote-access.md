@@ -101,7 +101,10 @@ to 32 MiB. The host-key check above applies.
 - **Remote desktop** (host drawer): a noVNC viewer in the browser. The server's
   daemon tunnels the host's loopback VNC port (5900 unless you change it in the
   dialog) over SSH, so the VNC port is never exposed to the network. You need a VNC
-  server listening on the host's loopback address.
+  server listening on the host's loopback address. Tick **View only** to watch the screen
+  without being able to type or click: the viewer sends no keys and no pointer, and the
+  audit entry of the ticket says `intent=vnc_view`. It is a convenience and not a lock:
+  an administrator can open the session again without it.
 - **RDP (Windows)** (host drawer): off until you tick **Settings → General → RDP
   remote access**. The action issues a one-time session ticket for a tunnel to the
   host's loopback RDP port (3389) and shows a command for a bridge program that

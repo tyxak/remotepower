@@ -375,6 +375,11 @@ what it can see and reports the kernel it runs. The release page is [docs/v8.0.2
 - **The time of a request sample on the Threat Intel page is exact on hover.** It was printed as a relative time with no tooltip, inside markup, where
   the page's rule is relative in place and exact on hover. **Held by** `tests/test_v740_time_display.py`.
 
+- **The remote desktop can be opened view only.** The VNC dialog has a **View only (no keyboard or mouse)** switch: the viewer shows the screen and sends no keys and no pointer, so a look at a
+  host cannot become a click on it by accident. The ticket for the session carries the intent (`vnc` or `vnc_view`), and the audit line of the ticket says so (`intent=vnc_view`), so who
+  watched which screen is a question the log can answer. Only those words are written, and whatever else a caller sends in `intent` is not. It is not a lock: the daemon passes the stream
+  through, and an administrator can open the session again without the switch. **Held by** `tests/test_v802_view_only.py`.
+
 ### Windows hosts
 
 - **Defender definition updates are not pending updates, and each Windows Update search says whether it worked.** Windows offers a Defender definition
