@@ -761,6 +761,9 @@ MAX_UI_PREFS_VIEWS         = 30            # v3.14.0: saved named views per user
 MAX_UI_PREFS_DASH_SETS     = 8
 MAX_UI_PREFS_DASH_SET_NAME = 40
 MAX_UI_PREFS_DASH_SET_CHARS = 3000
+# 8.0.2: the saved queries a person pins to Home (the "Saved queries" card). A pin is the id of a Data Explorer saved query. The most there can be: the Home payload runs every one of them as the
+# caller (a scan of its entity), and builds the card only while a dashboard shows it.
+MAX_HOME_QUERIES           = 5
 # v3.14.0 (#22): customizable dashboard — the widget keys the Home page exposes
 # for show/hide/reorder. Must mirror DASH_WIDGETS in app.js (a guardrail test
 # pins the two together).
@@ -806,6 +809,8 @@ DASHBOARD_WIDGETS          = ('upcoming', 'tickets', 'offline', 'updates', 'cves
                               'traffic',
                               # 8.0.2: the Security news in brief (items that name software on the hosts, feeds that fail), the platform operator's
                               'newswatch',
+                              # 8.0.2: the saved queries a person pinned from the Data Explorer, each with how many rows it matches now
+                              'savedqueries',
                               # v4.1.0: Ask-AI box — toggleable, but pinned in the footer
                               'askai')
 DASHBOARD_WIDGET_SIZES     = ('sm', 'md', 'lg')
@@ -36608,6 +36613,14 @@ def _clean_saved_params(kind, raw):
     return out
 
 
+def _qt_readable(t, actor, is_admin, gate):
+    """True when the caller may read this saved query: it is in the caller's tenant (when isolation is enforced) and the caller owns it, is an administrator, or it is shared.
+    A query saved before `visibility` existed is shared. The list of saved queries and the Home card of pinned ones both ask this, so a query one of them shows is a query the
+    other shows, and an id that is not readable is answered the same whether the query exists or not."""
+    return (gate is None or (t.get('tenant') or DEFAULT_TENANT) == gate) and bool(
+        is_admin or t.get('owner') == actor or t.get('visibility', 'shared') == 'shared')
+
+
 def handle_query_templates():
     """GET /api/query/templates — saved queries (name/entity/where/sort). Any
     authenticated user can save/run one; write is confined to the owner or an
@@ -36650,10 +36663,7 @@ def handle_query_templates():
     if want_kind not in _QT_KINDS:
         want_kind = 'predicate'
     visible = [t for t in templates.values()
-              if (t.get('kind') or 'predicate') == want_kind
-              and (gate is None or (t.get('tenant') or DEFAULT_TENANT) == gate)
-              and (is_admin or t.get('owner') == actor
-                   or t.get('visibility', 'shared') == 'shared')]
+              if (t.get('kind') or 'predicate') == want_kind and _qt_readable(t, actor, is_admin, gate)]
     respond(200, {'ok': True, 'templates': sorted(visible, key=lambda t: str(t.get('name', '')).lower())})
 
 
@@ -36754,6 +36764,50 @@ def handle_query_template_delete(tid):
             respond(403, {'error': 'only the owner or an admin can delete this template'})
         del templates[tid]
     respond(200, {'ok': True})
+
+
+def _pinned_queries_widget():
+    """The Home card of saved queries (8.0.2): each query the caller pinned from the Data Explorer (`ui_prefs.home_queries`), in the order they were pinned, with how many rows it
+    matches now. Each is run as the caller, so the count is the one the Data Explorer would show them: their own hosts and their own tenant. A pin whose query was deleted, is not the
+    caller's to read or is not a Data Explorer query is {'id', 'gone': True}, the same answer whichever it is, so an id says nothing about another person's queries. A query that no longer
+    runs (a field it names was taken out) is {'id', 'name', 'entity', 'error': True}. At most MAX_HOME_QUERIES run, however many a hand-edited document lists. Never raises: the card
+    must not take the dashboard down."""
+    try:
+        actor, role = verify_token(get_token_from_request())
+        # a pin belongs to a person: an API key is named by a free-text field that need not be an account, and a key has no Home page
+        if not actor or _step_up_token_entry()[0] is None:
+            return {'items': []}
+        rec = (_load_ro(USERS_FILE) or {}).get(actor)
+        prefs = rec.get('ui_prefs') if isinstance(rec, dict) else None
+        pins = prefs.get('home_queries') if isinstance(prefs, dict) else None
+        ids = list(dict.fromkeys(i for i in (pins if isinstance(pins, list) else []) if isinstance(i, str) and re.fullmatch(r'[0-9a-f]{16}', i)))[:MAX_HOME_QUERIES]
+        if not ids:
+            return {'items': []}
+        is_admin = bool(_resolve_role(role).get('admin'))
+        gate = _tenant_gate()
+        templates = _load_ro(QUERY_TEMPLATES_FILE)
+        templates = templates if isinstance(templates, dict) else {}
+        items = []
+        for tid in ids:
+            t = templates.get(tid)
+            if not isinstance(t, dict) or (t.get('kind') or 'predicate') != 'predicate' or not _qt_readable(t, actor, is_admin, gate):
+                items.append({'id': tid, 'gone': True})
+                continue
+            row = {'id': tid, 'name': _sanitize_str(str(t.get('name') or ''), 80), 'entity': str(t.get('entity') or '')}
+            try:
+                status, payload = _query_run_one({'entity': t.get('entity'), 'where': t.get('where'), 'limit': 1})
+                meta = payload.get('meta') if status == 200 and isinstance(payload, dict) else None
+            except Exception:
+                meta = None
+            if isinstance(meta, dict) and isinstance(meta.get('total'), int) and not isinstance(meta.get('total'), bool):
+                row['total'] = meta['total']
+                row['truncated'] = bool(meta.get('truncated'))
+            else:
+                row['error'] = True
+            items.append(row)
+        return {'items': items}
+    except Exception:
+        return {}
 
 
 def handle_history():
@@ -37571,7 +37625,7 @@ def handle_user_passwd():
 # Top-level (not per table) keys follow below: default_ssh_username, postit, temp_unit, time_display, alert_chime,
 # alert_notify, signature, team, pinned_devices, views, dashboard (the saved Home layout) and, since 7.4.9, look ('pilot'|'classic'),
 # effects ('full'|'reduced') and typeface ('system'|'b612'), and since 8.0.0 dashboard_sets (named Home layouts) with dashboard_set
-# (the one in use), and since 8.0.2 date_order ('dmy'|'mdy'|'ymd') and clock ('h24'|'h12'). A key that is not listed in
+# (the one in use), and since 8.0.2 date_order ('dmy'|'mdy'|'ymd'), clock ('h24'|'h12') and home_queries (the ids of the saved queries pinned to Home). A key that is not listed in
 # _sanitise_ui_prefs is dropped on save, so a new one is added there.
 #
 # Schema enforced by :func:`_sanitise_ui_prefs` — the client can send anything,
@@ -37763,10 +37817,23 @@ def _sanitise_ui_prefs(raw):
             if isinstance(active, str) and active in set_ids:
                 out['dashboard_set'] = active
 
+    # 8.0.2: the saved queries pinned to Home: ids of Data Explorer queries (16 hex digits, as the store makes them), each once, at most MAX_HOME_QUERIES. Whether an id still names a query
+    # the person may read is decided when the card is built, so a pin can outlive its query and the card says so.
+    raw_pins = raw.get('home_queries')
+    if isinstance(raw_pins, list):
+        pins = []
+        for p in raw_pins:
+            if isinstance(p, str) and re.fullmatch(r'[0-9a-f]{16}', p) and p not in pins:
+                pins.append(p)
+            if len(pins) >= MAX_HOME_QUERIES:
+                break
+        if pins:
+            out['home_queries'] = pins
+
     # Cap how many distinct table prefs we'll persist for one user. Stops
     # a misbehaving client from filling users.json with junk keys.
     for table_name, prefs in list(raw.items())[:MAX_UI_PREFS_TABLES]:
-        if table_name in ('default_ssh_username', 'views', 'dashboard', 'dashboard_sets', 'dashboard_set'):
+        if table_name in ('default_ssh_username', 'views', 'dashboard', 'dashboard_sets', 'dashboard_set', 'home_queries'):
             continue   # handled above — not a table
         # Table names are short alphanumeric identifiers (e.g. 'devices',
         # 'cves_overview'). Strip anything not in that vocabulary.
@@ -58347,6 +58414,11 @@ def _dashboard_extra_widgets(devices_raw, cfg, now, want=None):
         _nw_w = news_watch_handlers_mod.widget(now)
         if _nw_w:
             out['newswatch'] = _nw_w
+    # 8.0.2: the saved queries the caller pinned from the Data Explorer, each with how many rows it matches now. Built only while a dashboard shows it: every pin is a scan of its entity.
+    if _g('savedqueries'):
+        _sq_w = _pinned_queries_widget()
+        if _sq_w:
+            out['savedqueries'] = _sq_w
     _oom_win = _oom_recent_window()   # hoisted: read config once per widget build
     # Load the hardware record once and share it across the smart/ups/temp, tls
     # and checks-roll-up widgets — avoids re-deep-copying hardware.json per

@@ -346,6 +346,15 @@ tenant-scoped, shareable with your team when you choose. Data Explorer,
 Fleet Query and the metric explorer on Trends share one store, and each page lists
 only its own kind of query. You can delete your own saved queries, and an admin can delete any.
 
+**Show a saved query on Home.** Each saved query in the list has a **Show on Home** button. The **Saved queries** card on Home then shows how many rows that query matches now, and
+clicking its name opens the Data Explorer with the query run. **Remove from Home** takes it off again. You can show five at most. The choice is yours alone: it is kept with your
+account, so a query you share is not on anyone else's Home, and the card is off until you add it in **Customize**.
+
+The count is the one the Data Explorer would show you, for the hosts your role and tenant let you see. A query that was deleted, or that you may not read, shows as **A saved
+query that is no longer there**, with a **Remove** button. A query that can no longer run, because a field it uses was taken out, says **Could not run** and the others still count.
+A count that stopped at the scan limit of 100,000 rows has a **+**. Only the queries of the Data Explorer can be shown: the saved queries of Fleet Query and of the metric explorer
+on Trends cannot.
+
 ## API
 
 `POST /api/query` runs one query:

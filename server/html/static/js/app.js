@@ -11363,12 +11363,14 @@ async function qeLoadTemplates() {
   const templates = (r && r.templates) || [];
   const isAdmin = !!(_meCache && _meCache.admin);
   const me = _meCache && _meCache.username;
+  const pins = _qePins();
   wrap.innerHTML = templates.length ? templates.map(t => {
     const mine = t.owner === me || isAdmin;
     const badge = t.visibility === 'shared'
       ? '<span class="hint">shared</span>' : '<span class="hint">private</span>';
     return `<div class="settings-row"><strong>${escHtml(t.name)}</strong> <span class="hint">(${escHtml(hostWord(t.entity))})</span> ${badge} ` +
       `<button class="btn-icon" data-action="qeRunTemplate" data-arg="${escAttr(t.id)}">Run</button> ` +
+      `<button class="btn-icon" data-action="qeTogglePin" data-arg="${escAttr('q-' + t.id)}">${pins.includes(t.id) ? 'Remove from Home' : 'Show on Home'}</button> ` +
       (mine ? `<button class="btn-icon c-danger-outline" data-action="qeDeleteTemplate" data-arg="${escAttr(t.id)}">Delete</button>` : '') +
       `</div>`;
   }).join('') : '<div class="empty-state">No saved queries yet.</div>';
@@ -11404,6 +11406,37 @@ async function qeDeleteTemplate(id) {
     commit: () => api('DELETE', '/query/templates/' + id).catch(() => null),
     undo: () => qeLoadTemplates(), after: () => qeLoadTemplates(),
   });
+}
+
+// 8.0.2: saved queries on Home. A pin is the id of a saved query in the account's own prefs (ui_prefs.home_queries; five at most, which is also the server's limit), and the
+// "Saved queries" card on Home shows how many rows each matches. The ids go through data-arg with a prefix ("q-"): the dispatcher turns an argument that looks like a number into one.
+const _QE_PIN_MAX = 5;
+function _qePins() {
+  return Array.isArray(_uiPrefs.home_queries) ? _uiPrefs.home_queries.filter(x => typeof x === 'string') : [];
+}
+function _qeSetPins(pins) {
+  if (pins.length) _uiPrefs.home_queries = pins; else delete _uiPrefs.home_queries;
+  _scheduleFlushUiPrefs();
+}
+function qeTogglePin(arg) {
+  const id = String(arg).replace(/^q-/, '');
+  const pins = _qePins();
+  if (pins.includes(id)) _qeSetPins(pins.filter(x => x !== id));
+  else if (pins.length >= _QE_PIN_MAX) { toast('Five queries is the most on Home: remove one first', 'warning'); return; }
+  else _qeSetPins(pins.concat([id]));
+  qeLoadTemplates();
+}
+async function qeUnpinHome(arg) {
+  const id = String(arg).replace(/^q-/, '');
+  _qeSetPins(_qePins().filter(x => x !== id));
+  await flushUiPrefs();      // Home asks the server next, and the server must already have the pin gone
+  loadHome();
+}
+async function qeOpenPinned(arg) {
+  const id = String(arg).replace(/^q-/, '');
+  showPage('dataexplorer', document.querySelector('.nav-btn[data-page="dataexplorer"]'));
+  await loadQueryPage();     // the page loads itself too, and this one is awaited: the list of entities must be there before a query is applied
+  await qeRunTemplate(id);
 }
 
 // ── v6.1.1: package-repo snapshot & promotion ledger ──────────────────────────
@@ -20560,6 +20593,20 @@ function _newsWatchWidget(nw) {
   const paint = () => _setWidget('home-w-newswatch-body', newsWatchWidgetHtml(nw));
   if (typeof newsWatchWidgetHtml === 'function') paint(); else _loadJsModule('app-newswatch.js').then(paint);
 }
+// 8.0.2: the card of saved queries pinned from the Data Explorer, each with how many rows it matches now (a count that stopped at the scan limit says so with a +). A name is
+// the person's own text, or a colleague's for a shared query, so it only goes in the page through escHtml.
+function _savedQueriesHtml(d) {
+  const items = d && Array.isArray(d.items) ? d.items.filter(i => i && typeof i.id === 'string') : [];
+  const open = '<div class="hint pointer mt-6" data-action="showPage" data-arg="dataexplorer" tabindex="0">Open Data Explorer →</div>';
+  if (!items.length) return '<div class="hint">Use Show on Home on a saved query in the Data Explorer to see here how many rows it matches.</div>' + open;
+  return _miniRows(items.map(i => {
+    const arg = escAttr('q-' + i.id);   // a prefix: the click dispatcher turns an argument that looks like a number into one
+    if (i.gone) return { l: '<span class="hint">A saved query that is no longer there</span>', r: `<button class="btn-icon btn-xs" data-action="qeUnpinHome" data-arg="${arg}">Remove</button>` };
+    const name = `<a class="pointer" role="link" tabindex="0" data-action="qeOpenPinned" data-arg="${arg}" data-no-i18n>${escHtml(String(i.name || ''))}</a>`;
+    if (i.error || !Number.isFinite(i.total)) return { l: name, r: '<span class="c-amber">Could not run</span>' };
+    return { l: name, r: escHtml(String(i.total)) + (i.truncated ? '+' : '') };
+  })) + open;
+}
 
 function _miniRows(rows) {
   if (!rows.length) return '<div class="hint">Nothing to show.</div>';
@@ -21017,6 +21064,8 @@ function _renderHomeWidgets(home) {
   else _setWidget('home-w-newswatch-body', nws && nws.on === false
     ? '<div class="hint">Security news is off.</div><div class="hint pointer" data-action-btn="_homeNavAction" data-home-act="cve-news" tabindex="0">Open Security news →</div>'
     : '<div class="hint">Only the platform operator can read the security news.</div>');
+  // 8.0.2: the saved queries the person pinned from the Data Explorer, each with how many rows it matches now
+  _setWidget('home-w-savedqueries-body', _savedQueriesHtml(W.savedqueries));
   // Actionable alerts feed — open alerts with inline ack / resolve / investigate.
   const af = (home.tickets && home.tickets.open) || [];
   _setWidget('home-w-alertsfeed-body', af.length
@@ -21133,6 +21182,7 @@ const DASH_WIDGETS = [
   { key: 'threatintel', label: 'Threat Intel',           opt: true, size: 'sm' },
   { key: 'traffic',     label: 'Traffic',                opt: true, size: 'sm' },
   { key: 'newswatch',   label: 'Security news',          opt: true, size: 'sm' },
+  { key: 'savedqueries', label: 'Saved queries',         opt: true, size: 'sm' },
   // v6.4.2: onboarding checklist. NOT `opt` — a new operator must not have to
   // discover it to see it, which was the whole finding. Same order as
   // api.DASHBOARD_WIDGETS (a guardrail test pins the two lists equal).

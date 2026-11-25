@@ -612,6 +612,14 @@ what it can see and reports the kernel it runs. The release page is [docs/v8.0.2
   says so. The server builds it only while a dashboard shows it, and it reads the same rule as the sidebar (`_counts`), so the two cannot show different numbers. What a feed sent goes into the
   page as text and a link only if it is http or https. **Held by** `tests/test_v802_news_widget.py` (33 tests; 16 planted faults, among them a cleared item that still counts, the datum given to a
   viewer, a headline that is not escaped and a mark that stops using the shared rule, were each caught).
+- **A saved query of the Data Explorer can be shown on Home.** **Show on Home** on a saved query adds it to the new **Saved queries** card, which says how many rows each of your queries
+  matches now (up to five; the choice is yours and is kept with your account, as `home_queries` in `ui_prefs`). Each is run as you, so the count is the Data Explorer's own count for your hosts
+  and your tenant, and a click on a name opens the Data Explorer with the query run. A query that was deleted, is another tenant's, is someone else's private query or is not a Data Explorer
+  query reads **A saved query that is no longer there**, the same for all four so an id says nothing about other people's queries; one that can no longer run says **Could not run** and the others
+  still count; a count that stopped at the scan limit has a **+**. The server builds the card only while a dashboard shows it, never runs more than five, and reads the pins of a signed-in person
+  and not of an API key (a key is named by free text that need not be an account). Who may read a saved query is one function now (`_qt_readable`), asked by the list and by the card, so a query one
+  shows is a query the other shows. **Held by** `tests/test_v802_home_saved_queries.py` (37 tests, among them the list and the card compared for four callers and six queries with tenancy on
+  and off; 21 planted faults were each caught, and two that were not at first led to stronger tests).
 - **A host can be accepted on the CVE page: its findings stop counting, and a finding that comes after is marked.** In a host's view, **Accept host** asks for a reason and writes an
   accepted-risk record for each finding the host lists, with the host as its scope. They stop counting wherever an accepted risk does not count: the CVE page and its tiles, the Security
   badge, **Needs attention**, the risk score, the checks, the digest and the reports. What the host's scan counted per package leaves the line under the tiles too, and the page says how many

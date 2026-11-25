@@ -403,7 +403,12 @@ class TestEagerJsPayload(unittest.TestCase):
         # is the action behind Stop accepting (the prefixed id, the question, the call, the toast and the redraw). Settings and the Ignored items pane are drawn from the eager core,
         # before any loader could be asked for more, and app-cve.js is eager for the reason given at 7.4.6. The translations are in i18n.js, which is not eager.
         # The budget is 2_816_500, 2,493 over what is measured.
-        self.assertLess(total, 2_816_500,
+        # 8.0.2 the two Home cards, Security news and Saved queries: 2_821_500. The payload was 2_814_007 and is 2_819_119 now: 5,112 bytes more, all in app.js. The news card is about
+        # 1,300: its entry in the widget list, the branch of `_renderHomeWidgets` that says who can read it, and the call that fetches the renderer, which is in app-newswatch.js (lazy). The
+        # saved queries card is about 3,800: the renderer (`_savedQueriesHtml`, with a row for a query that is gone and one for a query that no longer runs, and every name through the
+        # escaping), the five functions behind Show on Home, Remove and the click on a row, and the button in the list of the Data Explorer. The Data Explorer's list and Home are drawn
+        # from the eager core, before any loader could be asked for more. The translations are in i18n.js, which is not eager. The budget is 2_821_500, 2,381 over what is measured.
+        self.assertLess(total, 2_821_500,
                         'the eager JS payload regressed past its budget')
 
 
