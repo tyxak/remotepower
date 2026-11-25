@@ -221,6 +221,11 @@ def _visible_ids(defs):
 # service itself: a reader who cannot see one of its hosts does not see the row. That is what keeps one tenant's host
 # names out of another tenant's feed, and the names of hosts outside a role's scope out of that role's inbox.
 BS_EVENTS = ("business_service_down", "business_service_up")
+# 8.0.2: a critical news alert names the hosts that run, or have installed, the software it is about (news_watch_handlers.poll_once puts their ids in `host_ids`), so it follows the
+# rule of a service's alert: a reader who is confined to part of the fleet is shown the row only when every host it names is one they can see. An alert from before it named hosts, and
+# one whose software no host was found for, names none and is everybody's, as it was.
+NEWS_EVENT = "security_news_critical"
+HOST_NAMING_EVENTS = BS_EVENTS + (NEWS_EVENT,)
 MAX_EVENT_HOSTS = 200
 
 
@@ -241,14 +246,17 @@ def _host_closure(sid, defs):
     return out
 
 
-def business_service_row_hosts(payload):
+def business_service_row_hosts(payload, event=None):
     """The hosts a stored alert or activity entry about a service names: what it recorded when it was written (the
     service may have been changed since), or, for a row that records none (written by hand, or by an older build),
-    the hosts the service holds now. None when neither is known."""
+    the hosts the service holds now. None when neither is known. A critical news alert (`event` says so) records its
+    hosts the same way and, with no `host_ids`, names none: [] (a `host_ids` that is not a list of ids is None)."""
     p = payload if isinstance(payload, dict) else {}
     ids = p.get("host_ids")
     if isinstance(ids, list):
         return ids if all(isinstance(i, str) for i in ids) else None
+    if event == NEWS_EVENT:
+        return None if "host_ids" in p else []
     sid = p.get("service_id")
     defs = _definitions()
     if isinstance(sid, str) and sid in defs:
@@ -267,14 +275,16 @@ def business_service_event_visible(event, payload, visible=None):
     everything. Under tenancy the rows belong to the organisation that runs the installation, and every reader has to
     see every host the row names. A host that no longer exists cannot be seen, so a restricted reader does not get a
     row that names one (the page is the opposite on purpose, so that an administrator can take the name out).
-    `visible` is the set from business_service_visible_hosts(), for a caller that filters a whole list."""
-    if event not in BS_EVENTS:
+    `visible` is the set from business_service_visible_hosts(), for a caller that filters a whole list. The alert of a critical
+    news item (8.0.2) is answered by the same rule: it names the hosts that run the software, and a reader sees it only when
+    they see all of them."""
+    if event not in HOST_NAMING_EVENTS:
         return True
     if A._tenant_gate() is None and A._caller_scope() is None:
         return True
     if A._tenant_gate() is not None and not A._caller_in_operator_org():
         return False
-    ids = business_service_row_hosts(payload)
+    ids = business_service_row_hosts(payload, event)
     if ids is None:
         return False
     if visible is None:

@@ -618,6 +618,11 @@ Software can be on a host in two ways, and the tab tells them apart:
 Both count for **Only items that name software on my hosts**, and the alert says which it was. The ! is worked out each time you open the tab, from the hosts
 as they are then, so it follows what runs today and not what ran when the item was found.
 
+**Which hosts.** Each item says which hosts the software is on, from the inventory you already have: the hosts that run it, or, when nothing runs it, the hosts that
+have a package for it. The line under the headline lists up to ten of them in order, and says how many more there are. A host you have decommissioned is left out, and
+so is a host that has not reported for a week when the question is what runs. You see the names of the hosts you can see: a key that reaches part of the fleet is
+given those names only.
+
 **The mark on the sidebar and the tab.** When a new item names software that runs on a host, the **CVEs** entry in the sidebar and the **Security news** tab get a
 red **!** as well, so you see it without opening the tab. Opening the tab clears it in that browser until a newer item comes. Only the platform operator sees it.
 An item recorded when a feed was first read, an item too old to act on, and an item that names software that is only installed do not set it, and neither does
@@ -655,7 +660,10 @@ Server, `httpd` or Apache 2 and not for Apache Roller, Tomcat or Kafka; `node` c
 - **Only list it here.**
 - **Raise an alert.** The alert is the event `security_news_critical`. It shows in the Alerts inbox and the activity feed, and it goes to the channels you
   chose for **Security news** in Settings → Notifications. It is high when the item names software on your hosts and medium when it does not. It carries
-  the headline, the feed, the link and why the item counts.
+  the headline, the feed, the link and why the item counts, and it names the hosts: the inbox row has a **Hosts** line with up to ten names and how many more
+  there are, the message ends its sentence with **Hosts: a, b and 4 more.**, and the webhook body carries `hosts`, `host_count`, `host_basis` (`running` or
+  `installed`) and `host_ids`. A person who is confined to part of the fleet, by a role or by tenant isolation, is shown the alert only when every host it names is
+  one they can see, and a tenant's user never is. An alert from before the names were added, and one whose software no host has, names none and reads as it did.
 - **Raise an alert and scan all hosts** (the default). The watch also starts the scan that **Scan all hosts** starts. It starts at most one scan in six
   hours, and none while a scan is running. The alert always goes out, and the item on the tab says whether a scan started.
 

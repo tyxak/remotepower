@@ -655,6 +655,16 @@ what it can see and reports the kernel it runs. The release page is [docs/v8.0.2
   role whose stored scope was not a map (a roles file edited by hand) made every request of every account that held it answer 500; `_resolve_role` reads such a scope as one that admits no host, as it already
   did for a scope of a kind nobody knows. **Held by** `tests/test_v802_access_preview.py` (30 tests: every permission it reports against `require_perm`, the extra pages against the three gates, every scope
   kind with tenant isolation on and off, and the window run under node with hostile text; 29 planted faults were each caught).
+- **A critical news alert says which hosts run the software.** The alert read "It names software that runs on your hosts: nvidia." and stopped there, though the inventory knows which hosts run
+  it. It now carries the names of up to ten of them in order, how many hosts there are in all, whether they run the software or only have a package for it, and their ids (`hosts`, `host_count`,
+  `host_basis`, `host_ids` of the alert and of its webhook body). The inbox row has a **Hosts** line (`Hosts: gpu01, gpu02 and 12 more`), the message ends its sentence with it, and each item on the
+  **Security news** tab says the same under its headline, read through the signed-in account's own view of the fleet. Software that runs is named before software that is only installed, and a
+  decommissioned host, one the host list does not have, and one that has not reported for a week (for what runs) are left out. **The names are held back like a business service's**: a person who is
+  confined to part of the fleet is shown the alert only when every host it names is one they can see, in the inbox, the activity feeds, the Problems list, a personal notification and a browser push, and
+  can act on it only then; a tenant's user never is. An alert from before it named hosts is read as it was. Found on the way: `tests/test_v802_news_watch_wiring.py` had been red since the Home widget,
+  because the line of the widget that counts recent items matched its search for the outcomes the sweep sets; it reads assignments only now. **Held by** `tests/test_v802_news_alert_hosts.py` (50 tests:
+  the three functions against the count that was there, the alert and the page through the real sweep, the four readers and the two senders for the platform operator, a viewer, a viewer scoped to one
+  group and two tenants' administrators, and the lines the page draws with hostile names; 49 planted faults were each caught).
 - **A host can be accepted on the CVE page: its findings stop counting, and a finding that comes after is marked.** In a host's view, **Accept host** asks for a reason and writes an
   accepted-risk record for each finding the host lists, with the host as its scope. They stop counting wherever an accepted risk does not count: the CVE page and its tiles, the Security
   badge, **Needs attention**, the risk score, the checks, the digest and the reports. What the host's scan counted per package leaves the line under the tiles too, and the page says how many

@@ -733,12 +733,10 @@ def _catalog_tokens():
 _CATALOG_TOKENS = _catalog_tokens()
 
 
-def running_software(devices, containers=None, now=None):
-    """{word: {'hosts': how many hosts run it, 'world': a socket of it listens to the Internet}} for what the hosts run: the process names each agent reports
-    (`sysinfo.proc_names`), the programs that listen (`sysinfo.listening_ports`, whose scope says how far a socket reaches) and the containers that are up. A host
-    that has not reported for RUNNING_STALE_S seconds (when `now` is given), a host without an agent and a decommissioned host are not counted. Never raises.
-    """
-    hosts, world = {}, set()
+def _running_evidence(devices, containers=None, now=None):
+    """(host id, host, the words that stand for what runs on it, the words of its sockets that listen to the Internet) for every host that counts as evidence of what
+    runs: the process names its agent reports (`sysinfo.proc_names`), the programs that listen (`sysinfo.listening_ports`, whose scope says how far a socket reaches) and the
+    containers that are up. A host that has not reported for RUNNING_STALE_S seconds (when `now` is given), a host without an agent and a decommissioned host are left out."""
     for dev_id, dev in devices.items() if isinstance(devices, dict) else ():
         if not isinstance(dev, dict) or dev.get("decommissioned") or dev.get("agentless"):
             continue
@@ -751,7 +749,7 @@ def running_software(devices, containers=None, now=None):
         ):
             continue
         si = dev.get("sysinfo") if isinstance(dev.get("sysinfo"), dict) else {}
-        mine = set()
+        mine, world = set(), set()
         names = si.get("proc_names")
         for n in names[:400] if isinstance(names, list) else ():
             mine |= package_tokens(n)
@@ -769,9 +767,89 @@ def running_software(devices, containers=None, now=None):
                 _CONTAINER_DOWN
             ):
                 mine |= package_tokens(_image_repo(c.get("image")))
+        yield dev_id, dev, mine, world
+
+
+def running_software(devices, containers=None, now=None):
+    """{word: {'hosts': how many hosts run it, 'world': a socket of it listens to the Internet}} for what the hosts run (see _running_evidence for what counts). Never raises."""
+    hosts, world = {}, set()
+    for dev_id, _dev, mine, listening in _running_evidence(devices, containers, now):
+        world |= listening
         for t in mine:
             hosts.setdefault(t, set()).add(dev_id)
     return {t: {"hosts": len(h), "world": t in world} for t, h in hosts.items()}
+
+
+# ── which hosts ──────────────────────────────────────────────────────────────
+
+
+def _host_name(dev_id, dev):
+    """The name a host is shown under in an alert or on the page: its name, or its id when it has none. One line, 64 characters."""
+    name = dev.get("name") if isinstance(dev, dict) else None
+    text = _CTRL.sub(" ", name if isinstance(name, str) else "").strip()
+    return (text or str(dev_id))[:64]
+
+
+def running_hosts(words, devices, containers=None, now=None):
+    """{word: {(name, id), ...}} for each of `words` that runs on some host, counted exactly as running_software counts it. Never raises."""
+    want = {w for w in words if isinstance(w, str)}
+    out = {}
+    if not want:
+        return out
+    for dev_id, dev, mine, _listening in _running_evidence(devices, containers, now):
+        for t in mine & want:
+            out.setdefault(t, set()).add((_host_name(dev_id, dev), dev_id))
+    return out
+
+
+_NO_WORDS = frozenset()
+MEMO_NAMES = 100_000  # package names whose words are remembered while the package lists of the hosts are read
+
+
+def installed_hosts(words, packages_store, devices):
+    """{word: {(name, id), ...}} for each of `words` that a package of some host stands for (package_tokens): the hosts that have the software installed, in the words a
+    news item uses. A host that `devices` does not list or that is decommissioned is left out, because a package list outlives a host that was removed. Reads at most
+    MAX_NAMES package names, and works the words of a name out once however many hosts have the package. Never raises."""
+    want = {w for w in words if isinstance(w, str)}
+    out = {}
+    if not want or not isinstance(packages_store, dict) or not isinstance(devices, dict):
+        return out
+    seen, memo = 0, {}
+    for dev_id, entry in packages_store.items():
+        dev = devices.get(dev_id)
+        if not isinstance(dev, dict) or dev.get("decommissioned") or not isinstance(entry, dict):
+            continue
+        pk = entry.get("packages")
+        mine = set()
+        for p in pk if isinstance(pk, list) else ():
+            name = p.get("name") if isinstance(p, dict) else p
+            seen += 1
+            if seen > MAX_NAMES:
+                break
+            if not isinstance(name, str):
+                continue
+            toks = memo.get(name)
+            if toks is None:
+                got = package_tokens(name) & want
+                toks = frozenset(got) if got else _NO_WORDS
+                if len(memo) < MEMO_NAMES:
+                    memo[name] = toks
+            mine |= toks
+        for t in mine:
+            out.setdefault(t, set()).add((_host_name(dev_id, dev), dev_id))
+        if seen > MAX_NAMES:
+            break
+    return out
+
+
+def host_view(index, words, limit):
+    """(how many hosts, the first `limit` of them as [(name, id)] sorted by name) of `index` ({word: {(name, id)}}, as running_hosts and installed_hosts make it) for any of
+    `words`, each host once."""
+    seen = set()
+    for w in words:
+        seen.update(index.get(w, ()))
+    ordered = sorted(seen, key=lambda p: (p[0].lower(), p[0], p[1]))
+    return len(ordered), ordered[: max(0, limit)]
 
 
 def fleet_software(packages_store, devices=None, containers=None, now=None, extra=()):

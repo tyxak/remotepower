@@ -112,8 +112,10 @@ class TestTheServerNamesIt(unittest.TestCase):
         handlers = (ROOT / 'server' / 'cgi-bin' / 'news_watch_handlers.py').read_text()
         sent = set()
         for line in handlers.splitlines():
-            if 'outcome"]' in line and '=' in line:
-                sent |= set(re.findall(r'"(\w+)"', line.split('=', 1)[1]))
+            # an ASSIGNMENT to the outcome of an item: a comparison (`i["outcome"] not in (...)`, `<=`) on a line that also assigns something else is not one
+            assigned = re.search(r'outcome"\]\s*=(?!=)\s*(.*)$', line)
+            if assigned:
+                sent |= set(re.findall(r'"(\w+)"', assigned.group(1)))
         self.assertEqual(sent, set(N.OUTCOMES), 'the outcomes the sweep sets are the outcomes the module lists, and the page has a sentence for each')
         given = set(re.findall(r"reasons\.append\(['\"](\w+)['\"]\)", (ROOT / 'server' / 'cgi-bin' / 'news_watch.py').read_text()))
         self.assertEqual(given, set(N.REASONS), 'the reasons classify gives are the reasons the module lists')

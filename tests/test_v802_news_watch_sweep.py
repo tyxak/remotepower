@@ -1377,9 +1377,10 @@ class TestTheRoutes(_Server):
         self.assertEqual((got['every'], got['scan_gap'], got['max_feeds']), (1800, 6 * HOUR, N.MAX_FEEDS))
         (item,) = got['items']
         self.assertEqual((item['title'], item['reasons'], item['software'], item['outcome']), (PHP[0], ['critical'], ['php'], 'scanned'))
-        self.assertEqual({k for k in item}, {'id', 'feed', 'title', 'link', 'published', 'seen_at', 'reasons', 'cves', 'cvss', 'software', 'running', 'outcome', 'cleared_at'})
+        self.assertEqual({k for k in item}, {'id', 'feed', 'title', 'link', 'published', 'seen_at', 'reasons', 'cves', 'cvss', 'software', 'running', 'outcome', 'cleared_at', 'hosts'})
         self.assertIsNone(item['cleared_at'], 'nobody has cleared it')
         self.assertEqual(item['running'], [], 'no host reports a process')
+        self.assertIsNone(item['hosts'], 'and no host has a package for it')
         (feed_state,) = got['status']
         self.assertEqual((feed_state['url'], feed_state['title'], feed_state['baselined'], feed_state['last_error']), (FEED, 'Example Security News', True, ''))
         self.assertNotIn('"seen"', json.dumps(got), 'the memory of ids is not sent to a page')

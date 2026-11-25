@@ -824,6 +824,20 @@ def container_resource_phrase(payload):
     return f"CPU {value}% (alert at {line}%)"
 
 
+def news_hosts_phrase(payload):
+    """The sentence a critical news alert adds when it names the hosts its software is on (8.0.2): ` Hosts: a, b, c and 4 more.`, or an empty string for an alert that names none.
+    The names are the ones the alert carries (at most ten) and `host_count` says how many hosts there are in all; a count that is not a whole number at least as big as the
+    list is read as the length of the list."""
+    names = payload.get("hosts") if isinstance(payload, dict) else None
+    names = [str(n).strip()[:64] for n in names if isinstance(n, str) and n.strip()][:10] if isinstance(names, list) else []
+    if not names:
+        return ""
+    total = payload.get("host_count")
+    total = total if isinstance(total, int) and not isinstance(total, bool) and total >= len(names) else len(names)
+    more = f" and {total - len(names)} more" if total > len(names) else ""
+    return f" {'Hosts' if total > 1 else 'Host'}: {', '.join(names)}{more}."
+
+
 def _webhook_message(event, payload):
     """Build a human-readable message string for push notifications."""
     # Prefer the friendly hostname; only fall back to the internal device_id
@@ -982,7 +996,7 @@ def _webhook_message(event, payload):
         # 8.0.2: the headline and where it came from, why it counts, and the link on the end for a channel that shows no fields
         src = f' ({payload["source"]})' if payload.get("source") else ""
         link = f' {payload["url"]}' if payload.get("url") else ""
-        return f'{payload.get("title") or "A critical flaw was reported"}{src}: {payload.get("detail", "")}{link}'
+        return f'{payload.get("title") or "A critical flaw was reported"}{src}: {payload.get("detail", "")}{news_hosts_phrase(payload)}{link}'
     elif event == "container_healthy":
         c = f'{name}: container "{payload.get("container", "?")}"'
         return {

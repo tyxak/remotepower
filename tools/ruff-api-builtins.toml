@@ -13,6 +13,7 @@ builtins = [
     "APP_CATALOG",
     "BS_EVENTS",
     "COMPOSE_YAML_MAX",
+    "HOST_NAMING_EVENTS",
     "MAX_LOG_ACKS",
     "MAX_REPORT_DEFS",
     "REPORT_FORMATS",

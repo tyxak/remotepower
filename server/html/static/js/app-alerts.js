@@ -459,6 +459,7 @@ function _alertEvidenceHtml(a) {
   const skip = new Set(['device_id', 'device_name', 'name', 'sample', 'acked',
                         'inbound_token_id', 'check_type',
                         'dest',         // 8.0.2: the key of the notification destination a failing-destination alert is about: an identity the server matches on, not a fact to read
+                        'hosts', 'host_count', 'host_basis',   // 8.0.2: a critical news alert's hosts, drawn as a line of their own below
                         'host_ids']);   // 7.4.9: the hosts a service's alert names; the server decides who reads the row on these
   const bits = [];
   for (const [k, v] of Object.entries(p)) {
@@ -472,7 +473,18 @@ function _alertEvidenceHtml(a) {
     if (bits.length >= 8) break;
   }
   if (bits.length) html += `<div class="hint fs-11">${bits.join(' · ')}</div>`;
+  html += _alertHostsHtml(a);
   return html;
+}
+// 8.0.2: a critical news alert says which hosts run (or have installed) the software it is about: up to ten names and how many there are in all. The names are drawn as text.
+function _alertHostsHtml(a) {
+  const p = a.payload || {};
+  if (a.event !== 'security_news_critical' || !Array.isArray(p.hosts)) return '';
+  const names = p.hosts.filter(n => typeof n === 'string' && n).slice(0, 10);
+  if (!names.length) return '';
+  const total = Number.isInteger(p.host_count) && p.host_count >= names.length ? p.host_count : names.length;
+  const more = total > names.length ? ` <span>and</span> <span data-no-i18n>${_escapeHtml(String(total - names.length))}</span> <span>more</span>` : '';
+  return `<div class="hint fs-11"><span>${total > 1 ? 'Hosts' : 'Host'}</span><span data-no-i18n>: ${_escapeHtml(names.join(', '))}</span>${more}</div>`;
 }
 // v6.4.2: escalation was invisible. The on-call escalator has always stamped
 // `escalated_tiers` / `escalated_at` onto the alert and shipped them to the

@@ -73,6 +73,17 @@ function _nwRunningHtml(runs) {
   }).join(' · ');
 }
 
+// the hosts an item's software is on, from the server: {basis, total, names}. The names are read through the signed-in account's own view of the fleet and are drawn as text.
+function _nwHostsHtml(i) {
+  const h = i && i.hosts;
+  if (!h || !Array.isArray(h.names)) return '';
+  const names = h.names.filter(n => typeof n === 'string' && n);
+  if (!names.length) return '';
+  const total = Number.isInteger(h.total) && h.total >= names.length ? h.total : names.length;
+  const more = total > names.length ? ` <span>and</span> <span data-no-i18n>${escHtml(String(total - names.length))}</span> <span>more</span>` : '';
+  return `<span class="hint">${total > 1 ? 'Hosts' : 'Host'}</span><span class="mono-12" data-no-i18n>: ${escHtml(names.join(', '))}</span>${more}`;
+}
+
 function _nwItemHtml(i) {
   const href = _safeHttpHref(i.link);
   const title = escHtml(i.title || i.link || '');
@@ -91,7 +102,7 @@ function _nwItemHtml(i) {
   const reasons = (i.reasons || []).filter(r => Object.prototype.hasOwnProperty.call(_NW_REASON, r))
     .map(r => `<span class="status-pill warn">${escHtml(_NW_REASON[r])}</span>`).join(' ');
   const outcome = Object.prototype.hasOwnProperty.call(_NW_OUTCOME, i.outcome) ? `<span class="status-pill info">${escHtml(_NW_OUTCOME[i.outcome])}</span>` : '';
-  const ran = runs.length ? _nwRunningHtml(runs) : '';
+  const ran = (runs.length ? _nwRunningHtml(runs) : '') + (_nwHostsHtml(i) ? (runs.length ? ' · ' : '') + _nwHostsHtml(i) : '');
   const soft = (i.software || []).length
     ? `<span class="hint">Names software on your hosts:</span> <span class="mono-12" data-no-i18n>${escHtml(i.software.join(', '))}</span>`
     : '';

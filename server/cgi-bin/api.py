@@ -2021,7 +2021,7 @@ _bs_spec.loader.exec_module(business_services_handlers_mod)
 business_services_handlers_mod.bind(globals())
 for _bs_name in ('handle_business_services', 'handle_business_service', 'handle_business_services_impact',
                  'run_business_services_if_due', 'business_service_event_visible', 'business_service_row_hosts',
-                 'business_service_visible_hosts', 'BS_EVENTS'):
+                 'business_service_visible_hosts', 'BS_EVENTS', 'HOST_NAMING_EVENTS'):
     globals()[_bs_name] = getattr(business_services_handlers_mod, _bs_name)
 del _bs_name
 
@@ -13804,6 +13804,9 @@ def _record_alert(event, payload):
                     'health_streak', 'runtime',
                     # 7.4.9: the hosts its detail names; who may read the row is decided on these
                     'host_ids',
+                    # 8.0.2: a critical news alert says which hosts run (or have installed) the software it is about: up to ten names, how many hosts in all, and whether it is
+                    # `running` or `installed`. host_ids above holds the ids of the ones named.
+                    'hosts', 'host_count', 'host_basis',
                     # v6.2.0: dead-man's-switch job id — the ping_missed alert's
                     # match key for ping_recovered auto-resolve.
                     'job_id',
@@ -15441,8 +15444,8 @@ def _account_may_see(target, users, device_id, event, payload):
     scope = _user_notify_scope(target, users)
     if device_id and scope is not None and not _device_in_scope(scope, dev):
         return False
-    if event in BS_EVENTS:
-        ids = business_service_row_hosts(payload)
+    if event in HOST_NAMING_EVENTS:
+        ids = business_service_row_hosts(payload, event)
         if ids is None:
             return False
         restricted = bool(tenancy and not operator) or scope is not None
@@ -58909,7 +58912,7 @@ def handle_home():
             events = [e for e in events
                       if (e.get('payload') or {}).get('device_id') in _visible_ids
                       or (not (e.get('payload') or {}).get('device_id') and _fleet_ok)]
-        if any(e.get('event') in BS_EVENTS for e in events):
+        if any(e.get('event') in HOST_NAMING_EVENTS for e in events):
             _bs_hosts = business_service_visible_hosts()
             events = [e for e in events
                       if business_service_event_visible(e.get('event'), e.get('payload'), _bs_hosts)]
@@ -66303,8 +66306,8 @@ def _filter_alerts_for_caller(all_alerts):
         did = a.get('device_id')
         if not did:
             if fleet_level_ok:
-                if a.get('event') in BS_EVENTS:
-                    # 7.4.9: a business service's alert names its hosts; the caller needs to see all of them
+                if a.get('event') in HOST_NAMING_EVENTS:
+                    # 7.4.9: a business service's alert names its hosts; the caller needs to see all of them (8.0.2: so does a critical news alert)
                     if bs_hosts is None:
                         bs_hosts = business_service_visible_hosts()
                     if not business_service_event_visible(a.get('event'), a.get('payload'), bs_hosts):
@@ -71125,7 +71128,7 @@ def handle_fleet_events():
                   if (not (e.get('payload') or {}).get('device_id') and _fleet_ok)
                   or (e.get('payload') or {}).get('device_id') in _visible]
     # 7.4.9: an entry about a business service names its hosts; a caller who cannot see all of them does not get it
-    if any(e.get('event') in BS_EVENTS for e in events):
+    if any(e.get('event') in HOST_NAMING_EVENTS for e in events):
         _bs_hosts = business_service_visible_hosts()
         events = [e for e in events
                   if business_service_event_visible(e.get('event'), e.get('payload'), _bs_hosts)]

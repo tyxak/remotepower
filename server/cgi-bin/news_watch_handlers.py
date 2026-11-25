@@ -69,6 +69,7 @@ FETCH_TIMEOUT_S = 10  # for each step of a connection
 FETCH_DEADLINE_S = 25  # for the whole of one feed, so a server that sends a byte at a time cannot hold the read
 RUN_BUDGET_S = 45  # for all the feeds of one read; a feed past it is read next time
 MAX_SOFTWARE = 8  # names of software shown for one item
+HOSTS_NAMED = 10  # hosts an alert, and an item on the page, name; the count says how many more there are
 MAX_CLEAR_IDS = 100  # ids read from one "clear" request; the list holds N.MAX_LISTED items, so more could never match
 
 
@@ -357,6 +358,14 @@ def poll_once(now=None, fetch=None):
             "title": e["title"], "url": e["link"], "source": e["feed"], "severity": "high" if e["software"] else "medium",
             "detail": _detail(e, e["software"], scan_state if scan_wanted else None, running_of.get(e["id"], ())),
         }
+        hv = _hosts_for(e["software"], running_of.get(e["id"], ()), now)
+        if hv:
+            # which hosts, so the alert says what to look at. host_ids is what decides who may read the row (a reader has to be able to see every host it names, as for a business
+            # service: business_service_event_visible); the other three are what the inbox and the message print.
+            payload["hosts"] = [n for n, _id in hv["named"]]
+            payload["host_ids"] = [i for _n, i in hv["named"]]
+            payload["host_count"] = hv["total"]
+            payload["host_basis"] = hv["basis"]
         try:
             A.fire_webhook("security_news_critical", payload)
             summary["alerts"] += 1
@@ -466,6 +475,51 @@ def _running_now(now):
         return {}
 
 
+def _hosts_for(names, running, now):
+    """The hosts that an item's software is on, read from the inventory: {'basis': 'running' or 'installed', 'total': how many, 'named': [(name, id), ...] the first
+    HOSTS_NAMED by name}, or None when no host is found. An item that names software that runs on some host is about the hosts that run it (the sentence of the alert says
+    "runs on your hosts"); one that names only installed software is about the hosts that have a package for it. Never raises."""
+    try:
+        devices = A._load_ro(A.DEVICES_FILE) or {}
+        if running:
+            containers = A._load_ro(A.CONTAINERS_FILE) if A.backend_exists(A.CONTAINERS_FILE) else {}
+            basis, words, index = "running", list(running), N.running_hosts(running, devices, containers, now)
+        elif names:
+            basis, words, index = "installed", list(names), N.installed_hosts(names, A._load_ro(A.PACKAGES_FILE) or {}, devices)
+        else:
+            return None
+        total, named = N.host_view(index, words, HOSTS_NAMED)
+        return {"basis": basis, "total": total, "named": named} if total else None
+    except Exception as e:
+        sys.stderr.write(f"[remotepower] news watch: which hosts an item concerns could not be read: {type(e).__name__}\n")
+        return None
+
+
+def _attach_hosts(items, now):
+    """Puts on each item of the page the hosts its software is on, as {'basis', 'total', 'names'} (see _hosts_for): the names of at most HOSTS_NAMED, read through the
+    caller's own view of the fleet, so a name outside a scope the caller is confined to is not given (the number says how many hosts run it, as it always did). One read of
+    the hosts and one of the package lists serve every item. Never raises: an item without hosts stays as it was."""
+    try:
+        devices = A._scope_filter_devices(A._load_ro(A.DEVICES_FILE) or {})
+        rwords = {r["name"] for i in items for r in i["running"]}
+        iwords = {w for i in items if not i["running"] for w in i["software"]}
+        containers = (A._load_ro(A.CONTAINERS_FILE) if A.backend_exists(A.CONTAINERS_FILE) else {}) if rwords else {}
+        ridx = N.running_hosts(rwords, devices, containers, now) if rwords else {}
+        iidx = N.installed_hosts(iwords, A._load_ro(A.PACKAGES_FILE) or {}, devices) if iwords else {}
+        for i in items:
+            if i["running"]:
+                basis, idx, words = "running", ridx, [r["name"] for r in i["running"]]
+            elif i["software"]:
+                basis, idx, words = "installed", iidx, i["software"]
+            else:
+                continue
+            total, named = N.host_view(idx, words, HOSTS_NAMED)
+            if total:
+                i["hosts"] = {"basis": basis, "total": total, "names": [n for n, _id in named]}
+    except Exception as e:
+        sys.stderr.write(f"[remotepower] news watch: the hosts of the items could not be read: {type(e).__name__}\n")
+
+
 def _public_item(i, running, extra=()):
     """One critical item as the page reads it: every field of the right kind and no other.
 
@@ -491,6 +545,7 @@ def _public_item(i, running, extra=()):
         "running": [{"name": t, "hosts": running[t]["hosts"], "world": running[t]["world"]} for t in kept if t in running],
         "outcome": i.get("outcome") if i.get("outcome") in N.OUTCOMES else "listed",
         "cleared_at": _num(i.get("cleared_at")),
+        "hosts": None,
     }
 
 
@@ -605,6 +660,7 @@ def _view(now):
     extra = set(cfg["words"])
     items = [_public_item(i, running, extra) for i in (st.get("items") if isinstance(st.get("items"), list) else []) if isinstance(i, dict)]
     items = items[: N.MAX_LISTED]
+    _attach_hosts(items, now)
     needs_a_look, attention_at = _attention_of(items, now)
     return {
         "editable": True,
