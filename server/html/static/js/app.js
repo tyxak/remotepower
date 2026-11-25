@@ -3556,6 +3556,7 @@ async function loadDevices() {
     // v3.0.2: command palette consumes this. A list only: an answer that is an error is an object, and the pickers of Cron, File manager and App Catalog map over it
     // (8.0.0: with every GET answering 500 all three threw "(devs || []).map is not a function", which test_v740_failed_loads_e2e found)
     window._devicesCache = Array.isArray(data) ? data : [];
+    _paintPendingBanner();
     if (!unchanged) {
       if (_devVisible || !window._devicesRendered) {
         renderDevices();
@@ -3594,6 +3595,20 @@ function _pushMark(d) {
   if (!d || d.push !== true) return '';
   const t = 'Connected to the push channel: commands reach this host within seconds';
   return ` <span class="dev-push" role="img" title="${escAttr(t)}" aria-label="${escAttr(t)}">${_icon('zap', 12)}</span>`;
+}
+
+// 8.0.2: a host that enrolled with a command that asks for approval and has not been approved. The mark is in the table, the cards and the drawer; the banner above the list says how many.
+function _pendingMark(d) {
+  if (!d || d.pending_approval !== true) return '';
+  return ' <span class="patch-badge fs-10" role="img" aria-label="Waiting for approval">Waiting for approval</span>';
+}
+function _paintPendingBanner() {
+  const banner = document.getElementById('pending-approval-banner');
+  if (!banner) return;
+  const n = (window._devicesCache || []).filter(d => d && d.pending_approval === true).length;
+  banner.hidden = n === 0;
+  document.getElementById('pending-approval-count').textContent = String(n);
+  document.getElementById('pending-approval-words').textContent = n === 1 ? 'host is waiting for approval.' : 'hosts are waiting for approval.';
 }
 
 function renderDevices() {
@@ -3875,7 +3890,7 @@ function renderDevices() {
       <div class="device-header">
         <div class="device-info">
           <div class="device-icon pointer" data-action="toggleSelect" data-arg="${d.id}" title="Select for batch action" tabindex="0" role="button">${iconContent}</div>
-          <div><div class="device-name">${ticketMark}${getDistroIcon(d.os)}${escHtml(d.name)}${_pushMark(d)}${d.notes ? `<span class="notes-tip" title="${escHtml(d.notes)}" data-action="openNotesModal" data-arg="${d.id}" data-arg2="${escAttr(d.notes)}"  tabindex="0" role="button">${_icon('edit',12)}</span>` : ''}${snmpPill}${hwPill}${auditPill}${decommPill}</div><div class="device-hostname">${escHtml(d.hostname)}${d.group ? ` <span class="group-badge">${escHtml(d.group)}</span>` : ''}${isMonitored ? '' : ' <span class="isl-315">unmonitored</span>'}${d.agent_uninstalled ? _uninstallBadge(d) : ''}</div></div>
+          <div><div class="device-name">${ticketMark}${getDistroIcon(d.os)}${escHtml(d.name)}${_pushMark(d)}${_pendingMark(d)}${d.notes ? `<span class="notes-tip" title="${escHtml(d.notes)}" data-action="openNotesModal" data-arg="${d.id}" data-arg2="${escAttr(d.notes)}"  tabindex="0" role="button">${_icon('edit',12)}</span>` : ''}${snmpPill}${hwPill}${auditPill}${decommPill}</div><div class="device-hostname">${escHtml(d.hostname)}${d.group ? ` <span class="group-badge">${escHtml(d.group)}</span>` : ''}${isMonitored ? '' : ' <span class="isl-315">unmonitored</span>'}${d.agent_uninstalled ? _uninstallBadge(d) : ''}</div></div>
         </div>
         <div class="status-badge ${isOnline ? 'online' : 'offline'}"><div class="status-badge-dot"></div>${isOnline ? 'Online' : 'Offline'}${missedHtml}</div>
       </div>
@@ -4012,7 +4027,7 @@ function _registerDevicesMinimalTable() {
       return `<tr class="dev-row ${isOnline ? 'online' : 'offline'} ${isSel ? 'selected' : ''}${d.decommissioned ? ' decommissioned' : ''}" data-dev-id="${d.id}">
         <td class="isl-317"><input type="checkbox" ${isSel ? 'checked' : ''} data-action="toggleSelect" data-arg="${d.id}" class="isl-42" aria-label="Select ${escAttr(d.name)}"></td>
         <td class="dev-status-cell ta-center"><span class="status-dot ${isOnline ? 'online' : 'offline'}" role="img" title="${isOnline ? 'Online' : 'Offline'}" aria-label="${isOnline ? 'Online' : 'Offline'}"></span></td>
-        <td class="dev-name-cell">${(window._ticketDevices && window._ticketDevices.has(d.id)) ? `<span class="dev-ticket-ic pointer" title="Open ticket on this host" data-action="openDeviceTickets" data-arg="${escAttr(d.id)}" data-arg2="${escAttr(d.name)}" data-stop-prop="1" data-prevent-default tabindex="0" role="button">${_icon('ticket', 13)}</span>` : ''}<a href="#" data-action="openDetail" data-arg="${d.id}" data-arg2="${escAttr(d.name)}" data-prevent-default class="isl-319">${getDistroIcon(d.os)}${escHtml(d.name)}</a>${_pushMark(d)}${isMonitored ? '' : ' <span class="isl-320">unmon</span>'}${d.decommissioned ? ' <span class="isl-320" title="Decommissioned — retired, fully silenced">decomm</span>' : ''}${d.agent_uninstalled ? _uninstallBadge(d) : ''}</td>
+        <td class="dev-name-cell">${(window._ticketDevices && window._ticketDevices.has(d.id)) ? `<span class="dev-ticket-ic pointer" title="Open ticket on this host" data-action="openDeviceTickets" data-arg="${escAttr(d.id)}" data-arg2="${escAttr(d.name)}" data-stop-prop="1" data-prevent-default tabindex="0" role="button">${_icon('ticket', 13)}</span>` : ''}<a href="#" data-action="openDetail" data-arg="${d.id}" data-arg2="${escAttr(d.name)}" data-prevent-default class="isl-319">${getDistroIcon(d.os)}${escHtml(d.name)}</a>${_pushMark(d)}${_pendingMark(d)}${isMonitored ? '' : ' <span class="isl-320">unmon</span>'}${d.decommissioned ? ' <span class="isl-320" title="Decommissioned — retired, fully silenced">decomm</span>' : ''}${d.agent_uninstalled ? _uninstallBadge(d) : ''}</td>
         <td class="dev-host-cell hint">${escHtml(d.hostname || '—')}${sshLinkIcon(d)}${rdpLinkIcon(d)}</td>
         <td class="dev-group-cell">${groupHtml}</td>
         <td class="dev-os-cell fs-12" title="${escAttr(_osText(d))}">${escHtml(_osText(d) || '—')}</td>
@@ -4423,7 +4438,9 @@ async function generateQuickInstall() {
   box.appendChild(minting);
   let data;
   try {
-    data = await api('POST', '/enrollment-tokens', uses > 1 ? { label: 'quick-install', expires_in: 86400, max_uses: uses } : { label: 'quick-install', expires_in: 86400 });
+    const tokenBody = uses > 1 ? { label: 'quick-install', expires_in: 86400, max_uses: uses } : { label: 'quick-install', expires_in: 86400 };
+    if (document.getElementById('enroll-require-approval')?.checked) tokenBody.require_approval = true;     // 8.0.2: the hosts it enrolls wait for approval
+    data = await api('POST', '/enrollment-tokens', tokenBody);
   } catch (e) {
     box.textContent = '';
     toast('Could not mint enrollment token (admin only)', 'error');
@@ -25485,7 +25502,7 @@ async function openDeviceDrawer(id, name, defaultTab = 'actions') {
     // v5.1.0 #7: path breadcrumb readout (fleet / <group> / <host>)
     const crumb = `<span class="rp-crumb">fleet<i>/</i>${_drawerDeviceData.group ? escHtml(_drawerDeviceData.group) + '<i>/</i>' : ''}<b>${escHtml(_drawerDeviceName)}</b></span>`;
     document.getElementById('drawer-device-sub').innerHTML =
-      crumb + ` <span class="isl-401" data-color="${color}">${status}</span>` + _pushMark(_drawerDeviceData);
+      crumb + ` <span class="isl-401" data-color="${color}">${status}</span>` + _pushMark(_drawerDeviceData) + _pendingMark(_drawerDeviceData);
   } catch(e) {
     _drawerDeviceData = {};
     document.getElementById('drawer-device-sub').textContent = '';

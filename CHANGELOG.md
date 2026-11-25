@@ -638,6 +638,14 @@ what it can see and reports the kernel it runs. The release page is [docs/v8.0.2
   characters and never repeats it: it is in the rendered text and nowhere else. The token is made for the caller's tenant by the helper the Enroll route now uses too (`_mint_enroll_token`), so the two
   make the same row, and the audit line says `source=blueprint=<id>` and never holds the token. **Held by** `tests/test_v802_blueprint_token.py` (23 tests, among them the token enrolling one host and
   then being refused through the real register handler; 23 planted faults were each caught); the lock guard `tests/test_v702_enroll_token_locks.py` follows the lock into the helper.
+- **An enrollment command can hold the hosts that enrol with it for approval.** A token that enrols many hosts is the one most worth stealing. **New hosts wait for my approval** in **Enroll host**
+  (`require_approval: true` on `POST /api/enrollment-tokens`; only `true` or `false` is accepted) creates each host that enrols with the command and holds it: it shows in the Hosts list as **Waiting for approval**, with a banner
+  above the list and a **Review** window (**Approve**, **Reject**, **Approve all**), it is quarantined and not monitored, nothing it reports is kept, and its token opens nothing but the heartbeat that tells it
+  to wait. That last part is one change in the one check every agent route asks (`_device_token_ok`, 12 routes in 6 files), with two routes that say so (`handle_heartbeat`, and an enrolment that finds the
+  host again), so a route added later is refused too. **Approve** (`POST /api/devices/{id}/approve`) makes it an ordinary host, **Reject** (`.../reject`) deletes it; both are for an administrator of the host's own
+  tenant, and each answers 409 for a host that is not waiting. At most 50 wait (a new enrolment past that is refused and does not use up a use of the token), a PIN enrolment never waits, the notification for a new host and the
+  audit line say *waiting for approval*, and a token made without the box lets hosts in as before. **Held by** `tests/test_v802_enrol_approval.py` (34 tests, among them every agent route refusing a waiting host's token and the
+  routes driven through `main()` for two tenants; 31 planted faults were each caught).
 - **A host can be accepted on the CVE page: its findings stop counting, and a finding that comes after is marked.** In a host's view, **Accept host** asks for a reason and writes an
   accepted-risk record for each finding the host lists, with the host as its scope. They stop counting wherever an accepted risk does not count: the CVE page and its tiles, the Security
   badge, **Needs attention**, the risk score, the checks, the digest and the reports. What the host's scan counted per package leaves the line under the tiles too, and the page says how many

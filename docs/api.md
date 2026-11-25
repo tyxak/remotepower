@@ -1,7 +1,7 @@
 # API reference
 
 > **This page is a curated tour of the most-used endpoints, not the full surface.**
-> RemotePower exposes **797 paths**. The complete, always-current reference is
+> RemotePower exposes **799 paths**. The complete, always-current reference is
 > generated from the live route table — browse it interactively at
 > **`/swagger.html`**, or fetch the OpenAPI 3.1 document at
 > **`/api/openapi.json`**. Everything shipped is in there; this page is hand-written
@@ -71,8 +71,8 @@ Every route is also reachable under the permanent `/api/v1/...` alias.
 | `POST` | `/api/login` | - | Login, returns session token |
 | `POST` | `/api/enroll/pin` | admin | Generate enrollment PIN |
 | `POST` | `/api/enroll/register` | - | Register host with a PIN or an enrollment token (pass `device_id` for re-enroll) |
-| `POST` | `/api/enrollment-tokens` | admin | Make an enrollment token. Body: `expires_in`, `default_group`, `default_tags`, `label`, `allowed_cidrs`, `max_uses` (1 to 1000 hosts, default 1) |
-| `GET` | `/api/enrollment-tokens` | admin | List the open tokens: `prefix`, `uses`, `max_uses`, `uses_left`, time left (never the token) |
+| `POST` | `/api/enrollment-tokens` | admin | Make an enrollment token. Body: `expires_in`, `default_group`, `default_tags`, `label`, `allowed_cidrs`, `max_uses` (1 to 1000 hosts, default 1), `require_approval` (`true` holds each host that enrols until an administrator approves it; only `true` or `false`) |
+| `GET` | `/api/enrollment-tokens` | admin | List the open tokens: `prefix`, `uses`, `max_uses`, `uses_left`, `require_approval`, time left (never the token) |
 | `DELETE` | `/api/enrollment-tokens/{prefix}` | admin | Revoke a token by the prefix the list shows |
 | `POST` | `/api/heartbeat` | host | Client keepalive + fetch commands |
 
@@ -212,6 +212,8 @@ Every route is also reachable under the permanent `/api/v1/...` alias.
 | `POST` | `/api/security/advisory/brief` | | Server-side-redacted brief for the optional AI ordering pass (titles/severities/counts only — never evidence) |
 | `POST` | `/api/devices/:id/snmp/walk` | admin | SNMP **OID browser** — walk any subtree with the host's stored credentials; audited, capped per walk *(v6.4.1)*. See [monitors.md](monitors.md) |
 | `POST` | `/api/devices/:id` | | Save host settings from the drawer, including the display **name** *(rename, v6.4.1)* |
+| `POST` | `/api/devices/:id/approve` | admin | Let a host that enrolled with a token made with `require_approval` in; 409 for a host that is not waiting *(8.0.2)*. See [install.md](install.md#hold-new-hosts-for-approval-802) |
+| `POST` | `/api/devices/:id/reject` | admin | Turn such a host away: it is deleted and its token stops working; 409 for a host that is not waiting *(8.0.2)* |
 | `GET` | `/api/devices/:id/settings` | admin | What the drawer's Host settings form edits, under the names the save takes: `watched_services`, `watched_files`, `log_watch`, `cmd_allowlist`, `reachability`, `manual_status`, `ssh_user`, `ssh_port` and `quarantined`. The host list does not carry them *(8.0.0)* |
 | `GET` | `/api/devices/:id/flows` | | NetFlow/IPFIX top talkers, conversations and protocol breakdown. See [flow.md](flow.md) |
 | `POST` | `/api/flow/in/:token` | token | Flow ingest from the `remotepower-flowd` receiver |

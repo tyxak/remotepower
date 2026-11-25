@@ -103,6 +103,24 @@ can read it, make it for the number of hosts you expect, give it a short life, a
 `allowed_cidrs`. The server accepts 10 enrolment attempts a minute from one address. Hosts that start at once behind one
 NAT address get a 429 after the tenth, the installer stops, and the refused hosts have not used a use: run it again.
 
+### Hold new hosts for approval *(8.0.2)*
+
+A token that enrols many hosts is the one most worth stealing. Tick **New hosts wait for my approval** in **Enroll host** (or send `require_approval: true` to
+`POST /api/enrollment-tokens`; anything but `true` or `false` is refused) and a host that enrols with the command is created and held:
+
+- It shows in the **Hosts** list marked **Waiting for approval**, and a banner above the list says how many wait. **Review** opens a window with **Approve** and **Reject** for
+  each, and **Approve all**.
+- No command reaches it (it is quarantined), no alert, health score or SLA counts it (it is not monitored), and nothing it reports is kept. Its token opens nothing but the
+  heartbeat that tells it to wait: every other route the agent uses refuses it. The only thing that is kept is the time of its last heartbeat, so the list shows that it is alive.
+- **Approve** makes it an ordinary host: the quarantine and the unmonitored flag go, and its next heartbeat is the usual one. **Reject** deletes it, as deleting a host does, and its token stops working.
+  The routes are `POST /api/devices/{id}/approve` and `POST /api/devices/{id}/reject`, for an administrator of the host's own tenant, and each refuses a host that is not waiting
+  with a 409. A host that is not waiting is deleted with the delete route.
+- At most 50 hosts wait at once. A new enrolment past that is refused with an error that says so, and it does not use up a use of the token.
+- The notification for a new host (`device_enrolled`) says *waiting for approval*, and the audit log has the host's enrolment with `pending_approval=1`, and one line for each approval and rejection.
+- A host that waits and enrols again, for instance when you run the installer a second time, keeps waiting. A PIN enrolment never waits: you read the PIN on the host yourself.
+
+The setting is on the token, so a command made without the box lets hosts in as before, and a token cannot be changed afterwards. Make another.
+
 **Where the command leaves a copy.** The link holds the token (`/install?t=<token>` and `/install.ps1?t=<token>`), so a copy of it stays
 wherever the command ran or passed: in the shell history of each host, and in the log of any proxy or load balancer in front of the
 server. The nginx configuration that ships with RemotePower does not write these two requests to its access log (the `location = /install`

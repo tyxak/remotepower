@@ -845,6 +845,9 @@ MAX_ENROLL_TOKEN_TTL     = 7 * 24 * 3600
 # single use unless the caller asks for more. The ceiling is a product limit, so that one leaked command cannot stand for a whole
 # fleet, and a larger rollout is split over several tokens that can each be revoked.
 MAX_ENROLL_TOKEN_USES    = 1000
+# 8.0.2: how many hosts can be waiting for approval at once. A token made with require_approval puts each host that enrols with it in the list and holds it there. A leaked token would
+# otherwise fill the list (and the host limit) with waiting hosts, so past this many a new enrolment is refused and its use is given back.
+MAX_PENDING_ENROLMENTS   = 50
 # 8.0.2: the lifetimes the render of a blueprint can give the enrollment token it makes, in seconds: an hour, a day (the default of the Enroll dialog) or a week (the most a token can have).
 BLUEPRINT_TOKEN_TTLS     = (3600, 86400, 604800)
 
@@ -1979,6 +1982,16 @@ for _rp_name in (
 ):
     globals()[_rp_name] = getattr(reports_handlers_mod, _rp_name)
 del _rp_name
+
+# 8.0.2: approving or rejecting a host that enrolled with a token that asks for approval.
+_ea_spec = _tk_ilu.spec_from_file_location(
+    'enrol_approval_handlers', Path(__file__).parent / 'enrol_approval_handlers.py')
+enrol_approval_handlers_mod = _tk_ilu.module_from_spec(_ea_spec)
+_ea_spec.loader.exec_module(enrol_approval_handlers_mod)
+enrol_approval_handlers_mod.bind(globals())
+for _ea_name in ('handle_device_approve', 'handle_device_reject'):
+    globals()[_ea_name] = getattr(enrol_approval_handlers_mod, _ea_name)
+del _ea_name
 
 # 7.4.9: assign an alert to a person. One handler and its notice, so a bound module of its own.
 _aa_spec = _tk_ilu.spec_from_file_location(
@@ -6833,11 +6846,22 @@ def _hash_device_token(raw):
     return hashlib.sha256(str(raw).encode()).hexdigest()
 
 
-def _device_token_ok(dev, presented):
+def _pending_approval(dev):
+    """True for a host that enrolled with a token that asks for approval and has not been approved (8.0.2). Any value but a missing or false one counts, so a flag that was damaged by hand
+    keeps the host waiting and the two routes that end the wait (approve, reject) still clear it."""
+    return isinstance(dev, dict) and bool(dev.get('pending_approval'))
+
+
+def _device_token_ok(dev, presented, allow_pending=False):
     """v5.4.1: constant-time device-token check that accepts both the new hashed
     form (`token_hash`) and a legacy plaintext `token` (pre-hashing devices, until
-    they migrate on their next heartbeat). Returns False for a missing dev/token."""
+    they migrate on their next heartbeat). Returns False for a missing dev/token.
+
+    8.0.2: the token of a host that is waiting for approval opens nothing. Every agent route asks this one function, so none of them takes anything from, or gives anything to, such a host; the
+    two that must (the heartbeat that tells it to wait, and an enrolment that finds it again) say `allow_pending=True`."""
     if not presented or not isinstance(dev, dict):
+        return False
+    if _pending_approval(dev) and not allow_pending:
         return False
     th = dev.get('token_hash')
     if th:
@@ -17113,6 +17137,7 @@ def handle_devices_list():
             'site': dev.get('site', ''),   # v3.5.0: sites/teams
             'icon': dev.get('icon', ''), 'monitored': dev.get('monitored', True),
             'decommissioned': bool(dev.get('decommissioned')),   # v5.0.0
+            'pending_approval': _pending_approval(dev),          # 8.0.2: enrolled with a token that asks for approval, and not approved yet
 
             # v3.0.4: ship metric_state with the device list. Without this,
             # the Monitor page row aggregator iterates an empty dict for
@@ -23164,10 +23189,11 @@ def _self_signed_ca_fingerprint():
     return ':'.join(h[i:i + 2] for i in range(0, len(h), 2))
 
 
-def _mint_enroll_token(actor, ttl, label='', default_group='', default_tags=None, allowed_cidrs=None, max_uses=1, source=''):
+def _mint_enroll_token(actor, ttl, label='', default_group='', default_tags=None, allowed_cidrs=None, max_uses=1, source='', require_approval=False):
     """Make an enrollment token and keep it: (the token, the time it was made). The one place a token is made. The Enroll dialog's route and the render of a blueprint both ask it, so a token made
     either way has the same row: the hash of the token at rest and a short prefix for the list and for revoking, the creator's tenant, and one line on the audit log that never holds the token.
-    `ttl` is in seconds and is the caller's to check; `source` says what asked for it and is added to the audit line."""
+    `ttl` is in seconds and is the caller's to check; `source` says what asked for it and is added to the audit line. `require_approval` (8.0.2) makes every host that enrols with the token wait for an
+    administrator, see MAX_PENDING_ENROLMENTS."""
     clean_tags = list(default_tags or [])
     allowed_cidrs = list(allowed_cidrs or [])
     # Generate the token. 32 url-safe bytes → 43 chars after base64. That's
@@ -23196,6 +23222,8 @@ def _mint_enroll_token(actor, ttl, label='', default_group='', default_tags=None
             tokens[_hash_device_token(token)]['allowed_cidrs'] = allowed_cidrs
         if max_uses > 1:        # a single-use token keeps the row it always had
             tokens[_hash_device_token(token)]['max_uses'] = max_uses
+        if require_approval:    # a token that lets hosts straight in keeps the row it always had
+            tokens[_hash_device_token(token)]['require_approval'] = True
         _tok_tenant = _enrol_tenant()
         if _tok_tenant:
             tokens[_hash_device_token(token)]['tenant'] = _tok_tenant
@@ -23203,6 +23231,7 @@ def _mint_enroll_token(actor, ttl, label='', default_group='', default_tags=None
               f'label="{label}" expires_in={ttl}s group="{default_group}" tags={clean_tags}'
               + (f' only_from={allowed_cidrs}' if allowed_cidrs else '')
               + (f' max_uses={max_uses}' if max_uses > 1 else '')
+              + (' require_approval=1' if require_approval else '')
               + (f' source={source}' if source else ''))
     return token, now
 
@@ -23217,9 +23246,11 @@ def handle_enroll_token_create():
         label         — free-form description shown in the listing endpoint.
         max_uses      — how many hosts may enrol with it, a whole number from 1 (the default) to
                         MAX_ENROLL_TOKEN_USES. It is fixed when the token is made: nothing raises it afterwards.
+        require_approval — true (8.0.2): each host that enrols with it waits in the list, quarantined and not monitored, until an
+                        administrator approves it (POST /api/devices/<id>/approve) or rejects it (…/reject). False (the default) lets it in.
 
     Response:
-        ``{token, expires, created, label, max_uses, ca_fingerprint}`` — the token is shown
+        ``{token, expires, created, label, max_uses, require_approval, ca_fingerprint}`` — the token is shown
         ONCE here; we never return it again from the GET endpoint (only the
         truncated prefix), so the caller must capture it now. ``ca_fingerprint``
         is the SHA-256 of this server's own self-signed CA, or '' when it has none.
@@ -23261,15 +23292,22 @@ def handle_enroll_token_create():
     max_uses, _uses_err = _clean_enroll_max_uses(body.get('max_uses'))
     if _uses_err:
         respond(400, {'error': _uses_err})
+    # 8.0.2: hosts that enrol with it wait for approval. Only true or false: a restriction that is asked for in some other spelling ("true", 1) and silently not applied is worse than a refusal.
+    require_approval = body.get('require_approval', False)
+    if require_approval is None:
+        require_approval = False
+    if not isinstance(require_approval, bool):
+        respond(400, {'error': 'require_approval must be true or false'})
 
     token, now = _mint_enroll_token(actor, ttl, label=label, default_group=default_group, default_tags=clean_tags,
-                                    allowed_cidrs=allowed_cidrs, max_uses=max_uses)
+                                    allowed_cidrs=allowed_cidrs, max_uses=max_uses, require_approval=require_approval)
     respond(201, {
         'token':   token,
         'expires': now + ttl,
         'created': now,
         'label':   label,
         'max_uses': max_uses,
+        'require_approval': require_approval,
         'allowed_cidrs': allowed_cidrs,
         'ca_fingerprint': _self_signed_ca_fingerprint(),
     })
@@ -23321,6 +23359,7 @@ def handle_enroll_token_list():
             'max_uses':      _cap,
             'uses':          _uses,
             'uses_left':     _cap - _uses,
+            'require_approval': bool(meta.get('require_approval')),   # 8.0.2
             'remaining_seconds': max(0, meta.get('expires', 0) - now),
         })
     out.sort(key=lambda t: t['created'], reverse=True)
@@ -23439,6 +23478,7 @@ def handle_enroll_register():
     default_group = ''
     default_tags = []
     enrol_tenant = ''
+    require_approval = False       # 8.0.2: the token asks that a host that enrols with it waits for approval
     _claim = None        # (token key, use number, cap, display prefix) once this request holds one use of a token
 
     if enroll_token:
@@ -23489,6 +23529,7 @@ def handle_enroll_register():
         default_group = meta.get('default_group', '') or ''
         default_tags = meta.get('default_tags', []) or []
         enrol_tenant = str(meta.get('tenant') or '')
+        require_approval = bool(meta.get('require_approval'))
     elif pin:
         # PIN path (existing flow).
         if not re.match(r'^\d{6}$', pin):
@@ -23554,7 +23595,7 @@ def handle_enroll_register():
             # without that device's current token). Hardened with audit
             # logging and a fresh token rotation so a one-time PIN/token
             # leak doesn't yield a permanently usable device credential.
-            if not _device_token_ok(dev, provided_token):
+            if not _device_token_ok(dev, provided_token, allow_pending=True):
                 pending_audit = ('reenroll_denied',
                                  f'device={existing_id} ip={_get_client_ip()} reason=token_mismatch')
                 outcome = ('denied',)
@@ -23582,6 +23623,10 @@ def handle_enroll_register():
                 pending_audit = ('enroll_denied',
                                  f'fleet at host cap ({_cap}) ip={_get_client_ip()}')
                 outcome = ('denied_cap', _cap)
+            elif require_approval and sum(1 for _d in devices.values() if _pending_approval(_d)) >= MAX_PENDING_ENROLMENTS:
+                pending_audit = ('enroll_denied',
+                                 f'approval queue full ({MAX_PENDING_ENROLMENTS}) ip={_get_client_ip()}')
+                outcome = ('denied_queue', MAX_PENDING_ENROLMENTS)
             else:
                 dev_id = secrets.token_urlsafe(12)
                 new_token = secrets.token_urlsafe(32)
@@ -23600,6 +23645,12 @@ def handle_enroll_register():
                     dev_rec['site'] = _site
                 if enrol_tenant and enrol_tenant != DEFAULT_TENANT:
                     dev_rec['tenant'] = enrol_tenant
+                if require_approval:
+                    # 8.0.2: waiting for approval. No command reaches it (quarantine), no alert, health or SLA counts it (not monitored), and its token opens nothing but the heartbeat
+                    # that tells it to wait (_device_token_ok). Approving removes all three keys.
+                    dev_rec['pending_approval'] = True
+                    dev_rec['quarantined'] = True
+                    dev_rec['monitored'] = False
                 devices[dev_id] = dev_rec
                 # v6.4.2: a first enrollment left NO trace — no audit row (only
                 # the reenroll/denied branches set pending_audit) and no event,
@@ -23607,7 +23658,7 @@ def handle_enroll_register():
                 # told a new machine had started reporting.
                 pending_audit = ('enroll',
                                  f'device={dev_id} hostname={hostname} ip={_get_client_ip()} '
-                                 f'via={"token" if enroll_token else "pin"}')
+                                 f'via={"token" if enroll_token else "pin"}' + (' pending_approval=1' if require_approval else ''))
                 outcome = ('new', dev_id, new_token)
 
     # The token's use: kept if the host was enrolled, given back if it was refused (see _settle_enrol_token_use).
@@ -23627,8 +23678,11 @@ def handle_enroll_register():
             'device_id': outcome[1], 'device_name': name, 'host': hostname,
             'ip': ip, 'source': 'token' if enroll_token else 'pin',
             'detail': f'{os_str or "unknown OS"}, agent {version or "unknown"}'
-                      + (f', group {_grp}' if _grp else ''),
+                      + (f', group {_grp}' if _grp else '')
+                      + (', waiting for approval' if require_approval else ''),
         })
+    if outcome[0] == 'denied_queue':
+        respond(403, {'error': 'Too many hosts are waiting for approval. Approve or reject some, then try again.'})
     if outcome[0] == 'denied_cap':
         respond(403, {'error': f'Host limit reached (max_devices={outcome[1]}). '
                                'Raise the cap in Settings or retire unused hosts.'})
@@ -23637,7 +23691,7 @@ def handle_enroll_register():
     if outcome[0] == 'reenroll':
         respond(200, {'ok': True, 'device_id': outcome[1],
                       'token': outcome[2], 'reregistered': True})
-    respond(201, {'ok': True, 'device_id': outcome[1], 'token': outcome[2]})
+    respond(201, {'ok': True, 'device_id': outcome[1], 'token': outcome[2], **({'pending_approval': True} if require_approval else {})})
 
 
 # ── Heartbeat saved_dev contract (anti-regression) ──────────────────────────
@@ -23852,6 +23906,17 @@ def handle_heartbeat():
     _mtls_ok, _mtls_why = _agent_mtls_ok(dev_id)
     if not _mtls_ok:
         respond(403, {'error': _mtls_why})
+
+    # 8.0.2: a host that is waiting for approval is told so and nothing else: nothing it sends is kept except that it is there (its last_seen, so the list shows it is alive), and nothing is
+    # sent to it. The rest of the handler, and every other agent route, never sees it: _device_token_ok refuses its token there.
+    _waiting = device_get(dev_id)
+    if _pending_approval(_waiting):
+        if not _device_token_ok(_waiting, dev_token, allow_pending=True):
+            respond(403, {'error': 'Unauthorized host'})
+        with _DeviceUpdate(dev_id) as _du:
+            if isinstance(_du.get(dev_id), dict):
+                _du[dev_id]['last_seen'] = int(time.time())
+        respond(200, {'ok': True, 'pending_approval': True})
 
     # v4.10.0: agent graceful-stop notice. A stopping agent POSTs
     # {agent_stopping: true} so we fire a DISTINCT "agent stopped (host was up)"
@@ -80226,6 +80291,8 @@ _PATTERN_ROUTE_DEFS = (
     ('pat', ('GET',), '/api/devices/', '/forecast', 'handle_device_forecast', "pi.startswith('/api/devices/') and pi.endswith('/forecast') and m == 'GET'"),
     ('pat', ('GET',), '/api/devices/', '/changes', 'handle_device_changes', "pi.startswith('/api/devices/') and pi.endswith('/changes') and m == 'GET'"),
     ('pat', ('PATCH',), '/api/devices/', '/quarantine', 'handle_device_quarantine', "pi.startswith('/api/devices/') and pi.endswith('/quarantine') and m == 'PATCH'"),
+    ('pat', ('POST',), '/api/devices/', '/approve', 'handle_device_approve', "pi.startswith('/api/devices/') and pi.endswith('/approve') and m == 'POST'"),
+    ('pat', ('POST',), '/api/devices/', '/reject', 'handle_device_reject', "pi.startswith('/api/devices/') and pi.endswith('/reject') and m == 'POST'"),
     ('pat', ('GET',), '/api/devices/', '/helm', 'handle_device_helm', "pi.startswith('/api/devices/') and pi.endswith('/helm') and m == 'GET'"),
     ('pat', ('GET',), '/api/devices/', '/backups', 'handle_device_backups', "pi.startswith('/api/devices/') and pi.endswith('/backups') and m == 'GET'"),
     ('pat', ('POST',), '/api/devices/', '/runbook', 'handle_device_runbook', "pi.startswith('/api/devices/') and pi.endswith('/runbook') and m == 'POST'"),
