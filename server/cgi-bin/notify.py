@@ -829,11 +829,19 @@ def news_hosts_phrase(payload):
     The names are the ones the alert carries (at most ten) and `host_count` says how many hosts there are in all; a count that is not a whole number at least as big as the
     list is read as the length of the list."""
     names = payload.get("hosts") if isinstance(payload, dict) else None
-    names = [str(n).strip()[:64] for n in names if isinstance(n, str) and n.strip()][:10] if isinstance(names, list) else []
+    names = (
+        [str(n).strip()[:64] for n in names if isinstance(n, str) and n.strip()][:10]
+        if isinstance(names, list)
+        else []
+    )
     if not names:
         return ""
     total = payload.get("host_count")
-    total = total if isinstance(total, int) and not isinstance(total, bool) and total >= len(names) else len(names)
+    total = (
+        total
+        if isinstance(total, int) and not isinstance(total, bool) and total >= len(names)
+        else len(names)
+    )
     more = f" and {total - len(names)} more" if total > len(names) else ""
     return f" {'Hosts' if total > 1 else 'Host'}: {', '.join(names)}{more}."
 

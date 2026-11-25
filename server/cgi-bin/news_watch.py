@@ -736,7 +736,8 @@ _CATALOG_TOKENS = _catalog_tokens()
 def _running_evidence(devices, containers=None, now=None):
     """(host id, host, the words that stand for what runs on it, the words of its sockets that listen to the Internet) for every host that counts as evidence of what
     runs: the process names its agent reports (`sysinfo.proc_names`), the programs that listen (`sysinfo.listening_ports`, whose scope says how far a socket reaches) and the
-    containers that are up. A host that has not reported for RUNNING_STALE_S seconds (when `now` is given), a host without an agent and a decommissioned host are left out."""
+    containers that are up. A host that has not reported for RUNNING_STALE_S seconds (when `now` is given), a host without an agent and a decommissioned host are left out.
+    """
     for dev_id, dev in devices.items() if isinstance(devices, dict) else ():
         if not isinstance(dev, dict) or dev.get("decommissioned") or dev.get("agentless"):
             continue
@@ -802,14 +803,15 @@ def running_hosts(words, devices, containers=None, now=None):
     return out
 
 
-_NO_WORDS = frozenset()
+_NO_WORDS: frozenset[str] = frozenset()
 MEMO_NAMES = 100_000  # package names whose words are remembered while the package lists of the hosts are read
 
 
 def installed_hosts(words, packages_store, devices):
     """{word: {(name, id), ...}} for each of `words` that a package of some host stands for (package_tokens): the hosts that have the software installed, in the words a
     news item uses. A host that `devices` does not list or that is decommissioned is left out, because a package list outlives a host that was removed. Reads at most
-    MAX_NAMES package names, and works the words of a name out once however many hosts have the package. Never raises."""
+    MAX_NAMES package names, and works the words of a name out once however many hosts have the package. Never raises.
+    """
     want = {w for w in words if isinstance(w, str)}
     out = {}
     if not want or not isinstance(packages_store, dict) or not isinstance(devices, dict):

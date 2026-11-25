@@ -29,7 +29,6 @@ _ROOT = _TESTS.parent
 _JS = _ROOT / 'server' / 'html' / 'static' / 'js'
 sys.path.insert(0, str(_TESTS))
 
-import srcpin  # noqa: E402
 from test_enrol_list_draws_text import sinks_in  # noqa: E402
 from test_ip_intel import _fresh_api  # noqa: E402
 from test_v800_push_mark import _run  # noqa: E402
