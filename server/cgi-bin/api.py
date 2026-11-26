@@ -764,6 +764,10 @@ MAX_UI_PREFS_DASH_SET_CHARS = 3000
 # 8.0.2: the saved queries a person pins to Home (the "Saved queries" card). A pin is the id of a Data Explorer saved query. The most there can be: the Home payload runs every one of them as the
 # caller (a scan of its entity), and builds the card only while a dashboard shows it.
 MAX_HOME_QUERIES           = 5
+# How long the count of a pinned query is kept, in seconds. Each count is a scan of the whole entity, and the card is drawn on every refresh of Home by every open tab; on a dashboard a count that is
+# this old is as good, and the Data Explorer itself, which a person opens to see rows, always runs the query afresh.
+HOME_QUERY_CACHE_S         = 30
+_PINNED_COUNTS             = {}
 # v3.14.0 (#22): customizable dashboard — the widget keys the Home page exposes
 # for show/hide/reorder. Must mirror DASH_WIDGETS in app.js (a guardrail test
 # pins the two together).
@@ -849,6 +853,10 @@ MAX_ENROLL_TOKEN_USES    = 1000
 # list and holds it there. A leaked token would otherwise fill the list (and the host limit) with waiting hosts, so past this many a new enrolment is refused and its use is given back. It is
 # counted for the organisation of the token: one pool for the installation let a tenant fill it and turn away the approval-gated enrolments of every other, who could not clear it.
 MAX_PENDING_ENROLMENTS   = 50
+# 8.0.2: how many enrollment tokens can be open at once, for each organisation and for the installation. Every token is a row of one store that each mint rewrites, so six thousand open ones
+# (what an administrator, or a stolen key, can make in an afternoon) made every later mint and every enrolment slower. A token that has expired is not open, and a revoked one is gone.
+MAX_OPEN_ENROLL_TOKENS       = 1000
+MAX_OPEN_ENROLL_TOKENS_TOTAL = 5000
 # 8.0.2: the lifetimes the render of a blueprint can give the enrollment token it makes, in seconds: an hour, a day (the default of the Enroll dialog) or a week (the most a token can have).
 BLUEPRINT_TOKEN_TTLS     = (3600, 86400, 604800)
 
@@ -23269,6 +23277,11 @@ def _mint_enroll_token(actor, ttl, label='', default_group='', default_tags=None
         }
         if allowed_cidrs:
             tokens[_hash_device_token(token)]['allowed_cidrs'] = allowed_cidrs
+        _tok_tenant = _enrol_tenant()
+        _mine = sum(1 for _r in tokens.values() if isinstance(_r, dict) and (_r.get('tenant') or DEFAULT_TENANT) == (_tok_tenant or DEFAULT_TENANT))
+        if _mine >= MAX_OPEN_ENROLL_TOKENS or len(tokens) >= MAX_OPEN_ENROLL_TOKENS_TOTAL:
+            respond(409, {'error': 'Too many enrollment tokens are open. Revoke the ones you do not need, or wait for them to expire.',
+                          'limit': MAX_OPEN_ENROLL_TOKENS})
         if max_uses > 1:        # a single-use token keeps the row it always had
             tokens[_hash_device_token(token)]['max_uses'] = max_uses
         if require_approval:    # a token that lets hosts straight in keeps the row it always had
@@ -37052,6 +37065,14 @@ def _pinned_queries_widget():
 
 
 def handle_history():
+            # what a query returns depends on who asks (their hosts, their tenant, their role) and on the query itself, so the key names both
+            now_c = time.time()
+            key = (actor, role, str(gate), tid, hashlib.sha256(json.dumps([t.get('entity'), t.get('where')], sort_keys=True, default=str).encode()).hexdigest()[:16])
+            hit = _PINNED_COUNTS.get(key)
+            if hit and hit[0] > now_c:
+                row['total'], row['truncated'] = hit[1], hit[2]
+                items.append(row)
+                continue
     require_auth()
     history = load(HISTORY_FILE)
     entries = history.get('entries', [])
@@ -37060,6 +37081,10 @@ def handle_history():
         # 7.4.9: a confined caller (a tenant, or a role scoped to some hosts) sees the commands that ran on its own hosts. A row with
         # no host is a fleet-level or platform job (a scheduled network scan, say) and is not theirs.
         entries = [e for e in entries if isinstance(e, dict) and e.get('device_id') in visible]
+                if len(_PINNED_COUNTS) > 500:
+                    for k in [k for k, v in _PINNED_COUNTS.items() if v[0] <= now_c] or list(_PINNED_COUNTS)[:250]:
+                        _PINNED_COUNTS.pop(k, None)
+                _PINNED_COUNTS[key] = (now_c + HOME_QUERY_CACHE_S, row['total'], row['truncated'])
     respond(200, _paginate_list(list(reversed(entries))))
 
 

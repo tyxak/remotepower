@@ -265,14 +265,27 @@ def _width(text, bold, size):
     return total * size / 1000.0
 
 
+def _units(byte, table):
+    """The width of one byte of the encoding in thousandths of the font size."""
+    return table[byte - 32] if 32 <= byte <= 126 else (1000 if byte == 0x85 else 556)
+
+
 def _fit(text, bold, size, room):
-    """`text`, cut with an ellipsis if it is wider than `room` points."""
+    """`text`, cut with an ellipsis if it is wider than `room` points. The longest start of the text that leaves room for the ellipsis, found in one pass over it (the encoding gives one byte for
+    each character, so the nth byte is the nth character)."""
     text = str(text)
     if _width(text, bold, size) <= room:
         return text
-    while text and _width(text + _ELLIPSIS, bold, size) > room:
-        text = text[:-1]
-    return text.rstrip() + _ELLIPSIS
+    table = _HELV_BOLD if bold else _HELV
+    ellipsis = _units(0x85, table)
+    total, kept = 0, 0
+    for b in _winansi(text):
+        w = _units(b, table)
+        if (total + w + ellipsis) * size / 1000.0 > room:
+            break
+        total += w
+        kept += 1
+    return text[:kept].rstrip() + _ELLIPSIS
 
 
 def _lit(text):
