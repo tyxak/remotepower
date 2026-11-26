@@ -503,6 +503,7 @@ builtins = [
     "handle_ignored_remove",
     "handle_image_autoupdate_get",
     "handle_image_autoupdate_set",
+    "handle_install_file",
     "handle_ip_intel",
     "handle_ip_intel_ban",
     "handle_ip_intel_block",

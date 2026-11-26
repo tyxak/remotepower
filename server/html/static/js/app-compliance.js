@@ -301,6 +301,27 @@ async function runInstall() {
   else failToast(r);
 }
 
+// 8.0.2: an MSI file from an https address, on the Windows hosts of the target. The server sends the address and the SHA-256; each host fetches the file and checks it.
+async function runInstallFile() {
+  const url = document.getElementById('install-file-url').value.trim();
+  const sha = document.getElementById('install-file-sha').value.trim();
+  if (!url) { toast('Enter the address of the MSI file', 'error', {transient: true}); return; }
+  if (!sha) { toast('Enter the SHA-256 of the file', 'error', {transient: true}); return; }
+  const type = document.getElementById('install-target-type').value;
+  const value = document.getElementById('install-target-value').value.trim();
+  if (type !== 'all' && !value) { toast('Enter a ' + type, 'error'); return; }
+  const scopeLabel = type === 'all' ? 'the ENTIRE fleet' : `${type} "${value}"`;
+  if (!await uiConfirm(`Install "${url.split('/').pop()}" on the Windows hosts of ${scopeLabel}? Each host downloads it, checks its SHA-256 and runs it silently.`)) return;
+  const body = await _fleetTargetBody(type, value);
+  if (body.device_ids && !body.device_ids.length) { toast('No matching hosts', 'error'); return; }
+  body.url = url;
+  body.sha256 = sha;
+  const r = await api('POST', '/install-file', body).catch(() => null);
+  if (parkedForApproval(r)) return;
+  if (r?.ok) toast(`Install queued for ${r.file} on ${plural(r.queued, 'host', 'hosts')} — follow progress on Rollouts → Recent jobs`, 'success');
+  else failToast(r);
+}
+
 async function runUninstall() {
   const pkgs = document.getElementById('install-pkgs').value.trim();
   if (!pkgs) { toast('Enter one or more package names to remove', 'error', {transient: true}); return; }

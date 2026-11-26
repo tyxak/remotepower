@@ -2007,6 +2007,16 @@ for _be_name in ('handle_browser_extensions',):
     globals()[_be_name] = getattr(browser_ext_handlers_mod, _be_name)
 del _be_name
 
+# 8.0.2: an installer file (MSI) from an https address, installed on Windows hosts and checked against a SHA-256.
+_if_spec = _tk_ilu.spec_from_file_location(
+    'installer_file_handlers', Path(__file__).parent / 'installer_file_handlers.py')
+installer_file_handlers_mod = _tk_ilu.module_from_spec(_if_spec)
+_if_spec.loader.exec_module(installer_file_handlers_mod)
+installer_file_handlers_mod.bind(globals())
+for _if_name in ('handle_install_file',):
+    globals()[_if_name] = getattr(installer_file_handlers_mod, _if_name)
+del _if_name
+
 # 8.0.2: what a role or an account can do and see.
 _ap_spec = _tk_ilu.spec_from_file_location(
     'access_preview_handlers', Path(__file__).parent / 'access_preview_handlers.py')
@@ -8791,6 +8801,11 @@ def _enforce_device_scope():
     seg = pi[len('/api/devices/'):].split('/', 1)[0]
     if not seg or not _validate_id(seg):
         return
+    # 8.0.2 (review): a request that carries no signed-in user is not a tenant user, and the handler answers it alone. The gate used to read it as a user of the default tenant: a host of the default
+    # tenant went on to the handler (401, or the agent's own check) while any other id got the 404, so a caller with no credentials could tell which host ids exist, and the agent of a host of
+    # another tenant was refused by the gate on its own two routes (live-sample, files/archive-chunk), which authenticate on the device token inside the handler and answer the same 403 for
+    # a host that is not there and for a wrong token.
+    _anonymous = not verify_token(get_token_from_request())[0]
     dev = device_get(seg)
     if dev is None:
         if not _anonymous and _tenant_gate() is not None and not _is_exact_route(method(), pi):
@@ -8801,11 +8816,6 @@ def _enforce_device_scope():
     if not _anonymous and not _tenant_visible(dev):
         _host_not_found()
     scope = _caller_scope()
-    # 8.0.2 (review): a request that carries no signed-in user is not a tenant user, and the handler answers it alone. The gate used to read it as a user of the default tenant: a host of the default
-    # tenant went on to the handler (401, or the agent's own check) while any other id got the 404, so a caller with no credentials could tell which host ids exist, and the agent of a host of
-    # another tenant was refused by the gate on its own two routes (live-sample, files/archive-chunk), which authenticate on the device token inside the handler and answer the same 403 for
-    # a host that is not there and for a wrong token.
-    _anonymous = not verify_token(get_token_from_request())[0]
     if scope is None:
         return
     if not _device_in_scope(scope, dev):
@@ -23267,6 +23277,11 @@ def _mint_enroll_token(actor, ttl, label='', default_group='', default_tags=None
     # taken before the delete and the revoked token came back live.
     with _LockedUpdate(ENROLL_TOKENS_FILE) as tokens:
         _purge_expired_enroll_tokens(tokens, now)
+        _tok_tenant = _enrol_tenant()
+        _mine = sum(1 for _r in tokens.values() if isinstance(_r, dict) and (_r.get('tenant') or DEFAULT_TENANT) == (_tok_tenant or DEFAULT_TENANT))
+        if _mine >= MAX_OPEN_ENROLL_TOKENS or len(tokens) >= MAX_OPEN_ENROLL_TOKENS_TOTAL:
+            respond(409, {'error': 'Too many enrollment tokens are open. Revoke the ones you do not need, or wait for them to expire.',
+                          'limit': MAX_OPEN_ENROLL_TOKENS})
         # v5.4.1: key by the SHA-256 HASH (not the plaintext token) so a datastore read
         # yields no usable enrollment token. A short `prefix` is kept for the list /
         # revoke-by-prefix UX (the key is no longer the token). (_hash_device_token is a
@@ -23282,16 +23297,10 @@ def _mint_enroll_token(actor, ttl, label='', default_group='', default_tags=None
         }
         if allowed_cidrs:
             tokens[_hash_device_token(token)]['allowed_cidrs'] = allowed_cidrs
-        _tok_tenant = _enrol_tenant()
-        _mine = sum(1 for _r in tokens.values() if isinstance(_r, dict) and (_r.get('tenant') or DEFAULT_TENANT) == (_tok_tenant or DEFAULT_TENANT))
-        if _mine >= MAX_OPEN_ENROLL_TOKENS or len(tokens) >= MAX_OPEN_ENROLL_TOKENS_TOTAL:
-            respond(409, {'error': 'Too many enrollment tokens are open. Revoke the ones you do not need, or wait for them to expire.',
-                          'limit': MAX_OPEN_ENROLL_TOKENS})
         if max_uses > 1:        # a single-use token keeps the row it always had
             tokens[_hash_device_token(token)]['max_uses'] = max_uses
         if require_approval:    # a token that lets hosts straight in keeps the row it always had
             tokens[_hash_device_token(token)]['require_approval'] = True
-        _tok_tenant = _enrol_tenant()
         if _tok_tenant:
             tokens[_hash_device_token(token)]['tenant'] = _tok_tenant
     audit_log(actor, 'enrollment_token_created',
@@ -27428,7 +27437,7 @@ def _command_kind(command):
     if s.startswith('winget:'):
         return 'upgrade'      # third-party app patching is still patching
     # 8.0.2: installing and removing software as SYSTEM is what the Linux `exec:` script of the same buttons is as root: 'exec', so a gated `exec` covers it
-    if s.startswith(('pkg_install:', 'pkg_remove:')):
+    if s.startswith(('pkg_install:', 'pkg_remove:', 'pkg_file:')):
         return 'exec'
     # The package list refresh installs nothing, so it is not an upgrade; it is a scan for updates, and the `scan` kind is the one an
     # operator can put behind four-eyes approval for it. Unmapped it would classify 'other', which no setting can gate.
@@ -27799,6 +27808,7 @@ _VERB_OS_SUPPORT = {
     # 8.0.2: software installed or removed through winget or Chocolatey, one package at a time (the Windows agent's _run_pkg_command_win)
     'pkg_install:':    ('windows',),
     'pkg_remove:':     ('windows',),
+    'pkg_file:':       ('windows',),
     'ps:':             ('windows',),
     'cmd:':            ('windows',),
     'speedtest':       ('linux',),
@@ -28952,6 +28962,8 @@ _INSTALL_PKG_RE = re.compile(r'^[A-Za-z0-9][A-Za-z0-9._+:@/-]{0,127}$')
 # version pin could ride on). The agent takes the same set (`parse_pkg_command`).
 PKG_MANAGERS_WIN = ('winget', 'choco')
 _WIN_PKG_RE = re.compile(r'[A-Za-z0-9][A-Za-z0-9.+_-]{0,127}')
+# `all`, and a name that ends like a file Chocolatey would install from (packages.config, a .nupkg or .nuspec, a script): not a package id, refused here and by the agent (`_PKG_SPECIAL_RE`).
+_WIN_PKG_SPECIAL = re.compile(r'(?i)all|.*\.(?:config|nupkg|nuspec|ps1|psm1|exe|msi|msix|zip|json|xml|bat|cmd|lnk|dll|txt)')
 
 
 def _build_install_cmd(packages):
@@ -28962,8 +28974,6 @@ def _build_install_cmd(packages):
     return (
         'set -e; '
         'if command -v apt-get >/dev/null 2>&1; then '
-# `all`, and a name that ends like a file Chocolatey would install from (packages.config, a .nupkg or .nuspec, a script): not a package id, refused here and by the agent (`_PKG_SPECIAL_RE`).
-_WIN_PKG_SPECIAL = re.compile(r'(?i)all|.*\.(?:config|nupkg|nuspec|ps1|psm1|exe|msi|msix|zip|json|xml|bat|cmd|lnk|dll|txt)')
         # v3.4.2: under systemd hardening apt's HTTP method can't seteuid to the
         # unprivileged _apt sandbox user ("seteuid 105 failed → 400 URI Failure"),
         # so installs fail with rc=100. Same fix as _UPGRADE_CMD: pin the apt
@@ -37055,6 +37065,14 @@ def _pinned_queries_widget():
                 items.append({'id': tid, 'gone': True})
                 continue
             row = {'id': tid, 'name': _sanitize_str(str(t.get('name') or ''), 80), 'entity': str(t.get('entity') or '')}
+            # what a query returns depends on who asks (their hosts, their tenant, their role) and on the query itself, so the key names both
+            now_c = time.time()
+            key = (actor, role, str(gate), tid, hashlib.sha256(json.dumps([t.get('entity'), t.get('where')], sort_keys=True, default=str).encode()).hexdigest()[:16])
+            hit = _PINNED_COUNTS.get(key)
+            if hit and hit[0] > now_c:
+                row['total'], row['truncated'] = hit[1], hit[2]
+                items.append(row)
+                continue
             try:
                 status, payload = _query_run_one({'entity': t.get('entity'), 'where': t.get('where'), 'limit': 1})
                 meta = payload.get('meta') if status == 200 and isinstance(payload, dict) else None
@@ -37063,6 +37081,10 @@ def _pinned_queries_widget():
             if isinstance(meta, dict) and isinstance(meta.get('total'), int) and not isinstance(meta.get('total'), bool):
                 row['total'] = meta['total']
                 row['truncated'] = bool(meta.get('truncated'))
+                if len(_PINNED_COUNTS) > 500:
+                    for k in [k for k, v in _PINNED_COUNTS.items() if v[0] <= now_c] or list(_PINNED_COUNTS)[:250]:
+                        _PINNED_COUNTS.pop(k, None)
+                _PINNED_COUNTS[key] = (now_c + HOME_QUERY_CACHE_S, row['total'], row['truncated'])
             else:
                 row['error'] = True
             items.append(row)
@@ -37072,14 +37094,6 @@ def _pinned_queries_widget():
 
 
 def handle_history():
-            # what a query returns depends on who asks (their hosts, their tenant, their role) and on the query itself, so the key names both
-            now_c = time.time()
-            key = (actor, role, str(gate), tid, hashlib.sha256(json.dumps([t.get('entity'), t.get('where')], sort_keys=True, default=str).encode()).hexdigest()[:16])
-            hit = _PINNED_COUNTS.get(key)
-            if hit and hit[0] > now_c:
-                row['total'], row['truncated'] = hit[1], hit[2]
-                items.append(row)
-                continue
     require_auth()
     history = load(HISTORY_FILE)
     entries = history.get('entries', [])
@@ -37088,10 +37102,6 @@ def handle_history():
         # 7.4.9: a confined caller (a tenant, or a role scoped to some hosts) sees the commands that ran on its own hosts. A row with
         # no host is a fleet-level or platform job (a scheduled network scan, say) and is not theirs.
         entries = [e for e in entries if isinstance(e, dict) and e.get('device_id') in visible]
-                if len(_PINNED_COUNTS) > 500:
-                    for k in [k for k, v in _PINNED_COUNTS.items() if v[0] <= now_c] or list(_PINNED_COUNTS)[:250]:
-                        _PINNED_COUNTS.pop(k, None)
-                _PINNED_COUNTS[key] = (now_c + HOME_QUERY_CACHE_S, row['total'], row['truncated'])
     respond(200, _paginate_list(list(reversed(entries))))
 
 
@@ -80368,6 +80378,7 @@ def _build_exact_routes():
         (None, '/api/update-device'): handle_update_device,
         (None, '/api/upgrade-device'): handle_upgrade_device,
         ('POST', '/api/install'): handle_install_packages,
+        ('POST', '/api/install-file'): handle_install_file,
         ('POST', '/api/uninstall'): handle_uninstall_packages,
         ('POST', '/api/packages/hold'): handle_hold_packages,      # v3.14.0 (#39)
         ('POST', '/api/packages/unhold'): handle_unhold_packages,

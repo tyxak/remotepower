@@ -413,7 +413,10 @@ class TestEagerJsPayload(unittest.TestCase):
         # 8.0.2 the SQL Server hint of the Data Explorer, the BIOS line of the Hardware tab, the View only switch and the two rules that watch a program: 2_828_000. The payload was 2_822_510 and
         # is 2_825_451 now: 2,941 bytes more. The Data Explorer's sentence for the SQL Server entity is 309 (app.js), the drawer's BIOS line 211 (app.js), the View only switch of the remote desktop
         # 585 (app-remote.js, eager), and the two rules of the Add log rule dialog with the note each one shows 1,836 (app-logs.js, eager, with the other eight). The budget is 2_828_000, 2,549 over.
-        self.assertLess(total, 2_828_000,
+        # 8.0.2 the Install MSI file action: 2_831_000. The payload was 2_826_662, 1,338 under the budget, and is 2_828_150 now: 1,488 bytes more, all of it `runInstallFile` and its comment in
+        # app-compliance.js (eager, with the other install functions): the two checks, the question, the body and the toasts. The row is in index.html, which this sum does not count, and its
+        # sentences are in i18n.js, which is not eager. The budget is 2_831_000, 2,850 over what is measured.
+        self.assertLess(total, 2_831_000,
                         'the eager JS payload regressed past its budget')
 
 

@@ -44,7 +44,7 @@ By the numbers:
 |---|---|
 | Server Python (`server/cgi-bin/`) | ~173,000 lines |
 | The main API module (`api.py`) | ~81,000 lines |
-| Focused sibling modules | ~160 |
+| Focused sibling modules | ~170 |
 | HTTP routes (exact + templated) | ~540 exact, ~451 pattern |
 | Request handlers (`handle_*`) | ~900 |
 | Typed request-body models | ~280 |

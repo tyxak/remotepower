@@ -3854,6 +3854,8 @@ def pkg_argv(action, manager, pkg, winget=None, choco=None):
     is not on the host (Chocolatey) or that is not known."""
     if manager == 'winget':
         exe = winget or _winget_bin()
+        if not exe:
+            return None
         tail = ['--accept-source-agreements', '--disable-interactivity', '--silent']
         if action == 'install':
             return [exe, 'install', '--id', pkg, '--exact', '--accept-package-agreements'] + tail
@@ -3904,6 +3906,153 @@ def _run_pkg_command_win(cmd, run=None, clock=None):
             parts.append(f'== {action} {pkg} ({manager}): error: {type(e).__name__}')
             rc_first = rc_first or 1
     return {'cmd': cmd, 'output': '\n'.join(parts)[:MAX_OUTPUT], 'rc': rc_first}
+
+
+
+# ─── 8.0.2 (G24): an installer file (MSI) from an https address ─────────────────────────────────────────────────────────
+# The server sends `pkg_file:msi:<sha256>:<https address>` (server/cgi-bin/installer_file.py holds the grammar; a test holds the two copies equal). The server never holds the file. This agent
+# runs as SYSTEM, so what it does with an address somebody typed is held to these rules: the address is the grammar below and nothing else (https, a host name that is no address, a plain
+# path that ends in .msi, no query, no user name); a redirect is followed only to another https address, three times at most, and no credential of any kind is sent; the file is written into a
+# folder made for this run whose access list is set to SYSTEM and the administrators BEFORE anything is written into it, under a name made for it and opened for exclusive creation; its
+# SHA-256 is counted while it is written and compared with the one given, and a file that does not match is deleted and never run; msiexec is run by its absolute path with `/i`, the path
+# of the file, `/qn` and `/norestart`, and no argument comes from the operator; the folder is removed whatever happened.
+INSTALLER_MAX_BYTES = 400 * 1024 * 1024
+INSTALLER_DOWNLOAD_S = 1800
+INSTALLER_RUN_S = 1800
+_INSTALLER_HOST = r'(?:[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?)(?:\.[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?){0,10}'
+_INSTALLER_URL_RE = re.compile(r'https://' + _INSTALLER_HOST + r'(?::[0-9]{1,5})?/[A-Za-z0-9._~%+@/-]{1,700}\.[Mm][Ss][Ii]')
+_INSTALLER_SHA_RE = re.compile(r'[0-9a-f]{64}')
+_INSTALLER_BAD_ESCAPE_RE = re.compile(r'%(?:2[fF]|5[cC]|00)')
+_MSI_REBOOT_REQUIRED = 3010
+
+
+def parse_pkg_file_command(cmd):
+    """(sha256, address) for `pkg_file:msi:<sha256>:<address>`, else None. Pure. The address holds a host name and never an address of a host, no user name, no query, no `.` or `..`
+    in its path and no escaped slash, backslash or NUL."""
+    if not isinstance(cmd, str) or not cmd.startswith('pkg_file:msi:'):
+        return None
+    sha, sep, url = cmd[len('pkg_file:msi:'):].partition(':')
+    if not sep or not _INSTALLER_SHA_RE.fullmatch(sha) or len(url) > 900 or not _INSTALLER_URL_RE.fullmatch(url) or _INSTALLER_BAD_ESCAPE_RE.search(url):
+        return None
+    hostport, _, path = url[len('https://'):].partition('/')
+    host, _, port = hostport.partition(':')
+    if re.fullmatch(r'[0-9.]+', host) or (port and not 1 <= int(port) <= 65535) or any(seg in ('', '.', '..') for seg in path.split('/')):
+        return None
+    return sha, url
+
+
+class _InstallerRedirects(urllib.request.HTTPRedirectHandler):
+    """Follows a redirect only to an https address and at most three times. Nothing that identifies this host or the server is in the request, so there is nothing to replay."""
+    max_redirections = 3
+
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        if not str(newurl).lower().startswith('https://'):
+            raise urllib.error.HTTPError(newurl, code, 'a redirect to an address that is not https is not followed', headers, fp)
+        return super().redirect_request(req, fp, code, msg, headers, newurl)
+
+
+def _installer_opener():
+    return urllib.request.build_opener(_InstallerRedirects, urllib.request.HTTPSHandler(context=ssl.create_default_context()))
+
+
+def _harden_dir(path, run=None):
+    """Give the folder to SYSTEM and the administrators and nobody else (icacls, by absolute path, with the SIDs that hold on every language of Windows). True when icacls says it worked."""
+    try:
+        r = (run or subprocess.run)([_system_bin('icacls'), path, '/inheritance:r', '/grant:r', '*S-1-5-18:(OI)(CI)F', '/grant:r', '*S-1-5-32-544:(OI)(CI)F'],
+                                    capture_output=True, timeout=30, creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0))
+        return getattr(r, 'returncode', 1) == 0
+    except Exception:
+        return False
+
+
+def _fetch_installer(url, dest, sha256, opener=None, clock=None):
+    """Write the file at `url` into `dest` (a path that does not exist yet) and check it: (True, '') or (False, why). It stops at INSTALLER_MAX_BYTES and INSTALLER_DOWNLOAD_S, counts the
+    SHA-256 of the bytes as they are written, and answers False, with the file left for the caller to remove, when the file is not the one that was asked for."""
+    clock = clock or time.monotonic
+    started = clock()
+    digest, total = hashlib.sha256(), 0
+    try:
+        with (opener or _installer_opener()).open(urllib.request.Request(url, headers={'User-Agent': f'RemotePower-agent/{VERSION}'}), timeout=60) as resp:
+            if not str(resp.geturl()).lower().startswith('https://'):
+                return False, 'the address answered from one that is not https'
+            try:
+                if int(resp.headers.get('Content-Length') or 0) > INSTALLER_MAX_BYTES:
+                    return False, f'the file is bigger than {INSTALLER_MAX_BYTES // (1024 * 1024)} MB'
+            except (TypeError, ValueError):
+                pass
+            with open(dest, 'xb') as out:
+                while True:
+                    chunk = resp.read(1 << 20)
+                    if not chunk:
+                        break
+                    total += len(chunk)
+                    if total > INSTALLER_MAX_BYTES:
+                        return False, f'the file is bigger than {INSTALLER_MAX_BYTES // (1024 * 1024)} MB'
+                    if clock() - started > INSTALLER_DOWNLOAD_S:
+                        return False, 'the download took too long'
+                    digest.update(chunk)
+                    out.write(chunk)
+    except urllib.error.HTTPError as e:
+        return False, f'the server answered {e.code}'
+    except (urllib.error.URLError, OSError, ValueError, ssl.SSLError) as e:
+        return False, f'the file could not be fetched ({type(e).__name__})'
+    if not total:
+        return False, 'the file is empty'
+    import hmac as _hmac
+    if not _hmac.compare_digest(digest.hexdigest(), sha256):
+        return False, 'the SHA-256 of the file is not the one given, so it was not run'
+    return True, ''
+
+
+def _msi_log_tail(path):
+    try:
+        with open(path, 'rb') as fh:
+            raw = fh.read()[-20000:]
+        text = raw.decode('utf-16', 'replace') if raw[:2] in (b'\xff\xfe', b'\xfe\xff') else raw.decode('utf-8', 'replace')
+        return text.strip()[-3000:]
+    except OSError:
+        return ''
+
+
+def _run_pkg_file_command_win(cmd, run=None, opener=None, clock=None):
+    """Run a pkg_file: command: download, check, install, clean up. Answers as every command does ({cmd, output, rc}). rc 0 is installed (3010, a reboot is needed, counts and says so), 2
+    a command that is not one, 3 a file that was not fetched or is not the one given, 4 a folder that could not be made private, 127 no msiexec, else the code of msiexec."""
+    parsed = parse_pkg_file_command(cmd)
+    if parsed is None:
+        return {'cmd': cmd, 'output': 'unsupported command', 'rc': 2}
+    sha, url = parsed
+    run = run or subprocess.run
+    msiexec = _system_bin('msiexec')
+    work = os.path.join(_data_dir(), 'installers', os.urandom(16).hex())
+    try:
+        os.makedirs(os.path.dirname(work), exist_ok=True)
+        os.mkdir(work)
+        if not _harden_dir(work, run):
+            return {'cmd': cmd, 'output': 'the folder for the file could not be made private, so nothing was fetched', 'rc': 4}
+        target = os.path.join(work, 'installer.msi')
+        ok, why = _fetch_installer(url, target, sha, opener, clock)
+        if not ok:
+            return {'cmd': cmd, 'output': f'{url.rsplit("/", 1)[-1]}: {why}', 'rc': 3}
+        logfile = os.path.join(work, 'install.log')
+        try:
+            r = run([msiexec, '/i', target, '/qn', '/norestart', '/L*v', logfile], capture_output=True, text=True, timeout=INSTALLER_RUN_S, cwd=work,
+                    creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0))
+        except FileNotFoundError:
+            return {'cmd': cmd, 'output': 'msiexec is not on this host', 'rc': 127}
+        except subprocess.TimeoutExpired:
+            return {'cmd': cmd, 'output': f'{url.rsplit("/", 1)[-1]}: the installer did not finish in {INSTALLER_RUN_S // 60} minutes', 'rc': 124}
+        code = getattr(r, 'returncode', 1)
+        tail = _msi_log_tail(logfile) or ((getattr(r, 'stdout', '') or '') + (getattr(r, 'stderr', '') or '')).strip()
+        head = f'== install {url.rsplit("/", 1)[-1]} (msiexec): rc={code}'
+        if code == _MSI_REBOOT_REQUIRED:
+            head += ' (installed; a restart is needed to finish)'
+            code = 0
+        return {'cmd': cmd, 'output': (head + '\n' + (tail or '(no output)'))[:MAX_OUTPUT], 'rc': code}
+    except Exception as e:
+        return {'cmd': cmd, 'output': f'error: {type(e).__name__}', 'rc': 1}
+    finally:
+        import shutil as _sh
+        _sh.rmtree(work, ignore_errors=True)
 
 
 def command_argv(cmd):
@@ -4034,6 +4183,9 @@ def handle_command(cmd):
     # 8.0.2: software installed or removed through winget or Chocolatey, one package at a time (see _run_pkg_command_win)
     if cmd.startswith(('pkg_install:', 'pkg_remove:')):
         return _run_pkg_command_win(cmd)
+    # 8.0.2 (G24): an MSI file from an https address, checked against the SHA-256 the operator gave
+    if cmd.startswith('pkg_file:'):
+        return _run_pkg_file_command_win(cmd)
     argv = command_argv(cmd)
     if argv is None:
         return {'cmd': cmd, 'output': f'unsupported command: {cmd}', 'rc': 1}
