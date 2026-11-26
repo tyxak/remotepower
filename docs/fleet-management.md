@@ -77,8 +77,14 @@ tracked as a batch job with per-host status on the Rollouts page.
   hosts.
 - **An installer file** (8.0.2, `POST /api/install-file`): the row under the names takes the https address of an MSI file and its SHA-256, and each Windows host in
   the target downloads the file, refuses it unless its SHA-256 is the one given, and runs `msiexec /i` silently with nothing else passed to it. The server holds and
-  fetches nothing. The address is a host name and a path that ends in `.msi`, with no query and no user name; a redirect goes to another https address only; the file is
-  limited to 400 MB. It needs the `packages` permission for each host, waits for approval as any command that runs as SYSTEM, and a Linux or macOS host is skipped.
+  fetches nothing. The address is a host name and a path that ends in `.msi`, with no query and no user name; a host spelled as an address (`127.0.0.1`, `0x7f.1`,
+  `2130706433`) is refused. A redirect is followed to another https name on port 443 (or the port of the address it came from) and three times at most; a signed link with
+  a query is fine there. The file is limited to 400 MB and 30 minutes, and a download that brings less than 8 KB a second after its first minute is ended. The agent sends no
+  heartbeat while it downloads or installs, as with any long command, so the host can show offline until it is done. The SHA-256 covers the MSI file and nothing the installer
+  fetches later. It needs the `packages` permission for each host (the permission that installs a package as root on a Linux host, so give it as you give `command`),
+  waits for approval as any command that runs as SYSTEM (the approver reads the file, the host it comes from and the first 16 digits of the SHA-256; the audit line holds the
+  whole address), and a Linux or macOS host is skipped. The data folder of the Windows agent has to be closed to everyone but SYSTEM and the administrators, as the installer
+  leaves it: the folders for the files are made there.
 - A macOS host is skipped, and the job lists it as *Skipped: not a Linux or Windows host* (for Hold and Unhold, a Windows or macOS
   host is *Skipped: not a Linux host*). When no host takes the command at all, the request is refused with
   HTTP 400, an `error` that says why and the per-host reasons in `per_device`. You see that reason in

@@ -63,13 +63,14 @@ def sha(data):
 
 
 URLS_OK = (GOOD_URL, 'https://a.b/x.msi', 'https://Files.Example.COM/a/b/c.MSI', 'https://files.example.com:8443/a.msi', 'https://intranet/app.msi', 'https://x-y.example.org/dir_1/My%20App+1.0~rc.msi',
-           'https://files.example.com/' + 'a/' * 100 + 'x.msi')
+           'https://files.example.com/' + 'a/' * 100 + 'x.msi', 'https://x.xn--p1ai/a.msi', 'https://files.example.com1/a.msi', 'https://1password.example/a.msi')
 URLS_BAD = ('http://files.example.com/a.msi', 'ftp://files.example.com/a.msi', 'https://files.example.com/a.exe', 'https://files.example.com/a.msi?sig=abc', 'https://files.example.com/a.msi#x',
             'https://user@files.example.com/a.msi', 'https://user:pw@files.example.com/a.msi', 'https://10.0.0.5/a.msi', 'https://192.168.1.1:8443/a.msi', 'https://[::1]/a.msi',
             'https://files.example.com/../a.msi', 'https://files.example.com/a/./b.msi', 'https://files.example.com//a.msi', 'https://files.example.com/a%2fb.msi', 'https://files.example.com/a%5Cb.msi',
             'https://files.example.com/a%00.msi', 'https://files.example.com/', 'https://files.example.com', 'https://files.example.com/.msi.', 'https://files.example.com/a b.msi', ' https://files.example.com/a.msi',
             'https://files.example.com/a.msi ', 'https://files.example.com/a.msi\n', 'https://files.example.com:0/a.msi', 'https://files.example.com:99999/a.msi', 'https://-bad.example.com/a.msi',
             'https://files..example.com/a.msi', 'https://files.example.com/a.msi/', 'https://files.example.com/é.msi', 'HTTPS://files.example.com/a.msi', 'https:///a.msi', 'https://files.example.com/a;b.msi',
+            'https://0x7f000001/a.msi', 'https://0x7f.1/a.msi', 'https://2130706433/a.msi', 'https://127.1/a.msi', 'https://0177.0.0.1/a.msi', 'https://1e3/a.msi', 'https://a.0x1/a.msi',
             'https://files.example.com/a\\b.msi', 'https://files.example.com/' + 'x' * 800 + '.msi', 'https://' + '.'.join(['a' * 60] * 4) + '/' + 'p' * 660 + '.msi', '', None, 5,
             ['https://files.example.com/a.msi'])
 GOOD_DIGEST = '0123456789abcdef' * 4
@@ -98,6 +99,16 @@ class TestTheGrammar(unittest.TestCase):
                     'pkg_install:msi:%s:%s' % (GOOD_DIGEST, GOOD_URL), None, 5):
             self.assertIsNone(IF.parse_command(bad), repr(bad))
 
+    def test_the_line_an_approver_reads_says_the_file_the_host_and_the_start_of_the_digest_and_fits_the_200_it_is_kept_in(self):
+        self.assertEqual(IF.host_of('https://Files.Example.com:8443/a/b.msi'.replace('Files.Example.com', 'files.example.com')), 'files.example.com:8443')
+        self.assertEqual(IF.summary(GOOD_URL, GOOD_DIGEST), 'install file: Tool-1.2.msi from files.example.com, sha256 0123456789abcdef')
+        worst = 'https://' + '.'.join(['a' * 60] * 4) + ':65535/' + 'p/' * 20 + 'n' * 113 + '.msi'
+        self.assertIsNotNone(IF.clean_url(worst), 'control: the address is one the route takes')
+        line = IF.summary(IF.clean_url(worst), GOOD_DIGEST)
+        self.assertLessEqual(len(line), 200, len(line))
+        self.assertTrue(line.endswith('sha256 ' + GOOD_DIGEST[:16]), 'the digest is the last part and is whole')
+        self.assertIn(IF.host_of(IF.clean_url(worst))[:90], line)
+
     def test_the_file_name_is_the_last_part(self):
         self.assertEqual(IF.file_name(GOOD_URL), 'Tool-1.2.msi')
 
@@ -117,6 +128,16 @@ class TestTheGrammar(unittest.TestCase):
                 else:
                     self.assertEqual(got, (srv[1], srv[2]), cmd)
         self.assertGreaterEqual(n, 90)
+
+    def test_a_host_is_a_name_and_not_an_address_in_any_spelling_on_both_sides(self):
+        names = ('files.example.com', 'intranet', 'a.b', 'x.xn--p1ai', '1password.example', 'files.example.com1', 'A.B')
+        spelled = ('127.0.0.1', '127.1', '0x7f.1', '0x7f000001', '2130706433', '0177.0.0.1', '1e3', 'a.0x1', '10.0.0.5', '', '1', 'host.1')
+        for host in names:
+            self.assertTrue(IF.host_is_a_name(host), host)
+            self.assertTrue(agent._installer_host_is_a_name(host), host)
+        for host in spelled:
+            self.assertFalse(IF.host_is_a_name(host), host)
+            self.assertFalse(agent._installer_host_is_a_name(host), host)
 
     def test_the_two_patterns_are_one(self):
         self.assertEqual(agent._INSTALLER_URL_RE.pattern, IF.URL_RE.pattern)
@@ -182,10 +203,11 @@ class TestWhatTheServerQueues(_FleetFile):
     def test_a_job_is_kept_for_the_page_to_follow_and_the_audit_line_names_the_file_and_the_digest(self):
         status, a = self.file([W.WIN1])
         job = self.job(a['job_id'])
-        self.assertEqual((job['kind'], job['label'], job['packages'], job['match_cmd']), ('install', 'install file Tool-1.2.msi', ['Tool-1.2.msi'], 'pkg_file:msi:%s:%s' % (GOOD_DIGEST, GOOD_URL)))
+        self.assertEqual((job['kind'], job['label'], job['packages'], job['match_cmd']), ('install', 'install file Tool-1.2.msi from files.example.com', ['Tool-1.2.msi'], 'pkg_file:msi:%s:%s' % (GOOD_DIGEST, GOOD_URL)))
         line = [x for x in self.audits if x[1] == 'install_file']
         self.assertEqual(len(line), 1)
-        self.assertEqual(line[0][2], 'job=%s file=Tool-1.2.msi sha256=%s targets=1' % (a['job_id'], GOOD_DIGEST))
+        self.assertEqual(line[0][2], 'job=%s file=Tool-1.2.msi sha256=%s host=files.example.com targets=1 url=%s' % (a['job_id'], GOOD_DIGEST, GOOD_URL),
+                         'the audit line says where the code comes from, not only what the requester called it')
 
     def test_it_is_an_exec_to_the_approval_gate_and_a_windows_verb(self):
         cmd = IF.command(GOOD_URL, GOOD_DIGEST)
@@ -196,10 +218,15 @@ class TestWhatTheServerQueues(_FleetFile):
     def test_change_approval_parks_it(self):
         api.save(api.CONFIG_FILE, {'change_approval_enabled': True, 'approval_gated_kinds': ['exec']})
         api._LOAD_CACHE.clear()
-        status, a = self.file([W.WIN1])
+        parked = []
+        with mock.patch.object(api, '_park_for_approval', lambda dev, cmd, actor, kind, **kw: (parked.append((dev, cmd, kw)), 'c-1')[1]):
+            status, a = self.file([W.WIN1])
         self.assertEqual(status, 202, a)
         self.assertTrue(a['approval_required'])
         self.assertEqual(self.queue(), {}, 'nothing reaches the host until a second administrator agrees')
+        # the Confirmations row prints the summary and not the command: the approver has to read where the code comes from in it (a reader's find)
+        self.assertEqual([(d, c) for d, c, _kw in parked], [(W.WIN1, IF.command(GOOD_URL, GOOD_DIGEST))])
+        self.assertEqual(parked[0][2]['summary'], 'install file: Tool-1.2.msi from files.example.com, sha256 0123456789abcdef')
 
     def test_a_person_without_the_packages_permission_is_refused(self):
         status, a = self.file([W.WIN1], user=('vera', 'viewer'))
@@ -304,7 +331,8 @@ class TestTheAgent(unittest.TestCase):
         self.assertEqual((out['rc'], out['cmd']), (0, self.cmd))
         self.assertIn('== install Tool-1.2.msi (msiexec): rc=0', out['output'])
         self.assertIn('Installation ok', out['output'], 'the tail of the installer log is the output')
-        (icacls, _), (msi, kw) = self.calls
+        (holder, _), (icacls, _), (msi, kw) = self.calls
+        self.assertEqual((holder[0], Path(holder[1]).name, holder[2:]), (icacls[0], 'installers', icacls[2:]), 'the folder that holds the runs is made private the same way, first')
         self.assertEqual(icacls[0], 'C:\\Windows\\System32\\icacls.exe', 'by its absolute path')
         self.assertEqual(icacls[2:], ['/inheritance:r', '/grant:r', '*S-1-5-18:(OI)(CI)F', '/grant:r', '*S-1-5-32-544:(OI)(CI)F'], 'SYSTEM and the administrators, by SID, and nobody else')
         work = Path(icacls[1])
@@ -347,7 +375,7 @@ class TestTheAgent(unittest.TestCase):
         out = self.go(opener=opener)
         self.assertEqual(out['rc'], 3)
         self.assertIn('SHA-256 of the file is not the one given', out['output'])
-        self.assertEqual([ntpath.basename(c[0][0]).lower().startswith('msiexec') for c in self.calls], [False], 'only icacls ran')
+        self.assertEqual([ntpath.basename(c[0][0]).lower().startswith('msiexec') for c in self.calls], [False, False], 'only icacls ran, for the two folders')
         self.assertEqual(self.installers(), [])
 
     def test_a_digest_that_differs_in_one_character_is_not_the_digest(self):
@@ -363,7 +391,7 @@ class TestTheAgent(unittest.TestCase):
                 out = self.go(opener=_Opener(exc))
                 self.assertEqual(out['rc'], 3)
                 self.assertIn(text, out['output'])
-                self.assertEqual(len(self.calls), 1)
+                self.assertEqual(len(self.calls), 2, 'icacls for the two folders, and no msiexec')
                 self.assertEqual(self.installers(), [])
 
     def test_an_answer_from_an_address_that_is_not_https_is_refused(self):
@@ -377,18 +405,63 @@ class TestTheAgent(unittest.TestCase):
             out = self.go(opener=_Opener(self.data, length=0))
             self.assertEqual((out['rc'], 'bigger than' in out['output']), (3, True), 'a server that says nothing and sends more')
 
-    def test_a_server_that_drips_is_stopped_by_the_clock_and_not_waited_for(self):
-        """The time is looked at after every read of the socket, so a download that sends a byte now and then ends at the limit; a read that waits for a whole megabyte would not."""
-        class Drip(_Resp):
+    def test_a_server_that_sends_enough_is_stopped_by_the_clock_and_not_waited_for(self):
+        """The time is looked at after every read of the socket, so a download that goes on and on ends at the limit; a read that waits for a whole megabyte would not."""
+        class Slow(_Resp):
             def read(self, n=-1):                                 # a megabyte that would take hours
                 raise AssertionError('the agent waited for a whole read')
 
             def read1(self, n=-1):
+                return b'x' * 1048576                             # a megabyte every 100 seconds is 10 KB a second: over the minimum, under the clock
+
+        ticks = iter(range(0, 10 ** 9, 100))
+        out = self.go(opener=type('O', (), {'open': lambda s_, req, timeout=None: Slow(b'x')})(), clock=lambda: next(ticks))
+        self.assertEqual((out['rc'], 'took too long' in out['output']), (3, True))
+
+    def test_a_server_that_sends_a_byte_now_and_then_is_stopped_after_a_minute_or_two(self):
+        """A drip held the process that also sends the heartbeat for the whole of the 30 minutes (a reader's find): with a byte in 20 seconds the third read is the one at a minute."""
+        reads = []
+
+        class Drip(_Resp):
+            def read(self, n=-1):
+                raise AssertionError('the agent waited for a whole read')
+
+            def read1(self, n=-1):
+                reads.append(1)
                 return b'x'
 
-        ticks = iter(range(0, 10 ** 9, 600))
+        ticks = iter(range(0, 10 ** 9, 20))
         out = self.go(opener=type('O', (), {'open': lambda s_, req, timeout=None: Drip(b'x')})(), clock=lambda: next(ticks))
-        self.assertEqual((out['rc'], 'took too long' in out['output']), (3, True))
+        self.assertEqual((out['rc'], 'too slow' in out['output']), (3, True), out)
+        self.assertEqual(len(reads), 3, 'the third read is the first one at a minute: three bytes in sixty seconds')
+
+    def test_the_minimum_rate_is_met_at_the_limit_and_not_below_it(self):
+        class Once(_Resp):
+            def __init__(self, size):
+                super().__init__(b'', length=size)
+                self.size, self.sent = size, False
+
+            def read1(self, n=-1):
+                if self.sent:
+                    return b''
+                self.sent = True
+                return b'a' * self.size
+
+        at_limit = agent.INSTALLER_GRACE_S * agent.INSTALLER_MIN_RATE
+        for size, ok in ((at_limit, True), (at_limit - 1, False)):
+            ticks = iter((0, agent.INSTALLER_GRACE_S, agent.INSTALLER_GRACE_S + 1))
+            work = self.d / ('w%d' % size)
+            work.mkdir()
+            res = agent._fetch_installer(GOOD_URL, str(work / 'installer.msi'), sha(b'a' * size), type('O', (), {'open': lambda s_, req, timeout=None, n=size: Once(n)})(), lambda: next(ticks))
+            self.assertEqual(res[0], ok, (size, res))
+            if not ok:
+                self.assertIn('too slow', res[1])
+
+    def test_a_download_at_a_good_rate_is_not_touched_by_the_rate_rule(self):
+        data = b'z' * (3 * 1048576)
+        ticks = iter(range(0, 10 ** 9, 5))                    # 64 KB in five seconds is 13 KB a second
+        res = agent._fetch_installer(GOOD_URL, str(self.d / 'fast.msi'), sha(data), _Opener(data), lambda: next(ticks))
+        self.assertEqual(res, (True, ''))
 
     def test_an_empty_file_is_no_file(self):
         out = self.go(opener=_Opener(b''))
@@ -398,6 +471,20 @@ class TestTheAgent(unittest.TestCase):
         ticks = iter(range(0, 10 ** 9, 10_000))
         out = self.go(opener=_Opener(self.data), clock=lambda: next(ticks))
         self.assertEqual((out['rc'], 'took too long' in out['output']), (3, True))
+
+    def test_the_log_tail_is_read_from_the_end_of_a_big_log_with_the_encoding_of_its_start(self):
+        log = self.d / 'big.log'
+        log.write_bytes(('A' * 3_000_000 + '\nInstallation failed with error 1603\n').encode('utf-16'))
+        text = agent._msi_log_tail(str(log))
+        self.assertTrue(text.endswith('Installation failed with error 1603'), text[-80:])
+        self.assertNotIn('\x00', text)
+        odd = self.d / 'odd.log'                              # a log that was cut in the middle of a character: the end of it is read from an even place or every character after it is another one
+        odd.write_bytes(('A' * 3_000_000 + '\nInstallation failed with error 1603\n').encode('utf-16') + b'\x00')
+        self.assertIn('Installation failed with error 1603', agent._msi_log_tail(str(odd)))
+        plain = self.d / 'plain.log'
+        plain.write_bytes(b'x' * 100000 + b'\nthe last line of a text log\n')
+        self.assertTrue(agent._msi_log_tail(str(plain)).endswith('the last line of a text log'))
+        self.assertEqual(agent._msi_log_tail(str(self.d / 'none.log')), '')
 
     def test_a_file_that_exists_is_not_written_over(self):
         work = self.d / 'w'
@@ -455,6 +542,26 @@ class TestTheAgent(unittest.TestCase):
         self.assertEqual(nxt.full_url, 'https://cdn.example.net/a.msi')
         self.assertEqual(h.max_redirections, 3)
 
+    def test_a_redirect_goes_to_a_name_on_the_usual_port_and_to_nothing_that_spells_an_address(self):
+        """A reader's find: one hop through a server the operator named pointed the agent, which runs as SYSTEM, at any https address (an IP literal, another port, a link with a user name)."""
+        h = agent._InstallerRedirects()
+        here = urllib.request.Request(GOOD_URL)
+        on_8443 = urllib.request.Request('https://files.example.com:8443/a.msi')
+        fp = io.BytesIO(b'')
+        for newurl, current in (('https://cdn.example.net/a.msi', here), ('https://cdn.example.net:443/a.msi', here), ('https://objects.example.net/dl/x.bin?sig=abc&t=1', here),
+                                ('https://files2.example.com:8443/b.msi', on_8443), ('https://cdn.example.net/b.msi', on_8443), ('https://x.xn--p1ai/a.msi', here)):
+            with self.subTest(ok=newurl):
+                self.assertEqual(h.redirect_request(current, fp, 302, 'Found', {}, newurl).full_url, newurl)
+        for newurl, current in (('https://127.0.0.1/internal/admin?token=abc', here), ('https://127.0.0.1:8443/x', here), ('https://0x7f.1/a.msi', here), ('https://0x7f000001/a.msi', here),
+                                ('https://2130706433/a.msi', here), ('https://[::1]/a.msi', here), ('https://10.0.0.5/a.msi', here), ('https://user:pw@cdn.example.net/a.msi', here),
+                                ('https://user@cdn.example.net/a.msi', here), ('https://cdn.example.net:8443/a.msi', here), ('https://cdn.example.net:99999/a.msi', here),
+                                ('https://cdn.example.net:80/a.msi', on_8443), ('http://cdn.example.net/a.msi', here), ('file:///etc/passwd', here), ('ftp://cdn.example.net/a', here),
+                                ('https:///a.msi', here), ('https://cdn..example.net/a.msi', here), ('https://cdn example.net/a.msi', here), ('https://cdn.example.net./a.msi', here), ('', here),
+                                ('//127.0.0.1:8443/x', here)):
+            with self.subTest(refused=newurl):
+                with self.assertRaises(urllib.error.HTTPError):
+                    h.redirect_request(current, fp, 302, 'Found', {}, newurl)
+
     def test_the_opener_carries_the_default_certificate_checks(self):
         op = agent._installer_opener()
         https = [h for h in op.handlers if isinstance(h, urllib.request.HTTPSHandler)]
@@ -462,6 +569,25 @@ class TestTheAgent(unittest.TestCase):
         ctx = https[0]._context
         self.assertTrue(ctx.check_hostname)
         self.assertEqual(ctx.verify_mode, agent.ssl.CERT_REQUIRED)
+
+    def test_the_folder_that_holds_the_runs_is_made_private_first_and_a_leftover_run_is_removed(self):
+        base = self.d / 'installers'
+        old = base / ('ab' * 16)
+        (old).mkdir(parents=True)
+        (old / 'installer.msi').write_bytes(b'x' * 1000)
+        other = base / 'not-a-run'
+        other.mkdir()
+        self.go()
+        self.assertFalse(old.exists(), 'a folder of a run that an earlier agent was ended in the middle of')
+        self.assertTrue(other.exists(), 'only the folders this feature makes are removed')
+        icacls = [c[0][1] for c in self.calls if ntpath.basename(c[0][0]).lower().startswith('icacls')]
+        self.assertEqual([ntpath.basename(p) for p in icacls[:1]], ['installers'], 'the folder of the runs first, then the folder of this run')
+        self.assertEqual(len(icacls), 2)
+        self.icacls_rc = 5
+        self.calls.clear()
+        out = self.go()
+        self.assertEqual(out['rc'], 4)
+        self.assertEqual(len(self.calls), 1, 'nothing was fetched or run')
 
     def test_the_command_is_dispatched_to_it(self):
         body = srcpin.py_function((_ROOT / 'client' / 'remotepower-agent-win.py').read_text(encoding='utf-8'), 'handle_command')

@@ -27310,6 +27310,10 @@ def _resolve_targets(body):
     # (shutdown/reboot/update/upgrade callers). Coerce non-dict → no targets.
     if not isinstance(body, dict):
         return []
+    # 8.0.2: a caller with no credentials is refused before any id is looked at. Every caller authorises the targets next (require_perm), but until then an id of the default tenant went on
+    # to that check (401) and an id of another tenant, or of no host, was dropped and answered 400, so anyone could tell which host ids exist. The tag and the group had the same call
+    # below; it is one call for every spelling of the body now.
+    require_auth()
     if 'device_ids' in body and isinstance(body['device_ids'], list):
         raw = body['device_ids'][:100]  # cap at 100 targets
         ids = [str(d).strip() for d in raw if _validate_id(str(d).strip())]
@@ -29133,11 +29137,8 @@ def _handle_pkg_action(kind):
         else:
             per_device[dev_id] = {'queued': False, 'reason': _batch_reason(r.get('error')), 'name': nm}
     parked = sum(1 for p in per_device.values() if p.get('reason') == 'approval_required')
-    jobs_data = load(BATCH_JOBS_FILE)
-    _purge_expired_batch_jobs(jobs_data)
-    jobs = jobs_data.setdefault('jobs', {})
     job_id = secrets.token_hex(8)
-    jobs[job_id] = {
+    job = {
         'id': job_id, 'kind': kind, 'label': verb + ' ' + ' '.join(names),
         'packages': names, 'match_cmd': linux_cmd if linux_ids else win_cmd, 'actor': actor, 'created': now,
         'targets': [d for d, p in per_device.items() if p.get('queued')],
@@ -29145,10 +29146,10 @@ def _handle_pkg_action(kind):
     }
     if linux_ids and windows_ids:
         # two commands in one job: the page follows each host against the one that was queued for it
-        jobs[job_id]['match_cmds'] = {d: (win_cmd if d in windows_ids else linux_cmd) for d in queueable}
+        job['match_cmds'] = {d: (win_cmd if d in windows_ids else linux_cmd) for d in queueable}
     if windows_ids:
-        jobs[job_id]['manager'] = manager or 'winget'
-    save(BATCH_JOBS_FILE, jobs_data)
+        job['manager'] = manager or 'winget'
+    _add_batch_job(job)
     audit_log(actor, f'{verb}_packages',
               f'job={job_id} pkgs={",".join(names)} targets={len(ids)}' + (f' manager={manager or "winget"}' if windows_ids else ''))
     queued_n = sum(1 for p in per_device.values() if p.get('queued'))
@@ -48195,6 +48196,27 @@ def _purge_expired_batch_jobs(data):
     return data
 
 
+def _add_batch_job(job):
+    """Put one job into the store: read, drop the expired ones, add and write under the lock. A job written from a copy read before another request added its own took that one with it
+    (8.0.2: found in the installer file route, which had the same unlocked pair as the two package routes and the script batch)."""
+    with _LockedUpdate(BATCH_JOBS_FILE) as jobs_data:
+        _purge_expired_batch_jobs(jobs_data)
+        jobs_data.setdefault('jobs', {})[job['id']] = job
+
+
+def _batch_jobs_current():
+    """The job store as a poll reads it, with the expired jobs dropped. The drop is written, under the lock and only when there is one: a poll that wrote back the copy it had read
+    undid the job that a request had added in between, and every open Rollouts page polls."""
+    data = load(BATCH_JOBS_FILE)
+    now = int(time.time())
+    jobs = data.get('jobs', {})
+    if not any(isinstance(j, dict) and (now - int(j.get('created', 0))) >= BATCH_JOB_TTL_SEC for j in jobs.values()):
+        return data
+    with _LockedUpdate(BATCH_JOBS_FILE) as locked:
+        _purge_expired_batch_jobs(locked)
+    return load(BATCH_JOBS_FILE)
+
+
 def handle_exec_batch():
     require_auth()   # must be logged in; per-target exec perm checked below
     if method() != 'POST':
@@ -48270,11 +48292,8 @@ def handle_exec_batch():
     parked = sum(1 for p in per_device.values() if p.get('reason') == 'approval_required')
 
     # Persist the job record. Pruned on every access.
-    jobs_data = load(BATCH_JOBS_FILE)
-    _purge_expired_batch_jobs(jobs_data)
-    jobs = jobs_data.get('jobs', {})
     job_id = secrets.token_hex(8)
-    jobs[job_id] = {
+    _add_batch_job({
         'id':          job_id,
         'script_id':   script_id,
         'script_name': script.get('name', ''),
@@ -48283,9 +48302,7 @@ def handle_exec_batch():
         'targets':     list(per_device.keys()),
         'per_device':  per_device,
         'dangerous':   lint['dangerous'],
-    }
-    jobs_data['jobs'] = jobs
-    save(BATCH_JOBS_FILE, jobs_data)
+    })
 
     queued_count = sum(1 for p in per_device.values() if p['queued'])
     audit_log(actor, 'script_batch_exec',
@@ -48327,9 +48344,7 @@ def handle_exec_batch_status(job_id):
     require_auth()
     if not _validate_id(job_id):
         respond(404, {'error': 'Batch job not found'})
-    jobs_data = load(BATCH_JOBS_FILE)
-    _purge_expired_batch_jobs(jobs_data)
-    save(BATCH_JOBS_FILE, jobs_data)
+    jobs_data = _batch_jobs_current()
     job = jobs_data.get('jobs', {}).get(job_id)
     if not job:
         respond(404, {'error': 'Batch job not found or expired'})
@@ -48454,9 +48469,7 @@ def handle_batch_jobs_list():
     """GET /api/exec/batch — recent batch jobs (script + install) with a per-host
     done/failed/pending summary, for the Rollouts activity tracker."""
     require_auth()
-    jobs_data = load(BATCH_JOBS_FILE)
-    _purge_expired_batch_jobs(jobs_data)
-    save(BATCH_JOBS_FILE, jobs_data)
+    jobs_data = _batch_jobs_current()
     outputs = load(CMD_OUTPUT_FILE)
     cmds = load(CMDS_FILE)   # lets de-duped re-issues resolve instead of hanging
     # RBAC: a scoped caller only sees jobs that touch its in-scope devices, with

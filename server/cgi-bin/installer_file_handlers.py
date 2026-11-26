@@ -55,7 +55,8 @@ def handle_install_file():
     `url` is the https address the file is on (installer_file.clean_url: a host name, a plain path that ends in .msi, no query, no user name) and `sha256` the digest the operator says it
     has. The server holds and fetches nothing: each Windows host is sent `pkg_file:msi:<sha256>:<url>`, downloads the file into a folder only SYSTEM and the administrators write to, and
     refuses it unless its digest is the one given. The same gates as every software command apply (the `packages` permission for each host, quarantine, audit mode, maintenance windows,
-    change approval: the command is an `exec` to the approval gate), the job is followed on Rollouts, and the audit line names the file and the digest. A host that is not a Windows one
+    change approval: the command is an `exec` to the approval gate, and the line the approver reads names the file, the host it comes from and the start of the digest), the job is followed on
+    Rollouts, and the audit line names the file, the digest and the whole address. A host that is not a Windows one
     is skipped, with the reason."""
     if A.method() != 'POST':
         A.respond(405, {'error': 'Method not allowed'})
@@ -84,7 +85,7 @@ def handle_install_file():
         else:
             windows_ids.append(dev_id)
     _why, _tkt = A._approval_context(body)
-    results = A._queue_command_batch(windows_ids, cmd, actor, reason=_why, ticket_ref=_tkt, summary=f'install file: {name}') if windows_ids else {}
+    results = A._queue_command_batch(windows_ids, cmd, actor, reason=_why, ticket_ref=_tkt, summary=IF.summary(url, sha)) if windows_ids else {}
     for dev_id in windows_ids:
         r = results.get(dev_id) or {}
         nm = devices[dev_id].get('name', dev_id)
@@ -95,15 +96,12 @@ def handle_install_file():
         else:
             per_device[dev_id] = {'queued': False, 'reason': A._batch_reason(r.get('error')), 'name': nm}
     parked = sum(1 for p in per_device.values() if p.get('reason') == 'approval_required')
-    jobs_data = A.load(A.BATCH_JOBS_FILE)
-    A._purge_expired_batch_jobs(jobs_data)
     job_id = secrets.token_hex(8)
-    jobs_data.setdefault('jobs', {})[job_id] = {
-        'id': job_id, 'kind': 'install', 'label': 'install file ' + name, 'packages': [name], 'match_cmd': cmd, 'actor': actor, 'created': now,
+    A._add_batch_job({
+        'id': job_id, 'kind': 'install', 'label': 'install file ' + name + ' from ' + IF.host_of(url), 'packages': [name], 'match_cmd': cmd, 'actor': actor, 'created': now,
         'targets': [d for d, p in per_device.items() if p.get('queued')], 'per_device': per_device,
-    }
-    A.save(A.BATCH_JOBS_FILE, jobs_data)
-    A.audit_log(actor, 'install_file', f'job={job_id} file={name} sha256={sha} targets={len(ids)}')
+    })
+    A.audit_log(actor, 'install_file', f'job={job_id} file={name} sha256={sha} host={IF.host_of(url)} targets={len(ids)} url={url}')
     queued = sum(1 for p in per_device.values() if p.get('queued'))
     answer = {'ok': True, 'file': name, 'sha256': sha, 'job_id': job_id, 'queued': queued, 'total': len(ids), 'per_device': per_device, 'approval_required': bool(parked), 'parked': parked}
     if not queued and not parked:

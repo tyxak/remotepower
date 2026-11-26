@@ -172,8 +172,9 @@ class TestScapIsHonestPerOs(unittest.TestCase):
         cap = {}
         orig = {n: getattr(api, n) for n in
                 ("method", "require_perm", "audit_log", "respond",
-                 "get_json_obj", "_read_valid")}
+                 "get_json_obj", "_read_valid", "verify_token")}
         api.method = lambda: "POST"
+        api.verify_token = lambda tok=None: ("actor", "admin")      # 8.0.2: _resolve_targets asks for a sign-in before it looks at an id
         api.require_perm = lambda *a, **k: "actor"
         api.audit_log = lambda *a, **k: None
         api._read_valid = lambda m: {"device_ids": ["win"], "profile": "cis"}

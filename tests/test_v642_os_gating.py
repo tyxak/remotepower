@@ -57,6 +57,7 @@ class _Call:
             ("get_body", lambda: self.body),
             ("method", lambda: "POST"),
             ("require_admin_auth", lambda *a, **k: "tester"),
+            ("verify_token", lambda tok=None: ("tester", "admin")),      # 8.0.2: _resolve_targets asks for a sign-in before it looks at an id
             ("audit_log", lambda *a, **k: None),
         ):
             self._saved[name] = getattr(api, name)

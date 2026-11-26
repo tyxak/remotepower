@@ -72,6 +72,7 @@ import sys
 import tempfile
 import time
 import unicodedata
+import urllib.parse
 import urllib.request
 import urllib.error
 
@@ -3919,11 +3920,22 @@ def _run_pkg_command_win(cmd, run=None, clock=None):
 # of the file, `/qn` and `/norestart`, and no argument comes from the operator; the folder is removed whatever happened.
 INSTALLER_MAX_BYTES = 400 * 1024 * 1024
 INSTALLER_DOWNLOAD_S = 1800
+# a download that has run for a minute has to be bringing at least this many bytes a second on average: a server that sends a byte now and then holds the one process that also
+# sends the heartbeat, so it is ended after a minute or two and not after the 30 minutes of the clock
+INSTALLER_GRACE_S = 60
+INSTALLER_MIN_RATE = 8 * 1024
 INSTALLER_RUN_S = 1800
 _INSTALLER_HOST = r'(?:[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?)(?:\.[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?){0,10}'
 _INSTALLER_URL_RE = re.compile(r'https://' + _INSTALLER_HOST + r'(?::[0-9]{1,5})?/[A-Za-z0-9._~%+@/-]{1,700}\.[Mm][Ss][Ii]')
 _INSTALLER_SHA_RE = re.compile(r'[0-9a-f]{64}')
 _INSTALLER_BAD_ESCAPE_RE = re.compile(r'%(?:2[fF]|5[cC]|00)')
+_INSTALLER_TLD_RE = re.compile(r'[A-Za-z]')
+
+
+def _installer_host_is_a_name(host):
+    """True for a host that is a name and not an address in any spelling: the last label starts with a letter, as every top-level domain does. 127.0.0.1, 127.1, 0x7f.1,
+    0x7f000001 and 2130706433 all end in a label that starts with a digit; the resolver of a system reads each of them as an address."""
+    return bool(host) and _INSTALLER_TLD_RE.match(host.rsplit('.', 1)[-1]) is not None
 _MSI_REBOOT_REQUIRED = 3010
 
 
@@ -3937,21 +3949,35 @@ def parse_pkg_file_command(cmd):
         return None
     hostport, _, path = url[len('https://'):].partition('/')
     host, _, port = hostport.partition(':')
-    if re.fullmatch(r'[0-9.]+', host) or (port and not 1 <= int(port) <= 65535) or any(seg in ('', '.', '..') for seg in path.split('/')):
+    if not _installer_host_is_a_name(host) or (port and not 1 <= int(port) <= 65535) or any(seg in ('', '.', '..') for seg in path.split('/')):
         return None
     return sha, url
 
 
+def _redirect_may_be_followed(newurl, current):
+    """True for another https address whose host is a name (not an address in any spelling), without a user name, on port 443 or on the port of the address it came from. A query is
+    allowed: a download network sends a signed link."""
+    try:
+        parts = urllib.parse.urlsplit(str(newurl))
+        port = parts.port
+        here = urllib.parse.urlsplit(str(current)).port
+    except ValueError:
+        return False
+    host = parts.hostname or ''
+    return (parts.scheme.lower() == 'https' and parts.username is None and parts.password is None and re.fullmatch(r'[A-Za-z0-9.-]{1,253}', host) is not None
+            and '..' not in host and _installer_host_is_a_name(host) and (port or 443) in (443, here or 443))
+
+
 def _https_redirects_only(self, req, fp, code, msg, headers, newurl):
-    """The redirect rule of the installer download: another https address, and nothing else. (A method of the handler below, written out here because the twin test of the Windows and macOS
-    agents reads the functions of each file by name and `redirect_request` is the no-redirect opener's.)"""
-    if not str(newurl).lower().startswith('https://'):
-        raise urllib.error.HTTPError(newurl, code, 'a redirect to an address that is not https is not followed', headers, fp)
+    """The redirect rule of the installer download. (A method of the handler below, written out here because the twin test of the Windows and macOS agents reads the functions of each file
+    by name and `redirect_request` is the no-redirect opener's.)"""
+    if not _redirect_may_be_followed(newurl, req.full_url):
+        raise urllib.error.HTTPError(newurl, code, 'a redirect to an address that is not an https name on the usual port is not followed', headers, fp)
     return urllib.request.HTTPRedirectHandler.redirect_request(self, req, fp, code, msg, headers, newurl)
 
 
 class _InstallerRedirects(urllib.request.HTTPRedirectHandler):
-    """Follows a redirect only to an https address and at most three times. Nothing that identifies this host or the server is in the request, so there is nothing to replay."""
+    """Follows a redirect only to an https name on the usual port and at most three times. Nothing that identifies this host or the server is in the request, so there is nothing to replay."""
     max_redirections = 3
     redirect_request = _https_redirects_only
 
@@ -3993,8 +4019,11 @@ def _fetch_installer(url, dest, sha256, opener=None, clock=None):
                     total += len(chunk)
                     if total > INSTALLER_MAX_BYTES:
                         return False, f'the file is bigger than {INSTALLER_MAX_BYTES // (1024 * 1024)} MB'
-                    if clock() - started > INSTALLER_DOWNLOAD_S:
+                    spent = clock() - started
+                    if spent > INSTALLER_DOWNLOAD_S:
                         return False, 'the download took too long'
+                    if spent >= INSTALLER_GRACE_S and total < spent * INSTALLER_MIN_RATE:
+                        return False, 'the download is too slow'
                     digest.update(chunk)
                     out.write(chunk)
     except urllib.error.HTTPError as e:
@@ -4015,11 +4044,36 @@ def _msi_log_tail(path):
         if fh is None:
             return ''
         with fh:
-            raw = fh.read()[-20000:]
-        text = raw.decode('utf-16', 'replace') if raw[:2] in (b'\xff\xfe', b'\xfe\xff') else raw.decode('utf-8', 'replace')
-        return text.strip()[-3000:]
+            bom = fh.read(2)                                  # the encoding is named at the start of the file, and only the end of it is read
+            size = fh.seek(0, os.SEEK_END)
+            start = max(0, size - 20000)
+            if bom in (b'\xff\xfe', b'\xfe\xff'):
+                start -= start % 2                           # a two-byte unit is not cut in the middle
+            fh.seek(start)
+            raw = fh.read(20000 + 2)
+        if bom == b'\xff\xfe':
+            text = raw.decode('utf-16-le', 'replace')
+        elif bom == b'\xfe\xff':
+            text = raw.decode('utf-16-be', 'replace')
+        else:
+            text = raw.decode('utf-8', 'replace')
+        return text.strip().lstrip('\ufeff')[-3000:]
     except OSError:
         return ''
+
+
+def _remove_leftover_runs(holder):
+    """The agent takes one command at a time, so a folder of a run that is still there when a run starts is from an agent that was ended in the middle of one (a restart, a power cut): up to
+    400 MB of a file nobody will run. Only the folders this feature makes (32 hexadecimal digits) are removed."""
+    try:
+        names = os.listdir(holder)
+    except OSError:
+        return
+    import shutil as _sh
+    for name in names:
+        path = os.path.join(holder, name)
+        if re.fullmatch(r'[0-9a-f]{32}', name) and os.path.isdir(path) and not os.path.islink(path):
+            _sh.rmtree(path, ignore_errors=True)
 
 
 def _run_pkg_file_command_win(cmd, run=None, opener=None, clock=None):
@@ -4031,9 +4085,13 @@ def _run_pkg_file_command_win(cmd, run=None, opener=None, clock=None):
     sha, url = parsed
     run = run or subprocess.run
     msiexec = _system_bin('msiexec')
-    work = os.path.join(_data_dir(), 'installers', os.urandom(16).hex())
+    holder = os.path.join(_data_dir(), 'installers')
+    work = os.path.join(holder, os.urandom(16).hex())
     try:
-        os.makedirs(os.path.dirname(work), exist_ok=True)
+        os.makedirs(holder, exist_ok=True)
+        if not _harden_dir(holder, run):
+            return {'cmd': cmd, 'output': 'the folder for the files could not be made private, so nothing was fetched', 'rc': 4}
+        _remove_leftover_runs(holder)
         os.mkdir(work)
         if not _harden_dir(work, run):
             return {'cmd': cmd, 'output': 'the folder for the file could not be made private, so nothing was fetched', 'rc': 4}

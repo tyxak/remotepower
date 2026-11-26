@@ -791,7 +791,8 @@ class TestV342SettingsActions(unittest.TestCase):
 
     def test_install_creates_tracked_job(self):
         body = py_function(self.API, '_handle_pkg_action')
-        self.assertIn('BATCH_JOBS_FILE', body)
+        self.assertIn('_add_batch_job(', body)      # 8.0.2: the job goes into the store through the one helper that holds its lock
+        self.assertIn('BATCH_JOBS_FILE', py_function(self.API, '_add_batch_job'))
         self.assertIn("'job_id'", body)
         self.assertIn("'match_cmd'", body)
         # the status endpoint correlates install output via match_cmd

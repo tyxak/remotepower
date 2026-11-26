@@ -59,7 +59,13 @@ class TestResolveTargetsCoercion(unittest.TestCase):
         self.assertEqual(api._resolve_targets(None), [])
 
     def test_dict_body_still_works(self):
-        self.assertEqual(api._resolve_targets({"device_ids": []}), [])
+        from unittest import mock
+
+        with mock.patch.object(api, "verify_token", lambda tok=None: ("alice", "admin")):       # 8.0.2: a sign-in is asked for before an id is looked at
+            self.assertEqual(api._resolve_targets({"device_ids": []}), [])
+        with mock.patch.object(api, "verify_token", lambda tok=None: (None, None)):
+            with self.assertRaises(api.HTTPError):
+                api._resolve_targets({"device_ids": []})
 
 
 class TestValidatorsCoerceNonDict(unittest.TestCase):

@@ -21,8 +21,15 @@ URL_RE = re.compile(
 )
 SHA256_RE = re.compile(r"[0-9a-fA-F]{64}")
 _ENCODED_SEPARATOR = re.compile(r"%(?:2[fF]|5[cC]|00)")
-_IPV4 = re.compile(r"[0-9.]+")
+_TLD = re.compile(r"[A-Za-z]")
 PREFIX = "pkg_file:"
+
+
+def host_is_a_name(host: str) -> bool:
+    """True for a host that is a name and not an address in any spelling: the last label starts with a letter, as every top-level domain does. 127.0.0.1, 127.1, 0x7f.1,
+    0x7f000001 and 2130706433 all end in a label that starts with a digit, and the resolver of a system reads each of them as an address.
+    """
+    return bool(host) and _TLD.match(host.rsplit(".", 1)[-1]) is not None
 
 
 def clean_url(value: object) -> str | None:
@@ -34,7 +41,7 @@ def clean_url(value: object) -> str | None:
     scheme_host, _, path = value.partition("://")[2].partition("/")
     host = scheme_host.rpartition(":")[0] if ":" in scheme_host else scheme_host
     if (
-        _IPV4.fullmatch(host)
+        not host_is_a_name(host)
         or any(seg in ("", ".", "..") for seg in path.split("/")[:-1])
         or path.split("/")[-1] in (".", "..")
     ):
@@ -55,6 +62,22 @@ def clean_sha256(value: object) -> str | None:
 def file_name(url: str) -> str:
     """The last part of the path of a clean address, for the audit line and the job label."""
     return url.rsplit("/", 1)[-1][:120]
+
+
+def host_of(url: str) -> str:
+    """The host and the port of a clean address (the part after https:// and before the first slash)."""
+    return url.partition("://")[2].partition("/")[0]
+
+
+def summary(url: str, sha256: str) -> str:
+    """What an approver and a job list read: the file, the host it comes from and the first 16 digits of its SHA-256. The line is cut at 200 characters where it is kept, so the parts
+    that decide come first and each has a limit of its own (the name is a name the requester chose; the address is what runs as SYSTEM).
+    """
+    return "install file: %s from %s, sha256 %s" % (
+        file_name(url)[:60],
+        host_of(url)[:90],
+        sha256[:16],
+    )
 
 
 def command(url: str, sha256: str, kind: str = "msi") -> str:
