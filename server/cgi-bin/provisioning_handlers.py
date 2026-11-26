@@ -642,7 +642,10 @@ def handle_blueprint_render(bp_id):
     seconds (3600, 86400 or 604800; a day when it is not given), and puts it in ${rp_enroll_token} and ${rp_agent_install}, so the machine the
     text provisions enrols itself. Nothing but the literal `true` makes a token, and a Terraform blueprint, which is returned unchanged, makes none.
     The answer says when the token expires and its first eight characters (to find it in the list and revoke it) and never repeats it: the
-    token is in the rendered text and nowhere else."""
+    token is in the rendered text and nowhere else.
+
+    The default of a variable marked secret is the operator's. It fills in for a caller of the operator's own organisation and for every caller when tenant isolation is off; for
+    a tenant's administrator the variable stays unfilled and is listed as missing, unless that caller supplies a value in `vars`."""
     actor = A.require_admin_auth()
     if not A._provisioning_enabled():
         A.respond(403, {'error': 'Provisioning is disabled'})
@@ -679,8 +682,13 @@ def handle_blueprint_render(bp_id):
         'rp_agent_install': f'curl -fsSL {base}/install | sudo sh -s -- --token {token_text}',
     }
     values = dict(macros)
+    # The default of a secret variable is the operator's: the list of blueprints masks it for everyone, and a caller who belongs to a tenant gets it from nobody, so the render leaves it unfilled
+    # (it is reported as missing) unless that caller supplies a value of their own.
+    own_library = A._caller_in_operator_org()
     for v in bp.get('variables', []):
         if isinstance(v, dict) and v.get('name'):
+            if v.get('secret') and not own_library:
+                continue
             values[v['name']] = str(v.get('default', ''))
     for k, val in supplied.items():
         if isinstance(k, str) and A._BLUEPRINT_VAR_RE.fullmatch('${' + k + '}'):
@@ -706,6 +714,10 @@ def handle_blueprint_run(bp_id):
     server-side. Body: {op: plan|apply|destroy, vars:{...}}. Admin-only; gated by
     BOTH the provisioning toggle and iac_execute_enabled."""
     actor = A.require_admin_auth()
+    # Terraform on the server is the operator's: it runs the operator's blueprint with the operator's secret variables and targets no host of a tenant. The platform gate in main() refuses a
+    # tenant's administrator first; this is the same answer from the handler, so the table alone cannot reopen it.
+    if A._tenancy_enforced() and not A._caller_is_superadmin():
+        A.respond(403, {'error': 'This belongs to the whole installation and is managed by the platform operator.'})
     if not A._provisioning_enabled():
         A.respond(403, {'error': 'Provisioning is disabled'})
     if not A._iac_execute_enabled():

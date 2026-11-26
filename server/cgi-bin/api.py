@@ -12777,7 +12777,9 @@ _PLATFORM_ROUTES = (
     ('/api/app-catalog/custom',      _WRITE_METHODS, ()),
     ('/api/cmd-library',             _WRITE_METHODS, ()),
     ('/api/ansible/playbooks',       _WRITE_METHODS, ('/run',)),
-    ('/api/provisioning/blueprints', _WRITE_METHODS, ('/run', '/render')),
+    # 8.0.2 (review): only /render stays open. It fills a template for the caller's own hosts, and the defaults of the operator's secret variables are not filled in for a tenant (handle_blueprint_render).
+    # /run is Terraform on the server (plan, apply, destroy) with the operator's secret variables in its environment: it targets no host of a tenant, so no per-host check can decide it.
+    ('/api/provisioning/blueprints', _WRITE_METHODS, ('/render',)),
     ('/api/tls/targets',             _WRITE_METHODS, ()),
     ('/api/tls/scan',                _WRITE_METHODS, ()),
     ('/api/dmarc',                   _WRITE_METHODS, ()),
