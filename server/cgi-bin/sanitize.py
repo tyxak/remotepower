@@ -28,8 +28,10 @@ _VER_RE = re.compile(r'^\d{1,4}\.\d{1,4}(?:\.\d{1,4})?(?:[.\-]\w{1,16})?$')
 # Characters that reorder or hide the text around them and carry no letter of their own: the bidirectional marks, embeddings, overrides and isolates, the Arabic letter
 # mark, the zero-width space, the word joiner and the invisible operators, the byte order mark, and the line and paragraph separators. A name that holds a right-to-left
 # override reads as another name on a page, and a zero-width space makes two names that look the same. The zero-width joiner and non-joiner (U+200D, U+200C) and the
-# variation selectors are kept: Persian, Hindi and emoji sequences are spelled with them. `strip_hidden` takes these out of a name, a label or a note before it is stored.
-_HIDDEN_FROM_THE_READER = re.compile('[\u061c\u200b\u200e\u200f\u2028\u2029\u202a-\u202e\u2060-\u2064\u2066-\u2069\ufeff]')
+# variation selectors are kept: Persian, Hindi and emoji sequences are spelled with them. The tag characters (U+E0001 and U+E0020 to U+E007F; the rest of the block is unassigned) are taken out too: they print as nothing, they spell
+# ASCII text that no reader sees, and an AI advisor that is given the name reads it. (The three flags of Scotland, Wales and England are spelled with them, and lose that spelling here.)
+# `strip_hidden` takes these out of a name, a label or a note before it is stored.
+_HIDDEN_FROM_THE_READER = re.compile('[\u061c\u200b\u200e\u200f\u2028\u2029\u202a-\u202e\u2060-\u2064\u2066-\u2069\ufeff\U000e0001\U000e0020-\U000e007f]')
 
 
 def strip_hidden(text):

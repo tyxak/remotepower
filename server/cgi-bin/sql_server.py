@@ -22,6 +22,7 @@ from typing import Any
 import sanitize
 
 MAX_INSTANCES = 16
+EXAMINED = 4  # instances of a report that are looked at for each one that is kept (8.0.2)
 MAX_TEXT = 80
 SOON_DAYS = 180  # a release whose support ends within this many days is "ending soon"
 # The release and the day Microsoft stops issuing security updates for it (the end of extended support), by the major and minor number of the engine's version.
@@ -67,7 +68,12 @@ def parse_build(text: object) -> tuple[int, int, int, int] | None:
     m = _BUILD.fullmatch(text.strip())
     if not m:
         return None
-    return int(m.group(1)), int(m.group(2)), int(m.group(3)), int(m.group(4) or 0)
+    parts = (int(m.group(1)), int(m.group(2)), int(m.group(3)), int(m.group(4) or 0))
+    # a version of Windows has four numbers of 16 bits (the pattern holds the first two to two digits): a host that reports more is not reporting a build, and it must not become the newest
+    # build every other host is `behind`
+    if parts[2] > 65535 or parts[3] > 65535:
+        return None
+    return parts
 
 
 def product(build: object) -> str:
@@ -138,7 +144,7 @@ def clean(raw: object) -> dict[str, Any] | None:
     if not isinstance(raw, dict) or not isinstance(raw.get("instances"), list):
         return None
     seen: dict[str, dict[str, Any]] = {}
-    for item in raw["instances"]:
+    for item in raw["instances"][: EXAMINED * MAX_INSTANCES]:
         got = clean_instance(item)
         if got is not None and got["name"].lower() not in seen:
             seen[got["name"].lower()] = got

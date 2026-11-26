@@ -24,6 +24,8 @@ import re
 import secrets
 from typing import Any
 
+import sanitize
+
 MAX_CWD = 260
 # PowerShell ends a single-quoted string at any of these five characters, not only at the ASCII one.
 _PS_QUOTES = "'\u2018\u2019\u201a\u201b"
@@ -56,12 +58,18 @@ def shell_of(command: object) -> str:
 def clean_cwd(value: object, shell: str) -> str | None:
     """The directory as it may be passed on: "" for none, the text when it is acceptable, None when it is refused.
 
-    Refused: not text, longer than MAX_CWD, a control character (a line break would end the line the wrapper is on), and for PowerShell one of the five characters that end its quoted strings
+    Refused: not text, longer than MAX_CWD, a control character (a line break would end the line the wrapper is on), a character that hides or reorders the text around it (a path that reads as
+    another path in the audit line; it is refused and not removed, since removing it would name another folder), and for PowerShell one of the five characters that end its quoted strings
     other than the ASCII quote, which is doubled. Blanks at the ends are part of a name on Windows and in a shell, so they are kept.
     """
     if value is None or value == "":
         return ""
-    if not isinstance(value, str) or len(value) > MAX_CWD or _CONTROL.search(value):
+    if (
+        not isinstance(value, str)
+        or len(value) > MAX_CWD
+        or _CONTROL.search(value)
+        or sanitize.strip_hidden(value) != value
+    ):
         return None
     if shell == "ps" and any(c in _PS_QUOTES[1:] for c in value):
         return None

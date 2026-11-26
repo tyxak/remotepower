@@ -30,6 +30,8 @@ from textfmt import plural
 
 MAX_COUNT = 100000
 MAX_SHARES = 100  # the shares one host lists; a host with more says so in `count`
+EXAMINED = 25  # rows of a report that are looked at for each row that is kept (8.0.2): a host that sends millions of rows costs what one that sends a thousand does. The history is
+# sorted before it is cut, so the newest are those of the rows looked at, and an agent sends 100 at most
 
 # ── Windows Update ────────────────────────────────────────────────────────────────────────────────────
 #
@@ -448,7 +450,7 @@ def clean_shares(raw: object) -> dict[str, Any] | None:
     rows = raw.get("items")
     items: list[dict[str, Any]] = []
     seen: set[str] = set()
-    for row in rows if isinstance(rows, list) else []:
+    for row in rows[: EXAMINED * MAX_SHARES] if isinstance(rows, list) else []:
         if not isinstance(row, dict):
             continue
         name = _text(row.get("name"), 80)
@@ -532,7 +534,7 @@ _KB_NUMBER = re.compile(r"[0-9]{5,8}")  # ASCII digits, as `_BUILD`
 def _kb_numbers(value: object) -> list[str]:
     """The KB numbers in a list, as digits: each once, at most MAX_KB, in the order given."""
     out: list[str] = []
-    for item in value if isinstance(value, list) else []:
+    for item in value[: EXAMINED * MAX_KB] if isinstance(value, list) else []:
         text = item.strip() if isinstance(item, str) else ""
         if _KB_NUMBER.fullmatch(text) and text not in out:
             out.append(text)
@@ -558,13 +560,20 @@ def clean_wu_detail(raw: object) -> dict[str, Any] | None:
         return None
     updates: list[dict[str, Any]] = []
     update_rows = raw.get("updates")
-    for row in update_rows if isinstance(update_rows, list) else []:
+    for row in update_rows[: EXAMINED * MAX_UPDATES] if isinstance(update_rows, list) else []:
         title = _text(row.get("title"), 200) if isinstance(row, dict) else ""
         if not title or is_definition_update(title):
             continue
         cat_rows = row.get("categories")
         cats = [
-            c for c in (_text(x, 40) for x in (cat_rows if isinstance(cat_rows, list) else [])) if c
+            c
+            for c in (
+                _text(x, 40)
+                for x in (
+                    cat_rows[: EXAMINED * MAX_CATEGORIES] if isinstance(cat_rows, list) else []
+                )
+            )
+            if c
         ]
         item: dict[str, Any] = {
             "title": title,
@@ -582,7 +591,7 @@ def clean_wu_detail(raw: object) -> dict[str, Any] | None:
             break
     history: list[dict[str, Any]] = []
     history_rows = raw.get("history")
-    for row in history_rows if isinstance(history_rows, list) else []:
+    for row in history_rows[: EXAMINED * MAX_HISTORY] if isinstance(history_rows, list) else []:
         title = _text(row.get("title"), 200) if isinstance(row, dict) else ""
         if not title or is_definition_update(title):
             continue

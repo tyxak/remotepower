@@ -15,6 +15,7 @@ from typing import Any
 
 MAX_SERVICES = 100  # the names one host lists; `count` still says how many there are
 MAX_COUNT = 100000
+EXAMINED = 10  # names of a report that are looked at for each name that is kept (8.0.2): what a host sends beyond that costs nothing, and `count` says how many there were
 SHOWN = 5  # the names the Checks row spells out
 # A systemd unit name: letters, digits and : - _ . @ \ (an escaped name has backslashes), at most 128 characters.
 _UNIT = re.compile(r"[A-Za-z0-9:@._\\-]{1,128}")
@@ -36,7 +37,7 @@ def clean(raw: object) -> dict[str, Any] | None:
     if not isinstance(raw, dict) or not isinstance(raw.get("services"), list):
         return None
     names: set[str] = set()
-    for item in raw["services"]:
+    for item in raw["services"][: EXAMINED * MAX_SERVICES]:
         if isinstance(item, str) and _UNIT.fullmatch(item):
             names.add(item)
     kept = sorted(names)[:MAX_SERVICES]

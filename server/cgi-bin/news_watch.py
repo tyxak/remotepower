@@ -25,6 +25,7 @@ from urllib.parse import parse_qsl, urlsplit
 
 import app_catalog
 import safe_xml
+import sanitize
 
 DEFAULT_FEEDS = ("https://feeds.feedburner.com/TheHackersNews",)
 SCOPES = (
@@ -314,16 +315,19 @@ def clean_update(body):
 
 # ── reading a feed ───────────────────────────────────────────────────────────
 
-_TAG = re.compile(r"<[^>]*>")
+# `[^<>]*` and not `[^>]*`: a `<` that opens no tag is left as text, and the match of one `<` ends at the next, so the time is the length of the text. With `[^>]*` every `<` of a run of
+# them read on to the end of the text, which for the 500,000 `<` a 2 MB feed can spell (`&lt;`) was minutes of one process.
+_TAG = re.compile(r"<[^<>]*>")
+MAX_CLEAN_INPUT = 100_000  # characters of one element that are looked at: what is shown is a few hundred, and the leading markup of an element is not as long as this
 
 
 def _clean(text, limit):
-    """Text of a feed with its markup, entities, control characters and runs of blanks taken out, cut to `limit` characters."""
+    """Text of a feed with its markup, entities, characters that hide or reorder text, control characters and runs of blanks taken out, cut to `limit` characters."""
     if not isinstance(text, str):
         return ""
-    text = html.unescape(_TAG.sub(" ", html.unescape(text)))
+    text = html.unescape(_TAG.sub(" ", html.unescape(text[:MAX_CLEAN_INPUT])))
     text = _TAG.sub(" ", text)
-    return _SPACE.sub(" ", _CTRL.sub(" ", text)).strip()[:limit]
+    return _SPACE.sub(" ", _CTRL.sub(" ", sanitize.strip_hidden(text))).strip()[:limit]
 
 
 def _local(tag):
@@ -787,7 +791,7 @@ def running_software(devices, containers=None, now=None):
 def _host_name(dev_id, dev):
     """The name a host is shown under in an alert or on the page: its name, or its id when it has none. One line, 64 characters."""
     name = dev.get("name") if isinstance(dev, dict) else None
-    text = _CTRL.sub(" ", name if isinstance(name, str) else "").strip()
+    text = _CTRL.sub(" ", sanitize.strip_hidden(name) if isinstance(name, str) else "").strip()
     return (text or str(dev_id))[:64]
 
 

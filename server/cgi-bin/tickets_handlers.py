@@ -1048,7 +1048,7 @@ def handle_ticket_send_email(tid):
     # Per-user signature is stored as HTML (rich vCard-style block). The plain
     # part strips tags; an HTML alternative carries the rich signature.
     sig = (((A.load(A.USERS_FILE) or {}).get(actor) or {}).get('ui_prefs') or {}).get('signature', '')
-    sig_text = re.sub(r'<[^>]+>', '', re.sub(r'<br\s*/?>', '\n', sig)).strip() if sig else ''
+    sig_text = re.sub(r'<[^<>]+>', '', re.sub(r'<br\s*/?>', '\n', sig)).strip() if sig else ''
     out_body = text + (f"\n\n-- \n{sig_text}" if sig_text else '')
     html_body = None
     if sig:
