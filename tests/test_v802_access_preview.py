@@ -291,7 +291,7 @@ class TestTheQuestion(_Case):
             self.assertEqual(self.preview('alice', role=role)[0], 200, role)
         for role in ('nope', 'Admin', '../etc/passwd', 'a' * 500, '%00', 'x%20y', '<script>'):
             st, got = self.preview('alice', role=role.replace(' ', '%20'))
-            self.assertEqual((st, got), (404, {'error': 'Role not found'}), role)
+            self.assertEqual((st, got), (404, {'error': 'role not found'}), role)
         self.assertEqual(self.preview('alice', user='no%20such')[1], {'error': 'User not found'})
 
     def test_the_answer_holds_what_it_documents_and_nothing_of_the_account(self):

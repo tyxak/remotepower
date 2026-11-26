@@ -48,6 +48,9 @@ NAMES = {
     'App Catalog': 'the name of a page', 'Tags & Groups': 'the name of a page',
     'Software Policy': 'the name of a page', 'SSH Keys': 'the name of a page',
     'SSH Gateway': 'the name of a page',
+    'Windows Update': 'the name of a Microsoft service, which the host drawer section shows',
+    'Download Excel': 'a verb and the name of a product: sentence case',
+    'Report (Excel)': 'a word and the name of a product: sentence case',
 }
 
 

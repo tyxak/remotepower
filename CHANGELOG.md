@@ -762,7 +762,7 @@ what it can see and reports the kernel it runs. The release page is [docs/v8.0.2
   tenant, and each answers 409 for a host that is not waiting. At most 50 wait (a new enrolment past that is refused and does not use up a use of the token), a PIN enrolment never waits, the notification for a new host and the
   audit line say *waiting for approval*, and a token made without the box lets hosts in as before. **Held by** `tests/test_v802_enrol_approval.py` (34 tests, among them every agent route refusing a waiting host's token and the
   routes driven through `main()` for two tenants; 31 planted faults were each caught).
-- **An access preview says what an account or a role can do and see.** In **Settings → Users**, an eye button on each account and on each role opens **Access preview**: whether it can change settings,
+- **An access preview says what an account or a role can do and see.** On the **Users** page, an eye button on each account and on each role opens **Access preview**: whether it can change settings,
   accounts and keys or is read only, the action permissions it holds and the ones it lacks, the pages it also reads (the audit log, the evidence pack and the security posture for the auditor role, billing for
   the finance role), its scope, and how many of your hosts it reaches, with the first 15 names in order. A dropdown in the window moves between roles. The permissions, the scope and the hosts come from the
   functions that refuse a request (`_resolve_role`, `_user_tenant`, `_device_in_scope`) and not from a copy of their rules; the short list of extra pages is a table that a test holds to the three gates that

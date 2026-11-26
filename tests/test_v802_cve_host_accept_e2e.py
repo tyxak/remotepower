@@ -32,7 +32,7 @@ except ImportError:                                     # pragma: no cover
 
 _STATE = {}
 LANGS = ("zh", "hi", "es", "ar", "de", "fr")
-INIT = "try { localStorage.setItem('rp_tour_done', '1'); localStorage.setItem('rp_autohide_sidebar', '0'); %s } catch (e) {}"
+INIT = "try { localStorage.setItem('rp_tour_done', '1'); localStorage.setItem('rp_autohide_sidebar', '0'); localStorage.setItem('rp_pagetabs', 'stacked'); %s } catch (e) {}"
 HOST, NAME = "pmx01", "proxmox.lab"
 ROW = 'tr[data-action="openDeviceCVE"][data-arg="%s"]' % HOST
 BODY = "#cve-detail-body"

@@ -108,5 +108,5 @@ def handle_access_preview():
         out['user'] = user
         A.respond(200, out)
     if role not in _BUILTIN_ROLES and role not in A._custom_role_names():
-        A.respond(404, {'error': 'Role not found'})
+        A.respond(404, {'error': 'role not found'})
     A.respond(200, access_of(role))

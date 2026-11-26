@@ -1,4 +1,4 @@
-// app-accesspreview.js — the Access preview dialog of Settings → Users (8.0.2): what an account, or a role on its own, can do and see. Buildless classic script; every symbol is global
+// app-accesspreview.js — the Access preview dialog of the Users page (8.0.2): what an account, or a role on its own, can do and see. Buildless classic script; every symbol is global
 // like the rest of the client JS, and it is fetched when a button asks for it (the lazy list in app.js).
 //
 //   accessPreviewUser(arg)   opens the dialog for an account (arg is "au-<name>": a name of digits must not be read as a number)

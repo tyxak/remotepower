@@ -334,7 +334,7 @@ class TestThePageDoesNotPrintTheKey(unittest.TestCase):
         parts = [re.search(r'^function escHtml\(.*$', app, re.M).group(0), re.search(r'^function escAttr\(.*$', app, re.M).group(0),
                  re.search(r'^function _escapeHtml\(.*$', app, re.M).group(0),
                  srcpin.balanced_block(alerts, 'const _ALERT_BASELINE_TYPES = new Set(', '(', ')') + ';',
-                 srcpin.js_function(alerts, '_alertSampleLine'), srcpin.js_function(alerts, '_alertEvidenceHtml'),
+                 srcpin.js_function(alerts, '_alertSampleLine'), srcpin.js_function(alerts, '_alertHostsHtml'), srcpin.js_function(alerts, '_alertEvidenceHtml'),
                  'console.log(JSON.stringify(_alertEvidenceHtml({event: "notify_dest_failing", payload: %s})));' % json.dumps(payload)]
         out = subprocess.run(['node', '-e', '\n'.join(parts)], capture_output=True, text=True, timeout=30)
         assert out.returncode == 0, out.stderr
