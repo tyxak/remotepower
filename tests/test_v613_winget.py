@@ -140,10 +140,22 @@ class TestWingetDetection(unittest.TestCase):
         self.assertIn("'winget'", src[i:i + 120])
 
 
+WINGET = r"C:\Program Files\WindowsApps\Microsoft.DesktopAppInstaller_1.22.10861.0_x64__8wekyb3d8bbwe\winget.exe"
+
+
 class TestWingetRemediation(unittest.TestCase):
+    def setUp(self):
+        # 8.0.2: winget is found by an absolute path under Program Files or the Windows folder and by no other way (the bare name that used to stand in for it is gone), so these tests
+        # say where it is; tests/test_v802_windows_install_review.py holds the lookup and the answer when there is none
+        from unittest import mock
+
+        p = mock.patch.object(winagent, "_winget_bin", lambda: WINGET)
+        p.start()
+        self.addCleanup(p.stop)
+
     def test_upgrade_all(self):
         argv = winagent.command_argv("winget:")
-        self.assertEqual(argv[:2], ["winget", "upgrade"])
+        self.assertEqual(argv[:2], [WINGET, "upgrade"])
         self.assertIn("--all", argv)
 
     def test_upgrade_one_package_is_exact(self):

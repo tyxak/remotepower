@@ -2029,7 +2029,7 @@ def _ext_ls(path):
 
 
 def _ext_read(fd, limit):
-    """What an open plain file holds, or None when it is bigger than `limit`. The bytes and the file count against the run."""
+    """What an open plain file holds, or None when it is bigger than `limit`. The bytes count against the run."""
     st = os.fstat(fd)
     if not stat.S_ISREG(st.st_mode) or st.st_size > limit:
         return None
@@ -2040,7 +2040,6 @@ def _ext_read(fd, limit):
             break
         chunks.append(chunk)
         got += len(chunk)
-    _EXT_RUN['files'] += 1
     _EXT_RUN['bytes'] += got
     return b''.join(chunks) if got <= limit else None
 
@@ -2056,6 +2055,7 @@ def _ext_json(path, limit=MAX_EXT_MANIFEST):
             fd = _ext_fd(parts, False)
             if fd is None:
                 return None
+            _EXT_RUN['files'] += 1      # a file that was opened counts, whatever it turns out to be and whether or not it is read
             try:
                 raw = _ext_read(fd, limit)
             finally:
@@ -2064,6 +2064,7 @@ def _ext_json(path, limit=MAX_EXT_MANIFEST):
             if not _ext_chain(parts):
                 return None
             fd = os.open(path, _EXT_FILE)
+            _EXT_RUN['files'] += 1
             try:
                 raw = _ext_read(fd, limit)
             finally:

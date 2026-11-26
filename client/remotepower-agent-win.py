@@ -194,7 +194,7 @@ def _winget_bin():
 def _pkg_dir_version(path):
     """The version in the folder name of an App Installer package ("Microsoft.DesktopAppInstaller_1.22.10861.0_x64__8wekyb3d8bbwe"), as numbers to sort by; (0,) for one that has none."""
     m = re.search(r'DesktopAppInstaller_([0-9][0-9.]*)_', path)
-    return tuple(int(x) for x in m.group(1).split('.') if x.isdigit()) if m else (0,)
+    return tuple(int(x) for x in m.group(1).split('.') if x) if m else (0,)      # the pattern holds the digits to ASCII ones and the dots
 
 
 _WINGET_PATH = None
@@ -3230,7 +3230,7 @@ def _ext_ls(path):
 
 
 def _ext_read(fd, limit):
-    """What an open plain file holds, or None when it is bigger than `limit`. The bytes and the file count against the run."""
+    """What an open plain file holds, or None when it is bigger than `limit`. The bytes count against the run."""
     st = os.fstat(fd)
     if not stat.S_ISREG(st.st_mode) or st.st_size > limit:
         return None
@@ -3241,7 +3241,6 @@ def _ext_read(fd, limit):
             break
         chunks.append(chunk)
         got += len(chunk)
-    _EXT_RUN['files'] += 1
     _EXT_RUN['bytes'] += got
     return b''.join(chunks) if got <= limit else None
 
@@ -3257,6 +3256,7 @@ def _ext_json(path, limit=MAX_EXT_MANIFEST):
             fd = _ext_fd(parts, False)
             if fd is None:
                 return None
+            _EXT_RUN['files'] += 1      # a file that was opened counts, whatever it turns out to be and whether or not it is read
             try:
                 raw = _ext_read(fd, limit)
             finally:
@@ -3265,6 +3265,7 @@ def _ext_json(path, limit=MAX_EXT_MANIFEST):
             if not _ext_chain(parts):
                 return None
             fd = os.open(path, _EXT_FILE)
+            _EXT_RUN['files'] += 1
             try:
                 raw = _ext_read(fd, limit)
             finally:
@@ -3941,14 +3942,18 @@ def parse_pkg_file_command(cmd):
     return sha, url
 
 
+def _https_redirects_only(self, req, fp, code, msg, headers, newurl):
+    """The redirect rule of the installer download: another https address, and nothing else. (A method of the handler below, written out here because the twin test of the Windows and macOS
+    agents reads the functions of each file by name and `redirect_request` is the no-redirect opener's.)"""
+    if not str(newurl).lower().startswith('https://'):
+        raise urllib.error.HTTPError(newurl, code, 'a redirect to an address that is not https is not followed', headers, fp)
+    return urllib.request.HTTPRedirectHandler.redirect_request(self, req, fp, code, msg, headers, newurl)
+
+
 class _InstallerRedirects(urllib.request.HTTPRedirectHandler):
     """Follows a redirect only to an https address and at most three times. Nothing that identifies this host or the server is in the request, so there is nothing to replay."""
     max_redirections = 3
-
-    def redirect_request(self, req, fp, code, msg, headers, newurl):
-        if not str(newurl).lower().startswith('https://'):
-            raise urllib.error.HTTPError(newurl, code, 'a redirect to an address that is not https is not followed', headers, fp)
-        return super().redirect_request(req, fp, code, msg, headers, newurl)
+    redirect_request = _https_redirects_only
 
 
 def _installer_opener():
@@ -3982,7 +3987,7 @@ def _fetch_installer(url, dest, sha256, opener=None, clock=None):
                 pass
             with open(dest, 'xb') as out:
                 while True:
-                    chunk = resp.read(1 << 20)
+                    chunk = resp.read1(1 << 16)      # one read of the socket and not a wait for a whole megabyte: the time is looked at after each
                     if not chunk:
                         break
                     total += len(chunk)
@@ -4006,7 +4011,10 @@ def _fetch_installer(url, dest, sha256, opener=None, clock=None):
 
 def _msi_log_tail(path):
     try:
-        with open(path, 'rb') as fh:
+        fh = _open_regular(path)         # the folder is private to SYSTEM and the administrators, and the rule for reading a path is the one every other read has
+        if fh is None:
+            return ''
+        with fh:
             raw = fh.read()[-20000:]
         text = raw.decode('utf-16', 'replace') if raw[:2] in (b'\xff\xfe', b'\xfe\xff') else raw.decode('utf-8', 'replace')
         return text.strip()[-3000:]

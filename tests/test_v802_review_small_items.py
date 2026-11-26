@@ -180,6 +180,25 @@ class TestThePdfFitIsOnePass(unittest.TestCase):
         self.assertLessEqual(RF._width(out['got'], True, 10), 400)
 
 
+class TestAnUpdateReceiptWithJunkTimesIsReadAsZero(unittest.TestCase):
+    """Found by the property tests of 8.0.0 as a saved example that nobody had fixed: `{'queued_at': [None]}` raised TypeError out of the verdict of an image update."""
+
+    def test_no_stored_time_that_is_not_a_number_raises(self):
+        import image_autoupdate as IA
+
+        for junk in ([None], {}, [], 'x', None, True, float('nan'), float('inf'), {'a': 1}, '12'):
+            for field in ('queued_at', 'verify_at'):
+                with self.subTest(junk=repr(junk), field=field):
+                    state, detail = IA.verify({field: junk}, {'reported_at': junk}, 100)
+                    self.assertIn(state, ('pending', 'ok', 'not_updated', 'unhealthy', 'unverified'))
+        self.assertEqual(IA.verify({'verify_at': 50, 'queued_at': 10}, {'reported_at': 20, 'items': []}, 100)[0], 'unverified' if 100 >= 50 + IA.VERIFY_GRACE_S else 'pending')
+
+    def test_a_number_is_read_as_before(self):
+        import image_autoupdate as IA
+
+        self.assertEqual((IA._whole(5), IA._whole('7'), IA._whole(3.9), IA._whole(None), IA._whole(True)), (5, 7, 3, 0, 0))
+
+
 class TestThePinnedCountsAreKeptForAWhile(H._Case):
     def setUp(self):
         super().setUp()

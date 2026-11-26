@@ -248,6 +248,8 @@ class _Resp:
     def read(self, n=-1):
         return self.buf.read(n)
 
+    read1 = read
+
     def geturl(self):
         return self.url
 
@@ -374,6 +376,19 @@ class TestTheAgent(unittest.TestCase):
             self.assertEqual((out['rc'], 'bigger than' in out['output']), (3, True), 'a Content-Length over the cap')
             out = self.go(opener=_Opener(self.data, length=0))
             self.assertEqual((out['rc'], 'bigger than' in out['output']), (3, True), 'a server that says nothing and sends more')
+
+    def test_a_server_that_drips_is_stopped_by_the_clock_and_not_waited_for(self):
+        """The time is looked at after every read of the socket, so a download that sends a byte now and then ends at the limit; a read that waits for a whole megabyte would not."""
+        class Drip(_Resp):
+            def read(self, n=-1):                                 # a megabyte that would take hours
+                raise AssertionError('the agent waited for a whole read')
+
+            def read1(self, n=-1):
+                return b'x'
+
+        ticks = iter(range(0, 10 ** 9, 600))
+        out = self.go(opener=type('O', (), {'open': lambda s_, req, timeout=None: Drip(b'x')})(), clock=lambda: next(ticks))
+        self.assertEqual((out['rc'], 'took too long' in out['output']), (3, True))
 
     def test_an_empty_file_is_no_file(self):
         out = self.go(opener=_Opener(b''))

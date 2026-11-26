@@ -221,6 +221,19 @@ class TestARunHasABudget(_Agents):
                     opened = agent._EXT_RUN['files']
                 self.assertEqual((len(got['items']), opened, got['cut']), (5, 5, True))
 
+    def test_a_file_that_is_opened_and_refused_still_counts(self):
+        """A folder of manifests that are all over the limit costs an open each; it must not be a way round the budget."""
+        for tag, agent, flag in self.runs():
+            with self.subTest(tag):
+                d = Path(_tmp('rp-bext-big-'))
+                prof = many(d / 'chrome', 20)
+                for n in range(20):
+                    (prof / 'Extensions' / ext_id(n) / '1_0' / 'manifest.json').write_text('{"name": "' + 'x' * 300_000 + '"}')
+                with mock.patch.object(agent, 'MAX_EXT_FILES', 5):
+                    got = self.collect(agent, flag, ('u', [('chrome', str(d / 'chrome'))], []))
+                    opened = agent._EXT_RUN['files']
+                self.assertEqual((got['items'], got['cut'], opened), ([], True, 5), 'five opens and the run ends, though no file was read to the end')
+
     def test_the_seconds_of_a_run_are_bounded(self):
         for tag, agent, flag in self.runs():
             with self.subTest(tag):

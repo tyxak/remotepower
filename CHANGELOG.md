@@ -905,6 +905,14 @@ what it can see and reports the kernel it runs. The release page is [docs/v8.0.2
   its hourly look, so needrestart is not kept away from the agent's own service for good. **Held by** `tests/test_v802_review_small_items.py` and
   `tests/test_v802_needrestart_dropin_cleanup.py`.
 
+- **An image update whose stored receipt had a time that was not a number raised an error.** `{'queued_at': [None]}` made the verdict of an update (`image_autoupdate.verify`) raise TypeError, and a
+  property test had kept that example for days. A time that is not a number is read as 0 now, and the verdict is one of its five states. This is in 8.0.0. **Held by**
+  `tests/test_v802_review_small_items.py` and the property test in `tests/test_v800_properties.py`, which no longer fails on its saved example.
+
+- **A download that sent a byte now and then could hold the Windows agent past its time limit, and an opened file was not counted.** The installer download reads the socket in steps of 64 KB and looks
+  at the clock after each (it waited for a whole megabyte before), and the browser extension collector counts every file it opens against its budget, also one that is over the size limit
+  (it counted only files it read to the end). **Held by** `tests/test_v802_installer_file.py` and `tests/test_v802_browser_extensions_review.py`.
+
 - **`tests/test_agent_twin_drift.py` was red since the browser extension commit** (17 functions of the block are the same text in the Windows and macOS agents and were not
   declared). They are declared.
 

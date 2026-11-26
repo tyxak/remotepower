@@ -245,17 +245,27 @@ def plan(rows, devices, policy, receipts, period_active=True, online=None):
     return out
 
 
+def _whole(value):
+    """A whole number from a stored value, and 0 for what is not one (a list, a map, a boolean, text that is no number, NaN)."""
+    if isinstance(value, bool) or not isinstance(value, (int, float, str)):
+        return 0
+    try:
+        return int(value)
+    except (ValueError, OverflowError):
+        return 0
+
+
 def verify(receipt, rec, now):
     """Whether an update that was queued worked, from what the host reported since. Returns (state, detail).
 
     state is 'pending' (look again later), 'ok', 'not_updated' (a container still runs the old image after the host reported), 'unhealthy' (it runs
     the new image and is stopped, failing its health check or restarting in a loop) or 'unverified' (no usable report in the grace period).
     """
-    if now < int(receipt.get("verify_at") or 0):
+    if now < _whole(receipt.get("verify_at")):
         return "pending", ""
-    late = now >= int(receipt.get("verify_at") or 0) + VERIFY_GRACE_S
+    late = now >= _whole(receipt.get("verify_at")) + VERIFY_GRACE_S
     rec = rec if isinstance(rec, dict) else {}
-    if int(rec.get("reported_at") or 0) <= int(receipt.get("queued_at") or 0):
+    if _whole(rec.get("reported_at")) <= _whole(receipt.get("queued_at")):
         return (
             ("unverified", "the host reported nothing after the update was queued")
             if late
