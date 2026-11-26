@@ -32,8 +32,6 @@ POST /api/packages/unhold handle_unhold_packages
 GET /api/patch-report/csv handle_patch_report_csv
 GET /api/patch-report/xml handle_patch_report_xml
 GET /api/problems handle_problems
-POST /api/provisioning/blueprints/{}/render handle_blueprint_render
-POST /api/provisioning/blueprints/{}/run handle_blueprint_run
 GET /api/report/archive handle_report_archive
 DELETE /api/report/archive/{} handle_report_archive_entry
 GET /api/report/archive/{} handle_report_archive_entry
