@@ -65,7 +65,10 @@ def handle_device_approve(dev_id):
         for key in ('pending_approval', 'quarantined', 'monitored'):
             dev.pop(key, None)
         name = str(dev.get('name') or dev_id)
-    A.audit_log(actor, 'host_approved', f'dev={dev_id}')
+        hostname, ip = str(dev.get('hostname') or ''), str(dev.get('ip') or '')
+    A.audit_log(actor, 'host_approved', f'dev={dev_id} name={A._log_field(name, 64)}')
+    # The enrolment is announced again, now that the host is let in: what it starts (an automation rule on a new host) did not run while it waited.
+    A.fire_webhook('device_enrolled', {'device_id': dev_id, 'device_name': name, 'host': hostname, 'ip': ip, 'source': 'approval', 'detail': f'approved by {actor}'})
     A.respond(200, {'ok': True, 'name': name})
 
 
@@ -82,7 +85,12 @@ def handle_device_reject(dev_id):
         A.respond(404, {'error': 'Host not found'})
     if not A._pending_approval(dev):
         A.respond(409, {'error': 'This host is not waiting for approval'})
-    if not A._purge_device(dev_id):
+    # The host is deleted only if it still waits when the lock is taken: an administrator who approved it a moment after the read above has let it in, and it is not theirs to delete.
+    done = A._purge_device(dev_id, only_if=A._pending_approval)
+    if done is None:
+        A.respond(409, {'error': 'This host is not waiting for approval'})
+    if not done:
         A.respond(404, {'error': 'Host not found'})
-    A.audit_log(actor, 'host_rejected', f'dev={dev_id}')
+    # The host is gone after this, so the line says which it was: its name, address and organisation as the list showed them.
+    A.audit_log(actor, 'host_rejected', f'dev={dev_id} name={A._log_field(dev.get("name") or dev_id, 64)} ip={A._log_field(dev.get("ip") or "", 45)} tenant={A._log_field(dev.get("tenant") or A.DEFAULT_TENANT, 64)}')
     A.respond(200, {'ok': True})

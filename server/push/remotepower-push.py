@@ -127,6 +127,8 @@ def _hash_device_token(raw):
 def _device_token_ok(dev, presented):
     if not presented or not isinstance(dev, dict):
         return False
+    if dev.get('pending_approval'):
+        return False        # 8.0.2: the token of a host that waits for approval opens nothing (api.py: _device_token_ok), the wake channel included
     th = dev.get('token_hash')
     if th:
         return hmac.compare_digest(str(th), _hash_device_token(presented))

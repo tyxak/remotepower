@@ -845,8 +845,9 @@ MAX_ENROLL_TOKEN_TTL     = 7 * 24 * 3600
 # single use unless the caller asks for more. The ceiling is a product limit, so that one leaked command cannot stand for a whole
 # fleet, and a larger rollout is split over several tokens that can each be revoked.
 MAX_ENROLL_TOKEN_USES    = 1000
-# 8.0.2: how many hosts can be waiting for approval at once. A token made with require_approval puts each host that enrols with it in the list and holds it there. A leaked token would
-# otherwise fill the list (and the host limit) with waiting hosts, so past this many a new enrolment is refused and its use is given back.
+# 8.0.2: how many hosts can be waiting for approval at once, for each organisation (the default tenant is one). A token made with require_approval puts each host that enrols with it in the
+# list and holds it there. A leaked token would otherwise fill the list (and the host limit) with waiting hosts, so past this many a new enrolment is refused and its use is given back. It is
+# counted for the organisation of the token: one pool for the installation let a tenant fill it and turn away the approval-gated enrolments of every other, who could not clear it.
 MAX_PENDING_ENROLMENTS   = 50
 # 8.0.2: the lifetimes the render of a blueprint can give the enrollment token it makes, in seconds: an hour, a day (the default of the Enroll dialog) or a week (the most a token can have).
 BLUEPRINT_TOKEN_TTLS     = (3600, 86400, 604800)
@@ -6875,6 +6876,12 @@ def _pending_approval(dev):
     """True for a host that enrolled with a token that asks for approval and has not been approved (8.0.2). Any value but a missing or false one counts, so a flag that was damaged by hand
     keeps the host waiting and the two routes that end the wait (approve, reject) still clear it."""
     return isinstance(dev, dict) and bool(dev.get('pending_approval'))
+
+
+def _enrolment_held(event, dev):
+    """True for the enrolment of a host that waits for approval (8.0.2). Nothing is said about a host that is not monitored, and a waiting host is not monitored: this one event is the
+    exception, because someone has to be told that a host is waiting. What the event would start (an automation rule) waits until the host is let in, and runs when it is approved."""
+    return event == 'device_enrolled' and _pending_approval(dev)
 
 
 def _device_token_ok(dev, presented, allow_pending=False):
@@ -13800,7 +13807,7 @@ def _record_alert(event, payload):
     if dev_id:
         try:
             dev = device_get(dev_id) or {}
-            if dev and not dev.get('monitored', True):
+            if dev and not dev.get('monitored', True) and not _enrolment_held(event, dev):
                 return None
         except Exception:
             pass    # If devices.json read fails, fall through and record
@@ -15277,10 +15284,12 @@ def fire_webhook(event, payload):
     # unmonitored devices and fired through. This closes that gap once
     # for every per-device event.
     dev_id = (payload or {}).get('device_id')
+    _holding = False        # the enrolment of a host that waits for approval: announced to every channel, and nothing is run for it yet
     if dev_id:
         try:
             dev = device_get(dev_id) or {}
-            if dev and not dev.get('monitored', True):
+            _holding = _enrolment_held(event, dev)
+            if dev and not dev.get('monitored', True) and not _holding:
                 # Log so the operator can see what's being suppressed
                 # (suppression-log URL helper defined below — inline the
                 # fallback chain here since we run before the helper).
@@ -15307,7 +15316,8 @@ def fire_webhook(event, payload):
     # (automation is independent of who gets paged). Wrapped: a rule bug must
     # never break the event firing path.
     try:
-        _run_automation_rules(event, payload, cfg)
+        if not _holding:
+            _run_automation_rules(event, payload, cfg)
     except Exception as _ar:
         sys.stderr.write(f'[remotepower] automation rules error: {_ar}\n')
 
@@ -17337,13 +17347,18 @@ def handle_devices_list():
     respond(200, _paginate_list(result))
 
 
-def _purge_device(dev_id):
+def _purge_device(dev_id, only_if=None):
     """v5.0.0 (#F1): remove a device + all its per-device data. Returns True if
     the device existed and was deleted. Shared by single-delete and bulk-delete;
-    contains NO auth / respond (callers own those)."""
+    contains NO auth / respond (callers own those).
+
+    8.0.2: `only_if` is a test of the record that is made under the lock the host is deleted under; a host that fails it is kept and the answer is None (not False, which is a host
+    that was not there). A caller that checked the record on its own earlier read decided on a snapshot another request may have changed since."""
     with _LockedUpdate(DEVICES_FILE) as devices:
         if dev_id not in devices:
             return False
+        if only_if is not None and not only_if(devices[dev_id]):
+            return None
         del devices[dev_id]
     # v3.3.0: was bare load/save — racing with a concurrent heartbeat
     # could lose the new command queued just after delete.
@@ -23657,7 +23672,8 @@ def handle_enroll_register():
                 pending_audit = ('enroll_denied',
                                  f'fleet at host cap ({_cap}) ip={_get_client_ip()}')
                 outcome = ('denied_cap', _cap)
-            elif require_approval and sum(1 for _d in devices.values() if _pending_approval(_d)) >= MAX_PENDING_ENROLMENTS:
+            elif require_approval and sum(1 for _d in devices.values() if _pending_approval(_d)
+                                          and (_d.get('tenant') or DEFAULT_TENANT) == (enrol_tenant or DEFAULT_TENANT)) >= MAX_PENDING_ENROLMENTS:
                 pending_audit = ('enroll_denied',
                                  f'approval queue full ({MAX_PENDING_ENROLMENTS}) ip={_get_client_ip()}')
                 outcome = ('denied_queue', MAX_PENDING_ENROLMENTS)
@@ -23947,8 +23963,17 @@ def handle_heartbeat():
     if _pending_approval(_waiting):
         if not _device_token_ok(_waiting, dev_token, allow_pending=True):
             respond(403, {'error': 'Unauthorized host'})
+        # the rate floor of every other host (heartbeat_min_interval_s) holds for one that waits, which writes its last_seen at each beat
+        try:
+            _wait_floor = int(_config_ro().get('heartbeat_min_interval_s') or 0)
+        except Exception:
+            _wait_floor = 0
         with _DeviceUpdate(dev_id) as _du:
             if isinstance(_du.get(dev_id), dict):
+                _since = int(time.time()) - int(_du[dev_id].get('last_seen') or 0)
+                if _wait_floor > 0 and 0 <= _since < _wait_floor:
+                    respond(429, {'error': 'heartbeat faster than heartbeat_min_interval_s',
+                                  'retry_after': _wait_floor - _since})
                 _du[dev_id]['last_seen'] = int(time.time())
         respond(200, {'ok': True, 'pending_approval': True})
 

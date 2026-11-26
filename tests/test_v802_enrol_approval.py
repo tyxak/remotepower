@@ -273,7 +273,7 @@ class TestApprovingAndRejecting(_Approval):
         dev = self.device(self.dev_id)
         for key in ('pending_approval', 'quarantined', 'monitored'):
             self.assertNotIn(key, dev, key)
-        self.assertEqual(self.lines('host_approved')[-1][2], 'dev=%s' % self.dev_id)
+        self.assertEqual(self.lines('host_approved')[-1][2], 'dev=%s name=fresh' % self.dev_id)
         st, hb = self.beat(self.dev_id, self.dev_token, sysinfo={})
         self.assertEqual(st, 200, hb)
         self.assertNotIn('pending_approval', hb, 'the ordinary heartbeat, with the ordinary answer')
@@ -298,7 +298,7 @@ class TestApprovingAndRejecting(_Approval):
         st, got = self.call(api.handle_device_reject, self.dev_id, who='platform')
         self.assertEqual((st, got), (200, {'ok': True}))
         self.assertIsNone(self.device(self.dev_id))
-        self.assertEqual(self.lines('host_rejected')[-1][2], 'dev=%s' % self.dev_id)
+        self.assertEqual(self.lines('host_rejected')[-1][2], 'dev=%s name=fresh ip= tenant=default' % self.dev_id, 'the host is gone after this, so the line says which it was')
         self.assertEqual(self.beat(self.dev_id, self.dev_token)[0], 403)
 
     def test_rejecting_a_host_that_is_not_waiting_deletes_nothing(self):
