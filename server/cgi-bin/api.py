@@ -29233,6 +29233,11 @@ def handle_sysinfo(dev_id):
                   'last_boot_reason_at': dev.get('last_boot_reason_at', 0)})
 
 
+# 8.0.2: what the bulk route does not carry. These three lists grew with 8.0.2 (the browser extensions of a host up to 64 KB, the detail of its Windows updates up to 90 rows, the services that
+# need a restart), no client reads them from the bulk answer, and 200 hosts at once would send them all; the drawer of one host reads them from /api/devices/<id>/sysinfo.
+_BATCH_SYSINFO_OMIT = frozenset({'browser_extensions', 'wu_detail', 'restart_services'})
+
+
 def handle_sysinfo_batch():
     """GET /api/devices/sysinfo?ids=id1,id2,...
 
@@ -29267,7 +29272,8 @@ def handle_sysinfo_batch():
         dev = devices.get(dev_id)
         if not dev:
             continue
-        out[dev_id] = dev.get('sysinfo', {})
+        si = dev.get('sysinfo', {})
+        out[dev_id] = {k: v for k, v in si.items() if k not in _BATCH_SYSINFO_OMIT} if isinstance(si, dict) else si
     respond(200, {'sysinfo': out})
 
 

@@ -3031,50 +3031,238 @@ def collect_slow_probes(budget=SLOW_PROBE_BUDGET_S):
 # ── browser extensions (8.0.2) ────────────────────────────────────────────────────────────────────────────────────────
 # BEGIN browser-extension collector (the same text in the three agents; tests/test_v802_browser_extensions.py holds that)
 # What the Chromium browsers (Chrome, Edge, Brave, Chromium, Vivaldi) and Firefox keep in the profile of each account of the host: the extensions, with the permissions their manifests
-# name. It reads files and changes nothing, on the system-information cadence, and it is bounded: no file is opened that is a link or bigger than its limit, a browser is
-# read for at most MAX_EXT_PROFILES profiles, and a host lists at most MAX_EXT_ROWS rows. The agent sends what the files say; the server decides what deserves a look.
+# name. It reads files and changes nothing, on the system-information cadence. Everything it reads is in folders that a person of the host owns, and the agent reads as root or SYSTEM, so it
+# trusts none of it and is bounded on every side:
+#   - no link is followed anywhere below the folder of an account (a person can make a link in their own folder), and only a plain file is opened, and without waiting: a pipe put where a
+#     manifest should be would otherwise hold the agent for good;
+#   - a file is read up to its limit, and a run ends at MAX_EXT_FILES files, MAX_EXT_BYTES bytes or MAX_EXT_SECONDS seconds, whichever comes first, and says it was cut;
+#   - a browser is read for at most MAX_EXT_PROFILES profiles, a folder for at most MAX_EXT_LIST entries, an account lists at most MAX_EXT_PER_ACCOUNT rows (so that one account cannot use the
+#     whole report and push the others out) and a host at most MAX_EXT_ROWS;
+#   - a file that is not JSON, is nested too deeply to be read or is of the wrong kind is one extension left out. It never ends the walk.
+# Linux and macOS open each component relative to the one before it, with O_NOFOLLOW. Windows cannot, and checks every component for a link or a junction before the read and again after it.
+# The agent sends what the files say; the server decides what deserves a look.
 MAX_EXT_ROWS = 300
+MAX_EXT_PER_ACCOUNT = 100
 MAX_EXT_MANIFEST = 262144           # bytes of a manifest or a messages file that are read
 MAX_EXT_PREFS = 8 * 1024 * 1024     # bytes of a browser's own preferences that are read: they say whether each extension is on
 MAX_EXT_PROFILES = 20               # profiles looked at in one browser of one account
+MAX_EXT_LIST = 1000                 # entries of one folder that are looked at
+MAX_EXT_FILES = 4000                # files opened in one run
+MAX_EXT_BYTES = 48 * 1024 * 1024    # bytes read in one run
+MAX_EXT_SECONDS = 20                # seconds one run may take
 MAX_EXT_PERMS = 40
 MAX_EXT_HOSTS = 20
 _CHROMIUM_ID = re.compile(r'[a-p]{32}')
 _EXT_MSG = re.compile(r'__MSG_([A-Za-z0-9_@]+)__')
 _EXT_LOCALE = re.compile(r'[A-Za-z_-]{2,12}')
 _FIREFOX_SYSTEM = ('app-builtin', 'app-builtin-addons', 'app-system-addons')   # what Mozilla ships inside the browser is not an extension someone added
+# What the server turns into a flag (browser_extensions.py: the permissions of _BY_PERMISSION and the host patterns of BROAD_HOSTS). They are listed first, so that a manifest that pads
+# its lists cannot push one of them past the cut; a test holds this list to the server's.
+_EXT_WATCH = frozenset(('cookies', 'nativeMessaging', 'webRequestBlocking', 'proxy', 'debugger', 'management', 'history',
+                        '<all_urls>', '*://*/*', 'http://*/*', 'https://*/*', '*://*/', 'file:///*'))
+_EXT_REPARSE = 0x400                # FILE_ATTRIBUTE_REPARSE_POINT: a link, a junction or a mount point on Windows
+_EXT_FD = hasattr(os, 'supports_dir_fd') and os.open in os.supports_dir_fd      # a folder can be opened relative to another (Linux, macOS)
+_EXT_FILE = os.O_RDONLY | getattr(os, 'O_NOFOLLOW', 0) | getattr(os, 'O_NONBLOCK', 0) | getattr(os, 'O_CLOEXEC', 0) | getattr(os, 'O_BINARY', 0)
+_EXT_DIR = os.O_RDONLY | getattr(os, 'O_NOFOLLOW', 0) | getattr(os, 'O_DIRECTORY', 0) | getattr(os, 'O_CLOEXEC', 0)
+# What the run in progress has used, and the folder it is confined to: the folder of the account (`base`).
+_EXT_RUN = {'base': None, 'files': 0, 'bytes': 0, 'until': 0.0, 'over': False, 'cut': False}
+
+
+def _ext_spent():
+    """True once the run has used what it may. The report says it was cut."""
+    run = _EXT_RUN
+    if run['files'] >= MAX_EXT_FILES or run['bytes'] >= MAX_EXT_BYTES or time.monotonic() >= run['until']:
+        run['over'] = True
+    return run['over']
+
+
+def _ext_is_link(st):
+    """True for a link and, on Windows, for a junction or a mount point, which lstat shows as a plain folder that carries the reparse attribute."""
+    return stat.S_ISLNK(st.st_mode) or bool(getattr(st, 'st_file_attributes', 0) & _EXT_REPARSE)
+
+
+def _ext_enter(home, root):
+    """Confine the next reads to the folder of the account: `home`, or the folder above `root` when the caller names none."""
+    _EXT_RUN['base'] = home or os.path.dirname(root)
+
+
+def _ext_parts(path):
+    """The components of `path` below the folder of the account, or None when it is not below it or no run has set the folder."""
+    base = _EXT_RUN['base']
+    if not base:
+        return None
+    try:
+        rel = os.path.relpath(path, base)
+    except ValueError:
+        return None
+    parts = [] if rel == '.' else rel.split(os.sep)
+    return None if os.path.isabs(rel) or '..' in parts or '' in parts else parts
+
+
+def _ext_fd(parts, directory):
+    """An open descriptor for the path made of `parts` below the folder of the account, reached one component at a time without following a link, or None. The last component has to be
+    a folder when `directory` is set and a plain file otherwise, and a plain file is opened without waiting."""
+    try:
+        fd = os.open(_EXT_RUN['base'], _EXT_DIR & ~getattr(os, 'O_NOFOLLOW', 0))     # the folder of the account is the system's own: a link the administrator made to it is followed
+    except OSError:
+        return None
+    try:
+        for i, name in enumerate(parts):
+            nxt = os.open(name, _EXT_FILE if i == len(parts) - 1 and not directory else _EXT_DIR, dir_fd=fd)
+            os.close(fd)
+            fd = nxt
+        if not (stat.S_ISDIR if directory else stat.S_ISREG)(os.fstat(fd).st_mode):
+            raise OSError('not what was asked for')
+        return fd
+    except (OSError, ValueError):
+        try:
+            os.close(fd)
+        except OSError:
+            pass
+        return None
+
+
+def _ext_chain(parts):
+    """Where a folder cannot be opened relative to another (Windows): True when no component below the folder of the account is a link or a junction."""
+    cur = _EXT_RUN['base']
+    try:
+        for name in parts:
+            cur = os.path.join(cur, name)
+            if _ext_is_link(os.lstat(cur)):
+                return False
+    except OSError:
+        return False
+    return True
 
 
 def _ext_isdir(path):
-    """True for a folder that is a folder: a link to one is not followed."""
-    try:
-        return stat.S_ISDIR(os.lstat(path).st_mode)
-    except OSError:
+    """True for a folder that is a folder: a link to one is not followed, nor is a link anywhere below the folder of the account. Outside a run (the agents ask this to find the accounts)
+    the last component is the only one looked at."""
+    if _EXT_RUN['base'] is None:
+        try:
+            st = os.lstat(path)
+        except OSError:
+            return False
+        return stat.S_ISDIR(st.st_mode) and not _ext_is_link(st)
+    parts = _ext_parts(path)
+    if parts is None:
         return False
+    if _EXT_FD:
+        fd = _ext_fd(parts, True)
+        if fd is not None:
+            os.close(fd)
+        return fd is not None
+    return _ext_chain(parts)
+
+
+def _ext_ls(path):
+    """The names in a folder, sorted, at most MAX_EXT_LIST of them (the run is marked cut when there were more); nothing when it cannot be read or a link stands on the way."""
+    parts = _ext_parts(path)
+    if parts is None or _ext_spent():
+        return []
+    names = []
+    try:
+        if _EXT_FD:
+            fd = _ext_fd(parts, True)
+            if fd is None:
+                return []
+            try:
+                try:
+                    with os.scandir(fd) as it:
+                        for entry in it:
+                            names.append(entry.name)
+                            if len(names) > MAX_EXT_LIST:
+                                break
+                except TypeError:           # Python before 3.7 cannot scan a descriptor
+                    names = os.listdir(fd)
+            finally:
+                os.close(fd)
+        elif _ext_chain(parts):
+            with os.scandir(path) as it:
+                for entry in it:
+                    names.append(entry.name)
+                    if len(names) > MAX_EXT_LIST:
+                        break
+    except OSError:
+        return []
+    if len(names) > MAX_EXT_LIST:
+        names = names[:MAX_EXT_LIST]
+        _EXT_RUN['cut'] = True
+    return sorted(names)
+
+
+def _ext_read(fd, limit):
+    """What an open plain file holds, or None when it is bigger than `limit`. The bytes and the file count against the run."""
+    st = os.fstat(fd)
+    if not stat.S_ISREG(st.st_mode) or st.st_size > limit:
+        return None
+    chunks, got = [], 0
+    while got <= limit:
+        chunk = os.read(fd, min(65536, limit + 1 - got))
+        if not chunk:
+            break
+        chunks.append(chunk)
+        got += len(chunk)
+    _EXT_RUN['files'] += 1
+    _EXT_RUN['bytes'] += got
+    return b''.join(chunks) if got <= limit else None
 
 
 def _ext_json(path, limit=MAX_EXT_MANIFEST):
-    """The JSON object in a file, or None: not a plain file (a link is not followed), bigger than `limit`, not JSON, or not an object."""
+    """The JSON object in a file, or None: not there, a link or a link on the way, not a plain file, bigger than `limit`, not JSON, nested too deeply to be read, not an object, or the run
+    has used what it may."""
+    parts = _ext_parts(path)
+    if parts is None or _ext_spent():
+        return None
     try:
-        st = os.lstat(path)
-        if not stat.S_ISREG(st.st_mode) or st.st_size > limit:
+        if _EXT_FD:
+            fd = _ext_fd(parts, False)
+            if fd is None:
+                return None
+            try:
+                raw = _ext_read(fd, limit)
+            finally:
+                os.close(fd)
+        else:
+            if not _ext_chain(parts):
+                return None
+            fd = os.open(path, _EXT_FILE)
+            try:
+                raw = _ext_read(fd, limit)
+            finally:
+                os.close(fd)
+            if not _ext_chain(parts):
+                return None
+        if raw is None:
             return None
-        with open(path, 'rb') as fh:
-            data = json.loads(fh.read(limit + 1).decode('utf-8-sig', 'replace'))
-    except (OSError, ValueError):
+        data = json.loads(raw.decode('utf-8-sig', 'replace'))
+    except (OSError, ValueError, RecursionError, MemoryError):
         return None
     return data if isinstance(data, dict) else None
 
 
 def _ext_strings(value, limit):
-    """The text items of a list, each cut to 100 characters, none twice, at most `limit`."""
-    out = []
+    """The text items of a list, each cut to 100 characters, none twice, at most `limit`. The words the server flags (_EXT_WATCH) come first, then the rest in the order they stand, so that
+    a long list cannot push one of them past the cut. At most 400 items are looked at."""
+    seen, first, rest = set(), [], []
     for item in value if isinstance(value, list) else []:
-        if isinstance(item, str) and item and item[:100] not in out:
-            out.append(item[:100])
-            if len(out) >= limit:
-                break
-    return out
+        if isinstance(item, str) and item:
+            text = item[:100]
+            if text not in seen:
+                seen.add(text)
+                (first if text in _EXT_WATCH else rest).append(text)
+                if len(seen) >= 400:
+                    break
+    return (first + rest)[:limit]
+
+
+def _ext_hosts(manifest):
+    """The host patterns of a manifest: the ones it asks for and the ones its content scripts match (the first 50 scripts)."""
+    raw = list(manifest.get('host_permissions') if isinstance(manifest.get('host_permissions'), list) else [])
+    for script in (manifest.get('content_scripts') if isinstance(manifest.get('content_scripts'), list) else [])[:50]:
+        if isinstance(script, dict) and isinstance(script.get('matches'), list):
+            raw += script['matches'][:100]
+    return _ext_strings(raw, MAX_EXT_HOSTS)
 
 
 def _ext_localized(ext_dir, manifest, text):
@@ -3108,54 +3296,47 @@ def _chromium_states(profile_dir):
     return out
 
 
-def _chromium_profile_rows(profile_dir, browser, user, profile):
-    """The extensions of one Chromium profile: one row for each extension folder that holds a manifest (the highest version folder that does)."""
+def _chromium_profile_rows(profile_dir, browser, user, profile, room=MAX_EXT_PER_ACCOUNT):
+    """The extensions of one Chromium profile: one row for each extension folder that holds a manifest (the highest version folder that does), at most `room` of them. The caller asks
+    for one more than it will keep, so that it can tell a full list from a cut one."""
     root = os.path.join(profile_dir, 'Extensions')
     if not _ext_isdir(root):
         return []
-    states = _chromium_states(profile_dir)
-    rows = []
-    try:
-        ids = sorted(os.listdir(root))
-    except OSError:
-        return rows
-    for ext_id in ids:
+    rows, states = [], None
+    for ext_id in [n for n in _ext_ls(root) if _CHROMIUM_ID.fullmatch(n)]:
+        if _ext_spent() or len(rows) >= room:
+            break
         ext_root = os.path.join(root, ext_id)
-        if not _CHROMIUM_ID.fullmatch(ext_id) or not _ext_isdir(ext_root):
-            continue
         best = None
-        try:
-            versions = sorted(os.listdir(ext_root))
-        except OSError:
-            continue
-        for ver in versions:
-            vdir = os.path.join(ext_root, ver)
-            manifest = _ext_json(os.path.join(vdir, 'manifest.json')) if _ext_isdir(vdir) else None
+        for ver in reversed(_ext_ls(ext_root)):
+            manifest = _ext_json(os.path.join(ext_root, ver, 'manifest.json'))
             if manifest is not None:
-                best = (vdir, manifest)
+                best = (os.path.join(ext_root, ver), manifest)
+                break
         if best is None:
             continue
         vdir, m = best
-        hosts = _ext_strings(m.get('host_permissions'), MAX_EXT_HOSTS)
-        for script in m.get('content_scripts') if isinstance(m.get('content_scripts'), list) else []:
-            if isinstance(script, dict):
-                hosts += [h for h in _ext_strings(script.get('matches'), MAX_EXT_HOSTS) if h not in hosts]
+        if states is None:
+            states = _chromium_states(profile_dir)
         row = {'browser': browser, 'user': user, 'profile': profile, 'id': ext_id,
                'name': (_ext_localized(vdir, m, m.get('name')) or ext_id)[:120], 'version': str(m.get('version') or '')[:40],
-               'permissions': _ext_strings(m.get('permissions'), MAX_EXT_PERMS), 'hosts': hosts[:MAX_EXT_HOSTS]}
+               'permissions': _ext_strings(m.get('permissions'), MAX_EXT_PERMS), 'hosts': _ext_hosts(m)}
         if ext_id in states:
             row['enabled'] = states[ext_id]
         rows.append(row)
     return rows
 
 
-def _firefox_profile_rows(profile_dir, user, profile):
-    """The extensions of one Firefox profile, from its extensions.json: the add-ons of type extension that are not what Mozilla ships inside the browser."""
+def _firefox_profile_rows(profile_dir, user, profile, room=MAX_EXT_PER_ACCOUNT):
+    """The extensions of one Firefox profile, from its extensions.json: the add-ons of type extension that are not what Mozilla ships inside the browser, at most `room` of them (one more
+    than the caller keeps, as above)."""
     data = _ext_json(os.path.join(profile_dir, 'extensions.json'), MAX_EXT_PREFS)
     rows = []
     for a in (data.get('addons') if data and isinstance(data.get('addons'), list) else []):
         if not isinstance(a, dict) or a.get('type') != 'extension' or not isinstance(a.get('id'), str) or a.get('location') in _FIREFOX_SYSTEM:
             continue
+        if len(rows) >= room:
+            break
         loc = a.get('defaultLocale') if isinstance(a.get('defaultLocale'), dict) else {}
         perms = a.get('userPermissions') if isinstance(a.get('userPermissions'), dict) else {}
         row = {'browser': 'firefox', 'user': user, 'profile': profile, 'id': a['id'][:128],
@@ -3169,39 +3350,51 @@ def _firefox_profile_rows(profile_dir, user, profile):
 
 
 def collect_browser_extensions(targets=None):
-    """{'items': the extensions, 'cut': True when there were more than were listed} for every account of the host. `targets` is [(account, [(browser, folder of a Chromium
-    browser)], [folder of Firefox profiles])]; the agent of each system says where those are (`_ext_targets`). Never raises."""
+    """{'items': the extensions, 'cut': True when there were more than were listed or the run used up what it may} for every account of the host. `targets` is [(account, [(browser,
+    folder of a Chromium browser)], [folder of Firefox profiles], folder of the account)]; the agent of each system says where those are (`_ext_targets`), and the last item may be left
+    out, in which case the folder above each browser's is the one the reads are confined to. Never raises."""
     rows, cut = [], False
+    _EXT_RUN.update(base=None, files=0, bytes=0, until=time.monotonic() + MAX_EXT_SECONDS, over=False, cut=False)
     try:
-        for user, chromium, firefox in (targets if targets is not None else _ext_targets()):
+        for target in (targets if targets is not None else _ext_targets()):
+            user, chromium, firefox = target[0], target[1], target[2]
+            home = target[3] if len(target) > 3 else None
+            mine = []       # one more than the account may list is looked for, so that a full list is told from a cut one
             for browser, root in chromium:
-                try:
-                    names = sorted(os.listdir(root)) if _ext_isdir(root) else []
-                except OSError:
-                    continue
-                for prof in [n for n in names if n == 'Default' or n.startswith('Profile ')][:MAX_EXT_PROFILES]:
+                if _ext_spent() or len(mine) > MAX_EXT_PER_ACCOUNT:
+                    break
+                _ext_enter(home, root)
+                for prof in [n for n in _ext_ls(root) if n == 'Default' or n.startswith('Profile ')][:MAX_EXT_PROFILES]:
+                    if _ext_spent() or len(mine) > MAX_EXT_PER_ACCOUNT:
+                        break
                     if _ext_isdir(os.path.join(root, prof)):
-                        rows += _chromium_profile_rows(os.path.join(root, prof), browser, user, prof)
+                        mine += _chromium_profile_rows(os.path.join(root, prof), browser, user, prof, MAX_EXT_PER_ACCOUNT + 1 - len(mine))
             for root in firefox:
-                try:
-                    names = sorted(os.listdir(root)) if _ext_isdir(root) else []
-                except OSError:
-                    continue
-                for prof in names[:MAX_EXT_PROFILES]:
+                if _ext_spent() or len(mine) > MAX_EXT_PER_ACCOUNT:
+                    break
+                _ext_enter(home, root)
+                for prof in _ext_ls(root)[:MAX_EXT_PROFILES]:
+                    if _ext_spent() or len(mine) > MAX_EXT_PER_ACCOUNT:
+                        break
                     if _ext_isdir(os.path.join(root, prof)):
-                        rows += _firefox_profile_rows(os.path.join(root, prof), user, prof)
-            if len(rows) > MAX_EXT_ROWS:
+                        mine += _firefox_profile_rows(os.path.join(root, prof), user, prof, MAX_EXT_PER_ACCOUNT + 1 - len(mine))
+            if len(mine) > MAX_EXT_PER_ACCOUNT:
+                mine, cut = mine[:MAX_EXT_PER_ACCOUNT], True
+            rows += mine
+            if len(rows) > MAX_EXT_ROWS or _ext_spent():
                 break
     except Exception:
         pass
+    finally:
+        _EXT_RUN['base'] = None      # the folders of the accounts are asked about, outside a run, by the last component only
     if len(rows) > MAX_EXT_ROWS:
         rows, cut = rows[:MAX_EXT_ROWS], True
-    return {'items': rows, 'cut': cut}
+    return {'items': rows, 'cut': cut or _EXT_RUN['cut'] or _EXT_RUN['over']}
 # END browser-extension collector
 
 
 def _ext_targets():
-    """[(account, [(browser, folder)], [folder of Firefox profiles])] for each account that has a profile folder under C:\\Users: the Chromium browsers keep theirs in AppData\\Local and Firefox in AppData\\Roaming. Accounts that
+    """[(account, [(browser, folder)], [folder of Firefox profiles], folder of the account)] for each account that has a profile folder under C:\\Users: the Chromium browsers keep theirs in AppData\\Local and Firefox in AppData\\Roaming. Accounts that
     are not people (Public, Default, All Users) are left out, and a folder that is a link is not entered."""
     users = (os.environ.get('SystemDrive') or 'C:') + os.sep + 'Users'
     out = []
@@ -3216,7 +3409,7 @@ def _ext_targets():
         out.append((name[:64], [('chrome', os.path.join(local, 'Google', 'Chrome', 'User Data')), ('edge', os.path.join(local, 'Microsoft', 'Edge', 'User Data')),
                                 ('brave', os.path.join(local, 'BraveSoftware', 'Brave-Browser', 'User Data')), ('vivaldi', os.path.join(local, 'Vivaldi', 'User Data')),
                                 ('chromium', os.path.join(local, 'Chromium', 'User Data'))],
-                    [os.path.join(users, name, 'AppData', 'Roaming', 'Mozilla', 'Firefox', 'Profiles')]))
+                    [os.path.join(users, name, 'AppData', 'Roaming', 'Mozilla', 'Firefox', 'Profiles')], os.path.join(users, name)))
     return out
 # END of the browser extensions
 

@@ -12,12 +12,18 @@ browser is one of a fixed set.
 
 from __future__ import annotations
 
+import json
 import re
 from typing import Any
 
 import sanitize
 
-MAX_EXTENSIONS = 300  # the rows one host lists; `cut` says that the agent left rows out
+MAX_EXTENSIONS = 300  # the rows one host lists; `cut` says that rows were left out
+MAX_BYTES = (
+    64 * 1024
+)  # what one host's list may take once stored: about what the largest other field of a host takes, so that a host that lists junk cannot make every read of the hosts cost more
+MAX_EXAMINED = 1000  # rows of one report that are looked at; a report that has more is cut
+MAX_FLAG_WORDS = 200  # permissions and host patterns of one row that count towards its flags, whatever the page shows of them
 MAX_PERMISSIONS = 40
 MAX_HOST_PATTERNS = 20
 MAX_TEXT = 120
@@ -78,6 +84,9 @@ def clean_row(raw: object) -> dict[str, Any] | None:
     if not _EXT_ID.fullmatch(ext_id):
         return None
     browser = raw.get("browser")
+    # the flags are worked out over more than the page shows: a manifest that pads its list with unknown names must not push `debugger` or `<all_urls>` out of the part that is looked at
+    all_permissions = _strings(raw.get("permissions"), MAX_FLAG_WORDS)
+    all_hosts = _strings(raw.get("hosts"), MAX_FLAG_WORDS)
     row: dict[str, Any] = {
         "browser": browser if isinstance(browser, str) and browser in BROWSERS else "other",
         "user": _text(raw.get("user"), 64),
@@ -85,26 +94,36 @@ def clean_row(raw: object) -> dict[str, Any] | None:
         "id": ext_id,
         "name": _text(raw.get("name"), MAX_TEXT) or ext_id,
         "version": _text(raw.get("version"), 40),
-        "permissions": _strings(raw.get("permissions"), MAX_PERMISSIONS),
-        "hosts": _strings(raw.get("hosts"), MAX_HOST_PATTERNS),
+        "permissions": all_permissions[:MAX_PERMISSIONS],
+        "hosts": all_hosts[:MAX_HOST_PATTERNS],
     }
     if isinstance(raw.get("enabled"), bool):
         row["enabled"] = raw["enabled"]
     # what the permissions mean, worked out here and kept with the row, so that the host's page and the search across the fleet say the same and neither has a copy of the rule
-    row["flags"] = flags(row)
+    row["flags"] = flags({"permissions": all_permissions, "hosts": all_hosts})
     row["risky"] = is_risky(row["flags"])
     return row
 
 
+def _size(row: dict[str, Any]) -> int:
+    """The bytes a row takes in the store: its JSON, with every non-ASCII character spelled out, which is the most any backend writes."""
+    return len(json.dumps(row, separators=(",", ":"))) + 1
+
+
 def clean(raw: object) -> dict[str, Any] | None:
-    """The list a host sends, as it is stored: {items (at most MAX_EXTENSIONS), cut}; None when `raw` is not a list report. A row that is not an extension is left out, and the same
-    extension of the same profile listed twice is one."""
+    """The list a host sends, as it is stored: {items, cut}; None when `raw` is not a list report. A row that is not an extension is left out, and the same extension of the same profile
+    listed twice is one. The list is kept to MAX_EXTENSIONS rows and MAX_BYTES bytes, and at most MAX_EXAMINED rows of the report are looked at: when a report is more than that, the
+    risky extensions are kept before the others, the rows keep the order the host sent, and `cut` says that rows were left out.
+    """
     if not isinstance(raw, dict) or not isinstance(raw.get("items"), list):
         return None
-    items: list[dict[str, Any]] = []
+    rows: list[dict[str, Any]] = []
     seen: set[tuple[str, str, str, str]] = set()
     cut = raw.get("cut") is True
-    for row in raw["items"]:
+    for n, row in enumerate(raw["items"]):
+        if n >= MAX_EXAMINED:
+            cut = True
+            break
         got = clean_row(row)
         if got is None:
             continue
@@ -112,11 +131,17 @@ def clean(raw: object) -> dict[str, Any] | None:
         if key in seen:
             continue
         seen.add(key)
-        if len(items) >= MAX_EXTENSIONS:
+        rows.append(got)
+    keep: set[int] = set()
+    used = 0
+    for i in sorted(range(len(rows)), key=lambda i: (not rows[i]["risky"], i)):
+        size = _size(rows[i])
+        if len(keep) >= MAX_EXTENSIONS or used + size > MAX_BYTES:
             cut = True
-            break
-        items.append(got)
-    return {"items": items, "cut": cut}
+            continue
+        keep.add(i)
+        used += size
+    return {"items": [r for i, r in enumerate(rows) if i in keep], "cut": cut}
 
 
 def flags(row: dict[str, Any]) -> list[str]:

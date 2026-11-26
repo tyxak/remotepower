@@ -84,6 +84,10 @@ TWINNED = {
     # platform send a list the web server refuses, or send it again and again, while the other did not.
     '_load_last_pkg_hash', '_save_last_pkg_hash', '_compute_pkg_hash', '_fit_inventory', 'send_package_list',
     '_submit_software_inventory',
+    # 8.0.2: the browser extension collector, one block of text in the three agents (tests/test_v802_browser_extensions.py holds the block). It reads folders that people of the host own, as root or
+    # SYSTEM: no link followed below the account's folder, no pipe waited on, a budget for the run. A one-sided fix would leave one platform open to what the others closed.
+    '_chromium_profile_rows', '_chromium_states', '_ext_chain', '_ext_enter', '_ext_fd', '_ext_hosts', '_ext_is_link', '_ext_isdir', '_ext_json', '_ext_localized',
+    '_ext_ls', '_ext_parts', '_ext_read', '_ext_spent', '_ext_strings', '_firefox_profile_rows', 'collect_browser_extensions',
 }
 
 

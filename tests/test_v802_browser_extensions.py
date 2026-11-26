@@ -199,7 +199,7 @@ class TestWhatTheAgentsRead(_Targets):
             self.assertEqual(sorted(rows), ['off@example.org', 'switched@example.org', 'uBlock0@raymondhill.net'])
             self.assertEqual(rows['switched@example.org']['enabled'], False, 'active in the file and switched off by the person is off')
             u = rows['uBlock0@raymondhill.net']
-            self.assertEqual((u['browser'], u['name'], u['enabled'], u['permissions'], u['hosts']), ('firefox', 'uBlock Origin', True, ['webRequest', 'cookies'], ['<all_urls>']))
+            self.assertEqual((u['browser'], u['name'], u['enabled'], u['permissions'], u['hosts']), ('firefox', 'uBlock Origin', True, ['cookies', 'webRequest'], ['<all_urls>']))
             self.assertEqual(rows['off@example.org']['enabled'], False)
 
     def test_a_link_is_not_followed_and_a_big_file_is_not_read(self):
@@ -284,7 +284,8 @@ class TestEachAgentSaysWhereToLook(unittest.TestCase):
             (Path(d) / 'root').mkdir()
             with mock.patch.object(agent, 'host_path', lambda p: d + p):
                 got = agent._ext_targets()
-        self.assertEqual([t[0] for t in got], ['alice', 'root'])
+        self.assertEqual([t[0] for t in got], ['root', 'alice'], 'root first: a person\'s large profile is read after it')
+        self.assertEqual([t[3] for t in got], [d + '/root', d + '/home/alice'], 'each account says its own folder, which is where the reads are confined to')
         self.assertEqual([b for b, _p in got[0][1]], ['chrome', 'chromium', 'edge', 'brave', 'vivaldi', 'chromium'])
         self.assertEqual(len(got[0][2]), 3, 'the profile folder of Firefox, of its snap and of its flatpak')
 
