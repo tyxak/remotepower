@@ -19,6 +19,8 @@ import json
 import os
 import plistlib
 import shutil
+import subprocess
+import sys
 import tempfile
 import time
 import tracemalloc
@@ -185,6 +187,14 @@ class TestTheWalkSpendsOneBudget(Tree):
 
 class TestNothingIsKeptUntilTheEnd(Tree):
     def test_the_memory_of_the_walk_is_about_one_property_list_and_not_all_of_them(self):
+        # tracemalloc counts every Python allocation of the process, so a thread that an earlier test left running, or a cache it filled, is in the peak of this one: the same
+        # test read 18 MB alone and 36 MB in the sixth slice of the gate. The measurement runs in an interpreter of its own.
+        if os.environ.get('RP_MEMORY_OF_THE_WALK_CHILD') != '1':
+            out = subprocess.run([sys.executable, '-m', 'unittest', 'tests.test_v802_mac_scan_budget.TestNothingIsKeptUntilTheEnd.' + self._testMethodName],
+                                 cwd=str(ROOT), env=dict(os.environ, RP_MEMORY_OF_THE_WALK_CHILD='1'), capture_output=True, text=True, timeout=300)
+            self.assertEqual(out.returncode, 0, out.stdout + out.stderr)
+            self.assertIn('Ran 1 test', out.stderr, 'control: the child ran the measurement')
+            return
         master = self.root / 'one-plist'
         master.write_text(big_plist(300 * 1024))
         for i in range(24):

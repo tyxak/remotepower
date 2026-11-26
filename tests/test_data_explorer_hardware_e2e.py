@@ -104,10 +104,13 @@ class TestTheEntityInABrowser(unittest.TestCase):
     def run_query(self, field=None, op='eq', value=''):
         page = self.page
         self.use_hardware()                                     # which also gives a fresh condition row
-        if field:
-            page.select_option('.qe-cond-field', field)
-            page.select_option('.qe-cond-op', op)
-            page.fill('.qe-cond-value', value)
+        if not field:
+            # The fresh row is the first field (bios_age_days since the BIOS fields came, chassis before) with `=` and an empty box, and an empty box is an empty text on purpose
+            # (test_data_explorer_value_ui): that asks for the hosts whose cell is empty. A query for every host says so: every host has an id.
+            field, op, value = 'device_id', 'exists', ''
+        page.select_option('.qe-cond-field', field)
+        page.select_option('.qe-cond-op', op)
+        page.fill('.qe-cond-value', value)
         page.click('button[data-action="qeRun"]')
         page.wait_for_function("() => document.querySelectorAll('#qe-results-tbody tr').length > 0 && !/Running/.test(document.getElementById('qe-status').textContent)", timeout=30000)
         page.wait_for_timeout(400)

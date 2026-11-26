@@ -331,8 +331,8 @@ class TestLogRuleTemplatePicker(_Rendered):
         page = self.open_app()
         self.open_dialog(page)
         tpls = self.templates(page)
-        self.assertEqual(len(tpls), 8)
-        self.assertEqual(page.evaluate("() => document.getElementById('log-rule-tpl').options.length"), 9, 'the "write my own" row and the eight rules')
+        self.assertEqual(len(tpls), 10)
+        self.assertEqual(page.evaluate("() => document.getElementById('log-rule-tpl').options.length"), 11, 'the "write my own" row and the ten rules')
         for t in tpls:
             with self.subTest(t['id']):
                 page.select_option('#log-rule-tpl', t['id'])

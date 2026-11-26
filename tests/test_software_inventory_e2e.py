@@ -365,11 +365,12 @@ class TestTheSoftwareSearch(_Page):
 
 
 
-class TestInstallOnAWindowsHost(_Page):
-    """Install, uninstall and hold are commands for Linux hosts. Aimed at a Windows host they queue nothing, and the page says
-    so: an error that names the reason, a dialog that stays open, and a job that lists the host as skipped, in a sentence."""
-    ONLY_LINUX = "Install, uninstall and hold run on Linux hosts only. Nothing was queued."
-    SKIPPED = "Skipped: not a Linux host"
+class TestInstallOnAMacHost(_Page):
+    """Install and uninstall are commands for Linux and Windows hosts (8.0.2: a Windows host installs through winget). Aimed at a macOS host
+    they queue nothing, and the page says so: an error that names the reason, a dialog that stays open, and a job that lists the host as
+    skipped, in a sentence."""
+    ONLY_LINUX = "Install and uninstall run on Linux and Windows hosts only. Nothing was queued."
+    SKIPPED = "Skipped: not a Linux or Windows host"
 
     def expect_refusal_of_install(self):
         """The 400 of /api/install is the expected answer: take it, and the line the browser writes to the console for any
@@ -398,8 +399,8 @@ class TestInstallOnAWindowsHost(_Page):
         self.page.wait_for_timeout(1500)
         self.page.evaluate("() => openInstallModal()")
         self.page.fill("#oti-pkgs", "htop")
-        self.page.evaluate("id => { document.getElementById('oti-device').value = id; }", WIN)
-        self.assertEqual(self.page.evaluate("() => document.getElementById('oti-device').value"), WIN)      # control: the host is picked
+        self.page.evaluate("id => { document.getElementById('oti-device').value = id; }", MAC)
+        self.assertEqual(self.page.evaluate("() => document.getElementById('oti-device').value"), MAC)      # control: the host is picked
         self.page.evaluate("() => { window.__confirm = window.uiConfirm; window.uiConfirm = async () => true; "
                            "document.querySelectorAll('#toast-container .toast').forEach(t => t.remove()); }")
         self.page.evaluate("() => runOneTimeInstall()")
@@ -414,10 +415,10 @@ class TestInstallOnAWindowsHost(_Page):
 
     def test_the_job_lists_the_host_as_skipped_in_a_sentence_in_three_languages(self):
         from test_v710_i18n_glue import dict_rows
-        body = self.page.evaluate("async id => await api('POST', '/install', {device_ids: [id], packages: 'htop'})", WIN)
+        body = self.page.evaluate("async id => await api('POST', '/install', {device_ids: [id], packages: 'htop'})", MAC)
         self.expect_refusal_of_install()
         self.assertEqual(body["error"], self.ONLY_LINUX)
-        self.assertEqual(body["per_device"][WIN]["reason"], "unsupported")
+        self.assertEqual(body["per_device"][MAC]["reason"], "unsupported_pkg")
         self.page.evaluate("showPage('rollouts')")
         self.page.wait_for_timeout(1500)
         self.page.evaluate("id => { _batchExpanded.add(String(id)); return loadBatchJobs(); }", body["job_id"])
@@ -425,7 +426,7 @@ class TestInstallOnAWindowsHost(_Page):
         self.page.wait_for_function("sel => document.querySelectorAll(sel).length >= 1 && !document.querySelector(sel + ' .skeleton')",
                                     arg=selector, timeout=30000)
         row = self.page.evaluate("sel => [...document.querySelectorAll(sel)].map(r => r.textContent.trim())[0]", selector)
-        self.assertIn("design-win11", row)                                      # control: the row is the host of the request
+        self.assertIn("mette-macbook", row)                                    # control: the row is the host of the request
         self.assertIn(self.SKIPPED, row)
         self.assertNotIn("unsupported", row)
         words = dict_rows()[self.SKIPPED]
@@ -435,7 +436,7 @@ class TestInstallOnAWindowsHost(_Page):
             self.set_language(lang)
             self.page.wait_for_timeout(800)
             row = self.page.evaluate("sel => [...document.querySelectorAll(sel)].map(r => r.textContent.trim())[0]", selector)
-            self.assertIn("design-win11", row)
+            self.assertIn("mette-macbook", row)
             self.assertNotIn(self.SKIPPED, row, lang)
             self.assertIn(words[lang], row, lang)
             if lang == "ar":

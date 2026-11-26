@@ -138,8 +138,9 @@ class TestOverTheRealStack(unittest.TestCase):
                                                       "sysinfo": {"listening_ports": ports(), "host_addresses": addrs}})
 
     def test_who_may_set_it_and_on_which_host(self):
-        for who, host, want in (("alice", "hostA", 200), ("alice", "hostB", 200), ("adminA", "hostA", 200), ("adminA", "hostB", 403),
-                                ("adminB", "hostA", 403), ("adminB", "hostB", 200), ("viewA", "hostA", 403),
+        # 8.0.2: the host of another tenant answers 404, the answer of a host that does not exist (403 told a tenant administrator which ids exist in the other tenants)
+        for who, host, want in (("alice", "hostA", 200), ("alice", "hostB", 200), ("adminA", "hostA", 200), ("adminA", "hostB", 404),
+                                ("adminB", "hostA", 404), ("adminB", "hostB", 200), ("viewA", "hostA", 403),
                                 ("opsA", "hostA", 403)):
             self.reset()
             got = self.call("PUT", f"/api/devices/{host}/exposure-internal", self.tok[who], {"internal": True})[0]

@@ -186,6 +186,8 @@ def _plant(data_dir, hosts):
             findings[host] = record
     browser_plant.save(data_dir, "CVE_FINDINGS_FILE", findings)
     browser_plant.save(data_dir, "PACKAGES_FILE", packages)
+    # the scan results the demo itself holds for hosts that are not planted (each carries the account of its packages, 8.0.2) are in the report as well
+    return {h: r for h, r in findings.items() if h not in hosts}
 
 
 def setUpModule():
@@ -202,7 +204,7 @@ def setUpModule():
     if proc.returncode != 0:
         raise unittest.SkipTest("demo seeder failed: " + proc.stderr.decode(errors="replace")[-300:])
     hosts = scenario()
-    _plant(data_dir, hosts)
+    others = _plant(data_dir, hosts)
     from e2e_harness import start_stack
     pw = sync_playwright().start()
     try:
@@ -230,7 +232,7 @@ def setUpModule():
     page.on("pageerror", lambda e: problems["page"].append(str(e)))
     page.on("response", lambda r: problems["failed"].append(f"{r.status} {r.url}") if r.status >= 400 else None)
     _STACK.update(pw=pw, browser=browser, shutdown=shutdown, page=page, base=base, problems=problems, data_dir=data_dir,
-                  hosts=hosts)
+                  hosts=hosts, others=others)
 
 
 def tearDownModule():
@@ -448,7 +450,9 @@ class TestTheNoteUnderTheTiles(_Page):
         covered = self.report()["summary"]["covered"]
         hosts = _STACK["hosts"]
         listed = sum(len(hosts[h][0]["packages"]) for h in (WIN,)) + sum(hosts[h][1]["covered"]["listed"] for h in (PMX, HA, FW, JF, NAS, GT))
-        self.assertEqual(covered["listed"], listed, "the report sums the planted hosts and no other")
+        others = sum((r.get("covered") or {}).get("listed", 0) for r in _STACK["others"].values())
+        self.assertGreater(others, 0, "control: the demo holds scan results of its own that the report counts")
+        self.assertEqual(covered["listed"], listed + others, "the report sums the planted hosts and the demo's own scan results, and no other")
         self.assertEqual(covered["not_checked"], 8 + 2 + 3)
         self.assertEqual(covered["reasons"], {"no_matcher": 8, "no_source": 5})
         shown = self.page.evaluate("""() => ({total: document.getElementById('cve-covered-total').textContent,
