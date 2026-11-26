@@ -139,27 +139,62 @@ def _powershell_bin():
     return _POWERSHELL if os.path.exists(_POWERSHELL) else 'powershell'
 
 
+def _trusted_roots():
+    """The folders only an administrator can write to (Program Files and the Windows folder), normalised for a comparison."""
+    out = []
+    for name in ('ProgramFiles', 'ProgramW6432', 'ProgramFiles(x86)', 'SystemRoot', 'windir'):
+        root = os.environ.get(name)
+        if root:
+            out.append(os.path.normcase(os.path.abspath(root)).rstrip('\\/') + os.sep)
+    return out
+
+
+def _under(path, roots):
+    return any(os.path.normcase(os.path.abspath(path)).startswith(r) for r in roots)
+
+
 def _winget_bin():
-    """Resolve winget.exe absolutely. Unlike the System32 tools winget lives in a
-    per-user/WindowsApps shim whose path isn't fixed, so ask the OS via the
-    absolute `where.exe` (never bare `where`, same hijack reason) and cache it."""
+    """winget.exe by an absolute path under a folder only an administrator writes to, or None when winget is not on the host (8.0.2).
+
+    winget lives in the App Installer package (`%ProgramFiles%\\WindowsApps\\Microsoft.DesktopAppInstaller_<version>_..._8wekyb3d8bbwe`), whose path is not fixed. The newest
+    copy of that folder is used; failing that the absolute `where.exe` (never bare `where`, same hijack reason) is asked, and its answer is taken only when it is under Program Files
+    or the Windows folder. The agent runs as SYSTEM: a name left to be searched for in the current folder and in PATH (the fallback this had) runs whatever a user put there.
+    The answer, `None` included, is kept."""
     global _WINGET_PATH
     if _WINGET_PATH is not None:
-        return _WINGET_PATH
-    resolved = 'winget'
+        return _WINGET_PATH or None
+    found = ''
+    roots = _trusted_roots()
     try:
-        r = subprocess.run([_system_bin('where'), 'winget'],
-                           capture_output=True, text=True, timeout=10,
-                           creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0))
-        for line in (r.stdout or '').splitlines():
-            cand = line.strip()
-            if cand and os.path.exists(cand):
-                resolved = cand
+        import glob
+        pf = os.environ.get('ProgramW6432') or os.environ.get('ProgramFiles') or ''
+        apps = sorted(glob.glob(os.path.join(pf, 'WindowsApps', 'Microsoft.DesktopAppInstaller_*_8wekyb3d8bbwe', 'winget.exe')), key=_pkg_dir_version, reverse=True) if pf else []
+        for cand in apps:
+            if os.path.isfile(cand) and _under(cand, roots):
+                found = cand
                 break
     except Exception:
         pass
-    _WINGET_PATH = resolved
-    return resolved
+    if not found:
+        try:
+            r = subprocess.run([_system_bin('where'), 'winget'],
+                               capture_output=True, text=True, timeout=10,
+                               creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0))
+            for line in (r.stdout or '').splitlines():
+                cand = line.strip()
+                if cand and os.path.isabs(cand) and os.path.isfile(cand) and _under(cand, roots):
+                    found = cand
+                    break
+        except Exception:
+            pass
+    _WINGET_PATH = found
+    return found or None
+
+
+def _pkg_dir_version(path):
+    """The version in the folder name of an App Installer package ("Microsoft.DesktopAppInstaller_1.22.10861.0_x64__8wekyb3d8bbwe"), as numbers to sort by; (0,) for one that has none."""
+    m = re.search(r'DesktopAppInstaller_([0-9][0-9.]*)_', path)
+    return tuple(int(x) for x in m.group(1).split('.') if x.isdigit()) if m else (0,)
 
 
 _WINGET_PATH = None
@@ -1440,8 +1475,11 @@ def get_winget_updates():
     if not sys.platform.startswith('win'):
         return {}
     try:
+        exe = _winget_bin()
+        if not exe:
+            return {}      # winget is not on the host, or is not where only an administrator could have put it
         r = subprocess.run(
-            [_winget_bin(), 'upgrade', '--accept-source-agreements'],
+            [exe, 'upgrade', '--accept-source-agreements'],
             capture_output=True, text=True, timeout=120)
         # winget exits non-zero when there is nothing to upgrade; parse anyway.
         count, names = _parse_winget(r.stdout)
@@ -3768,6 +3806,9 @@ MAX_PKG_IDS = 30                 # ids one command may hold, as many as the serv
 PKG_EACH_TIMEOUT_S = 900         # one package
 PKG_TOTAL_TIMEOUT_S = 3000       # all of them; the ids that are not reached are said to have been left
 _PKG_ID_RE = re.compile(r'[A-Za-z0-9][A-Za-z0-9.+_-]{0,127}')   # fullmatch: `$` would let a trailing newline through
+# A name that Chocolatey reads as something other than a package: `all`, and a name that ends like a file it would install from (packages.config, a .nupkg or .nuspec, a script). No package id of
+# winget or Chocolatey ends so. The server refuses the same names (`_WIN_PKG_SPECIAL`), and a command that holds one is refused whole.
+_PKG_SPECIAL_RE = re.compile(r'(?i)all|.*\.(?:config|nupkg|nuspec|ps1|psm1|exe|msi|msix|zip|json|xml|bat|cmd|lnk|dll|txt)')
 _WINGET_ALREADY = 0x8A150061     # APPINSTALLER_CLI_ERROR_PACKAGE_ALREADY_INSTALLED: asking for what is there is not a failure
 _CHOCO_PATH = None
 
@@ -3802,7 +3843,7 @@ def parse_pkg_command(cmd):
         ids = ids_text.split(',')
         if not sep or manager not in PKG_MANAGERS or not 1 <= len(ids) <= MAX_PKG_IDS:
             return None
-        if not all(_PKG_ID_RE.fullmatch(i) for i in ids) or len({i.lower() for i in ids}) != len(ids):
+        if not all(_PKG_ID_RE.fullmatch(i) and not _PKG_SPECIAL_RE.fullmatch(i) for i in ids) or len({i.lower() for i in ids}) != len(ids):
             return None
         return action, manager, ids
     return None
@@ -3884,7 +3925,10 @@ def command_argv(cmd):
     # the id is charset-validated below, so there is nothing to inject into.
     if isinstance(cmd, str) and cmd.startswith('winget:'):
         pkg = cmd[len('winget:'):].strip()
-        base = [_winget_bin(), 'upgrade', '--accept-source-agreements',
+        exe = _winget_bin()
+        if not exe:
+            return None
+        base = [exe, 'upgrade', '--accept-source-agreements',
                 '--accept-package-agreements', '--disable-interactivity',
                 '--silent']
         if not pkg:

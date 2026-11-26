@@ -28962,6 +28962,8 @@ def _build_install_cmd(packages):
     return (
         'set -e; '
         'if command -v apt-get >/dev/null 2>&1; then '
+# `all`, and a name that ends like a file Chocolatey would install from (packages.config, a .nupkg or .nuspec, a script): not a package id, refused here and by the agent (`_PKG_SPECIAL_RE`).
+_WIN_PKG_SPECIAL = re.compile(r'(?i)all|.*\.(?:config|nupkg|nuspec|ps1|psm1|exe|msi|msix|zip|json|xml|bat|cmd|lnk|dll|txt)')
         # v3.4.2: under systemd hardening apt's HTTP method can't seteuid to the
         # unprivileged _apt sandbox user ("seteuid 105 failed → 400 URI Failure"),
         # so installs fail with rc=100. Same fix as _UPGRADE_CMD: pin the apt
@@ -29090,7 +29092,7 @@ def _handle_pkg_action(kind):
                                   'name': devices[dev_id].get('name', dev_id)}
     win_names, win_cmd = [], None
     if windows_ids:
-        bad_win = [n for n in names if not _WIN_PKG_RE.fullmatch(n)]
+        bad_win = [n for n in names if not _WIN_PKG_RE.fullmatch(n) or _WIN_PKG_SPECIAL.fullmatch(n)]
         if bad_win:
             respond(400, {'error': 'A Windows package id holds letters, digits and . + _ - only: ' + ', '.join(bad_win[:5])})
         seen = set()
