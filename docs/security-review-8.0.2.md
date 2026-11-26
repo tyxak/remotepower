@@ -99,6 +99,15 @@ they are is at the end.
   sweep forgot every finding when the host store could not be read. Names and notes could hold characters that reorder text. An advisory with no name read as nothing found. The
   software list cut at 5,000 rows said nothing. In 8.0.0 except the last two.
 
+## The last read
+
+A last read was made by three people who had not written what they read: one on the commands and the agents, one on authorization and tenants, one on what the code does with
+hostile or very large input. They read the batch of the release's nineteen last commits and ran what they claimed before it was fixed. It was 29 findings: 9 Medium, 1 Low to
+Medium and 19 Low (four pairs name one problem twice). All of them are fixed. Four of them are older than this release and are in the Security section of [v8.0.2.md](v8.0.2.md):
+a tenant administrator and the operator's blueprints, a caller with no credentials and the host ids, the missing ceiling on open enrolment tokens, and the bare `winget`. The rest are
+in features that are new in 8.0.2 (approving new hosts, the Agent console, the browser extension list, the cleaners of what a host reports, the PDF, the pinned counts on Home).
+The authorization matrix and the two cross-tenant matrices were run again on the final tree.
+
 ## Open
 
 Nothing that is an attack. The remainders are in the next sections.
@@ -110,6 +119,13 @@ Nothing that is an attack. The remainders are in the next sections.
   what the page is for. Advice: nothing to do.
 - **The log lines a host sends through its heartbeat have no hourly allowance of their own.** The queue they feed holds 500 entries, takes the hosts in turn, and a host has a
   share of the day's lookups and reports, so one host cannot spend what the others need. A host can still keep its own share used up.
+- **The builds the Data Explorer compares are the hosts' own word.** A SQL Server build with a part above 65535 is refused, but a host can still report a newer build than it runs, and
+  the others of its release then show as behind. It changes that view only. Advice: read the build on the host before you act on it.
+- **The counts of the queries pinned on Home are up to 30 seconds old.** The Data Explorer always runs the query afresh.
+- **Windows cannot open a folder relative to another, so the agent checks each component before and after it reads a browser's files.** A person who can create a link in their
+  own profile can still try to swap it in between; what the agent reads there is the name, version and permissions of an extension, and nothing else.
+- **An MSI file does whatever its installer does, as SYSTEM.** The address and the SHA-256 are the operator's, the command waits for approval like any that runs as SYSTEM, and
+  the SHA-256 holds the file to what the operator checked. Advice: pin only files you have checked.
 - **Windows hosts: what starts by itself is the host's own word.** The persistence inventory reports what the host says; nothing in it is run by the server.
 
 ## Not found

@@ -355,6 +355,17 @@ class TestTheReleaseContainsItsGuards(unittest.TestCase):
         "tests/test_v802_enrol_approval.py",                 # new hosts held for approval: every agent route refuses a waiting host's token
         "tests/test_v802_blueprint_token.py",                # the enrollment token a blueprint's render can make
         "tests/test_v802_home_saved_queries.py",             # a saved query on Home, read as the person who pinned it
+        # The last read of the release
+        "tests/test_v802_enrol_approval_review.py",          # new hosts held for approval: announced, a queue for each organisation, a reject only of a host that still waits
+        "tests/test_v802_blueprint_tenant.py",               # a tenant administrator and the operator's blueprints: secret defaults and the Terraform run
+        "tests/test_v802_anonymous_host_routes.py",          # a caller with no credentials learns no host id, and the agent of a tenant's host reaches its two routes
+        "tests/test_v802_browser_extensions_review.py",      # the agents read profiles without trusting them, and the server keeps a host's list to 64 KB
+        "tests/test_v802_hidden_text_and_work.py",           # the news feed reader is linear, text that hides is taken out in the places that kept it
+        "tests/test_v802_cleaners_examine_a_few.py",         # the cleaners of what a host reports look at a few rows more than they keep
+        "tests/test_v802_review_small_items.py",             # the ceiling on open enrolment tokens, the one-pass PDF fit, the count of a pinned query kept for a while
+        "tests/test_v802_needrestart_dropin_cleanup.py",     # the agent removes what a killed patch run left in needrestart's folder
+        "tests/test_v802_windows_install_review.py",         # winget by absolute path only, ids that are not packages, builds Windows cannot have
+        "tests/test_v802_installer_file.py",                 # an MSI file from an https address, checked against its SHA-256, on Windows hosts
         # Demo
         "tests/test_demo_seed_coverage.py",           # the demo seed gives the first half of the release something to show, in the shape the server writes
     )

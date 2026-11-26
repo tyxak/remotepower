@@ -75,6 +75,10 @@ tracked as a batch job with per-host status on the Rollouts page.
   id, with an argument list and no shell, and the job's output says which id each part is about. A Linux host in the same
   request still gets its shell script, and the job follows each host against its own command. **Hold** and **Unhold** are for Linux
   hosts.
+- **An installer file** (8.0.2, `POST /api/install-file`): the row under the names takes the https address of an MSI file and its SHA-256, and each Windows host in
+  the target downloads the file, refuses it unless its SHA-256 is the one given, and runs `msiexec /i` silently with nothing else passed to it. The server holds and
+  fetches nothing. The address is a host name and a path that ends in `.msi`, with no query and no user name; a redirect goes to another https address only; the file is
+  limited to 400 MB. It needs the `packages` permission for each host, waits for approval as any command that runs as SYSTEM, and a Linux or macOS host is skipped.
 - A macOS host is skipped, and the job lists it as *Skipped: not a Linux or Windows host* (for Hold and Unhold, a Windows or macOS
   host is *Skipped: not a Linux host*). When no host takes the command at all, the request is refused with
   HTTP 400, an `error` that says why and the per-host reasons in `per_device`. You see that reason in

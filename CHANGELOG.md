@@ -154,6 +154,34 @@ what it can see and reports the kernel it runs. The release page is [docs/v8.0.2
   `tests/test_v802_host_of_another_tenant_is_not_found.py`, which drives the gate on every route and method of the prefix and the routes with the id in the path, and
   `tests/test_v802_body_host_ids_alike.py`, which holds the rule on every call by syntax tree and drives 24 routes of the rest three ways; both fail on the old code. The 41 assertions in 27 older test modules that expected the 403 for a host of another tenant expect the 404 now.
 
+- **A tenant administrator could read the operator's secret blueprint defaults and run the operator's Terraform.** With tenant isolation on,
+  `POST /api/provisioning/blueprints/<id>/render` filled in the default of a variable marked secret for every administrator, although the list of
+  blueprints hides it. `POST /api/provisioning/blueprints/<id>/run` (Terraform plan, apply and destroy on the server, with the operator's secret
+  variables in its environment, when server-side runs are on) was open to a tenant administrator as well: the platform table let the `/run` suffix
+  through for the per-host checks of a playbook, and a blueprint has no host. A tenant's render leaves a secret variable unfilled and lists it as
+  missing, unless the caller supplies a value, and the run belongs to the platform operator, in the table and in the handler. With tenant isolation
+  off nothing changes. This is in 8.0.0 and earlier. **Held by** `tests/test_v802_blueprint_tenant.py`, which drives both routes as the operator and
+  as the administrators of two tenants and fails on the old code.
+
+- **A caller with no credentials could tell which host ids exist, and the agent of a tenant's host could not send live samples.** With tenant isolation
+  on, the check before the host routes read a request with no signed-in user as a user of the default tenant: an id of the default tenant went on to the
+  handler (401) and every other id was answered 403 or 404. The agent of a host of another tenant, which proves itself with its device token inside
+  `POST /api/devices/<id>/live-sample` and `/files/archive-chunk`, was turned away by the same check, so live samples and the chunks of a file download
+  never arrived from a tenant's host. A request with no signed-in user is answered by the handler alone now, and the matrix of every route under
+  `/api/devices/<id>/` with three ids gives it the same answer for each. This is in 8.0.0 and earlier. **Held by** `tests/test_v802_anonymous_host_routes.py`.
+
+- **Open enrolment tokens had no ceiling.** An administrator, or a stolen key, could make thousands of them, and every later mint rewrote a store of
+  megabytes. At most 1,000 tokens are open for an organisation and 5,000 for the installation; a token that has expired is not open, a revoked one is
+  gone, and the Enroll dialog and the render of a blueprint both answer 409 "Too many enrollment tokens are open" at the ceiling and make nothing. This is
+  in 8.0.0 and earlier. **Held by** `tests/test_v802_review_small_items.py`.
+
+- **The Windows agent could run a program called winget from the current folder or from PATH.** When `where.exe` found nothing it fell back to the bare
+  name, and it took any path that `where.exe` printed. The agent runs as SYSTEM. winget is found now in the App Installer package under Program Files
+  (the newest version, by number) or by an answer of `where.exe` that lies under Program Files or the Windows folder, and every caller says "not
+  installed" when there is none. The ids `all` and a name that ends like a file Chocolatey would install from (`packages.config`, a `.nupkg`, a script) are
+  refused by the agent and by the server, since Chocolatey reads them as something other than a package. This is in 8.0.0 (the `winget:` command has
+  been there since 6.2.0). **Held by** `tests/test_v802_windows_install_review.py`.
+
 ### Enrolment and sign-in
 
 - **One enrolment token can enrol many hosts.** Group policy, golden images and autoscaling groups run one install command on many hosts, and a token
@@ -253,6 +281,16 @@ what it can see and reports the kernel it runs. The release page is [docs/v8.0.2
   (`GET /api/browser-extensions`, with `q` and `risky=1`), which reads only those hosts (role scope and tenant) and leaves decommissioned hosts out. The hosts list does not carry the lists. The demo's two
   workstations have some. **Held by** `tests/test_v802_browser_extensions.py` (62 tests: the collector on profiles built as the browsers write them, run in all three agents; the server's cleaning and rules;
   the route for the platform operator, a viewer, a scoped role and a tenant's administrator; the real heartbeat; and both pages under node with hostile text).
+
+- **An MSI file that no package manager carries can be installed on Windows hosts.** **Install software** has a second row, **Install MSI file**: the https
+  address of the file and its SHA-256 (`POST /api/install-file`). The server holds and fetches nothing. Each Windows host downloads the file into a folder
+  made for the run, with its access list set to SYSTEM and the administrators before a byte is written, refuses it unless its SHA-256 is the one given,
+  and runs `msiexec /i <file> /qn /norestart` with nothing the operator typed. The address is held to a small grammar (https, a host name that is no
+  address, a path that ends in `.msi`, no query, no user name), a redirect is followed only to another https address, three times at most, no credential
+  goes with the request, the size is capped at 400 MB, and the folder is removed whatever happened. The command is an `exec` to the approval gate, needs the
+  `packages` permission for each host, and is refused for a host that is quarantined, in audit mode or in a maintenance window like every queued command; a
+  Linux or macOS host is skipped with the reason. The job on Rollouts follows each host, and the audit line names the file and the SHA-256. **Held by**
+  `tests/test_v802_installer_file.py`, which runs the agent with stand-ins for the network, icacls and msiexec; nothing ran on a real Windows host.
 
 ### Patching, reports and the Data Explorer
 
@@ -835,6 +873,40 @@ what it can see and reports the kernel it runs. The release page is [docs/v8.0.2
 
 - **One click on Scan all hosts starts one scan.** The button was wired twice, so each click sent two requests and the second answered "A scan is already
   running". **Held by** `tests/test_v802_cve_scan_button_wired_once.py`.
+
+- **The approval of new hosts was read by three more people, and six things were fixed.** A host held for approval raised no notification and started no rule:
+  its enrolment is announced now (to the channels and the inbox), nothing is run for it, and approving it announces the enrolment again, which is when an
+  automation rule on new hosts runs. The queue of 50 waiting hosts is counted for each organisation, so one tenant cannot fill it for the others. A reject
+  deletes only a host that still waits when the lock is taken, and not one that another administrator approved a moment before. The push daemon's own copy of
+  the token check refuses the token of a waiting host. A waiting host is held to `heartbeat_min_interval_s` like any other. The audit line of a reject says
+  which host it was (name, address, organisation). **Held by** `tests/test_v802_enrol_approval_review.py`.
+
+- **The browser extension inventory reads what a person owns without trusting it.** The three agents read the profiles of every account as root or SYSTEM, and a
+  person of the host owns those folders. A manifest nested 100,000 deep ended the whole walk, so no account after it was listed and the server stored an empty
+  list; a pipe put where a manifest should be held the heartbeat thread for good; one file linked into many slots cost 44 seconds and 466 MiB; and a linked
+  `~/.config` was followed, because only the last component of a path was checked. A file that cannot be read is one extension left out now. Linux and macOS
+  open each component relative to the one before it with `O_NOFOLLOW`, Windows checks every component for a link or junction before the read and again after it,
+  and only a plain file is opened, without waiting. A run ends at 4,000 files, 48 MiB or 20 seconds and says it was cut, an account lists at most 100 rows
+  (root is read first), and the words the server flags come first in each list so that a padded manifest cannot push `debugger` past the cut. The server stores
+  a host's list in 64 KB at most (it was 2.0 MB), keeps the risky extensions first and says when rows were left out, and the bulk sysinfo route no longer carries
+  the list, the Windows update detail or the services to restart. **Held by** `tests/test_v802_browser_extensions_review.py`.
+
+- **Text from a host or a feed can no longer hide or stall.** The markup stripper of the news feed reader read from every `<` to the end of the text, so a 2 MB
+  feed of `&lt;` stalled the poll for two minutes; it cannot match across a `<` now and looks at 100,000 characters of an element at most. The characters that
+  hide or reorder text are taken out of the feed's text and of the host name in a news alert, the directory of the Agent console is refused when it holds one (taking it
+  out would name another folder), and `strip_hidden` takes out the tag characters (U+E0001, U+E0020 to U+E007F) as well, which print as nothing and spell text no reader
+  sees. The history of Windows Update, the services to restart, the SQL Server instances and the shares of a host look at a few rows more than they keep, and no more,
+  so a request of 50 MB costs what one of a thousand rows does. A SQL Server build with a part above 65535 is no build. **Held by**
+  `tests/test_v802_hidden_text_and_work.py`, `tests/test_v802_cleaners_examine_a_few.py` and `tests/test_v802_windows_install_review.py`.
+
+- **Three small ones.** The PDF of a report cut a text that was too wide by taking off one character and measuring the whole again, so time grew with the square of the
+  text; it is one pass now and cuts where the old loop did. The count of each query pinned on Home is kept for 30 seconds, for the person, the query and the tenant gate it was
+  asked under, where every refresh by every open tab ran the scan again. The agent removes the needrestart drop-ins that a killed patch run left, when it starts and in
+  its hourly look, so needrestart is not kept away from the agent's own service for good. **Held by** `tests/test_v802_review_small_items.py` and
+  `tests/test_v802_needrestart_dropin_cleanup.py`.
+
+- **`tests/test_agent_twin_drift.py` was red since the browser extension commit** (17 functions of the block are the same text in the Windows and macOS agents and were not
+  declared). They are declared.
 
 ### Tests and tooling
 
