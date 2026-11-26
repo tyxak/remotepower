@@ -100,6 +100,8 @@ RULES: dict[str, tuple[Rule, ...]] = {
     ),  # the completed patches of the host, for the mean time to patch (8.0.2)
     # what starts by itself on the host and the log of what was added and removed (8.0.2)
     "persistence.json": (pop(),),
+    # the CVEs the NVD lists for the Windows applications of the host (8.0.2); the feed state beside the hosts names none
+    "winapp_cves.json": (pop("hosts"),),
     "pii_findings.json": (pop(),),
     "runbooks.json": (
         pop(),

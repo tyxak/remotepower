@@ -1,7 +1,7 @@
 # API reference
 
 > **This page is a curated tour of the most-used endpoints, not the full surface.**
-> RemotePower exposes **802 paths**. The complete, always-current reference is
+> RemotePower exposes **804 paths**. The complete, always-current reference is
 > generated from the live route table — browse it interactively at
 > **`/swagger.html`**, or fetch the OpenAPI 3.1 document at
 > **`/api/openapi.json`**. Everything shipped is in there; this page is hand-written
@@ -49,6 +49,8 @@ Every route is also reachable under the permanent `/api/v1/...` alias.
 | `PATCH` | `/api/devices/:id/poll_interval` | admin | Set poll interval hint |
 | `PATCH` | `/api/devices/:id/alert-delay` | admin | Per-host extra grace (minutes) before a device_offline alert (0=default, ≤1440) |
 | `GET` | `/api/browser-extensions` | | The extensions in the browsers of the hosts you can see, one entry for each extension id: `name`, `browsers`, `versions`, `flags` (what it may do: `all_sites`, `cookies`, `native_messaging`, `request_control`, `debugger`, `management`, `history`), `risky`, `hosts` (how many) and the first 10 of them in `sample`. `?q=` is a part of a name or an id, `?risky=1` only the ones that deserve a look; `hosts` says how many hosts sent a list *(8.0.2)* |
+| `GET` | `/api/winapp-cves` | | The CVEs the NVD lists for the Windows applications of the hosts you can see (a short list of well-known programs), and how much of each host's list was checked: `hosts` (one row each: `listed`, `checked`, `not_checked`, `reasons`, `findings_total`, `counts`, `left_out`), `findings` (the most serious first, at most 500, each with `id`, `sev`, `app`, `version` and `fixed_in`), `findings_total`, `counts`, `coverage` and `feed` (when the NVD was last asked and the last error). Information only: it raises no alert *(8.0.2)* |
+| `GET` | `/api/devices/:id/winapp-cves` | | The same for one host: `state` (`ready`, `pending` while the first result is worked out, or `none` for a host with no list of Windows applications), `result` (its `apps`, `findings` and coverage) and `feed` *(8.0.2)* |
 | `GET` | `/api/devices/:id/sysinfo` | | Cached sysinfo + journal. A Windows host's carries `wu_detail` (the pending updates with KB, severity, categories and size, and the update history) and `shares`, which the hosts list leaves out |
 | `GET` | `/api/devices/:id/capabilities` | | What a Linux agent can see on its host: root or not, container mode, each tool it uses as present, missing, not needed or not available in a container (with the feature that needs it and a fix hint), and the logs the threat sensor can open. `{"reported": false}` until the agent has sent it. See [troubleshooting.md](troubleshooting.md) |
 | `GET` | `/api/devices/:id/uptime` | | Uptime event history |

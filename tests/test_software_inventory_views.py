@@ -84,6 +84,18 @@ class TestTheSentenceOfAHostNothingIsCheckedOf(unittest.TestCase):
         self.assertIn(NO_MATCHER, html)
         self.assertIn('data-cve-coverage="no_matcher"', html)
 
+    WINDOWS = 'A short list of the programs of this host is checked against the NVD: see Application CVEs in the host drawer.'
+
+    def test_a_windows_host_is_told_where_its_short_list_is_checked_and_no_other_host_is(self):
+        # 8.0.2: the drawer of a Windows host checks 25 programs against the NVD, so "nothing on it is checked" needs the place where something is
+        html = self.html({'coverage': 'no_matcher', 'os': 'Windows 11 Pro'})
+        self.assertIn(NO_MATCHER, html)
+        self.assertIn(self.WINDOWS, html)
+        self.assertIn('data-cve-coverage-windows', html)
+        for data in ({'coverage': 'no_matcher', 'os': 'macOS 14.5 (23F79)'}, {'coverage': 'no_matcher'}, {'coverage': 'no_matcher', 'os': ['Windows 11']}, {'coverage': 'no_matcher', 'os': None},
+                     {'coverage': 'no_release', 'os': 'Windows Server 2022'}, {'coverage': 'needs_agent', 'os': 'Windows 10'}, {'os': 'Windows 11 Pro'}):
+            self.assertNotIn(self.WINDOWS, self.html(data), data)
+
     def test_every_word_the_server_can_say_has_a_sentence(self):
         entries = [
             {'ecosystem': '', 'pkg_manager': 'windows', 'packages': [{'name': 'Google Chrome', 'version': '1'}]},
@@ -301,6 +313,14 @@ class TestTheNewSentences(unittest.TestCase):
             for lang, value in rows[text].items():
                 self.assertTrue(value.strip() and value != text, (lang, text[:40]))
 
+    def test_the_sentence_for_a_windows_host_is_in_six_languages(self):
+        from test_v710_i18n_glue import dict_rows
+        rows = dict_rows()
+        text = TestTheSentenceOfAHostNothingIsCheckedOf.WINDOWS
+        self.assertEqual(sorted(rows.get(text) or {}), ['ar', 'de', 'es', 'fr', 'hi', 'zh'])
+        for lang, value in rows[text].items():
+            self.assertTrue(value.strip() and value != text, lang)
+
     def test_the_sentence_of_the_page_is_the_key(self):
         sentence = re.search(r"^  no_matcher: '([^']+)',$", re.search(r'^const _CVE_COVERAGE = \{.*?^\};', _PAGE, re.M | re.S).group(0), re.M).group(1)
         from test_v710_i18n_glue import dict_rows
@@ -349,7 +369,9 @@ class TestTheGuidesSayWhatTheCodeDoes(unittest.TestCase):
 
     def test_the_guides_say_no_cve_matching_is_done_for_applications(self):
         cve = _DOCS['cve.md']
-        self.assertIn('CVE matching for Windows and macOS applications is not done', cve)
+        # 8.0.2 (G20): a short list of Windows programs is matched against the NVD (docs/cve.md, Windows applications); every other application, and all of a Mac's, is not
+        self.assertIn('CVE matching for macOS applications is not done', cve)
+        self.assertIn('### Windows applications', cve)
         self.assertIn('**not checked**', cve)
         self.assertNotIn('send no package list for CVE scanning', cve)                    # the sentence that stopped being true
         self.assertIn('Windows or macOS agent older than the one that sends its software list', cve)

@@ -4,8 +4,8 @@ A Linux agent sends the packages of its distribution: names without a space, ver
 orders, and a vulnerability database that is filed under both. The agent of a Windows host sends what the
 Uninstall keys of the registry hold, and the agent of a Mac sends the application bundles and the Homebrew
 packages. A name there is the title a person reads ("Google Chrome", "Microsoft Visual C++ 2015-2022
-Redistributable (x64) - 14.38.33130"), a version is whatever the vendor wrote, and nothing is matched against a
-vulnerability database.
+Redistributable (x64) - 14.38.33130"), a version is whatever the vendor wrote, and OSV has nothing filed under such a
+name (a short list of Windows programs is matched against the NVD instead: winapp_cve).
 
 This module is the one place that says what such a list may hold and how a row of it is read, so that the pages
 that read a list (the policy, the search, the software center, the metering, the SBOM, the CVE view) agree, and the

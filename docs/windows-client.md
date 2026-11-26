@@ -257,7 +257,7 @@ name, a component Windows hides from the list (`SystemComponent` is 1) and an up
 `ParentKeyName`) are left out and counted. A program that was installed for one user alone lives in that user's own registry
 and is not listed. A program that Windows does not record under these keys, such as an app from the Microsoft Store, is not
 listed either. [Software inventory](patches.md#software-inventory) says how the server shows the list, and
-[CVE scanning](cve.md#windows-and-macos-hosts) why it is not checked for vulnerabilities.
+[CVE scanning](cve.md#windows-applications) which of its programs are checked against the NVD and why the others are not.
 
 ### Windows Update
 

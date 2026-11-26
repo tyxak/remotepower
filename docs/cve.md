@@ -9,10 +9,11 @@ with real exploit signals, not just the CVSS score.
 - A Linux host whose agent reports a package list. The agent sends one when it starts and
   about every six hours after that. **Send list** on the page, or **Send package list now** in
   the host view, asks for it at once. A Windows or macOS host also sends the software installed on
-  it, but that list is not scanned (see [Which hosts are scanned](#which-hosts-are-scanned)).
+  it. That list is not scanned the way Linux packages are (see [Which hosts are scanned](#which-hosts-are-scanned)).
+  A short list of Windows programs is checked against the NVD instead (see [Windows applications](#windows-applications)).
 - A distribution OSV covers (see [Which hosts are scanned](#which-hosts-are-scanned)).
 - A server that can reach `api.osv.dev` and the two feeds behind the priority signals
-  (CISA KEV and FIRST EPSS).
+  (CISA KEV and FIRST EPSS). For Windows applications it also needs `services.nvd.nist.gov`.
 
 ## The CVE page
 
@@ -121,13 +122,63 @@ distribution shows **unsupported** in the Last scan column and is skipped.
 
 The Windows and macOS agents send the software installed on the host: the programs in the Uninstall keys of the registry, or the
 application bundles and the Homebrew packages of a Mac. [Software inventory](patches.md#software-inventory) says what each one
-reports. That list is shown in the software views, but **CVE matching for Windows and macOS applications is not done**: the names
-of applications (`Google Chrome`, `7-Zip 23.01 (x64)`) are not names any advisory database is filed under, and a scan under the
-wrong name would find nothing and read as clean.
+reports. That list is shown in the software views. It is not scanned the way packages are: the names of applications
+(`Google Chrome`, `7-Zip 23.01 (x64)`) are not names OSV files anything under, and a scan under the wrong name would find nothing and
+read as clean. **CVE matching for macOS applications is not done.** For Windows applications it is done for [a short list of
+programs](#windows-applications), against the NVD.
 
 So such a host shows **not checked** in the Last scan column, is never scanned, and is never asked of OSV. Its host view says that
 nothing on it is checked, and has no "No vulnerabilities found" line, because an empty list there would say the opposite of what is
 true.
+
+### Windows applications
+
+For a short list of well-known Windows programs, RemotePower reads the version a host reports and lists the CVEs the
+[National Vulnerability Database](https://nvd.nist.gov/) (NVD) says apply to it. The list is in the host drawer, in the **Application CVEs**
+section. It is for information only: it raises no alert, adds nothing to the Alerts inbox and does not change the risk score.
+
+**What is checked.** A program is checked when all three are true:
+
+- Its name is on the list. Today that is 7-Zip, Notepad++, VLC media player, PuTTY, WinSCP, FileZilla Client, FileZilla Server, Git for
+  Windows, Mozilla Firefox, Google Chrome, Microsoft Edge, WinRAR, Wireshark, Visual Studio Code, Docker Desktop, VirtualBox, KeePass,
+  LibreOffice, GIMP, qBittorrent, VeraCrypt, Nmap, TeamViewer, OpenVPN and AnyDesk. The name has to match in full, so `Mozilla Firefox ESR` and
+  `TeamViewer Host` are other programs and are not checked.
+- Its version is a number such as `23.01` or `124.0.6367.78`. A version with words in it (`Beta 3`) is not read. OpenVPN writes `2.6.12-I001`,
+  AnyDesk sometimes `ad 8.0.8`, and LibreOffice and VirtualBox put a build number after the version (`24.2.1.2`); for those four the version is cut out of the field.
+- The server has the NVD's answer for the program. The server looks once an hour, and downloads a program that no answer is kept for at
+  its next look.
+
+**What it says.** The section opens with how many of the host's programs were checked (`6 / 143`). It then says why the others were not:
+the program is not on the list, its version cannot be read, or the answer of the NVD has not arrived yet. Each CVE it finds shows its
+severity (the CVSS v3 base severity, or **Unknown** when the NVD gives none), a link to the NVD, the program and its version, and the
+version that fixes it when the NVD names one. The page only says **None found** about the programs that were checked, and says
+nothing about a host of which none could be checked.
+
+**How a CVE is matched.** A CVE is listed when the NVD marks the program as vulnerable and the installed version is inside a range it
+gives, or is one of the versions it names. A name alone never matches. The page counts, and does not list, the records that:
+
+- name no version, or a version this check cannot read (`2.0-rc1`, `0.53b`);
+- depend on something it does not read: an edition, a language, a release channel, another product, or a release of Windows;
+- hold only on another system, such as macOS or Linux (these are left out without a count).
+
+A CVE the NVD has rejected is never listed.
+
+**Where the data comes from.** The server asks the NVD about a program only when a Windows host has it with a version it can read, and at
+most once a day for each program. A request names the vendor and the product (for example `7-zip:7-zip`) and nothing else: no host name, no version, no count.
+The NVD allows five requests in 30 seconds without a key, so the server waits between requests. A program such as Chrome has thousands of
+records, so the first download of a large fleet takes some minutes. A failed download leaves the answer the program had, and the section says that the
+last download failed and why. The server sends no key and keeps no account at the NVD. If it cannot reach `services.nvd.nist.gov`, the
+programs show **Waiting for NVD data** and nothing is said about them. The server keeps the records it downloaded (about 5 MB for Chrome, the largest on the
+list). They are public data, so the export you can share leaves them out. The full backup keeps them.
+
+**Not on the list.** A program is left out when the check cannot be sure what a record of the NVD means for the program a host has. Adobe Acrobat
+Reader is one: the NVD splits its records by release track, and the name in the registry does not say which track a host has. Firefox ESR and
+Thunderbird are the same: the NVD writes whether a record is for the ESR or for the release channel. Zoom is filed under several product names.
+Python writes `3.12.7150.0` for 3.12.7, which is not the version the NVD's ranges use, and Foxit is left out until its name and version
+have been checked. Each of them shows as not checked.
+
+**The API.** `GET /api/winapp-cves` lists the CVEs and the coverage of the hosts you can see, and `GET /api/devices/{id}/winapp-cves`
+gives one host. Both are read-only and open to every signed-in role. They show only the hosts the role, the API key and the tenant allow.
 
 ## Which packages were checked
 
@@ -716,7 +767,7 @@ out of the list, or switching the watch off, closes it too. Two feeds with the s
 | Problem | What to check |
 | --- | --- |
 | A host shows **unsupported** | It reported a package list, but its distribution has no OSV ecosystem (Arch, openSUSE, Fedora and others). Its host view says that nothing on it is checked. |
-| A host shows **not checked** | It is a Windows or macOS host. Its software is listed, and nothing is matched against a vulnerability database. |
+| A host shows **not checked** | It is a Windows or macOS host. Its software is listed, and OSV has nothing filed under the names of applications. A short list of Windows programs is checked against the NVD instead (see [Windows applications](#windows-applications)). |
 | A host shows **no package list** | The agent has not sent one yet. Click **Send list**, or wait for the next report. A Windows or macOS agent older than the one that sends its software list sends none. |
 | The KEV column is 0 everywhere | The feed may not have loaded. Read the status line under the tiles and click **Refresh KEV/EPSS feeds**. |
 | **A scan is already running** | One scan runs at a time for the whole installation. Wait for `GET /api/cve/scan-status` to finish; a crashed scan unlocks five minutes after its last checkpoint. |

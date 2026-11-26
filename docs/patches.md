@@ -77,8 +77,9 @@ that is cut. It shows as a violation with *not known* in the Found column, and t
   `2.43.0.windows.1` is above `2.9` and below `2.100`. `2023.1 (64-bit)` is above `2023.1`. A version with no number in front,
   such as `Beta 3`, is below every version that has one, and an empty version is the lowest. The same two versions always
   have the same order, so the highest of a name's rows does not depend on the order the agent listed them in.
-- **Not checked for vulnerabilities.** No vulnerability database is matched against the applications of a Windows or macOS
-  host, so they are never scanned. See [CVE scanning](cve.md#which-hosts-are-scanned).
+- **Checked for vulnerabilities in part.** OSV has nothing filed under the names of the applications of a Windows or macOS
+  host, so they are never scanned the way packages are. A short list of Windows programs is checked against the NVD instead, and
+  the host drawer says how many of its programs that was. See [CVE scanning](cve.md#windows-applications).
 - **Not for the Linux commands.** Package snapshots and **hold** are written for the packages of a Linux distribution. They skip a
   Windows or macOS host, and the job lists it as *Skipped: not a Linux host*. **Install software** and uninstall reach a Windows
   host as well, through winget or Chocolatey (see [Fleet management](fleet-management.md#install--uninstall-software)), and skip a

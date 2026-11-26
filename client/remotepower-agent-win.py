@@ -1497,7 +1497,7 @@ def get_winget_updates():
 # Linux agent sends the packages of its distribution: a list that has not changed since the last one sent is not sent again, and
 # the server's force-scan command (`force_package_scan`, the Scan now and Send list buttons) sends it whatever the hash says. The
 # server reads it as a list of applications (pkg_manager `windows`): the software views show it and the software policy is
-# checked against it. Nothing is matched against a vulnerability database.
+# checked against it. OSV is not asked about it; the server matches a short list of the programs against the NVD (winapp_cve.py) and sends nothing about the host for that.
 #
 # Read only: a key is opened for reading and its values are read. No registry hive is loaded, saved or written to. A program that
 # one user installed for that user alone lives under HKEY_CURRENT_USER and is not in the machine's keys, so it is not listed: the

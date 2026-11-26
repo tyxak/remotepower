@@ -635,6 +635,12 @@ SHAPES: dict = {
     'diskio_history.json': dict_of(dict_of(LIST)),
     'traffic.json': dict_of(fields(first=OPT_NUM, at=OPT_NUM, sample=DICT, series=LIST, seen=DICT, seen_out=DICT, alerted=DICT)),    # 8.0.0: {device_id: {first, at, sample, series, seen, seen_out, alerted}} (traffic.py)
     'news_watch.json': fields(feeds=dict_of(DICT), items=list_of(), last_run=OPT_NUM, last_scan_at=OPT_NUM, rescan_due=OPT_NUM),    # 8.0.2: {feeds: {url: {seen, baselined, last_ok, ...}}, items, last_run, last_scan_at} -- what the security news watch has read and the critical items it found (news_watch_handlers.py)
+    # 8.0.2 (G20): {hosts: {device_id: {at, stamp, listed, checked, not_checked, reasons, apps, findings, findings_total, counts, left_out, products, ...}}, feed: {last_run, last_ok, last_error, ...}}
+    # -- the CVEs of the Windows applications of each host and the state of the NVD download (winapp_cve_handlers.py); and, per product `vendor:product`, what the NVD said (the cache the sweep reads)
+    'winapp_cves.json': fields(hosts=dict_of(fields(at=OPT_NUM, feed_at=OPT_NUM, listed=OPT_NUM, checked=OPT_NUM, not_checked=OPT_NUM, findings_total=OPT_NUM, stamp=OPT_STR, name=OPT_STR,
+                                                    reasons=DICT, counts=DICT, left_out=DICT, apps=list_of(), findings=list_of(), products=list_of(STR))),
+                               feed=fields(last_run=OPT_NUM, last_ok=OPT_NUM, last_error=OPT_STR, last_error_at=OPT_NUM, wanted=OPT_NUM, cached=OPT_NUM)),
+    'winapp_cve_cache.json': dict_of(fields(vendor=OPT_STR, product=OPT_STR, fetched_at=OPT_NUM, tried_at=OPT_NUM, error=OPT_STR, total=OPT_NUM, cves=list_of())),
     'detections.json': dict_of(fields(found=LIST, alerted=DICT)),    # 8.0.0: {device_id: {found, alerted}} -- what the Detections rules found at the last sweep and when each was raised (detections_handlers.py)
     # 8.0.2: {device_id: {v, ts, baseline, alert_ts, inv, log}} -- what starts by itself on a Windows host: the last inventory by place ({run|winlogon|services|tasks|startup: {ok,
     # complete, ts, items, miss, warned, base, extra}}: `miss` counts the inventories in a row that did not read the place whole, `base` and `extra` are the last whole read and

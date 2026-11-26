@@ -2713,6 +2713,41 @@ def build_persistence() -> dict:
     return {'wks01': _demo_persistence('design-win11')[0]}
 
 
+# 8.0.2 (G20): the CVEs the NVD lists for the applications of the Windows host → winapp_cves.json. The result is the one the sweep works out (winapp_cve.evaluate_host) from the host's own
+# list and the answer of the NVD for each program on it; the answer here is five records the demo makes up (ids CVE-2099-nnnn, so that none is taken for a real finding) and, for the
+# other programs of the catalog, an answer that holds records and none that applies. The demo asks the NVD for nothing.
+_DEMO_WINAPP_RECORDS = (
+    # (vendor, product, id, CVSS v3 severity, the first version that is fixed)
+    ('google', 'chrome', 'CVE-2099-1001', 'HIGH', '131.0.6778.69'),
+    ('google', 'chrome', 'CVE-2099-1002', 'MEDIUM', '131.0.6778.85'),
+    ('7-zip', '7-zip', 'CVE-2099-1003', 'HIGH', '24.09'),
+    ('docker', 'docker_desktop', 'CVE-2099-1004', 'MEDIUM', '4.36.0'),
+    ('putty', 'putty', 'CVE-2099-1005', 'LOW', '0.83'),
+)
+
+
+def build_winapp_cves() -> dict:
+    """{hosts: {wks01: the result}, feed: the state of the download}: how many of the Windows host's programs the check could read, and the CVEs of the ones on its list."""
+    W = _server_module('winapp_cve')
+    rows = _demo_app_rows('windows')
+    fetched = now() - 3 * 3600
+    feeds = {}
+    for row in rows:
+        entry = W.catalog_entry(row['name'], row.get('publisher'))
+        if entry is not None:
+            feeds.setdefault(entry.key, {'vendor': entry.vendor, 'product': entry.product, 'fetched_at': fetched, 'tried_at': fetched, 'error': '', 'total': 1, 'cves': []})
+    for vendor, product, ident, severity, fixed in _DEMO_WINAPP_RECORDS:
+        record = {'id': ident, 'vulnStatus': 'Analyzed', 'metrics': {'cvssMetricV31': [{'type': 'Primary', 'cvssData': {'baseSeverity': severity}}]},
+                  'configurations': [{'nodes': [{'operator': 'OR', 'negate': False, 'cpeMatch': [
+                      {'vulnerable': True, 'criteria': f'cpe:2.3:a:{vendor}:{product}:*:*:*:*:*:*:*:*', 'versionEndExcluding': fixed}]}]}]}
+        feed = feeds[f'{vendor}:{product}']
+        feed['cves'].append(W.reduce_cve(record, vendor, product))
+        feed['total'] += 1
+    result = W.evaluate_host(rows, feeds)
+    result.update(at=now() - 1200, stamp='demo', name='design-win11', cut=False, feed_at=fetched)
+    return {'hosts': {'wks01': result}, 'feed': {'last_run': now() - 1200, 'last_ok': fetched, 'last_error': '', 'wanted': len(feeds), 'cached': len(feeds)}}
+
+
 # Failed logons on the Windows host. A rule on the event log reads the Security log through wevtutil and the agent writes each event as one line built from the event's own fields
 # (`_winevt_line`), so a pattern that starts at the left edge is not matched by a name someone typed. Twelve of them arrived in one report from a laptop that is not one of the
 # hosts, going through the names a password guess starts with, and the fleet-wide rule "Failed logons, 10 or more in one report" (the one the Add rule dialog offers) fired once.
@@ -9515,6 +9550,7 @@ BUILDERS = {
     'notify_health.json':          build_notify_health,
     # ── 8.0.2, second half: what starts by itself on the Windows host (the rest is in stores above) ───
     'persistence.json':            build_persistence,
+    'winapp_cves.json':            build_winapp_cves,
 }
 
 

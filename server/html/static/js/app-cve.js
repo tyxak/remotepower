@@ -373,6 +373,10 @@ function _cveCoverageHtml(data) {
   if (typeof data.coverage === 'string' && Object.prototype.hasOwnProperty.call(_CVE_COVERAGE, data.coverage)) {
     html += `<div class="hint mb-8" data-cve-coverage="${escAttr(data.coverage)}"><span>${escHtml(_CVE_COVERAGE[data.coverage])}</span></div>`;
   }
+  // 8.0.2: a Windows host that nothing is matched against here has a short list of its programs checked against the NVD, in the host drawer
+  if (data.coverage === 'no_matcher' && /windows/i.test(typeof data.os === 'string' ? data.os : '')) {
+    html += `<div class="hint mb-8" data-cve-coverage-windows=""><span>A short list of the programs of this host is checked against the NVD: see Application CVEs in the host drawer.</span></div>`;
+  }
   if (Array.isArray(data.cut) && data.cut.length) {
     html += `<div class="hint mb-8" data-cve-cut=""><span>The advisory list of these packages was longer than a scan reads, so it is cut:</span> <span class="mono-12">${escHtml(data.cut.join(', '))}</span></div>`;
   }

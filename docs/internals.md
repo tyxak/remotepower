@@ -49,8 +49,8 @@ By the numbers:
 | Request handlers (`handle_*`) | ~900 |
 | Typed request-body models | ~280 |
 | Homelab integration connectors | 53 (+ a generic HTTP probe) |
-| Background maintenance sweeps | ~80 |
-| Frontend JS files (no bundler) | ~70 |
+| Background maintenance sweeps | ~81 |
+| Frontend JS files (no bundler) | ~75 |
 | Test methods across ~1,200 files | ~22,000 |
 
 ---

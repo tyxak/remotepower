@@ -1301,6 +1301,20 @@ for _nw_name in (
     globals()[_nw_name] = getattr(news_watch_handlers_mod, _nw_name)
 del _nw_name
 
+# 8.0.2 (G20): CVE matching for the Windows applications a host reports, against the NVD (winapp_cve.py is the pure half). Two stores: the result of each host, and what the NVD said for each product.
+WINAPP_CVES_FILE = DATA_DIR / 'winapp_cves.json'            # {hosts: {device_id: {listed, checked, not_checked, reasons, apps, findings, ...}}, feed: {last_run, last_ok, last_error, ...}} (winapp_cve_handlers.py)
+WINAPP_CVE_CACHE_FILE = DATA_DIR / 'winapp_cve_cache.json'  # {'vendor:product': {fetched_at, tried_at, error, total, cves: [reduced NVD records]}} -- read by the sweep only (winapp_cve_handlers.py)
+_wc_spec = _tk_ilu.spec_from_file_location(
+    'winapp_cve_handlers', Path(__file__).parent / 'winapp_cve_handlers.py')
+winapp_cve_handlers_mod = _tk_ilu.module_from_spec(_wc_spec)
+_wc_spec.loader.exec_module(winapp_cve_handlers_mod)
+winapp_cve_handlers_mod.bind(globals())
+for _wc_name in (
+        'handle_winapp_cves', 'handle_device_winapp_cves', 'run_winapp_cve_if_due',
+):
+    globals()[_wc_name] = getattr(winapp_cve_handlers_mod, _wc_name)
+del _wc_name
+
 # v7.4.2 (#44): the integrations bound to a host, for the host drawer. A new route, so a
 # bound module rather than another inline handler.
 _di_spec = _tk_ilu.spec_from_file_location(
@@ -61069,7 +61083,8 @@ def handle_drift_get_content(dev_id):
 # What the export leaves out whole (8.0.2). A session is a login, the long-poll and rate-limit stores are transient, and the other three are credentials in themselves:
 # the keys that sign the audit chain (whoever holds a generation's key can rewrite the entries it signed and the log still verifies), every earlier copy of the settings
 # document as it was before each save (decrypted), and the queue of failed deliveries (each entry holds its whole destination, address, headers and tokens).
-_EXPORT_LEFT_OUT = frozenset({'tokens.json', 'longpoll.json', 'ratelimit.json', 'audit_hmac_rotations.json', 'config_revisions.json', 'webhook_dlq.json'})
+# The NVD's records kept for the Windows application check are public data that the next sweep downloads again, and the export writes them 12 MB for Chrome alone (indented).
+_EXPORT_LEFT_OUT = frozenset({'tokens.json', 'longpoll.json', 'ratelimit.json', 'audit_hmac_rotations.json', 'config_revisions.json', 'webhook_dlq.json', 'winapp_cve_cache.json'})
 # a key name that says credential, and a non-empty string after it: the cheap test that decides whether a store is walked at all
 _EXPORT_SECRET_SPOT = re.compile(r'"[A-Za-z0-9_]*(?:password|passwd|passphrase|secret|apikey|api_key|access_token|refresh_token|private_key|credentials|community|bearer|token|psk|psk_enc|preshared_key|key_enc)"\s*:\s*"[^"]')
 
@@ -80898,6 +80913,8 @@ _PATTERN_ROUTE_DEFS = (
     ('eq', ('POST',), '/api/news-watch/config', '', 'handle_news_watch_config_set', "pi == '/api/news-watch/config' and m == 'POST'"),
     ('eq', ('POST',), '/api/news-watch/clear', '', 'handle_news_watch_clear', "pi == '/api/news-watch/clear' and m == 'POST'"),
     ('eq', ('POST',), '/api/news-watch/run', '', 'handle_news_watch_run', "pi == '/api/news-watch/run' and m == 'POST'"),
+    ('eq', ('GET',), '/api/winapp-cves', '', 'handle_winapp_cves', "pi == '/api/winapp-cves' and m == 'GET'"),
+    ('pat', ('GET',), '/api/devices/', '/winapp-cves', 'handle_device_winapp_cves', "pi.startswith('/api/devices/') and pi.endswith('/winapp-cves') and m == 'GET'"),
     ('pat', ('POST',), '/api/devices/', '/compose/action', 'handle_device_compose_action', "pi.startswith('/api/devices/') and pi.endswith('/compose/action') and m == 'POST'"),
     ('pat', ('POST',), '/api/devices/', '/containers/action', 'handle_device_container_action', "pi.startswith('/api/devices/') and pi.endswith('/containers/action') and m == 'POST'"),
     ('pat', ('POST',), '/api/devices/', '/docker/prune', 'handle_device_docker_prune', "pi.startswith('/api/devices/') and pi.endswith('/docker/prune') and m == 'POST'"),
@@ -81886,6 +81903,7 @@ def main():
     _safe(run_image_autoupdate_if_due, 'run_image_autoupdate_if_due')   # 8.0.0 opt-in automatic image updates (off by default)
     _safe(run_detections_if_due, 'run_detections_if_due')               # 8.0.0 opt-in Detections sweep (off by default)
     _safe(run_news_watch_if_due, 'run_news_watch_if_due')               # 8.0.2 opt-in security news watch (off by default)
+    _safe(run_winapp_cve_if_due, 'run_winapp_cve_if_due')               # 8.0.2 CVEs of the Windows applications, from the NVD (hourly look, each product at most once a day)
     # v3.14.0: daily refresh of CISA KEV + FIRST EPSS for CVE prioritization.
     _safe(refresh_kev_epss_if_due, 'refresh_kev_epss_if_due')
     # v3.14.0: predictive disk-failure alerting (edge-triggered, ~6h cadence).

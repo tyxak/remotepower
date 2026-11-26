@@ -258,10 +258,11 @@ what it can see and reports the kernel it runs. The release page is [docs/v8.0.2
   **Fix** button is not offered for a Windows or macOS host. The SBOM lists an application as `pkg:generic/<name>@<version>`, with the publisher as a
   property of the component (the supplier of an SPDX package), and says how many entries the agent left out; **Baseline** and **Changes since
   baseline** keep a program that writes no version, and compare the higher of two Homebrew versions of a name. Metering counts applications and never
-  calls one reclaimable, because a title such as `Google Chrome` is not the name of its process. **No vulnerability database is matched against
-  applications**, because their titles are not names any advisory is filed under, and a scan under a wrong name would read as clean. The CVE page says
+  calls one reclaimable, because a title such as `Google Chrome` is not the name of its process. **The scan matches no vulnerability database against
+  applications**, because their titles are not names OSV files anything under, and a scan under a wrong name would read as clean. The CVE page says
   **not checked** for these hosts, where it said *unsupported* or *no package list*, and the host view says that nothing on it is checked, in place of
-  "No vulnerabilities found". Package snapshots, **Install software**, uninstall and hold are written for Linux packages and skip these hosts. **Held
+  "No vulnerabilities found". A short list of Windows programs is checked against the NVD in the host drawer instead (see **The CVEs of the Windows programs
+  on a host** under Vulnerabilities). Package snapshots, **Install software**, uninstall and hold are written for Linux packages and skip these hosts. **Held
   by** `tests/test_software_inventory_views.py` (what each page says, run under node, and the guides held to the code) and
   `tests/test_software_inventory_server.py`.
 
@@ -639,6 +640,26 @@ what it can see and reports the kernel it runs. The release page is [docs/v8.0.2
   fleet. **Held by** `tests/test_v802_sql_server.py`.
 
 ### Vulnerabilities
+
+- **The CVEs of the Windows programs on a host.** A scan checks packages against OSV, which holds nothing under the name of a desktop program, so the applications of a
+  Windows host were never checked. A short list of 25 well-known programs (7-Zip, Notepad++, VLC, PuTTY, WinSCP, FileZilla Client and Server, Git for Windows, Firefox, Chrome,
+  Edge, WinRAR, Wireshark, Visual Studio Code, Docker Desktop, VirtualBox, KeePass, LibreOffice, GIMP, qBittorrent, VeraCrypt, Nmap, TeamViewer, OpenVPN and AnyDesk) is now
+  matched against the National Vulnerability Database (NVD). The host drawer has an **Application CVEs** section. It says how many of the host's programs were checked (`6 / 143`)
+  and why the others were not (not on the list, no version it can read, no answer from the NVD yet), lists each CVE with its severity, a link to the NVD, the program and the
+  version that fixes it, and says **None found** only about the programs that were checked. **A CVE is listed only when it is certain.** The NVD has to mark the program as
+  vulnerable, the vendor and product have to be the catalog's own, and the installed version has to be inside a range the record gives or be a version it names. A name alone
+  never matches. A version with words in it (`Beta 3`) is not read. Records that depend on an edition, a language, a release channel, another product or a release of Windows are
+  counted on the page and not listed, and a rejected CVE is never listed. Adobe Acrobat Reader, Firefox ESR, Thunderbird, Zoom, Python and Foxit are not on the list, because the
+  NVD's records for them depend on something the registry entry does not say. **It is information only:** no alert, no inbox row, no change to the risk score. The server asks the
+  NVD once a day for each program that a Windows host has with a version it can read. The request names the vendor and the product and nothing about a host. It goes through the same
+  address check as every other feed, at most 5 requests in 30 seconds without a key, with a timeout, a deadline and a limit on the size of every answer. A download that fails keeps
+  the last answer, and the section says when it failed and why. `GET /api/winapp-cves` lists the hosts you can see and `GET /api/devices/:id/winapp-cves` gives one host; both show only
+  the hosts the role, the API key and the tenant allow. The records of the NVD are kept apart from the results (5.46 MB for Chrome, the largest) and the export you can share leaves
+  them out. **Held by** `tests/test_v802_winapp_cve.py` (what a record means for a version, the catalog against its names), `tests/test_v802_winapp_cve_sweep.py` (the download, the
+  pause, a failure, the stores, the export), `tests/test_v802_winapp_cve_routes.py` (17 kinds of caller), `tests/test_v802_winapp_cve_page.py` and, in a browser,
+  `tests/test_v802_winapp_cve_e2e.py`. **Not run on a real host:** the display names and version formats of the catalog come from how the installers write them and from public
+  package manifests (3 of the 25 seen there), not from a Windows machine. The vendors and products were checked against the live NVD. The note on the CVE page for a Windows host,
+  which says that nothing on it is checked by the scan, points to this section. **Held by** `tests/test_software_inventory_views.py` for that note.
 
 - **A scan says which packages it checked, and why not the others.** A scan said what it found, and "none found" read as "clean" for packages that
   were never asked about under the name the advisory data is filed under: a Debian host whose agent sends no source packages (`libc6` answers
