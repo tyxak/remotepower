@@ -179,7 +179,7 @@ class TestWhoMayDoWhat(_Route):
         self.assertFalse(api._route_code_5(f"/api/devices/{DEV}/exposure-internal", "DELETE"),
                          "a DELETE must not fall through to deleting the host")
         self.assertIn("'/exposure-internal'", [r for r in api._PATTERN_ROUTE_DEFS if r[4] == "_route_code_5"][0][5])
-        real = (api.path_info, api._tenant_visible, api.respond)
+        real = (api.path_info, api._tenant_visible, api.respond, api.verify_token)
         seen = {}
 
         def fake(status, data):
@@ -187,12 +187,13 @@ class TestWhoMayDoWhat(_Route):
             raise SystemExit()
         api.path_info = lambda: f"/api/devices/{DEV}/exposure-internal"
         api._tenant_visible = lambda dev: False
+        api.verify_token = lambda tok=None: ('tenant-user', 'admin')    # a signed-in tenant user: a request with no user is answered by the handler alone (8.0.2)
         api.respond = fake
         try:
             with self.assertRaises(SystemExit):
                 api._enforce_device_scope()
         finally:
-            api.path_info, api._tenant_visible, api.respond = real
+            api.path_info, api._tenant_visible, api.respond, api.verify_token = real
         # 8.0.2: a host of another tenant is answered as a host that does not exist (404 "Host not found"), not 403 (tests/test_v802_host_of_another_tenant_is_not_found.py)
         self.assertEqual(seen["status"], 404, "a host outside the caller's tenant is refused before the handler")
 

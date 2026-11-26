@@ -8793,14 +8793,19 @@ def _enforce_device_scope():
         return
     dev = device_get(seg)
     if dev is None:
-        if _tenant_gate() is not None and not _is_exact_route(method(), pi):
+        if not _anonymous and _tenant_gate() is not None and not _is_exact_route(method(), pi):
             _host_not_found()
         return
     # v3.14.0 P2: tenant isolation — checked before role scope, and applies even
     # to tenant admins (whose role scope is None).
-    if not _tenant_visible(dev):
+    if not _anonymous and not _tenant_visible(dev):
         _host_not_found()
     scope = _caller_scope()
+    # 8.0.2 (review): a request that carries no signed-in user is not a tenant user, and the handler answers it alone. The gate used to read it as a user of the default tenant: a host of the default
+    # tenant went on to the handler (401, or the agent's own check) while any other id got the 404, so a caller with no credentials could tell which host ids exist, and the agent of a host of
+    # another tenant was refused by the gate on its own two routes (live-sample, files/archive-chunk), which authenticate on the device token inside the handler and answer the same 403 for
+    # a host that is not there and for a wrong token.
+    _anonymous = not verify_token(get_token_from_request())[0]
     if scope is None:
         return
     if not _device_in_scope(scope, dev):
