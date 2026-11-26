@@ -9987,6 +9987,44 @@ MAX_RESTART_SERVICES = 100
 MAX_NEEDRESTART_OUTPUT = 2000000
 _NEEDRESTART_SVC = re.compile(r'NEEDRESTART-SVC:[ \t]*([A-Za-z0-9:@._\\-]{1,128})[ \t]*')
 _restart_state = {'at': 0.0, 'value': None, 'busy': False}
+NEEDRESTART_CONFD = '/etc/needrestart/conf.d'
+_NR_DROPIN = re.compile(r'zz-remotepower-run-(.*)\.conf')
+_NR_PID = re.compile(r'[0-9]{1,10}')
+
+
+def _clean_needrestart_dropins(confd=None):
+    """Take away the files that a patch run left when it was killed: how many were removed. Never raises.
+
+    The upgrade script puts `zz-remotepower-run-<process number of its shell>.conf` in needrestart's folder, so that needrestart leaves this agent's service alone while the run goes on, and
+    removes it when the run ends. A run that is killed (the restart of the agent's own service ends it) leaves the file, and until the next patch run needrestart would never restart this
+    agent's service after an update replaced its code. A file whose number is no process any more, and one that carries no number, is removed; the file of a run that is still going is
+    left alone, and no other file of the folder is touched."""
+    if not sys.platform.startswith('linux') or IN_CONTAINER or not hasattr(os, 'geteuid') or os.geteuid() != 0:
+        return 0
+    folder = confd or NEEDRESTART_CONFD
+    try:
+        names = os.listdir(folder)
+    except OSError:
+        return 0
+    removed = 0
+    for name in names:
+        m = _NR_DROPIN.fullmatch(name)
+        if not m:
+            continue
+        if _NR_PID.fullmatch(m.group(1)):
+            try:
+                os.kill(int(m.group(1)), 0)
+                continue                     # a process of that number is there: the run is going
+            except PermissionError:
+                continue
+            except OSError:
+                pass                         # no such process
+        try:
+            os.remove(os.path.join(folder, name))
+            removed += 1
+        except OSError:
+            pass
+    return removed
 
 
 def parse_needrestart(stdout):
@@ -10038,6 +10076,7 @@ def collect_restart_services(now=None, run=None, wait=False):
 
             def _work():
                 try:
+                    _clean_needrestart_dropins()    # once an hour, so a file left by a killed run does not outlive the next look at the host
                     state['value'] = _needrestart_run(binary, run)
                 except Exception:
                     state['value'] = None
@@ -19544,6 +19583,12 @@ def main():
     if not creds:
         print("Not enrolled. Starting enrollment wizard...")
         creds = enroll_interactive()
+
+    # 8.0.2: a patch run that was killed (the restart of this very service does it) leaves a file that keeps needrestart away from this service; take away what is stale.
+    try:
+        _clean_needrestart_dropins()
+    except Exception as e:
+        log.debug(f"needrestart drop-in cleanup error: {e}")
 
     # v4.10.0: graceful-stop notice. On SIGTERM (systemctl stop) or SIGINT, tell
     # the server we're stopping so it fires a distinct "agent stopped (host was
