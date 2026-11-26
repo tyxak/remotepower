@@ -88,8 +88,13 @@ that is cut. It shows as a violation with *not known* in the Found column, and t
 ## Browser extensions
 
 The agents of Linux, Windows and macOS hosts list the extensions in the browsers of every account on the host: Chrome, Edge, Brave, Chromium, Vivaldi and Firefox
-(with the snap and flatpak versions on Linux). They read the profile folders and change nothing. A link is not followed, a file over 256 KB is not read, a browser is read for
-at most 20 profiles of an account, and a host lists at most 300 extensions (a list that was longer says so). The list is sent with the system information, about every 12 polls.
+(with the snap and flatpak versions on Linux). They read the profile folders and change nothing. A link is not followed, a file over 256 KB or with a second name (a hard link) is
+not read, a browser is read for at most 20 of its profiles that hold something, an account lists at most 100 extensions and a host at most 300, and each account has its own share of
+the 64 KB a host's list may take. A run stops after 20 seconds, and one that waits on a mount that does not answer is left behind after 35 and does not hold up the check-in. Extensions
+loaded unpacked from a folder inside the account's own are listed, and a manifest may carry `//` and `/* */` comments, as the browsers allow. Whenever something was left out or could not
+be read (a link where a file should be, a file that is not JSON, a profile past the twentieth, an unpacked extension in a folder outside the account's own), the list says it is **cut**;
+a folder or a file that is not there does not. An account can still fill its 100 rows with extensions of its own and push a real one out: the list says it is cut when it does.
+The list is sent with the system information, about every 12 polls.
 
 Each extension is listed with its id, name, version, the account and profile it belongs to, whether it is on, and the permissions its manifest names. The server says what the
 permissions let it do, in seven words: **Reads every site**, **Cookies**, **Talks to a program on the host**, **Controls traffic**, **Debugs pages**, **Manages extensions** and **History**.

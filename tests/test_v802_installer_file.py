@@ -206,8 +206,8 @@ class TestWhatTheServerQueues(_FleetFile):
         self.assertEqual((job['kind'], job['label'], job['packages'], job['match_cmd']), ('install', 'install file Tool-1.2.msi from files.example.com', ['Tool-1.2.msi'], 'pkg_file:msi:%s:%s' % (GOOD_DIGEST, GOOD_URL)))
         line = [x for x in self.audits if x[1] == 'install_file']
         self.assertEqual(len(line), 1)
-        self.assertEqual(line[0][2], 'job=%s file=Tool-1.2.msi sha256=%s host=files.example.com targets=1 url=%s' % (a['job_id'], GOOD_DIGEST, GOOD_URL),
-                         'the audit line says where the code comes from, not only what the requester called it')
+        self.assertEqual(line[0][2], 'job=%s file=Tool-1.2.msi sha256=%s from=https://files.example.com targets=1' % (a['job_id'], GOOD_DIGEST),
+                         'the audit line says where the code comes from, not only what the requester called it, and holds no more of the address than its host')
 
     def test_it_is_an_exec_to_the_approval_gate_and_a_windows_verb(self):
         cmd = IF.command(GOOD_URL, GOOD_DIGEST)

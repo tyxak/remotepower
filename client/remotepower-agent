@@ -1872,21 +1872,27 @@ def get_network_info():
 # trusts none of it and is bounded on every side:
 #   - no link is followed anywhere below the folder of an account (a person can make a link in their own folder), and only a plain file is opened, and without waiting: a pipe put where a
 #     manifest should be would otherwise hold the agent for good;
-#   - a file is read up to its limit, and a run ends at MAX_EXT_FILES files, MAX_EXT_BYTES bytes or MAX_EXT_SECONDS seconds, whichever comes first, and says it was cut;
+#   - a file is read up to its limit, and a run ends at MAX_EXT_FILES files, MAX_EXT_BYTES bytes or MAX_EXT_SECONDS seconds, whichever comes first, and says it was cut; a file with a
+#     second name (a hard link) is not read, and a read that has to wait for a mount that does not answer is left behind after MAX_EXT_WAIT seconds, without a second one started beside it;
+#   - what could not be read is told from what is not there: a link where a folder or a file should be, a file that is too big, has a second name or is not JSON, a profile left out because
+#     there are more than MAX_EXT_PROFILES of them: each marks the list cut, and only a folder or a file that does not exist does not;
 #   - a browser is read for at most MAX_EXT_PROFILES profiles, a folder for at most MAX_EXT_LIST entries, an account lists at most MAX_EXT_PER_ACCOUNT rows (so that one account cannot use the
 #     whole report and push the others out) and a host at most MAX_EXT_ROWS;
 #   - a file that is not JSON, is nested too deeply to be read or is of the wrong kind is one extension left out. It never ends the walk.
 # Linux and macOS open each component relative to the one before it, with O_NOFOLLOW. Windows cannot, and checks every component for a link or a junction before the read and again after it.
 # The agent sends what the files say; the server decides what deserves a look.
+import errno as _ext_errno
+import threading as _ext_threading
 MAX_EXT_ROWS = 300
 MAX_EXT_PER_ACCOUNT = 100
 MAX_EXT_MANIFEST = 262144           # bytes of a manifest or a messages file that are read
-MAX_EXT_PREFS = 8 * 1024 * 1024     # bytes of a browser's own preferences that are read: they say whether each extension is on
+MAX_EXT_PREFS = 2 * 1024 * 1024     # bytes of a browser's own preferences that are read: they say whether each extension is on (a parsed file takes about 35 times its size)
 MAX_EXT_PROFILES = 20               # profiles looked at in one browser of one account
 MAX_EXT_LIST = 1000                 # entries of one folder that are looked at
 MAX_EXT_FILES = 4000                # files opened in one run
 MAX_EXT_BYTES = 48 * 1024 * 1024    # bytes read in one run
 MAX_EXT_SECONDS = 20                # seconds one run may take
+MAX_EXT_WAIT = MAX_EXT_SECONDS + 15  # seconds the caller waits for a run, whatever a read of a file does
 MAX_EXT_PERMS = 40
 MAX_EXT_HOSTS = 20
 _CHROMIUM_ID = re.compile(r'[a-p]{32}')
@@ -1903,6 +1909,7 @@ _EXT_FILE = os.O_RDONLY | getattr(os, 'O_NOFOLLOW', 0) | getattr(os, 'O_NONBLOCK
 _EXT_DIR = os.O_RDONLY | getattr(os, 'O_NOFOLLOW', 0) | getattr(os, 'O_DIRECTORY', 0) | getattr(os, 'O_CLOEXEC', 0)
 # What the run in progress has used, and the folder it is confined to: the folder of the account (`base`).
 _EXT_RUN = {'base': None, 'files': 0, 'bytes': 0, 'until': 0.0, 'over': False, 'cut': False}
+_EXT_THREAD = None     # the thread of a run that did not come back
 
 
 def _ext_spent():
@@ -1951,7 +1958,17 @@ def _ext_fd(parts, directory):
         if not (stat.S_ISDIR if directory else stat.S_ISREG)(os.fstat(fd).st_mode):
             raise OSError('not what was asked for')
         return fd
-    except (OSError, ValueError):
+    except (OSError, ValueError) as exc:
+        code = getattr(exc, 'errno', None)
+        if code == _ext_errno.ENOTDIR:
+            # opening a link to a folder as a folder fails the way a plain file where a folder should be does; only the link is something a person put there to be followed, so it is looked at
+            try:
+                if stat.S_ISLNK(os.stat(name, dir_fd=fd, follow_symlinks=False).st_mode):
+                    _EXT_RUN['cut'] = True
+            except Exception:
+                pass
+        elif code != _ext_errno.ENOENT:
+            _EXT_RUN['cut'] = True          # a link, a pipe, a folder that does not answer: not "nothing there", so the list may be missing what a person put there
         try:
             os.close(fd)
         except OSError:
@@ -1960,14 +1977,18 @@ def _ext_fd(parts, directory):
 
 
 def _ext_chain(parts):
-    """Where a folder cannot be opened relative to another (Windows): True when no component below the folder of the account is a link or a junction."""
+    """Where a folder cannot be opened relative to another (Windows): True when no component below the folder of the account is a link or a junction. A link, or a component that cannot be
+    asked about for another reason than that it is not there, marks the list cut; a component that is not there does not."""
     cur = _EXT_RUN['base']
     try:
         for name in parts:
             cur = os.path.join(cur, name)
             if _ext_is_link(os.lstat(cur)):
+                _EXT_RUN['cut'] = True
                 return False
-    except OSError:
+    except OSError as exc:
+        if getattr(exc, 'errno', None) not in (_ext_errno.ENOENT, _ext_errno.ENOTDIR):
+            _EXT_RUN['cut'] = True
         return False
     return True
 
@@ -2029,9 +2050,13 @@ def _ext_ls(path):
 
 
 def _ext_read(fd, limit):
-    """What an open plain file holds, or None when it is bigger than `limit`. The bytes count against the run."""
+    """What an open plain file holds, or None when it is bigger than `limit`, has a second name (a hard link: the file may be one the account has no business with), or would take the run past
+    the bytes it may read. The bytes count against the run."""
     st = os.fstat(fd)
-    if not stat.S_ISREG(st.st_mode) or st.st_size > limit:
+    if not stat.S_ISREG(st.st_mode) or st.st_size > limit or st.st_nlink > 1:
+        return None
+    if _EXT_RUN['bytes'] + st.st_size > MAX_EXT_BYTES:
+        _EXT_RUN['over'] = True             # the run ends before the file that would take it over the budget, and says so
         return None
     chunks, got = [], 0
     while got <= limit:
@@ -2044,9 +2069,57 @@ def _ext_read(fd, limit):
     return b''.join(chunks) if got <= limit else None
 
 
+def _ext_strip_comments(text):
+    """The text without `//` and `/* */` comments, which a browser reads in a manifest (a manifest with one was left out of the list). A quoted text is copied as it stands: a `//` in an address
+    is not a comment. An unterminated comment is an error."""
+    out, i, n = [], 0, len(text)
+    while i < n:
+        c = text[i]
+        if c == '"':
+            j = i + 1
+            while j < n and text[j] != '"':
+                j += 2 if text[j] == '\\' else 1
+            out.append(text[i:j + 1])
+            i = j + 1
+        elif text.startswith('//', i):
+            j = text.find('\n', i)
+            i = n if j < 0 else j
+        elif text.startswith('/*', i):
+            j = text.find('*/', i + 2)
+            if j < 0:
+                raise ValueError('a comment that does not end')
+            out.append(' ')
+            i = j + 2
+        else:
+            out.append(c)
+            i += 1
+    return ''.join(out)
+
+
+def _ext_parse(text):
+    """The JSON in `text`, and when it is not JSON as it stands, the JSON it is once its comments are taken out."""
+    try:
+        return json.loads(text)
+    except ValueError:
+        return json.loads(_ext_strip_comments(text))
+
+
+def _ext_same(fd, path):
+    """True when `path` still names the file `fd` is (device and file number), and is not a link. Where a folder cannot be opened relative to another (Windows) the path is checked for links
+    before it is opened, and a person who owns the folder can put a link in and take it out again between the check and the open; the file that was opened is then not the one at the path."""
+    try:
+        a, b = os.fstat(fd), os.lstat(path)
+    except OSError:
+        return False
+    if not (a.st_dev and a.st_ino and b.st_dev and b.st_ino):       # a system that does not say which file it is (some versions of Windows): what is left is the check for a link
+        return not _ext_is_link(b)
+    return (a.st_dev, a.st_ino) == (b.st_dev, b.st_ino) and not _ext_is_link(b)
+
+
 def _ext_json(path, limit=MAX_EXT_MANIFEST):
-    """The JSON object in a file, or None: not there, a link or a link on the way, not a plain file, bigger than `limit`, not JSON, nested too deeply to be read, not an object, or the run
-    has used what it may."""
+    """The JSON object in a file, or None: not there, a link or a link on the way, not a plain file, bigger than `limit`, with a second name, not JSON (comments are read as a browser reads
+    them), nested too deeply to be read, not an object, or the run has used what it may. Everything but "not there" marks the list cut: a file that exists and was not used is an extension
+    that may be missing from it."""
     parts = _ext_parts(path)
     if parts is None or _ext_spent():
         return None
@@ -2066,17 +2139,23 @@ def _ext_json(path, limit=MAX_EXT_MANIFEST):
             fd = os.open(path, _EXT_FILE)
             _EXT_RUN['files'] += 1
             try:
-                raw = _ext_read(fd, limit)
+                raw = _ext_read(fd, limit) if _ext_same(fd, path) else None
             finally:
                 os.close(fd)
             if not _ext_chain(parts):
                 return None
         if raw is None:
+            _EXT_RUN['cut'] = True
             return None
-        data = json.loads(raw.decode('utf-8-sig', 'replace'))
-    except (OSError, ValueError, RecursionError, MemoryError):
+        data = _ext_parse(raw.decode('utf-8-sig', 'replace'))
+    except (OSError, ValueError, RecursionError, MemoryError) as exc:
+        if getattr(exc, 'errno', None) not in (_ext_errno.ENOENT, _ext_errno.ENOTDIR):
+            _EXT_RUN['cut'] = True
         return None
-    return data if isinstance(data, dict) else None
+    if not isinstance(data, dict):
+        _EXT_RUN['cut'] = True
+        return None
+    return data
 
 
 def _ext_strings(value, limit):
@@ -2120,9 +2199,10 @@ def _ext_localized(ext_dir, manifest, text):
     return ''
 
 
-def _chromium_states(profile_dir):
-    """{extension id: True when it is on} from the preferences of a Chromium profile: state 1 is on and any other state is off. Empty when they cannot be read."""
-    out = {}
+def _chromium_settings(profile_dir):
+    """({extension id: True when it is on}, {extension id: folder}) from the preferences of a Chromium profile: state 1 is on and any other state is off, and the folder is the one an extension
+    that was loaded unpacked (location 4) is loaded from, which is not under `Extensions`. Both empty when the preferences cannot be read."""
+    out, unpacked = {}, {}
     for fname in ('Preferences', 'Secure Preferences'):
         prefs = _ext_json(os.path.join(profile_dir, fname), MAX_EXT_PREFS)
         ext = prefs.get('extensions') if prefs else None
@@ -2131,17 +2211,31 @@ def _chromium_states(profile_dir):
             state = rec.get('state') if isinstance(rec, dict) else None
             if isinstance(state, int) and not isinstance(state, bool):
                 out.setdefault(ext_id, state == 1)
-    return out
+            if isinstance(rec, dict) and rec.get('location') == 4 and isinstance(rec.get('path'), str) and rec['path'] and isinstance(ext_id, str) and _CHROMIUM_ID.fullmatch(ext_id):
+                unpacked.setdefault(ext_id, rec['path'])
+    return out, unpacked
+
+
+def _chromium_states(profile_dir):
+    """{extension id: True when it is on} from the preferences of a Chromium profile: state 1 is on and any other state is off. Empty when they cannot be read."""
+    return _chromium_settings(profile_dir)[0]
+
+
+def _chromium_row(ext_id, vdir, m, browser, user, profile, states):
+    row = {'browser': browser, 'user': user, 'profile': profile, 'id': ext_id,
+           'name': (_ext_localized(vdir, m, m.get('name')) or ext_id)[:120], 'version': str(m.get('version') or '')[:40],
+           'permissions': _ext_strings(m.get('permissions'), MAX_EXT_PERMS), 'hosts': _ext_hosts(m)}
+    if ext_id in states:
+        row['enabled'] = states[ext_id]
+    return row
 
 
 def _chromium_profile_rows(profile_dir, browser, user, profile, room=MAX_EXT_PER_ACCOUNT):
-    """The extensions of one Chromium profile: one row for each extension folder that holds a manifest (the highest version folder that does), at most `room` of them. The caller asks
-    for one more than it will keep, so that it can tell a full list from a cut one."""
+    """The extensions of one Chromium profile: one row for each extension folder that holds a manifest (the highest version folder that does), then the ones loaded unpacked from a folder
+    inside the folder of the account, at most `room` of them. The caller asks for one more than it will keep, so that it can tell a full list from a cut one."""
     root = os.path.join(profile_dir, 'Extensions')
-    if not _ext_isdir(root):
-        return []
-    rows, states = [], None
-    for ext_id in [n for n in _ext_ls(root) if _CHROMIUM_ID.fullmatch(n)]:
+    rows, settings = [], None
+    for ext_id in ([n for n in _ext_ls(root) if _CHROMIUM_ID.fullmatch(n)] if _ext_isdir(root) else []):
         if _ext_spent() or len(rows) >= room:
             break
         ext_root = os.path.join(root, ext_id)
@@ -2153,15 +2247,25 @@ def _chromium_profile_rows(profile_dir, browser, user, profile, room=MAX_EXT_PER
                 break
         if best is None:
             continue
-        vdir, m = best
-        if states is None:
-            states = _chromium_states(profile_dir)
-        row = {'browser': browser, 'user': user, 'profile': profile, 'id': ext_id,
-               'name': (_ext_localized(vdir, m, m.get('name')) or ext_id)[:120], 'version': str(m.get('version') or '')[:40],
-               'permissions': _ext_strings(m.get('permissions'), MAX_EXT_PERMS), 'hosts': _ext_hosts(m)}
-        if ext_id in states:
-            row['enabled'] = states[ext_id]
-        rows.append(row)
+        if settings is None:
+            settings = _chromium_settings(profile_dir)
+        rows.append(_chromium_row(ext_id, best[0], best[1], browser, user, profile, settings[0]))
+    if len(rows) < room and not _ext_spent():
+        if settings is None:
+            settings = _chromium_settings(profile_dir)
+        listed = {r['id'] for r in rows}
+        for ext_id in sorted(settings[1]):
+            if _ext_spent() or len(rows) >= room:
+                break
+            if ext_id in listed:
+                continue
+            where = os.path.join(settings[1][ext_id], 'manifest.json')
+            if _ext_parts(where) is None:       # a folder outside the account's own is not below it: nothing is read, and the list says that it may be missing one
+                _EXT_RUN['cut'] = True
+                continue
+            manifest = _ext_json(where)
+            if manifest is not None:
+                rows.append(_chromium_row(ext_id, settings[1][ext_id], manifest, browser, user, profile, settings[0]))
     return rows
 
 
@@ -2187,10 +2291,49 @@ def _firefox_profile_rows(profile_dir, user, profile, room=MAX_EXT_PER_ACCOUNT):
     return rows
 
 
-def collect_browser_extensions(targets=None):
-    """{'items': the extensions, 'cut': True when there were more than were listed or the run used up what it may} for every account of the host. `targets` is [(account, [(browser,
-    folder of a Chromium browser)], [folder of Firefox profiles], folder of the account)]; the agent of each system says where those are (`_ext_targets`), and the last item may be left
-    out, in which case the folder above each browser's is the one the reads are confined to. Never raises."""
+def _ext_exists(path, directory):
+    """True when `path` is a folder (or a plain file) that can be reached without a link, so that a profile with nothing in it is not counted among the ones that are read."""
+    parts = _ext_parts(path)
+    if parts is None or not _EXT_FD:
+        return parts is not None and _ext_chain(parts)
+    fd = _ext_fd(parts, directory)
+    if fd is not None:
+        os.close(fd)
+    return fd is not None
+
+
+def _ext_profile_order(name):
+    return (0 if name == 'Default' else 1, int(name[8:]) if name[8:].isdigit() and len(name[8:]) < 6 else 0, name)
+
+
+def _ext_profiles(root, firefox):
+    """The profile folders of a browser that hold something to read (a Chromium one with an `Extensions` folder or preferences, a Firefox one with an extensions.json), at most MAX_EXT_PROFILES of
+    them, in the order a person made them; the list is marked cut when there are more. A folder with nothing in it is not one of them, so that empty ones cannot use the place of a real one."""
+    names = _ext_ls(root)
+    if not firefox:
+        names = sorted((n for n in names if n == 'Default' or n.startswith('Profile ')), key=_ext_profile_order)
+    out = []
+    for prof in names:
+        if _ext_spent():
+            break
+        path = os.path.join(root, prof)
+        if not _ext_isdir(path):
+            continue
+        if firefox:
+            has = _ext_exists(os.path.join(path, 'extensions.json'), False)
+        else:
+            has = _ext_exists(os.path.join(path, 'Extensions'), True) or _ext_exists(os.path.join(path, 'Preferences'), False)
+        if not has:
+            continue
+        if len(out) >= MAX_EXT_PROFILES:
+            _EXT_RUN['cut'] = True
+            break
+        out.append(prof)
+    return out
+
+
+def _collect_browser_extensions(targets=None):
+    """The run itself, in the thread that collect_browser_extensions starts. Never raises."""
     rows, cut = [], False
     _EXT_RUN.update(base=None, files=0, bytes=0, until=time.monotonic() + MAX_EXT_SECONDS, over=False, cut=False)
     try:
@@ -2202,20 +2345,18 @@ def collect_browser_extensions(targets=None):
                 if _ext_spent() or len(mine) > MAX_EXT_PER_ACCOUNT:
                     break
                 _ext_enter(home, root)
-                for prof in [n for n in _ext_ls(root) if n == 'Default' or n.startswith('Profile ')][:MAX_EXT_PROFILES]:
+                for prof in _ext_profiles(root, False):
                     if _ext_spent() or len(mine) > MAX_EXT_PER_ACCOUNT:
                         break
-                    if _ext_isdir(os.path.join(root, prof)):
-                        mine += _chromium_profile_rows(os.path.join(root, prof), browser, user, prof, MAX_EXT_PER_ACCOUNT + 1 - len(mine))
+                    mine += _chromium_profile_rows(os.path.join(root, prof), browser, user, prof, MAX_EXT_PER_ACCOUNT + 1 - len(mine))
             for root in firefox:
                 if _ext_spent() or len(mine) > MAX_EXT_PER_ACCOUNT:
                     break
                 _ext_enter(home, root)
-                for prof in _ext_ls(root)[:MAX_EXT_PROFILES]:
+                for prof in _ext_profiles(root, True):
                     if _ext_spent() or len(mine) > MAX_EXT_PER_ACCOUNT:
                         break
-                    if _ext_isdir(os.path.join(root, prof)):
-                        mine += _firefox_profile_rows(os.path.join(root, prof), user, prof, MAX_EXT_PER_ACCOUNT + 1 - len(mine))
+                    mine += _firefox_profile_rows(os.path.join(root, prof), user, prof, MAX_EXT_PER_ACCOUNT + 1 - len(mine))
             if len(mine) > MAX_EXT_PER_ACCOUNT:
                 mine, cut = mine[:MAX_EXT_PER_ACCOUNT], True
             rows += mine
@@ -2228,6 +2369,22 @@ def collect_browser_extensions(targets=None):
     if len(rows) > MAX_EXT_ROWS:
         rows, cut = rows[:MAX_EXT_ROWS], True
     return {'items': rows, 'cut': cut or _EXT_RUN['cut'] or _EXT_RUN['over']}
+
+
+def collect_browser_extensions(targets=None):
+    """{'items': the extensions, 'cut': True when there were more than were listed, something could not be read or the run used up what it may} for every account of the host. `targets` is
+    [(account, [(browser, folder of a Chromium browser)], [folder of Firefox profiles], folder of the account)]; the agent of each system says where those are (`_ext_targets`), and the last
+    item may be left out, in which case the folder above each browser's is the one the reads are confined to. Never raises, and never waits for more than MAX_EXT_WAIT seconds: the reads run in a
+    thread of their own, and one that is stuck in a call that does not return (a home folder on a mount whose server is gone, a file system a person made that never answers) is left behind and
+    the list is cut. While it is stuck no second run is started beside it."""
+    global _EXT_THREAD
+    if _EXT_THREAD is not None and _EXT_THREAD.is_alive():
+        return {'items': [], 'cut': True}
+    box = []
+    _EXT_THREAD = _ext_threading.Thread(target=lambda: box.append(_collect_browser_extensions(targets)), name='rp-extensions', daemon=True)
+    _EXT_THREAD.start()
+    _EXT_THREAD.join(MAX_EXT_WAIT)
+    return box[0] if box else {'items': [], 'cut': True}
 # END browser-extension collector
 
 

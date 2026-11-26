@@ -108,6 +108,16 @@ a tenant administrator and the operator's blueprints, a caller with no credentia
 in features that are new in 8.0.2 (approving new hosts, the Agent console, the browser extension list, the cleaners of what a host reports, the PDF, the pinned counts on Home).
 The authorization matrix and the two cross-tenant matrices were run again on the final tree.
 
+A second read, by one more person, took the two newest features: the installer file (the agent's download and the routes) and the browser extension list (the three agents' reader and
+the server's cleaner). It found 16 more, 3 of them Medium and 13 Low, and ran each against the code before it was fixed. All are fixed except the ones named in the next
+sections, which are how a system works and not something to change. The Medium ones: a server that sent a byte now and then held the agent's heartbeat for as long as the 30 minute
+cap (a download needs 8 KB a second after its first minute now); the approver and the audit line of an installer file did not say where the code comes from (the host and the start of
+the SHA-256 are in them now); and one account could use the whole list of a host and push the risky extensions of the others out (each account has its share). The Low ones are in the
+installer file (a redirect to an IP literal or another port, an address spelled as hex, a folder the agent left behind, a log read whole), the job store (read, added to and saved
+without its lock, and written back by two polls), the host ids (`install`, `reboot` and the routes like them looked at an id before they asked for a sign-in), and the extension
+reader (a file with a second name, a manifest with a comment, a profile past the twentieth, a file of 8 MB parsed whole, a mount that does not answer, a list of permissions of millions
+of items, and the fleet view worked out again on every call). The two matrices and the handler listing were run again on the final tree.
+
 ## Open
 
 Nothing that is an attack. The remainders are in the next sections.
@@ -122,8 +132,19 @@ Nothing that is an attack. The remainders are in the next sections.
 - **The builds the Data Explorer compares are the hosts' own word.** A SQL Server build with a part above 65535 is refused, but a host can still report a newer build than it runs, and
   the others of its release then show as behind. It changes that view only. Advice: read the build on the host before you act on it.
 - **The counts of the queries pinned on Home are up to 30 seconds old.** The Data Explorer always runs the query afresh.
-- **Windows cannot open a folder relative to another, so the agent checks each component before and after it reads a browser's files.** A person who can create a link in their
-  own profile can still try to swap it in between; what the agent reads there is the name, version and permissions of an extension, and nothing else.
+- **Windows cannot open a folder relative to another, so the agent checks each component before and after it reads a browser's files, and that the file it opened is the one at the
+  path.** A person who flips a link in their own profile thousands of times a second can, once in some hundreds of thousands of runs, make the list hold a row that was read from
+  another place. The reader found it with a second process doing that on Linux, in the same way of reading, and saw one such run in 590,000 after the second check. What is read there
+  is the name, version and permissions of an extension, nothing of it goes back to that person, and the same person can already write any row they like in their own profile.
+- **An account can still fill its 100 rows with extensions of its own and push a real one out of the list.** The list says it is cut when it does, and so it does when a profile
+  or a folder holds more than the agent reads, when a file cannot be read and when a link stands in the way.
+- **The agent sends no check-in while an installer file downloads or installs, as with any long command.** The download is ended at 30 minutes, and after a minute at less than 8 KB a
+  second; the host can show offline until the command is done. Advice: use a link that is fast.
+- **The SHA-256 of an installer file covers that file and nothing the installer fetches later** (a cabinet file beside it, a download of the installer's own).
+- **`packages` is the permission to run code as root on a Linux host and as SYSTEM on a Windows one.** It always was, for `install` of a package from an address; an MSI file does not
+  change that. Advice: give it as you give `command`.
+- **The data folder of the Windows agent has to be closed to everyone but SYSTEM and the administrators.** The installer closes it. The folders the agent makes for a download are
+  made private the same way, and a data folder that a standard user can write to would let that user change the server address the agent talks to.
 - **An MSI file does whatever its installer does, as SYSTEM.** The address and the SHA-256 are the operator's, the command waits for approval like any that runs as SYSTEM, and
   the SHA-256 holds the file to what the operator checked. Advice: pin only files you have checked.
 - **Windows hosts: what starts by itself is the host's own word.** The persistence inventory reports what the host says; nothing in it is run by the server.

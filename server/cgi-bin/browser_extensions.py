@@ -21,8 +21,11 @@ import sanitize
 MAX_EXTENSIONS = 300  # the rows one host lists; `cut` says that rows were left out
 MAX_BYTES = (
     64 * 1024
-)  # what one host's list may take once stored: about what the largest other field of a host takes, so that a host that lists junk cannot make every read of the hosts cost more
+)  # what one host's list may take as compact JSON (the JSON store writes it with indentation, about half as much again): about what the largest other field of a host takes, so that a host that lists junk cannot make every read of the hosts cost more
 MAX_EXAMINED = 1000  # rows of one report that are looked at; a report that has more is cut
+MAX_EXAMINED_WORDS = (
+    400  # permissions or host patterns of one row that are looked at: what the agents send at most
+)
 MAX_FLAG_WORDS = 200  # permissions and host patterns of one row that count towards its flags, whatever the page shows of them
 MAX_PERMISSIONS = 40
 MAX_HOST_PATTERNS = 20
@@ -64,9 +67,14 @@ def _text(value: object, limit: int) -> str:
     return _CONTROL.sub(" ", sanitize.strip_hidden(value)).strip()[:limit]
 
 
+def _list(value: object) -> list[Any]:
+    """`value` when it is a list, else nothing: a store that was damaged by hand holds a number or a text where a list should be."""
+    return value if isinstance(value, list) else []
+
+
 def _strings(value: object, limit: int, each: int = 100) -> list[str]:
     out: list[str] = []
-    for item in value if isinstance(value, list) else []:
+    for item in _list(value)[:MAX_EXAMINED_WORDS]:
         text = _text(item, each)
         if text and text not in out:
             out.append(text)
@@ -132,22 +140,37 @@ def clean(raw: object) -> dict[str, Any] | None:
             continue
         seen.add(key)
         rows.append(got)
+    # What is kept: the risky rows first, then the others, each in the order the host sent them. The accounts of the host share the room: each has its own part of the bytes and of the rows
+    # first (one account with a hundred fat rows pushed the others out of the list, whatever the agent's own cap for an account), and what is left after that goes to whoever has more.
+    order = sorted(range(len(rows)), key=lambda i: (not rows[i]["risky"], i))
+    sizes = {i: _size(rows[i]) for i in order}
+    accounts = {rows[i]["user"] for i in order}
+    share_bytes = MAX_BYTES // max(1, len(accounts))
+    share_rows = max(1, MAX_EXTENSIONS // max(1, len(accounts)))
     keep: set[int] = set()
     used = 0
-    for i in sorted(range(len(rows)), key=lambda i: (not rows[i]["risky"], i)):
-        size = _size(rows[i])
-        if len(keep) >= MAX_EXTENSIONS or used + size > MAX_BYTES:
-            cut = True
-            continue
-        keep.add(i)
-        used += size
+    by_bytes: dict[str, int] = {}
+    by_rows: dict[str, int] = {}
+    for i in order:
+        who = rows[i]["user"]
+        if by_bytes.get(who, 0) + sizes[i] <= share_bytes and by_rows.get(who, 0) < share_rows:
+            keep.add(i)
+            used += sizes[i]
+            by_bytes[who] = by_bytes.get(who, 0) + sizes[i]
+            by_rows[who] = by_rows.get(who, 0) + 1
+    for i in order:
+        if i not in keep and len(keep) < MAX_EXTENSIONS and used + sizes[i] <= MAX_BYTES:
+            keep.add(i)
+            used += sizes[i]
+    if len(keep) < len(rows):
+        cut = True
     return {"items": [r for i, r in enumerate(rows) if i in keep], "cut": cut}
 
 
 def flags(row: dict[str, Any]) -> list[str]:
     """What the extension can do that is worth saying, as words of FLAGS in the order of FLAGS."""
-    perms = {p for p in row.get("permissions") or [] if isinstance(p, str)}
-    hosts = {h for h in row.get("hosts") or [] if isinstance(h, str)}
+    perms = {p for p in _list(row.get("permissions")) if isinstance(p, str)}
+    hosts = {h for h in _list(row.get("hosts")) if isinstance(h, str)}
     got = {_BY_PERMISSION[p] for p in perms if p in _BY_PERMISSION}
     if any(h in BROAD_HOSTS for h in hosts | perms):
         got.add("all_sites")
@@ -205,7 +228,7 @@ def fleet_view(
             if r.get("version"):
                 g["versions"].add(str(r["version"]))
             g["flags"].update(flags(r))
-            for p in r.get("permissions") or []:
+            for p in _list(r.get("permissions")):
                 if isinstance(p, str) and p not in g["permissions"] and len(g["permissions"]) < 12:
                     g["permissions"].append(p)
             g["hosts"].setdefault(

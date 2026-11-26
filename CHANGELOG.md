@@ -286,10 +286,10 @@ what it can see and reports the kernel it runs. The release page is [docs/v8.0.2
   address of the file and its SHA-256 (`POST /api/install-file`). The server holds and fetches nothing. Each Windows host downloads the file into a folder
   made for the run, with its access list set to SYSTEM and the administrators before a byte is written, refuses it unless its SHA-256 is the one given,
   and runs `msiexec /i <file> /qn /norestart` with nothing the operator typed. The address is held to a small grammar (https, a host name that is no
-  address, a path that ends in `.msi`, no query, no user name), a redirect is followed only to another https address, three times at most, no credential
+  address in any spelling, a path that ends in `.msi`, no query, no user name), a redirect is followed only to another https name on port 443, three times at most, no credential
   goes with the request, the size is capped at 400 MB, and the folder is removed whatever happened. The command is an `exec` to the approval gate, needs the
   `packages` permission for each host, and is refused for a host that is quarantined, in audit mode or in a maintenance window like every queued command; a
-  Linux or macOS host is skipped with the reason. The job on Rollouts follows each host, and the audit line names the file and the SHA-256. **Held by**
+  Linux or macOS host is skipped with the reason. The job on Rollouts follows each host, and the audit line names the file, the SHA-256 and the host it comes from. **Held by**
   `tests/test_v802_installer_file.py`, which runs the agent with stand-ins for the network, icacls and msiexec; nothing ran on a real Windows host.
 
 ### Patching, reports and the Data Explorer
@@ -890,6 +890,35 @@ what it can see and reports the kernel it runs. The release page is [docs/v8.0.2
   (root is read first), and the words the server flags come first in each list so that a padded manifest cannot push `debugger` past the cut. The server stores
   a host's list in 64 KB at most (it was 2.0 MB), keeps the risky extensions first and says when rows were left out, and the bulk sysinfo route no longer carries
   the list, the Windows update detail or the services to restart. **Held by** `tests/test_v802_browser_extensions_review.py`.
+
+- **The installer file and the job store were read once more by someone who had not written them, and what they found is fixed.** A server that sent a byte now and then held
+  the one process that also sends the heartbeat for the whole 30 minutes of a download: a download that has run for a minute has to bring 8 KB a second on average, and a drip is
+  ended after a minute or two. The Confirmations row printed the summary, and the summary and the audit line said only the file name the requester chose; the approver reads
+  *install file: Tool.msi from files.example.com, sha256 0123456789abcdef* now and the audit line names the host. A redirect was followed to any https address (an IP
+  literal, another port, a link with a user name); it goes to a name on port 443, or on the port of the address it came from, and a query is fine there for a signed link.
+  "Never an address" was held by `[0-9.]+`, which `0x7f.1`, `0x7f000001` and `2130706433` pass and the resolver reads as `127.0.0.1`: the last label of a host starts with a
+  letter now, on the server and in the agent. The folder that holds the runs is made private the way the folder of a run is, the folders an ended agent left behind (up to
+  400 MB each) are removed when a run starts, and the end of a long installer log is read, with the encoding that its start names, and not the whole file (1.5 GB for a big one).
+  The two package routes, the script batch and the installer file read the job store, added to the copy and saved it without its lock, and the two polls that every open
+  Rollouts page makes wrote back the copy they had read, so a job added in between was lost: one helper adds a job under the lock, one gives a poll the store with the
+  expired jobs dropped (and writes only when there are some), and a ratchet over the syntax tree holds every other save of the store to the one that replaces it whole.
+  And install, uninstall, reboot, shutdown, update, upgrade, exec, the installer file and the SCAP scan resolved the host ids of the body before they asked for a sign-in, so a caller
+  with no credentials got 401 for an id of the default tenant and 400 for any other; they ask first. The `packages` permission is the one that installs a package as root on
+  a Linux host, and it runs an MSI as SYSTEM: give it as you give `command`. **Held by** `tests/test_v802_installer_file.py`, `tests/test_v802_batch_jobs_locked.py` and
+  `tests/test_v802_anonymous_host_targets.py`.
+
+- **The browser extension list was read once more, and what was found is fixed.** One account with a hundred extensions, eight of them fat, pushed the risky extension of every
+  other account out of the 64 KB of a host's list: each account has its own share of the bytes and of the rows now, and what an account leaves goes to the others, risky first.
+  A file with a second name (a hard link) is not read. Where Windows opens a file by its path after it checked the path for links, the file that was opened has to be the
+  one at the path: a person who put a link in and took it out between the two made the agent read another file. A manifest with a `//` or `/* */` comment, which the browsers
+  read, was left out without a word, and is read now. A profile past the twentieth, a folder of more than a thousand entries, a file over the limit, a link where a file or a
+  folder should be, a file that is not JSON and an unpacked extension in a folder outside the account's own each mark the list **cut** now, and only what is not there does
+  not; empty profile folders no longer use the place of a real one, profiles are read in the order they were made, and an extension loaded unpacked from a folder inside the
+  account's own is listed. A preferences file of 8 MB took 278 MB to parse (the limit is 2 MB), and a run could read 56 MB against its 48: a file that would take it over the
+  budget is not read. A home folder on a mount that does not answer held the check-in for good: the reads run in a thread of their own, the caller waits at most 35 seconds,
+  and no second run starts beside one that is stuck. The server's cleaner looks at the first 400 items of a list of permissions (5,000,000 repeats cost it 5.7 seconds
+  for each request), a store that holds a number where a list should be does not raise, and the fleet view of the extensions of every host, which cost 2.6 seconds for 5,000
+  hosts for any signed-in role, is kept for 30 seconds for the person, their scope and their tenant. **Held by** `tests/test_v802_browser_extensions_last_read.py`.
 
 - **Text from a host or a feed can no longer hide or stall.** The markup stripper of the news feed reader read from every `<` to the end of the text, so a 2 MB
   feed of `&lt;` stalled the poll for two minutes; it cannot match across a `<` now and looks at 100,000 characters of an element at most. The characters that

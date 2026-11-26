@@ -230,8 +230,13 @@ class TestAHostThatWaitsKeepsTheHeartbeatFloor(_Case):
         return self.request('/api/heartbeat', 'POST', token='nobody', body={'device_id': r['device_id'], 'token': r['token'], 'version': '8.0.2', 'hostname': 'x'})
 
     def age(self, dev_id, seconds):
-        with self.api._LockedUpdate(self.api.DEVICES_FILE) as devices:
-            devices[dev_id]['last_seen'] = int(time.time()) - seconds
+        # clamp_last_seen=False: a SQL backend does not let a whole-store save move a last_seen back (the heartbeat's own write must not be undone by a slow one), so the JSON
+        # file could be backdated through the lock and the tables could not
+        self.api._LOAD_CACHE.clear()
+        devices = self.api.load(self.api.DEVICES_FILE)
+        devices[dev_id]['last_seen'] = int(time.time()) - seconds
+        self.api.save(self.api.DEVICES_FILE, devices, clamp_last_seen=False)
+        self.api._LOAD_CACHE.clear()
 
     def test_beats_faster_than_the_floor_are_refused_for_a_host_that_waits_as_for_any_other(self):
         self.settings(heartbeat_min_interval_s=30)

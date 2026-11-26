@@ -56,7 +56,7 @@ def handle_install_file():
     has. The server holds and fetches nothing: each Windows host is sent `pkg_file:msi:<sha256>:<url>`, downloads the file into a folder only SYSTEM and the administrators write to, and
     refuses it unless its digest is the one given. The same gates as every software command apply (the `packages` permission for each host, quarantine, audit mode, maintenance windows,
     change approval: the command is an `exec` to the approval gate, and the line the approver reads names the file, the host it comes from and the start of the digest), the job is followed on
-    Rollouts, and the audit line names the file, the digest and the whole address. A host that is not a Windows one
+    Rollouts, and the audit line names the file, the digest and the host it comes from (the audit trail holds no more of an address than that). A host that is not a Windows one
     is skipped, with the reason."""
     if A.method() != 'POST':
         A.respond(405, {'error': 'Method not allowed'})
@@ -101,7 +101,7 @@ def handle_install_file():
         'id': job_id, 'kind': 'install', 'label': 'install file ' + name + ' from ' + IF.host_of(url), 'packages': [name], 'match_cmd': cmd, 'actor': actor, 'created': now,
         'targets': [d for d, p in per_device.items() if p.get('queued')], 'per_device': per_device,
     })
-    A.audit_log(actor, 'install_file', f'job={job_id} file={name} sha256={sha} host={IF.host_of(url)} targets={len(ids)} url={url}')
+    A.audit_log(actor, 'install_file', f'job={job_id} file={name} sha256={sha} from={A._redact_url_to_host(url)} targets={len(ids)}')
     queued = sum(1 for p in per_device.values() if p.get('queued'))
     answer = {'ok': True, 'file': name, 'sha256': sha, 'job_id': job_id, 'queued': queued, 'total': len(ids), 'per_device': per_device, 'approval_required': bool(parked), 'parked': parked}
     if not queued and not parked:

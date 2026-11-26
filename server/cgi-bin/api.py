@@ -767,6 +767,8 @@ MAX_HOME_QUERIES           = 5
 # How long the count of a pinned query is kept, in seconds. Each count is a scan of the whole entity, and the card is drawn on every refresh of Home by every open tab; on a dashboard a count that is
 # this old is as good, and the Data Explorer itself, which a person opens to see rows, always runs the query afresh.
 HOME_QUERY_CACHE_S         = 30
+BROWSER_EXT_CACHE_S        = 30      # 8.0.2: how long the answer of the fleet view of browser extensions is kept, for the person, their scope and their tenant
+_BROWSER_EXT_ANSWERS       = {}      # (person, role, scope, tenant gate, q, risky) -> (expires, answer): the view puts the extensions of every host the caller sees together, 2.6 seconds for 5,000 hosts of 70 rows each
 _PINNED_COUNTS             = {}
 # v3.14.0 (#22): customizable dashboard — the widget keys the Home page exposes
 # for show/hide/reorder. Must mirror DASH_WIDGETS in app.js (a guardrail test

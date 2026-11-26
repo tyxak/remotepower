@@ -103,7 +103,11 @@ class TestOnlyARequestedAnswerIsKept(unittest.TestCase):
         self.assertFalse(self.written('made-up-by-the-host'))
         for i in range(5):
             self.beat(f'more-{i}')
-        self.assertFalse(api.IAC_COLLECTION_DIR.exists() and any(api.IAC_COLLECTION_DIR.iterdir()), 'a host cannot make files under names it picks')
+        # the SQL backends keep a database of their own in the folder (remotepower.db, -wal, -shm): the documents are the .json names, and for a store that has no file they are the logical keys
+        names = [p.name for p in api.IAC_COLLECTION_DIR.iterdir()] if api.IAC_COLLECTION_DIR.exists() else []
+        self.assertEqual([n for n in names if n.endswith('.json')], [], 'a host cannot make files under names it picks')
+        for i in range(5):
+            self.assertFalse(self.written(f'more-{i}'))
 
     def test_the_answer_to_a_request_is_written_once_and_the_id_is_used_up(self):
         with api._LockedUpdate(api.DEVICES_FILE) as devs:

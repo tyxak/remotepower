@@ -19,6 +19,8 @@ sibling module (imported directly, like dmarc_monitor / tls_monitor).
 """
 
 
+import time
+
 import browser_extensions as BX
 
 
@@ -52,14 +54,25 @@ def handle_browser_extensions():
     see (8.0.2). Any signed-in role may ask, and only the hosts it can see are read: the set is confined by role scope and tenant (`_scope_filter_devices`) before it is looked at, so a
     tenant's administrator or a scoped role gets its own hosts' extensions and counts nothing else. A host that was decommissioned is left out. Read-only; what the answer holds came from a
     host and was cleaned when it was stored (browser_extensions.clean), and the page writes it as text."""
-    A.require_auth()
+    actor = A.require_auth()
     if A.method() != 'GET':
         A.respond(405, {'error': 'Method not allowed'})
     qs = A.urllib.parse.parse_qs(A._env('QUERY_STRING', '') or '')
     q = str((qs.get('q') or [''])[0])[:80]
     risky = str((qs.get('risky') or [''])[0]).lower() in ('1', 'true', 'yes')
+    # the answer depends on who asks (their hosts: role scope and tenant) and on the two parameters, so the key names all of them; the scope is in it as it is now, so that a role whose scope
+    # was changed is not served what the old one saw
+    now = time.time()
+    key = (actor, A.verify_token(A.get_token_from_request())[1], repr(A._caller_scope()), str(A._tenant_gate()), q, risky)
+    hit = A._BROWSER_EXT_ANSWERS.get(key)
+    if hit and hit[0] > now:
+        A.respond(200, dict(hit[1]))
     devices = {k: d for k, d in A._scope_filter_devices(A._load_ro(A.DEVICES_FILE) or {}).items() if isinstance(d, dict) and not d.get('decommissioned')}
     out = BX.fleet_view(devices, q, risky)
     out['ok'] = True
     out['hosts_total'] = len(devices)
+    if len(A._BROWSER_EXT_ANSWERS) > 200:
+        for k in [k for k, v in A._BROWSER_EXT_ANSWERS.items() if v[0] <= now] or list(A._BROWSER_EXT_ANSWERS)[:100]:
+            A._BROWSER_EXT_ANSWERS.pop(k, None)
+    A._BROWSER_EXT_ANSWERS[key] = (now + A.BROWSER_EXT_CACHE_S, dict(out))
     A.respond(200, out)

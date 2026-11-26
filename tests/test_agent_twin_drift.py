@@ -88,6 +88,8 @@ TWINNED = {
     # SYSTEM: no link followed below the account's folder, no pipe waited on, a budget for the run. A one-sided fix would leave one platform open to what the others closed.
     '_chromium_profile_rows', '_chromium_states', '_ext_chain', '_ext_enter', '_ext_fd', '_ext_hosts', '_ext_is_link', '_ext_isdir', '_ext_json', '_ext_localized',
     '_ext_ls', '_ext_parts', '_ext_read', '_ext_spent', '_ext_strings', '_firefox_profile_rows', 'collect_browser_extensions',
+    # the last read of it: comments in a manifest, the file that was opened is the one at the path, a profile that holds something, unpacked extensions, and a run that does not wait for a read that never returns
+    '_chromium_row', '_chromium_settings', '_collect_browser_extensions', '_ext_exists', '_ext_parse', '_ext_profile_order', '_ext_profiles', '_ext_same', '_ext_strip_comments',
 }
 
 

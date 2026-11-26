@@ -83,7 +83,7 @@ tracked as a batch job with per-host status on the Rollouts page.
   heartbeat while it downloads or installs, as with any long command, so the host can show offline until it is done. The SHA-256 covers the MSI file and nothing the installer
   fetches later. It needs the `packages` permission for each host (the permission that installs a package as root on a Linux host, so give it as you give `command`),
   waits for approval as any command that runs as SYSTEM (the approver reads the file, the host it comes from and the first 16 digits of the SHA-256; the audit line holds the
-  whole address), and a Linux or macOS host is skipped. The data folder of the Windows agent has to be closed to everyone but SYSTEM and the administrators, as the installer
+  host), and a Linux or macOS host is skipped. The data folder of the Windows agent has to be closed to everyone but SYSTEM and the administrators, as the installer
   leaves it: the folders for the files are made there.
 - A macOS host is skipped, and the job lists it as *Skipped: not a Linux or Windows host* (for Hold and Unhold, a Windows or macOS
   host is *Skipped: not a Linux host*). When no host takes the command at all, the request is refused with
