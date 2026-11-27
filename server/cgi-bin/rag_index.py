@@ -1983,6 +1983,50 @@ def build_fleet_rollups_corpus(rollups, now=0):
     return docs
 
 
+_NEWS_REASONS = {
+    'critical': 'called critical', 'cvss': 'CVSS 9 or higher', 'zero_day': 'a zero-day', 'exploited': 'already exploited',
+    'unauth_exec': 'runs code without signing in', 'kev': 'CISA lists it as exploited', 'word': 'holds one of the operator\'s words',
+}
+_NEWS_OUTCOMES = {
+    'listed': 'listed only', 'alerted': 'an alert was raised', 'scanned': 'a vulnerability scan ran', 'scan_waiting': 'a scan is waiting',
+    'scan_refused': 'a scan was refused', 'over_limit': 'over the hourly limit',
+}
+_NEWS_WINDOW_S = 3 * 86400
+
+
+def build_news_watch_corpus(items, now=0, limit=12):
+    """8.0.2: one chunk for the critical security news the news watch found in the last three days: the software each names, why it counts, the CVE ids and what the watch did about it.
+
+    `items` is the store's list. The headline and the feed's name are text of a stranger and are left out, as is the address: the chunk holds what the server derived (words of a fixed
+    list, CVE ids, a date and an outcome), so a feed cannot put a sentence into the assistant's context. An item the watch only recorded when it first read a feed (`baseline`), one too old
+    to act on (`stale`) and one an operator cleared are not listed. Newest first, at most `limit`; nothing when there is none.
+    """
+    rows = []
+    for i in (items if isinstance(items, list) else []):
+        if not isinstance(i, dict) or i.get('outcome') in ('baseline', 'stale') or i.get('cleared_at') is not None:
+            continue
+        at = i.get('seen_at')
+        if isinstance(at, bool) or not isinstance(at, (int, float)) or (now and now - at > _NEWS_WINDOW_S):
+            continue
+        rows.append((at, i))
+    if not rows:
+        return []
+    rows.sort(key=lambda r: r[0], reverse=True)
+    lines = []
+    for at, i in rows[:limit]:
+        soft = [t for t in (i.get('software') or []) if isinstance(t, str) and re.fullmatch(r'[a-z][a-z0-9]{2,31}', t)] if isinstance(i.get('software'), list) else []
+        why = [_NEWS_REASONS[r] for r in (i.get('reasons') or []) if r in _NEWS_REASONS] if isinstance(i.get('reasons'), list) else []
+        cves = [c for c in (i.get('cves') or []) if isinstance(c, str) and re.fullmatch(r'CVE-\d{4}-\d{4,7}', c)][:10] if isinstance(i.get('cves'), list) else []
+        parts = ['software: ' + (', '.join(soft[:6]) if soft else 'none named'), 'why: ' + (', '.join(why) if why else 'critical')]
+        if cves:
+            parts.append('CVEs: ' + ', '.join(cves))
+        parts.append('the watch: ' + _NEWS_OUTCOMES.get(i.get('outcome'), 'listed only'))
+        lines.append('- ' + time.strftime('%Y-%m-%d %H:%M', time.gmtime(int(at))) + ' UTC, ' + '; '.join(parts))
+    shown = f", the newest {len(lines)} shown" if len(rows) > len(lines) else ''
+    body = f"Critical security news the news watch found in the last 3 days ({len(rows)} item{'s' if len(rows) != 1 else ''}{shown}):\n" + '\n'.join(lines)
+    return [make_doc('fleet/security-news', 'live_state', 'news_watch', body, title='Fleet: security news the watch found', ts=now)]
+
+
 def build_metrics_corpus(summaries, now=0):
     """v4.1.0: per-device resource-usage TREND summaries.
 

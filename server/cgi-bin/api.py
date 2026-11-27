@@ -950,6 +950,7 @@ import sql_server as sql_server_mod   # the SQL Server instances of a Windows ho
 import explorer_rows as explorer_rows_mod   # the rows of the Data Explorer that are lists a host stores with its system information (pure)
 import persistence as persistence_mod   # the autostart inventory of a Windows host and what changed in it (pure)
 import repo_inventory as repo_inventory_mod   # the package repositories of a Linux host and what is wrong with them (pure)
+import news_watch as news_watch_mod   # the security news watch: its settings and the words it reads (pure)
 import winapp_cve as winapp_cve_mod   # the CVEs of the programs a Windows host lists, matched against the NVD (pure)
 import bios_info as bios_info_mod   # the BIOS of a host: vendor, version, release date and how old it is (pure)
 import console_cwd as console_cwd_mod   # the working directory of the Agent console: what it may be and how a command is put in it (pure)
@@ -49296,7 +49297,9 @@ def _rag_source_files(sources):
                   # never triggers a rebuild.
                   DRIFT_STATE_FILE, SERVICES_FILE,
                   # 8.0.2: the Windows application CVEs, the autostart inventory and the findings of the Detections sweep are facets of a host's own chunks
-                  WINAPP_CVES_FILE, PERSISTENCE_FILE, DETECTIONS_FILE, REPO_INVENTORY_FILE]
+                  WINAPP_CVES_FILE, PERSISTENCE_FILE, DETECTIONS_FILE, REPO_INVENTORY_FILE,
+                  # 8.0.2: and the critical security news the watch found
+                  NEWS_WATCH_FILE]
     if sources.get('cmdb'):
         files.append(CMDB_FILE)
     if sources.get('history'):
@@ -49641,6 +49644,14 @@ def _rag_build_corpus(cfg):
         except Exception as e:
             sys.stderr.write(f'rag: fleet rollups failed: {e}\n')
 
+        # 8.0.2: the critical security news the news watch found, while the watch is on (it is off by default, and its page is the platform operator's)
+        try:
+            if news_watch_mod.settings(_config_ro().get('news_watch'))['enabled'] and backend_exists(NEWS_WATCH_FILE):
+                _nw = load(NEWS_WATCH_FILE)
+                docs += rag_index.build_news_watch_corpus(_nw.get('items') if isinstance(_nw, dict) else None, now=now)
+        except Exception as e:
+            sys.stderr.write(f'rag: news watch failed: {e}\n')
+
     if sources.get('cmdb'):
         try:
             docs += rag_index.build_cmdb_corpus(_cmdb_load(),
@@ -49961,6 +49972,18 @@ def _rag_fleet_rollups():
         if si.get('reboot_required'): add('reboot required', did)
         up = (si.get('packages') or {}).get('upgradable')
         if isinstance(up, int) and up > 0: add('pending package updates', did, str(up))
+        # 8.0.2: what the newest agents report, counted the way the Data Explorer and the Checks page count it, so the assistant names the hosts those pages list
+        sec = (si.get('packages') or {}).get('security_updates')
+        if isinstance(sec, int) and not isinstance(sec, bool) and sec > 0: add('security updates waiting', did, str(sec))
+        eol = _device_os_eol(d, None)
+        if eol and eol['status'] == 'eol': add('an operating system past its end of life', did, f"{eol['label']}, ended {eol['eol_date']}")
+        elif eol and eol['status'] == 'soon': add('an operating system whose support ends soon', did, f"{eol['label']}, ends {eol['eol_date']}")
+        ext = browser_extensions_mod.counts(si.get('browser_extensions'))
+        if ext and ext[1]: add('browser extensions that deserve a look', did, str(ext[1]))
+        sql = sql_server_mod.counts(si.get('sql_server'), now)
+        if sql and sql[1]: add('SQL Server on a release that gets no security updates', did, str(sql[1]))
+        restarts = service_restarts_mod.count(si.get('restart_services'))
+        if restarts: add('services that still run replaced code', did, str(restarts))
         if _drifted_for(did, _drift_all): add('config drift', did)
         if si.get('mount_issues'): add('mount issues', did)
         if any((p or {}).get('scope') == 'world' for p in (si.get('listening_ports') or [])):
@@ -55112,13 +55135,16 @@ def _device_distro_version(dev, pkg_entry):
     """Best (distro_id, version) for a device. Prefers the structured os-release
     ID/VERSION_ID captured at package-scan time; falls back to parsing the
     PRETTY_NAME string in dev['os']. Returns ('', '') when undeterminable."""
-    oid = (pkg_entry or {}).get('os_id') or ''
-    ver = (pkg_entry or {}).get('version_id') or ''
+    # 8.0.2: the release kept with the host when its last package list came in (`os_release` of the record) is read first, so the callers that do not hold the package store (a query,
+    # a report, a scrape) and the callers that do (the digest, the compliance facts, the advisory) get the same answer. Both come from the one report, so they agree on a real
+    # install; a host that has not reported since the upgrade has only the store's entry, which is the fallback.
+    oid = ver = ''
+    rel = dev.get('os_release') if isinstance(dev, dict) else None
+    if isinstance(rel, dict) and isinstance(rel.get('id'), str) and isinstance(rel.get('version_id'), str):
+        oid, ver = rel['id'], rel['version_id']
     if not (oid and ver):
-        # 8.0.2: the release kept with the host when its last package list came in, for the callers that do not hold the package store (a query, a report, a scrape)
-        rel = dev.get('os_release') if isinstance(dev, dict) else None
-        if isinstance(rel, dict) and isinstance(rel.get('id'), str) and isinstance(rel.get('version_id'), str):
-            oid, ver = rel['id'], rel['version_id']
+        oid = (pkg_entry or {}).get('os_id') or ''
+        ver = (pkg_entry or {}).get('version_id') or ''
     if oid and ver:
         return oid.strip().lower(), ver.strip()
     pretty = str(dev.get('os') or '').lower()

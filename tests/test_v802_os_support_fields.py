@@ -157,12 +157,16 @@ class TestTheVerdictOfTheOperatingSystem(_Fleet):
         self.assertNotIn('os_release', self.api.load(self.api.DEVICES_FILE)['pk'])
         self.assertEqual(self.rows()[0]['os_support'], 'supported', 'the text of the host decides again')
 
-    def test_the_package_store_entry_still_wins_for_the_callers_that_hold_it(self):
+    def test_the_release_on_the_record_is_read_first_and_the_store_entry_is_the_fallback(self):
+        """A caller that holds the package entry (the digest, the compliance facts, the advisory) and one that does not (a query, a report, a scrape) must say the same of a host."""
         rec = host('pk', 'Ubuntu 24.04')
         rec['os_release'] = {'id': 'ubuntu', 'version_id': '25.04'}
-        self.assertEqual(self.api._device_os_eol(rec, {'os_id': 'ubuntu', 'version_id': '24.04'})['version'], '24.04')
-        self.assertEqual(self.api._device_os_eol(rec, None)['version'], '25.04')
-        self.assertEqual(self.api._device_os_eol(rec, {})['version'], '25.04')
+        entry = {'os_id': 'ubuntu', 'version_id': '24.04'}
+        for given in (entry, None, {}):
+            self.assertEqual(self.api._device_os_eol(rec, given)['version'], '25.04', given)
+        old = host('old', 'Some Linux')                    # a host that has not reported since the upgrade: no release on the record
+        self.assertEqual(self.api._device_os_eol(old, {'os_id': 'ubuntu', 'version_id': '25.04'})['version'], '25.04')
+        self.assertIsNone(self.api._device_os_eol(old, None))
 
     def test_a_record_hint_of_the_wrong_kind_is_not_read(self):
         for bad in (5, 'x', ['ubuntu'], {'id': 5, 'version_id': '25.04'}, {'id': 'ubuntu', 'version_id': None}, {'id': 'ubuntu'}, {}):

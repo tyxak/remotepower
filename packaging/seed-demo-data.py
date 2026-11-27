@@ -378,6 +378,8 @@ SITE_OF = {
     'pi1': SITE_HQ, 'gt01': SITE_HQ, 'ha01': SITE_HQ, 'vw01': SITE_HQ,
     # London edge — public-facing web tier.
     'ng01': SITE_EDGE, 'jf01': SITE_EDGE, 'nc01': SITE_EDGE,
+    # 8.0.2: the two laptops work at the head office, so what their agents report (extensions, SQL Server, Windows Update) names a site like the rest
+    'wks01': SITE_HQ, 'mbp01': SITE_HQ,
 }
 
 
@@ -1808,6 +1810,8 @@ def build_devices() -> dict:
         if dev['id'] == 'tnas':
             rec['metric_thresholds'] = {'drivetemp_per_serial': {
                 _demo_serial('tnas', '/dev/sdd'): {'warn': 50, 'crit': 55}}}
+        # 8.0.2: the release the server keeps with a Linux host, and the volumes as each agent names them (no draw: nothing else of the host moves)
+        _demo_record_fidelity(dev, rec)
         # 8.0.2, second half: what the agents of the 8.0.2 release report beyond the first half (no draw: nothing else of the host moves)
         _demo_second_half_signals(dev, rec)
         out[dev['id']] = rec
@@ -2928,6 +2932,58 @@ def _demo_linux_signals(dev, rec):
         si['capabilities'] = _demo_capabilities(_DEMO_CAPABILITIES[dev['id']])
 
 
+# The release a Linux host runs, as the os-release of its last package report names it. The server keeps it with the host (`os_release` of the record, written when the report comes in) and the
+# verdict on the operating system reads it first. The package lists of the demo are one generic list for the scan, so the release each host is shown with is set here from its OS text.
+# pihole.lab is the old Raspberry Pi: its image is built on Debian 11, a release whose security updates have ended, which is the Linux example of an operating system that is no longer
+# supported (the Windows laptop is the other one).
+# What the chassis probe of the Linux agent says (the DMI class; a virtual machine says nothing): the hypervisor, the NAS, the firewall and the backup host are servers, the media host a mini PC.
+_DEMO_CHASSIS = {'pmx01': 'server', 'tnas': 'server', 'fw01': 'server', 'bk01': 'server', 'jf01': 'mini-pc'}
+_DEMO_OS_RELEASE = {'Debian 12': ('debian', '12'), 'Ubuntu 24.04 LTS': ('ubuntu', '24.04'), 'Alpine 3.20': ('alpine', '3.20'), 'Raspberry Pi OS': ('debian', '11')}
+
+
+def _demo_record_fidelity(dev, rec):
+    """What a host's record holds beyond the first draw of build_devices: the release (`os_release`), and the volumes as the agent of each system names them. A Linux agent reports
+    `inode_percent` and `ro` for each local volume and `stalled` for a share that does not answer; the Windows agent names a volume `C:\\` with its file system; the macOS agent's data
+    volume is `/System/Volumes/Data`. No draw from the host's own generator, so the numbers of the demo stay as they were."""
+    if dev.get('agentless'):
+        return
+    si = rec.get('sysinfo') or {}
+    mounts = [m for m in si.get('mounts') or [] if isinstance(m, dict)]
+    system = (dev.get('os') or '').lower()
+    if 'windows' in system or 'macos' in system:
+        # the interface as the agent names it (`Ethernet` on a Windows laptop, `en0` on a Mac) with the address and MAC the host has, and the counters of that interface; and the arm report of the one canary file
+        iface, canary = (('Ethernet', 'C:\\Users\\design\\Documents\\passwords.txt') if 'windows' in system else ('en0', '/Users/mette/Documents/passwords.txt'))
+        si['network'] = [{'iface': iface, 'ip': dev['ip'], 'mac': dev['mac']}]
+        for row in si.get('network_io') or []:
+            row['iface'] = iface
+        si['canary_status'] = [{'path': canary, 'state': 'armed', 'detail': ''}]
+        if 'windows' in system:
+            for m, (path, fstype) in zip(mounts, (('C:\\', 'NTFS'), ('D:\\', 'NTFS'))):
+                m['path'], m['fstype'] = path, fstype
+        else:
+            for m, path in zip(mounts, ('/', '/System/Volumes/Data')):
+                m['path'], m['fstype'] = path, 'apfs'
+        return
+    release = _DEMO_OS_RELEASE.get(dev.get('os'))
+    if release:
+        rec['os_release'] = {'id': release[0], 'version_id': release[1]}
+    if dev['id'] in _DEMO_CHASSIS:
+        si['chassis'] = _DEMO_CHASSIS[dev['id']]
+    r = _seeded_random(dev['id'], 'volume-detail')
+    for m in mounts:
+        if not m.get('network'):
+            m['inode_percent'] = round(r.uniform(4, 31), 1)
+            m['ro'] = False
+    if dev['id'] == 'nc01':
+        for m in mounts:
+            if m['path'] == '/':
+                m['inode_percent'] = 78.4       # the previews of the files are millions of small ones: the busiest volume by inodes, below the 85% where the host raises an alert
+            elif m.get('network'):
+                # the share that does not answer, as the agent reports it: no figures, and the share the mount-issue list of this host names
+                m.pop('percent', None)
+                m.update({'used_gb': 0, 'total_gb': 0, 'fstype': 'cifs', 'server': '//truenas.lab/media', 'stalled': True})
+
+
 def _demo_second_half_signals(dev, rec):
     """The signals of the 8.0.2 agents, for a host that runs one. No draw is made, so nothing else of the host moves."""
     if dev['id'] in _DEMO_AGENT_UPDATED:
@@ -2948,12 +3004,13 @@ def _demo_second_half_signals(dev, rec):
     elif 'macos' not in os_name and 'mac os' not in os_name:
         _demo_linux_signals(dev, rec)
         _demo_restart_services(dev['id'], rec)
+        _demo_browser_extensions(dev['id'], rec)
     else:
         _demo_browser_extensions(dev['id'], rec)
 
 
-# The browser extensions the agent finds in the profiles of the two workstations' accounts (client/remotepower-agent-*.py: collect_browser_extensions); browser_extensions cleans them the way
-# the heartbeat does and works out what each may do. The Windows laptop has Chrome and Edge, the Mac Chrome and Firefox. Each has the password manager and the content blocker people install;
+# The browser extensions the agent finds in the profiles of the two workstations' accounts and the media PC's (client/remotepower-agent-*.py: collect_browser_extensions); browser_extensions cleans them the
+# way the heartbeat does and works out what each may do. The Windows laptop has Chrome and Edge, the Mac Chrome and Firefox, the Linux media PC Firefox (a content blocker and a video downloader that talks to a program on the host). Each has the password manager and the content blocker people install;
 # the laptop also has a PDF converter that reads every site and its cookies and a coupon finder that can reach every site, the Mac a helper that talks to a program on the host.
 _DEMO_BROWSER_EXTENSIONS = {
     'wks01': [
@@ -2962,6 +3019,10 @@ _DEMO_BROWSER_EXTENSIONS = {
         ('chrome', 'design', 'Default', 'mbjdkpfhlnekcnghgjlmjnoicbhmgbam', 'PDF Converter Free', '3.4.2', True, ['cookies', 'storage', 'tabs'], ['<all_urls>']),
         ('chrome', 'design', 'Default', 'gkmmeodklgbfdeopabnbpdipmbfbdbke', 'Coupon Finder', '1.9.0', False, ['storage'], ['<all_urls>']),
         ('edge', 'design', 'Default', 'odfafepnkmbhccpbejgmiehpchacaeak', 'uBlock Origin', '1.58.0', True, ['contextMenus', 'privacy', 'tabs', 'webNavigation', 'webRequest', 'webRequestBlocking'], ['<all_urls>']),
+    ],
+    'jf01': [
+        ('firefox', 'media', 'q7w3e9r2.default-release', 'uBlock0@raymondhill.net', 'uBlock Origin', '1.58.0', True, ['webRequest', 'webRequestBlocking', 'tabs'], ['<all_urls>']),
+        ('firefox', 'media', 'q7w3e9r2.default-release', '{b9db16a4-6edc-47ec-a1f4-b86292ed211d}', 'Video DownloadHelper', '9.5.1', True, ['downloads', 'nativeMessaging', 'tabs', 'webRequest'], ['<all_urls>']),
     ],
     'mbp01': [
         ('chrome', 'mette', 'Default', 'cjpalhdlnbpafiamejdnhcphjbkeiagm', 'uBlock Origin', '1.58.0', True, ['contextMenus', 'privacy', 'tabs', 'webNavigation', 'webRequest', 'webRequestBlocking'], ['<all_urls>']),
@@ -4324,6 +4385,11 @@ def build_links() -> dict:
 # ─── Main ─────────────────────────────────────────────────────────────────────
 
 
+# The software RAID arrays of the two hosts whose storage health lists an mdadm array: the NAS's boot mirror and the two disks of the backup host.
+_DEMO_RAID = {'tnas': [{'name': 'md0', 'state': 'active', 'level': 'raid1', 'devices': 'sdf1[1] sde1[0]'}],
+              'bk01': [{'name': 'md0', 'state': 'active', 'level': 'raid1', 'devices': 'sdb1[1] sda1[0]'}]}
+
+
 def _hardware_extras(dev_id: str, ts: int) -> dict:
     """7.5.0: the rest of what the Linux agent files in a host's hardware record, so the pages that read it have something to show:
     certificate files (a Checks row, a Needs-attention item, a risk factor, a line in the compliance TLS control and the advisory),
@@ -4509,6 +4575,8 @@ def build_hardware() -> dict:
         rec.update(extras)
         if dmi:
             rec.setdefault('hardware', {}).update(dmi)           # the DMI tables sit under `hardware`, beside the sensors
+        if dev_id in _DEMO_RAID:
+            rec.setdefault('hardware', {})['raid'] = [dict(r) for r in _DEMO_RAID[dev_id]]       # /proc/mdstat, as the Linux agent reads it: the array's name, state, level and members
         _hardware_flags(rec)
         out[dev_id] = rec
     return out
