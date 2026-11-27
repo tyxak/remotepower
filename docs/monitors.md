@@ -289,6 +289,10 @@ A regex that a crafted value could make very slow is refused when you save the r
 - A rule can be scoped to a single host, or left fleet-wide. The severity is
   `critical`, `high`, `medium`, `low`, `info` or `ignore`. You can keep up to 200
   rules.
+- The rules decide what a trap means for every host, so with tenant isolation on only
+  the platform operator can read or change them. A key or a role that is limited to some
+  hosts can make, change and delete a rule only for one host of its own, not a rule for
+  every host.
 - A trap that matches no rule raises one coalesced `medium` alert per host.
 - **Test before you wait for 3am.** `POST /api/snmp/trap-rules/test` with
   `{oid, value}` (or the Test box on the settings pane) reports which rule would

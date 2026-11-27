@@ -335,6 +335,8 @@ _GIVES_NOTHING_OUT = {
     'handle_apikeys_delete': 'removes a key',
     'handle_role_delete': 'removes a role (and refuses while an account holds it)',
     '_migrate_legacy_apikey': 'stores the hash of a key at its first use, which makes and changes no key',
+    '_stamp_legacy_apikey': 'stores the tenant on a key that has none, at its first use (8.0.2): the key keeps its role and its scope, and a key whose owner cannot be told is switched off',
+    '_write_tenant_stamp': 'the write of the function above, kept apart so that it can wait for a lock that the request holds',
     'verify_token': 'checks a token; the migration above is nested in it',
     '_purge_old_data': 'retention: removes keys long past their expiry',
 }

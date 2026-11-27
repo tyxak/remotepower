@@ -481,12 +481,25 @@ def _clean_trap_rule(raw, existing_id=''):
     }
 
 
+def _refuse_rule_beyond_scope(rule):
+    """8.0.2: 403 when the caller is limited to part of the fleet and the rule reaches beyond it.
+
+    A rule with no host id applies to the traps of every host, so a key or a role limited to some hosts makes, changes and deletes rules for one
+    host of its own and no more (the same refusal as a rollout or an automation rule that reaches further than the key does). A host the
+    caller cannot see answers as one that does not exist."""
+    dev = str((rule or {}).get('device_id') or '')
+    if dev:
+        A._scope_block_device(dev, strict=True)
+    else:
+        A._refuse_beyond_scope({'type': 'all'}, A._caller_scope())
+
+
 def handle_snmp_trap_rules():
     """GET /api/snmp/trap-rules — list; POST — create. Admin.
 
-    Rules are instance-wide (like log-alert rules), so they are admin-gated
-    rather than tenant-scoped; an optional `device_id` narrows one rule to a
-    single host, and that id is scope-checked on save.
+    Rules are instance-wide (like log-alert rules): they classify the traps of every host, so the platform route table keeps a tenant's users out
+    (8.0.2), and a key or role limited to part of the fleet may only make a rule that names one host of its own. An optional `device_id` narrows
+    one rule to a single host, and that id is scope-checked on save.
     """
     actor = A.require_admin_auth()
     if A.method() == 'GET':
@@ -495,8 +508,7 @@ def handle_snmp_trap_rules():
     if A.method() != 'POST':
         A.respond(405, {'error': 'Method not allowed'})
     rule = _clean_trap_rule(A.get_json_obj())
-    if rule['device_id']:
-        A._scope_block_device(rule['device_id'], strict=True)
+    _refuse_rule_beyond_scope(rule)
     with A._LockedUpdate(A.SNMP_TRAP_RULES_FILE) as st:
         rules = st.get('rules')
         if not isinstance(rules, list):
@@ -514,6 +526,11 @@ def handle_snmp_trap_rule(rule_id):
     """PATCH /api/snmp/trap-rules/<id> — replace; DELETE — remove. Admin."""
     actor = A.require_admin_auth()
     rule_id = A._sanitize_str(str(rule_id or ''), 64)
+    # the rule as it is stored, read before the lock (the scope check reads the token): a caller limited to part of the fleet changes or removes
+    # only a rule that names a host of its own
+    stored = next((r for r in _trap_rules_load() if isinstance(r, dict) and r.get('id') == rule_id), None)
+    if stored is not None:
+        _refuse_rule_beyond_scope(stored)
     if A.method() == 'DELETE':
         with A._LockedUpdate(A.SNMP_TRAP_RULES_FILE) as st:
             rules = [r for r in (st.get('rules') or []) if r.get('id') != rule_id]
@@ -525,8 +542,7 @@ def handle_snmp_trap_rule(rule_id):
     if A.method() != 'PATCH':
         A.respond(405, {'error': 'Method not allowed'})
     rule = _clean_trap_rule(A.get_json_obj(), existing_id=rule_id)
-    if rule['device_id']:
-        A._scope_block_device(rule['device_id'], strict=True)
+    _refuse_rule_beyond_scope(rule)
     with A._LockedUpdate(A.SNMP_TRAP_RULES_FILE) as st:
         rules = st.get('rules') or []
         for i, r in enumerate(rules):

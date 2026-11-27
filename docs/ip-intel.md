@@ -859,8 +859,10 @@ extra log paths), sees the day's counts and the length of the whole queue, or ru
 manual lookup, which spends the install's daily quota. A tenant's administrator
 sees the attackers and blocks of their own hosts, how many addresses are waiting
 from them, the evidence those hosts collected, and the **Clear** button for them.
-The same goes for a role that is limited to some hosts, or an API key that is: they
-read the evidence of the hosts in their scope.
+The same goes for a role that is limited to some hosts, or an API key that is, with
+tenant isolation off as well: they read the evidence of the hosts in their scope, and
+they cannot change the settings, run a lookup or sync the edge list (a **403** with
+`code: "beyond_key_scope"`).
 
 ## Troubleshooting
 

@@ -102,6 +102,7 @@ def _require_instance_wide_policy_writer():
         A.respond(403, {'error': 'Patch approvals are an instance-wide policy '
                                  "affecting every tenant's auto-patch — only a "
                                  'platform superadmin can change them'})
+    A._refuse_instance_wide_for_limited_caller()      # 8.0.2: the policy is pinned into the command of every host, so a key limited to part of the fleet does not write it
 
 
 def _clean_tags(raw):

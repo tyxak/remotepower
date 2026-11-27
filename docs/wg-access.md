@@ -94,10 +94,21 @@ regardless of any other tunnel's settings. The hosts in scope are looked up agai
 couple of minutes, so a host you add to the group or give an IP is reachable soon after,
 and the **Clients** card shows the list a tunnel reaches right now.
 
-The scope limits what a client can reach *through* the hub. It does not limit the hub
-itself: a client can reach every service the server host listens on, at the tunnel's hub
-address. Keep SSH, databases and other services on that host bound to the addresses they
-need, or behind the host firewall.
+The scope limits what a client can reach *through* the hub. Since 8.0.2 it limits the
+server host itself too. Each tunnel has input rules for what arrives on its interface. A
+client can:
+
+- open the dashboard's TCP ports on the server host (80 and 443, or the ports in
+  `RP_WG_DASHBOARD_PORTS`, see [environment-variables.md](environment-variables.md));
+- ping it;
+- send DNS to the tunnel's resolver, when you set one.
+
+Every other service of the host, such as SSH or a database that listens on all addresses,
+is dropped. The one exception is an address that the tunnel's reach names. The server
+is a fleet host too, and a reach that names it names it whole. The rules never open
+anything that the host's own firewall closes. They do not touch the WireGuard handshake,
+which arrives from the internet and not on the tunnel interface. A tunnel that you
+delete takes its rules with it.
 
 ## Live stats & events
 

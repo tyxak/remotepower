@@ -28,7 +28,11 @@ creates the account with an unusable random password hash (they can only ever
 log in via the IdP) and the role resolved from their group memberships.
 On later logins a `viewer` is **promoted** to whatever role their groups now
 map to — but never auto-demoted (an operator may have changed the role for
-cause).
+cause). With multi-tenancy on, an account of the built-in `default` tenant is not
+promoted to `admin` this way, because that would make it the platform operator
+(see [Which tenant a new account lands in](#which-tenant-a-new-account-lands-in-multi-tenant-installs)): the audit log records the refusal, and you
+promote the account by hand or move it into a tenant first. This holds for OIDC,
+SAML and LDAP alike.
 
 Role resolution, shared by OIDC, SAML and LDAP:
 
@@ -215,8 +219,9 @@ without creating a session.
 
 LDAP users are auto-provisioned on first login (placeholder password hash, so
 every later login goes back through LDAP) and are promoted on later logins —
-to `admin` when they gain the admin group (any non-admin), or from `viewer`
-up to their matrix-mapped role — never auto-demoted. Usernames are filter-escaped (RFC
+to `admin` when they gain the admin group (any non-admin, except an account of the
+`default` tenant on a multi-tenant install, which is refused and logged), or from
+`viewer` up to their matrix-mapped role — never auto-demoted. Usernames are filter-escaped (RFC
 4515), so directory injection via the login form isn't possible.
 
 If LDAP itself is down, logins fall back to local-only and the failure is
@@ -308,7 +313,12 @@ Practical consequences for a federated multi-tenant deployment:
   `sso_default_tenant`, not from the SCIM payload. Moving a user between
   tenants stays a superadmin action against `/api/tenants/{id}/users`.
 - **API keys do inherit the creating user's tenant**, so a tenant admin's key
-  stays confined to that tenant.
+  stays confined to that tenant. A key made before 6.1.1 has no stored tenant. The first
+  time it is used, the server ties it to the tenant of the account its user label names
+  and stores that, so deleting or re-creating the account later does not move the key. On
+  a multi-tenant install a key whose label names no account (the default label `api`
+  never did) is switched off, with the reason on its row in **Admin → API keys**. Make a
+  new key to replace it.
 - **Audit it periodically.** `GET /api/tenants` returns a `user_count` per
   tenant; anything in `default` that is not your own platform staff is an
   unintended superadmin.

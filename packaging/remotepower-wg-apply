@@ -60,6 +60,10 @@ WG_BASE_DIR = os.environ.get("RP_WG_DIR") or "/etc/remotepower/wg"
 NFT_TABLE = "rp_wg"  # nftables table: `inet rp_wg`
 
 IFACE_RE = re.compile(r"^rp-wg\d{1,3}$")
+# The TCP ports of the dashboard that a tunnel's clients may open on the hub host. The server sends its own list in the spec (`RP_WG_DASHBOARD_PORTS`);
+# these are the ports of the shipped nginx configuration, used when the spec names none.
+DEFAULT_DASHBOARD_PORTS = [80, 443]
+MAX_DASHBOARD_PORTS = 8
 # WireGuard base64 public/private keys: 43 base64 chars + '='.
 WG_KEY_RE = re.compile(r"^[A-Za-z0-9+/]{43}=$")
 # Network interface name as reported by `ip` (default-route dev), conservative.
@@ -221,6 +225,30 @@ def v_cidr_list(value):
     return [v_cidr(item) for item in value]
 
 
+def v_port_list(value):
+    """A short list of TCP ports (1..65535, at most MAX_DASHBOARD_PORTS), or the default when the spec names none."""
+    if value in (None, []):
+        return list(DEFAULT_DASHBOARD_PORTS)
+    if not isinstance(value, list) or len(value) > MAX_DASHBOARD_PORTS:
+        fail("dashboard_ports must be a list of at most %d ports" % MAX_DASHBOARD_PORTS)
+    out = []
+    for port in value:
+        if isinstance(port, bool) or not isinstance(port, int) or not (1 <= port <= 65535):
+            fail("invalid dashboard port: %r" % (port,))
+        if port not in out:
+            out.append(port)
+    return out
+
+
+def v_ip_or_empty(value, name):
+    """An optional address (the resolver a tunnel hands out): empty, or a plain IPv4 or IPv6 address."""
+    if value in (None, ""):
+        return ""
+    if not isinstance(value, str) or not (_valid_ipv4(value) or _valid_ipv6(value)):
+        fail("field %s must be an IP address" % name)
+    return value
+
+
 def v_bool(value, name):
     if not isinstance(value, bool):
         fail("field %s must be a boolean" % name)
@@ -355,6 +383,10 @@ def post_chain(iface):
     return "post_%s" % iface.replace("-", "_")
 
 
+def in_chain(iface):
+    return "in_%s" % iface.replace("-", "_")
+
+
 def nft_ensure_table():
     require_tool("nft")
     # `add table` is idempotent in nft (no error if it exists).
@@ -365,15 +397,57 @@ def nft_ensure_table():
 
 def nft_delete_iface_chains(iface):
     """Remove this iface's chains if present (ignore 'not found')."""
-    for chain in (fwd_chain(iface), post_chain(iface)):
-        # delete chain only succeeds if it exists; ignore failures.
+    for chain in (fwd_chain(iface), post_chain(iface), in_chain(iface)):
+        # a chain that still holds rules is emptied first (older nft refuses to delete it otherwise); both fail quietly when the chain is not there
+        nft(["flush", "chain", "inet", NFT_TABLE, chain])
         nft(["delete", "chain", "inet", NFT_TABLE, chain])
 
 
+def input_commands(iface, spec):
+    """The nft commands (argv lists, no shell) of the INPUT chain of this tunnel: what the hub host itself answers to a client.
+
+    The forward chain limits what a client reaches THROUGH the hub. A packet addressed to the hub host itself never takes the forward path, so a
+    client of any tunnel, "dashboard only" included, reached every service the host listens on (SSH, a database bound to all addresses). This chain
+    hooks the input path for what arrives on the tunnel interface and accepts, in this order: the return traffic of a connection that is already
+    allowed, ping (the four ICMP types that path discovery and ping need), the dashboard's TCP ports, DNS for the resolver the tunnel hands out,
+    and everything addressed to a host that the tunnel's reach names (the hub is a fleet host too, and a reach that names it names it whole).
+    Then it drops the rest.
+
+    It only ever removes access: an accept here opens nothing that another firewall of the host closes, and traffic that does not arrive on the
+    tunnel interface (the WireGuard handshake from the internet included) is not looked at.
+    """
+    chain = in_chain(iface)
+    base = ["add", "rule", "inet", NFT_TABLE, chain, "iifname", iface]
+    cmds = [["add", "chain", "inet", NFT_TABLE, chain, "{", "type", "filter", "hook", "input", "priority", "0", ";", "policy", "accept", ";", "}"]]
+    cmds.append(base + ["ct", "state", "established,related", "accept"])
+    cmds.append(base + ["icmp", "type", "{", "echo-request", ",", "destination-unreachable", ",", "time-exceeded", ",", "parameter-problem", "}", "accept"])
+    ports = spec.get("dashboard_ports") or DEFAULT_DASHBOARD_PORTS
+    port_set = ["{"]
+    for i, port in enumerate(ports):
+        port_set += ([","] if i else []) + [str(port)]
+    port_set.append("}")
+    cmds.append(base + ["tcp", "dport"] + port_set + ["accept"])
+    dns = spec.get("dns") or ""
+    if dns:
+        kw = "ip6" if ":" in dns else "ip"
+        for proto in ("udp", "tcp"):
+            cmds.append(base + [kw, "daddr", dns, proto, "dport", "53", "accept"])
+    for cidr in spec.get("reach_cidrs") or []:
+        cmds.append(base + ["ip6" if _is_ipv6_cidr(cidr) else "ip", "daddr", cidr, "accept"])
+    cmds.append(base + ["drop"])
+    return cmds
+
+
 def nft_rebuild_iface(iface, spec, egress_dev):
-    """(Re)build this iface's forward + masquerade rules from the spec."""
+    """(Re)build this iface's input + forward + masquerade rules from the spec."""
     nft_ensure_table()
     nft_delete_iface_chains(iface)
+
+    # the host itself first: a tunnel is never up without the input rules
+    for args in input_commands(iface, spec):
+        rc, _out, err = nft(args)
+        if rc != 0:
+            fail("nft input rule failed (%s): %s" % (" ".join(args[-3:]), err.strip()), code=5)
 
     forward = spec["forward"]
     masquerade = spec["masquerade"] or spec["full_tunnel"]
@@ -518,6 +592,8 @@ def _validate_spec(iface, spec):
     out["masquerade"] = v_bool(spec.get("masquerade", False), "masquerade")
     out["full_tunnel"] = v_bool(spec.get("full_tunnel", False), "full_tunnel")
     out["reach_cidrs"] = v_cidr_list(spec.get("reach_cidrs", []))
+    out["dashboard_ports"] = v_port_list(spec.get("dashboard_ports"))
+    out["dns"] = v_ip_or_empty(spec.get("dns"), "dns")
 
     peers_in = spec.get("peers", [])
     if not isinstance(peers_in, list):

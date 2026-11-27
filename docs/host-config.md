@@ -275,7 +275,11 @@ others) are listed in [webhooks.md](webhooks.md).
 
 ## Security considerations
 
-- Only **admin users** can write host configuration.
+- Only **admin users** can write host configuration, and only they read its text.
+  The sections can hold repository lines with credentials in their URLs, wireless
+  passwords in netplan, sudoers and the account list. Any other signed-in user who may see the
+  host gets the verdict (which sections drift and when the state was collected) and
+  `redacted: true`, with no text.
 - Content is stored in `devices.json` (mode 0600).
 - Sudoers content is syntax-checked with `visudo -c` before writing.
 - `authorized_keys` files are written with mode 0600 and correct ownership.

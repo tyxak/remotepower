@@ -279,11 +279,12 @@ def _vpn_sync_tunnel(tunnel) -> bool:
     return rc == 0
 
 
-def _vpn_resync(tid) -> None:
-    """Reload + re-sync one tunnel by id (after a store mutation)."""
+def _vpn_resync(tid) -> bool:
+    """Reload + re-sync one tunnel by id (after a store mutation). True when the helper took the sync."""
     t = next((x for x in A._vpn_load()['tunnels'] if x.get('id') == tid), None)
     if t:
-        A._vpn_sync_tunnel(t)
+        return bool(A._vpn_sync_tunnel(t))
+    return False
 
 
 def _vpn_ensure_hub_key(tid) -> str:
@@ -855,6 +856,7 @@ def run_vpn_stats_if_due():
     pending_events = []     # (event, payload)
     ifaces_down = []        # expired tunnels to tear down
     resync_tids = []        # tunnels whose client set shrank
+    hub_rule_tids = []      # tunnels that a helper without the hub input chain synced: synced once more
     hist_samples = []       # (cid, {ts, rx_bytes, tx_bytes}) -- master-improvement-scoping #87
     with A._LockedUpdate(A.VPN_FILE) as st:
         keep = []
@@ -919,6 +921,13 @@ def run_vpn_stats_if_due():
                 t['_synced_reach'] = reach_now[rid]
                 if rid not in resync_tids:
                     resync_tids.append(rid)
+            # 8.0.2: the helper builds an input chain for the hub host (what a client may open on the server itself). A tunnel that an older helper synced
+            # has none, and a tunnel with no fleet reach is never synced by the drift test above, so every enabled tunnel is synced once more. The marker is
+            # set after the helper took the sync (below), so a sync that failed is tried again at the next poll.
+            if helper and t.get('enabled', True) and t.get('_hub_rules') != wg_access.HUB_RULES_VERSION:
+                hub_rule_tids.append(rid)
+                if rid not in resync_tids:
+                    resync_tids.append(rid)
             keep.append(t)
         st['tunnels'] = keep
     # AFTER the lock: tear down expired tunnels, re-sync shrunk ones, fire
@@ -926,8 +935,13 @@ def run_vpn_stats_if_due():
     if helper:
         for iface in ifaces_down:
             A._wg_run(['down', iface])
-        for tid in resync_tids:
-            A._vpn_resync(tid)
+        synced = [tid for tid in resync_tids if A._vpn_resync(tid)]
+        done = [tid for tid in hub_rule_tids if tid in synced]
+        if done:
+            with A._LockedUpdate(A.VPN_FILE) as st2:
+                for t2 in st2.get('tunnels', []):
+                    if t2.get('id') in done:
+                        t2['_hub_rules'] = wg_access.HUB_RULES_VERSION
     for action, detail in pending_audit:
         A.audit_log('system', action, detail=detail)
     for event, payload in pending_events:

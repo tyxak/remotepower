@@ -18,6 +18,7 @@ reach the server; the hub private key is generated + held root-only by the helpe
 """
 
 import ipaddress
+import os
 import re
 
 # ── Limits ───────────────────────────────────────────────────────────────────
@@ -190,6 +191,27 @@ def needs_forwarding(tunnel, reach_cidrs) -> bool:
     return bool(tunnel.get("allow_internet") or (reach_cidrs and len(reach_cidrs) > 0))
 
 
+# ── What the hub host itself answers ────────────────────────────────────────────
+DEFAULT_DASHBOARD_PORTS = [80, 443]
+MAX_DASHBOARD_PORTS = 8
+# The generation of the rules the privileged helper builds for a tunnel: 1 = forward and masquerade chains, 2 = and an input chain for the hub host. A tunnel
+# that was synced by a generation-1 helper is synced once more (`run_vpn_stats_if_due`), because only a change of its reach or of its clients synced it before.
+HUB_RULES_VERSION = 2
+
+
+def dashboard_ports():
+    """The TCP ports of the hub host that a tunnel's clients may open (8.0.2): the dashboard's.
+
+    `RP_WG_DASHBOARD_PORTS` (comma separated, at most 8 ports, set in the service's environment) when the dashboard is served on other ports than the
+    80 and 443 of the shipped nginx configuration. A value that holds no valid port is ignored, so a mistake cannot lock every client out of the
+    dashboard. The privileged helper opens exactly these on the tunnel interface, plus ping and DNS for the resolver the tunnel hands out."""
+    ports = []
+    for part in os.environ.get("RP_WG_DASHBOARD_PORTS", "").replace(" ", "").split(","):
+        if part.isdigit() and part.isascii() and 1 <= int(part) <= 65535 and int(part) not in ports:
+            ports.append(int(part))
+    return ports[:MAX_DASHBOARD_PORTS] or list(DEFAULT_DASHBOARD_PORTS)
+
+
 # ── Helper sync-spec ────────────────────────────────────────────────────────────
 def build_sync_spec(tunnel, clients, reach_cidrs):
     """Structured spec the root helper consumes on `sync` (it re-validates every
@@ -221,6 +243,10 @@ def build_sync_spec(tunnel, clients, reach_cidrs):
         "masquerade": bool(tunnel.get("allow_internet") or reach_cidrs),
         "reach_cidrs": [str(c) for c in (reach_cidrs or []) if valid_cidr(c)],
         "full_tunnel": bool(tunnel.get("allow_internet")),
+        # 8.0.2: what the hub host itself answers to this tunnel's clients (the helper's input chain): the dashboard's ports, and DNS when the tunnel
+        # hands out a resolver. Everything else addressed to the host is dropped, so a tunnel that reaches "the dashboard only" reaches only that.
+        "dashboard_ports": dashboard_ports(),
+        "dns": str(tunnel.get("dns") or "") if valid_host_ip(str(tunnel.get("dns") or "")) else "",
         "peers": peers,
     }
 

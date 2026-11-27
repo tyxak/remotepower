@@ -741,6 +741,7 @@ def handle_blueprint_run(bp_id):
     # tenant's administrator first; this is the same answer from the handler, so the table alone cannot reopen it.
     if A._tenancy_enforced() and not A._caller_is_superadmin():
         A.respond(403, {'error': 'This belongs to the whole installation and is managed by the platform operator.'})
+    A._refuse_instance_wide_for_limited_caller()      # 8.0.2: and a key limited to part of the fleet does not run Terraform with the operator's variables
     if not A._provisioning_enabled():
         A.respond(403, {'error': 'Provisioning is disabled'})
     if not A._iac_execute_enabled():

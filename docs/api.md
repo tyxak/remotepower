@@ -34,7 +34,9 @@ Every route is also reachable under the permanent `/api/v1/...` alias.
   change keys, roles and accounts that stay inside them, and nothing wider: a request for more (a scope of `all`, another kind of scope, a role
   that reaches every host) is a **403** with `code: "beyond_key_scope"`. A key made without a scope gets the scope of the key that made it. What
   such a key sets going keeps to its scope as well: an auto-patch policy, a rollout, an automation rule or a maintenance window made by it
-  acts on the hosts of its scope only, and the key cannot run or edit one made by someone with no scope.
+  acts on the hosts of its scope only, and the key cannot run or edit one made by someone with no scope. What belongs to the whole installation is
+  not such a key's to change either: the settings, where alerts and reports are sent, the provider keys, the Threat Intel and signing settings and
+  the other pages of the platform operator answer it with the same **403** `beyond_key_scope`, with tenant isolation on or off.
 - **Write contention returns a retryable 503**, never a 500. Back off and retry.
 - **Conditional GET.** Some read endpoints honour `If-None-Match` and answer **304**
   when nothing changed.

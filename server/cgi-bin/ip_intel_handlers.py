@@ -1772,14 +1772,11 @@ def _sensor_rows(intake, visible):
 
 def _is_operator():
     """An administrator, and on a multi-tenant install only the platform operator.
-    The edge feeds and the Cloudflare list belong to the instance, not to a tenant."""
-    try:
-        role = A.verify_token(A.get_token_from_request())[1]
-    except Exception:
-        return False
-    # An API key or a role with a host scope is confined to those hosts even when it is an administrator's: the instance's own feeds and settings are not its to read or clear.
-    return bool(A._resolve_role(role).get('admin')) and (
-        not A._tenancy_enforced() or A._caller_is_superadmin()) and A._caller_scope() is None
+    The edge feeds and the Cloudflare list belong to the instance, not to a tenant.
+
+    An API key or a role with a host scope is confined to those hosts even when it is an administrator's: the instance's own feeds and settings are
+    not its to read or clear. The question is `_caller_is_platform_operator`, one answer for every module that asks it (8.0.2)."""
+    return A._caller_is_platform_operator()
 
 
 def _reads_all_hosts():
@@ -2095,6 +2092,7 @@ def handle_ip_intel_settings():
     actor = A.require_admin_auth()
     if A._tenancy_enforced() and not A._caller_is_superadmin():
         A.respond(403, {'error': 'Instance settings are managed by the platform operator.'})
+    A._refuse_instance_wide_for_limited_caller()      # 8.0.2: _is_operator asks this too; a key limited to part of the fleet changed the provider keys and switched blocking on for every host
     if A.method() != 'POST':
         A.respond(405, {'error': 'Method not allowed'})
     body = A._read_valid(A.request_models.IpIntelSettingsRequest)
@@ -2259,6 +2257,7 @@ def handle_ip_intel_lookup():
     # else's quota.
     if A._tenancy_enforced() and not A._caller_is_superadmin():
         A.respond(403, {'error': 'Lookups use the instance API keys and are run by the platform operator.'})
+    A._refuse_instance_wide_for_limited_caller()      # 8.0.2: the quota is the instance's
     body = A._read_valid(A.request_models.IpIntelLookupRequest)
     ip = ip_intel.parse_ip(body.get('ip'))
     if not ip or not ip_intel.is_public(ip):
@@ -2585,6 +2584,7 @@ def handle_ip_intel_ignore():
         A.respond(405, {'error': 'Method not allowed'})
     if A._tenancy_enforced() and not A._caller_is_superadmin():
         A.respond(403, {'error': 'The ignore list is managed by the platform operator.'})
+    A._refuse_instance_wide_for_limited_caller()      # 8.0.2: the list is the instance's
     body = A._read_valid(A.request_models.IpIntelIgnoreRequest)
     ip = ip_intel.parse_ip(body.get('ip'))
     if not ip:

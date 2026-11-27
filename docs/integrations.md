@@ -374,7 +374,7 @@ the browser, on purpose, so a stolen session cannot add code. See
   role; only an administrator gets the address of an instance.
 - `POST /api/integrations`: replace the instance list (admin). At most 200 instances.
 - `POST /api/integrations/test`: probe one instance without saving (admin).
-- `GET  /api/integrations/status`: latest poll result and history for each instance.
+- `GET  /api/integrations/status`: latest poll result and history for each instance. The result holds the status, the detail, the check time, the version, the numbers and the lists the pages show (the Proxmox Backup Server datastores, the DNS top lists, the last WordPress logins); the host names that an EDR product reports stay on the server.
 - `GET  /api/devices/<id>/integrations`: the instances bound to a host.
 - `POST /api/connectors/reload`: pick up a new or changed file in `connectors.d/` (admin, audited).
 

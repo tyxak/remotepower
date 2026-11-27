@@ -78,11 +78,9 @@ MAX_CLEAR_IDS = 100  # ids read from one "clear" request; the list holds N.MAX_L
 
 def _is_operator():
     """An administrator, and on a multi-tenant install only the platform operator. The feeds, the scan and the software names an item matches
-    all describe the whole installation, so they are not a tenant's to read or change."""
-    try:
-        return bool(A._caller_is_admin()) and (not A._tenancy_enforced() or A._caller_is_superadmin())
-    except Exception:
-        return False
+    all describe the whole installation, so they are not a tenant's to read or change, nor a key's that is limited to part of the fleet
+    (`_caller_is_platform_operator`, the one answer, 8.0.2)."""
+    return A._caller_is_platform_operator()
 
 
 # ── reading a feed ───────────────────────────────────────────────────────────

@@ -436,6 +436,7 @@ def handle_ip_intel_edge_test():
     actor = A.require_admin_auth()
     if A._tenancy_enforced() and not A._caller_is_superadmin():
         A.respond(403, {'error': 'Instance settings are managed by the platform operator.'})
+    A._refuse_instance_wide_for_limited_caller()      # 8.0.2: it tries the stored Cloudflare token
     if A.method() != 'POST':
         A.respond(405, {'error': 'Method not allowed'})
     body = A._read_valid(A.request_models.IpIntelEdgeTestRequest)

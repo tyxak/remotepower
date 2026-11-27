@@ -61,6 +61,7 @@ instead of keeping it in the process environment. The plain variable wins when b
 | `RP_IN_CONTAINER` | | `1` marks the server as containerised, so the page does not offer **Restart server**. The Docker image is detected without it. |
 | `RP_WG_DIRECT` | | `1` lets the app run the WireGuard helper directly, because its unit holds `CAP_NET_ADMIN`. The shipped units set it. |
 | `RP_WG_DIR` | `/etc/remotepower/wg`, or `<data dir>/wg` when direct | Where the WireGuard keys live. The shipped units set it. |
+| `RP_WG_DASHBOARD_PORTS` | `80,443` | The TCP ports of the server host that a WG Access client may open (up to 8, comma separated). Set it when you serve the dashboard on other ports, or the clients lose it (see [wg-access.md](wg-access.md)). |
 
 The server answers the sidecars on a loopback address, which they find through the next group.
 

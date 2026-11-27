@@ -136,11 +136,9 @@ def _raise(dev_id, hits):
 
 
 def _is_operator():
-    """An administrator, and on a multi-tenant install only the platform operator: the watch list belongs to the installation, not to a tenant."""
-    try:
-        return bool(A._caller_is_admin()) and (not A._tenancy_enforced() or A._caller_is_superadmin())
-    except Exception:
-        return False
+    """An administrator, and on a multi-tenant install only the platform operator, and not limited to part of the fleet: the watch list belongs to the installation, not to a tenant
+    (`_caller_is_platform_operator`, the one answer, 8.0.2)."""
+    return A._caller_is_platform_operator()
 
 
 def _gate():

@@ -6811,6 +6811,23 @@ def _sso_provision_tenant(cfg=None):
     return tid if tid in _load_tenants() else DEFAULT_TENANT
 
 
+def _role_would_make_platform_superadmin(user, role):
+    """8.0.2: True when giving the EXISTING account `user` the role `role` would make it the platform operator of the installation.
+
+    `_caller_is_superadmin()` is `role == 'admin'` in the default tenant, and a record with no `tenant_id` (the ordinary shape from before
+    tenancy) is in the default tenant. So on an install that enforces tenancy, promoting an account of the default tenant to admin from a group
+    mapping hands it every tenant. The question is about the account being promoted, not about where a new one would land
+    (`sso_default_tenant` says where new users go and says nothing about one that exists). The OIDC and SAML sign-in
+    (`_provision_or_promote_user`) asked it inline; the LDAP sign-in kept its own copy of the promotion and did not, so a directory group mapped
+    to admin made an existing default-tenant account the operator. Both ask this now."""
+    if role != 'admin' or not bool((_config_ro() or {}).get('tenancy_enforced')):
+        return False
+    tenant = (user or {}).get('tenant_id') or DEFAULT_TENANT
+    if tenant not in _load_tenants():
+        tenant = DEFAULT_TENANT
+    return tenant == DEFAULT_TENANT
+
+
 def _provision_or_promote_user(username, role, metadata, source):
     """JIT-provision an SSO user, or promote a viewer→their group-mapped role on
     match. Never auto-demotes (an operator may have changed the role for cause;
@@ -6909,11 +6926,7 @@ def _provision_or_promote_user(username, role, metadata, source):
             # not part of this condition: it says where NEW users go and says
             # nothing about an account that already exists.
             cur = user.get('role')
-            _u_tenant = user.get('tenant_id') or DEFAULT_TENANT
-            if _u_tenant not in _load_tenants():
-                _u_tenant = DEFAULT_TENANT
-            if (role == 'admin' and _u_tenant == DEFAULT_TENANT
-                    and bool(_cfg.get('tenancy_enforced'))):
+            if _role_would_make_platform_superadmin(user, role):
                 role, _demoted = 'viewer', True
             if role and role != 'viewer' and cur in (None, '', 'viewer'):
                 user['role'] = role
@@ -7248,10 +7261,58 @@ def verify_token(token):
         # resolution path until rotated/recreated -- see the #16 tracker note.
         if isinstance(matched_kdata, dict) and matched_kdata.get('tenant_id'):
             _RCTX.apikey_tenant = matched_kdata['tenant_id']
+        elif isinstance(matched_kdata, dict):
+            # 8.0.2: a key made before the stamp existed resolved its tenant through its free-text `user` label at EVERY request, so the tenant followed whatever
+            # account bore that name at the moment: delete the account and the key became an administrator of the default tenant (the platform operator),
+            # make an account of that name in another tenant and the key moved there. The first use ties it to the tenant of the account its label names
+            # now and stores that, or refuses it when tenancy is enforced and no account has that name.
+            _kt, _kok = _legacy_key_tenant(matched_user)
+            _stamp_legacy_apikey(matched_kid, _kt, _kok)
+            if not _kok:
+                return None, None
+            _RCTX.apikey_tenant = _kt
         _rls_narrow(matched_user, matched_role)   # v6.1.0 (Phase 6): DB-RLS tenant GUC
         return matched_user, matched_role
 
     return None, None
+
+def _legacy_key_tenant(label):
+    """8.0.2: (tenant, allowed) for an API key that carries no `tenant_id` (made before 6.1.1).
+
+    The tenant of the account that the key's `user` label names, as it is now; DEFAULT_TENANT when no account has that name. `allowed` is False
+    when tenancy is enforced and no account has that name: the label then proves nothing about who made the key, and the default tenant is the
+    platform operator's, so the key is refused (it is the case that made every key of a tenant's administrator an operator's key before 6.1.1)."""
+    users = _load_ro(USERS_FILE) or {}
+    if isinstance(label, str) and isinstance(users.get(label), dict):
+        return _user_tenant(label), True
+    return DEFAULT_TENANT, not _tenancy_enforced()
+
+
+def _stamp_legacy_apikey(kid, tenant, allowed):
+    """8.0.2: store the tenant on an API key that has none, once and under the keys' lock. A key whose owner cannot be told (see
+    `_legacy_key_tenant`) is switched off with the reason on its record, and the audit log says so. Deferred when the request already holds a
+    lock (a second lock of the keys' store would nest); idempotent, so a request that raced this one changes nothing."""
+    def _write_tenant_stamp():
+        changed = False
+        try:
+            with _LockedUpdate(APIKEYS_FILE) as store:
+                rec = store.get(kid)
+                if isinstance(rec, dict) and not rec.get('tenant_id'):
+                    rec['tenant_id'] = tenant
+                    if not allowed:
+                        rec['active'] = False
+                        rec['disabled_reason'] = 'tenant unknown: the key predates the tenant stamp and its user label names no account'
+                    changed = True
+        except Exception:
+            return
+        if changed:
+            audit_log('system', 'apikey_tenant_stamped' if allowed else 'apikey_disabled_tenant_unknown',
+                      detail=f'id={kid} tenant={tenant}')
+    if _locks_held():
+        _defer_after_locks(_write_tenant_stamp)
+    else:
+        _write_tenant_stamp()
+
 
 def cleanup_tokens():
     """Drop the sessions whose lifetime is over. What is dropped is decided on the store as it is under the lock, so a session that was revoked or created since is
@@ -13055,6 +13116,8 @@ _PLATFORM_ROUTES = (
     ('/api/webhook/replay',          _WRITE_METHODS, ()),     # fires a past event of any tenant through the operator's channels
     ('/api/image-updates/scan',      _WRITE_METHODS, ()),
     ('/api/software-policy',         _WRITE_METHODS, ()),     # one ruleset, judged against every tenant's hosts
+    # 8.0.2: the trap rules map an OID and a value to a severity, or to "ignore", for the traps of every host of every tenant. Reads too: the list and the dry run show the operator's rules.
+    ('/api/snmp/trap-rules',         None,           ()),
 )
 
 
@@ -13597,8 +13660,9 @@ def handle_portal_csp_report():
     handle_csp_report(source='portal')
 
 def _kb_enabled():
-    # v6.0.0: always on (the opt-in toggle is gone; the config key is ignored).
-    return True
+    # 8.0.2: the module switch (`_MODULES['kb']`, Settings -> Advanced). v6.0.0 made this always true when the page's own opt-in toggle went, and the
+    # module switch that came after it was never asked here, so the assistant's index kept the knowledge base while the module was off.
+    return _module_on('kb')
 
 
 def _kb_clean_category(s):
@@ -17269,7 +17333,15 @@ def handle_login():
                         # promotes any non-admin (legacy behaviour); a matrix-mapped
                         # custom/auditor/finance role promotes a viewer only (same
                         # semantics as _provision_or_promote_user for SAML/OIDC).
-                        if _ldap_eff_role == 'admin' and user.get('role') != 'admin':
+                        # 8.0.2: and the same refusal as that helper: on a tenancy-enforced install an admin group
+                        # does not make an account of the default tenant the platform operator.
+                        if _role_would_make_platform_superadmin(user, _ldap_eff_role):
+                            if user.get('role') in (None, '', 'viewer'):
+                                audit_log(username, 'ldap_role_promotion_refused',
+                                          'directory group maps to admin, but this account is in the default tenant and tenancy '
+                                          'is enforced, so admin here would be a cross-tenant platform superadmin. Move the '
+                                          'account into a tenant, or promote it by hand.')
+                        elif _ldap_eff_role == 'admin' and user.get('role') != 'admin':
                             user['role'] = 'admin'
                             with _LockedUpdate(USERS_FILE) as _u:
                                 if username in _u:
@@ -19047,8 +19119,9 @@ def _billing_enabled():
     gated under Settings -> Advanced, exactly like the ticket system. The
     time-tracking half (ticket hours + the weekly timesheet) stays always-on —
     only the invoicing/billing surface is gated."""
-    # v6.0.0: always on (the opt-in toggle is gone; the config key is ignored).
-    return True
+    # 8.0.2: the module switch (`_MODULES['billing']`, Settings -> Advanced), asked here as the other sources of the assistant's index ask theirs. This
+    # was always true since v6.0.0 (the page's own toggle went), so the invoices, quotes and hours stayed in the index while the module was off.
+    return _module_on('billing')
 
 
 def _billing_cfg():
@@ -20661,10 +20734,38 @@ def _require_platform_operator(what='Instance settings'):
     changes something. No-op with tenancy off or for the platform operator, so
     single-tenant installs see no difference. tests/test_tenant_instance_gate.py
     derives the handler population from the source and fails on a new one.
+
+    8.0.2: a key limited to part of the fleet is not the platform operator either, with tenant isolation on or off, and is refused the same state
+    (`_refuse_instance_wide_for_limited_caller`).
     """
     if _tenancy_enforced() and not _caller_is_superadmin():
         respond(403, {'error': f'{what} are managed by the platform operator. '
                                'Your tenant\'s own settings are unaffected.'})
+    _refuse_instance_wide_for_limited_caller()
+
+
+def _refuse_instance_wide_for_limited_caller():
+    """8.0.2: 403 `beyond_key_scope` for a caller limited to part of the fleet, on state that belongs to the whole installation.
+
+    The scope of an administrator's key confines what the key reaches (the hosts it sees, the keys and roles it makes, the rollouts and rules it
+    sets going), and the settings of the installation are not part of that: where the alerts and reports are sent (the webhook, the SIEM and
+    metrics destinations), the Threat Intel and AI provider keys, the signing key, Terraform on the server, the proxy trust. A key that could
+    change them reached every host's data and every other scope's alerts through a destination of its own choosing. The same answer as every
+    other request for more than the key has (`_refuse_beyond_scope`). A caller with no limit passes."""
+    _refuse_beyond_caller_scope({'type': 'all'})
+
+
+def _caller_is_platform_operator():
+    """8.0.2: an administrator who is the platform operator of a multi-tenant install (or any administrator of a single-tenant one) and is not limited to part of the fleet.
+
+    The one answer for the pages and handlers that ask "is this the operator of the installation?" (the Threat Intel and edge-list settings, the
+    Detections rules, the Traffic watch list, the security news feeds). Each module kept its own copy of the question, and three of the five left
+    out the last part, so a key limited to one group was the operator on the pages that wrote and not on the ones that read. Never raises: an
+    answer that cannot be worked out is no."""
+    try:
+        return bool(_caller_is_admin()) and (not _tenancy_enforced() or _caller_is_superadmin()) and _caller_scope() is None
+    except Exception:
+        return False
 
 
 def _enrol_tenant():
@@ -31230,6 +31331,53 @@ def _redact_integration(inst, admin=True):
     return safe
 
 
+def _integration_result_extras(r):
+    """The lists of a stored poll result that a page may show, whitelisted and sanitized: {'top_blocked', 'top_clients', 'recent_logins'}, each only when
+    the result has it. Both Integrations routes use it (8.0.2: the status route gave the result as it was written).
+
+    v6.1.2: DNS top-N lists (Pi-hole / AdGuard). This is a READ WHITELIST: a key a connector returns but that isn't copied here never reaches the browser,
+    however correct the connector is. v6.4.0: WordPress recent logins (same rule), field-sanitized: user and address come from a remote site's log."""
+    out = {}
+    for _k in ('top_blocked', 'top_clients'):
+        if isinstance(r.get(_k), list):
+            out[_k] = r[_k][:10]
+    if isinstance(r.get('recent_logins'), list):
+        _lg = []
+        for _e in r['recent_logins'][:5]:
+            if not isinstance(_e, dict):
+                continue
+            try:
+                _ts = int(_e.get('ts') or 0)
+            except (TypeError, ValueError, OverflowError):
+                _ts = 0
+            _lg.append({
+                'user':         _sanitize_str(str(_e.get('user', '')), 64),
+                # strict: a non-IP-shaped value becomes '' (the field comes from a remote site's log)
+                'ip':           _sanitize_ip(str(_e.get('ip', ''))),
+                'ts':           _ts,
+                'country':      _sanitize_str(str(_e.get('country', '')), 64),
+                'country_code': _sanitize_str(str(_e.get('country_code', '')), 8),
+            })
+        out['recent_logins'] = _lg
+    return out
+
+
+# the fields of one datastore of a Proxmox Backup Server result that the Backups page reads
+_PBS_DATASTORE_FIELDS = ('name', 'used_pct', 'total_gb', 'avail_gb', 'dedup', 'full_eta', 'error', 'mounted', 'bad_chunks')
+
+
+def _integration_result_public(r):
+    """A stored poll result as GET /api/integrations/status gives it (8.0.2): the fields the list route copies, the PBS datastores with the fields the
+    Backups page reads, and the lists of `_integration_result_extras`. Anything else a connector returned (the EDR host names, a path, a remote log's own
+    fields) stays in the store."""
+    out = {k: r[k] for k in ('id', 'label', 'type', 'status', 'detail', 'checked', 'version', 'metrics') if k in r}
+    if isinstance(r.get('datastores'), list):
+        out['datastores'] = [{k: d[k] for k in _PBS_DATASTORE_FIELDS if k in d}
+                             for d in r['datastores'][:100] if isinstance(d, dict)]
+    out.update(_integration_result_extras(r))
+    return out
+
+
 def handle_integrations_list():
     """GET /api/integrations — instances (redacted) + the connector catalog."""
     require_auth()
@@ -31262,33 +31410,9 @@ def handle_integrations_list():
             safe['last_metrics'] = r.get('metrics')
             # v4.7.0: formatted headline stat chips for the rich tiles.
             safe['last_stats'] = integrations_mod.format_stats(i.get('type'), r.get('metrics'))
-            # v6.1.2: DNS top-N lists (Pi-hole / AdGuard). This is a READ WHITELIST
-            # — a key a connector returns but that isn't copied here never reaches
-            # the browser, however correct the connector is.
-            for _k in ('top_blocked', 'top_clients'):
-                if isinstance(r.get(_k), list):
-                    safe['last_' + _k] = r[_k][:10]
-            # v6.4.0: WordPress recent logins (same read-whitelist rule), field-
-            # sanitized — user/IP come from a remote site's log.
-            if isinstance(r.get('recent_logins'), list):
-                _lg = []
-                for _e in r['recent_logins'][:5]:
-                    if not isinstance(_e, dict):
-                        continue
-                    try:
-                        _ts = int(_e.get('ts') or 0)
-                    except (TypeError, ValueError, OverflowError):
-                        _ts = 0
-                    _lg.append({
-                        'user':         _sanitize_str(str(_e.get('user', '')), 64),
-                        # strict: a non-IP-shaped value becomes '' (the field
-                        # comes from a remote site's log)
-                        'ip':           _sanitize_ip(str(_e.get('ip', ''))),
-                        'ts':           _ts,
-                        'country':      _sanitize_str(str(_e.get('country', '')), 64),
-                        'country_code': _sanitize_str(str(_e.get('country_code', '')), 8),
-                    })
-                safe['last_recent_logins'] = _lg
+            # the lists a connector returns (DNS top-N, WordPress logins): one whitelist and one sanitizer, shared with GET /api/integrations/status
+            for _k, _v in _integration_result_extras(r).items():
+                safe['last_' + _k] = _v
         insts.append(safe)
     respond(200, {'integrations': insts,
                   'catalog': integrations_mod.list_connectors(),
@@ -31819,10 +31943,14 @@ def handle_virt_snapshot_action(integration_id):
 
 
 def handle_integrations_status():
-    """GET /api/integrations/status — latest poll result + history per instance."""
+    """GET /api/integrations/status — latest poll result + history per instance.
+
+    8.0.2: the result of each instance goes through `_integration_result_public`, the whitelist and sanitizer the list route uses. It was handed over as it was
+    written: the WordPress logins with whatever the remote log held, the EDR product's host names (up to 1,000), every key a connector returns."""
     require_auth()
     state = load(INTEG_STATE_FILE) or {}
-    respond(200, {'latest': state.get('latest') or {}, 'history': state.get('history') or {}})
+    latest = {k: _integration_result_public(v) for k, v in (state.get('latest') or {}).items() if isinstance(v, dict)}
+    respond(200, {'latest': latest, 'history': state.get('history') or {}})
 
 
 def run_monitors_if_due():
@@ -33699,6 +33827,8 @@ def handle_config_save():
         respond(403, {'error': 'Instance settings are managed by the platform '
                                'operator. Your tenant\'s own settings are '
                                'unaffected.'})
+    # 8.0.2: and a key limited to part of the fleet is not the operator: the same store holds the destinations of every alert and report
+    _refuse_instance_wide_for_limited_caller()
     if method() != 'POST': respond(405, {'error': 'Method not allowed'})
     body = _read_valid(request_models.ConfigSaveRequest)
     body = get_json_obj(); cfg = load(CONFIG_FILE)   # coerce non-dict body → {} (a top-level JSON array must not 500)
@@ -49686,7 +49816,8 @@ def _rag_source_files(sources):
         files.append(TICKETS_FILE)
     # v5.6.0: knowledge base articles.
     if sources.get('kb'):
-        files.append(KB_FILE)
+        # 8.0.2: and the config, which holds the module switch: turning the module off must drop its chunks at the next rebuild
+        files += [KB_FILE, CONFIG_FILE]
     # v6.2.2: internal contact directory.
     if sources.get('contacts'):
         files.append(CONTACTS_FILE)
@@ -49713,7 +49844,7 @@ def _rag_source_files(sources):
     if sources.get('hardware'):
         files.append(HARDWARE_FILE)
     if sources.get('billing'):
-        files += [INVOICES_FILE, QUOTES_FILE, TIME_ENTRIES_FILE]
+        files += [INVOICES_FILE, QUOTES_FILE, TIME_ENTRIES_FILE, CONFIG_FILE]      # 8.0.2: the config holds the module switch (see the knowledge base above)
     if sources.get('remediations'):
         files.append(REMEDIATIONS_FILE)
     if sources.get('config_revisions'):
@@ -50071,7 +50202,7 @@ def _rag_build_corpus(cfg):
                 raw if isinstance(raw, dict) else {},
                 intel=(_load_ro(IPINTEL_FILE) or {}) if backend_exists(IPINTEL_FILE) else {},
                 sessions=((_load_ro(SSHGW_SESSIONS_FILE) or {}).get('sessions') or [])
-                if backend_exists(SSHGW_SESSIONS_FILE) else [],
+                if _module_on('sshgw') and backend_exists(SSHGW_SESSIONS_FILE) else [],      # 8.0.2: the gateway's sessions belong to its module, off by default
                 now=now)
         except Exception as e:
             sys.stderr.write(f'rag: firewall source failed: {e}\n')
@@ -63514,6 +63645,7 @@ def handle_apikeys_list():
                    'rotate_after_days': v.get('rotate_after_days'),   # v6.1.1
                    'rotated_from': v.get('rotated_from'),             # v6.1.1
                    'rotated_to': v.get('rotated_to'),                 # v6.1.1
+                   'disabled_reason': v.get('disabled_reason'),       # 8.0.2: why a key was switched off by the server, if it was
                    'tenant_id': v.get('tenant_id')}                   # v6.1.1 (#16)
                   for kid, v in apikeys.items()]))   # v5.4.1 (E3): list convention
 
@@ -83459,6 +83591,16 @@ def _ingest_host_config_current(dev_id, dev_name, current):
         })
 
 
+def _host_config_text_for_caller(text):
+    """8.0.2: the text of a host's configuration for the caller: the whole of it for an administrator, nothing for anyone else.
+
+    The sections hold what the host really has and what an administrator wants it to have: repository lines with the credentials in their URLs,
+    a netplan file with the passwords of its wireless networks, sudoers, cron and the account list. Both reads asked for a signed-in user and no
+    more, so a viewer, an auditor, a finance account or a role limited to one group read the text of every host their scope shows. They still read
+    the verdict (which sections drift, when it was collected); the text that the editor fills in is the administrators'."""
+    return text if _caller_is_admin() else {}
+
+
 def handle_device_host_config_get(dev_id):
     """GET /api/devices/:id/host-config — desired config + current state + drift."""
     require_auth()
@@ -83478,8 +83620,9 @@ def handle_device_host_config_get(dev_id):
         except Exception:
             pass
     respond(200, {
-        'desired':              hc.get('desired', {}),
-        'current':              current_data,
+        'desired':              _host_config_text_for_caller(hc.get('desired', {})),
+        'current':              _host_config_text_for_caller(current_data),
+        'redacted':             not _caller_is_admin(),
         'current_collected_at': collected_at,
         'drift':                hc.get('drift', {}),
         'desired_at':           hc.get('desired_at'),
@@ -83563,7 +83706,8 @@ def handle_device_host_config_current(dev_id):
         except Exception:
             pass
     respond(200, {
-        'current':              current_data,
+        'current':              _host_config_text_for_caller(current_data),
+        'redacted':             not _caller_is_admin(),
         'current_collected_at': collected_at,
     })
 

@@ -549,6 +549,7 @@ def _operator():
     actor = A.require_admin_auth()
     if A._tenancy_enforced() and not A._caller_is_superadmin():
         A.respond(403, {'error': 'Instance settings are managed by the platform operator.'})
+    A._refuse_instance_wide_for_limited_caller()      # 8.0.2: a sync writes the account's Cloudflare list; _caller_is_operator (the ban) asks this too
     if A.method() != 'POST':
         A.respond(405, {'error': 'Method not allowed'})
     return actor
@@ -613,11 +614,9 @@ BAN_BUDGET_S = 25             # a request stops starting new steps after this lo
 
 
 def _caller_is_operator():
-    """An administrator, and on a multi-tenant install only the platform operator:
-    the list is the instance's, not a tenant's."""
-    role = A.verify_token(A.get_token_from_request())[1]
-    return bool(A._resolve_role(role).get('admin')) and (
-        not A._tenancy_enforced() or A._caller_is_superadmin()) and A._caller_scope() is None
+    """An administrator, and on a multi-tenant install only the platform operator, and not limited to part of the fleet:
+    the list is the instance's, not a tenant's (`_caller_is_platform_operator`, the one answer, 8.0.2)."""
+    return A._caller_is_platform_operator()
 
 
 def _edge_not_ready(pol):
