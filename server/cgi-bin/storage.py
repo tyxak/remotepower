@@ -895,6 +895,7 @@ class DeviceTxn:
             'SELECT doc, last_seen FROM devices WHERE id=?',
             (self.dev_id,)).fetchone()
         self._cur_ls = int(row['last_seen']) if row else 0
+        self._orig = row['doc'] if row else None
         dev = json.loads(row['doc']) if row else None
         self._data = {self.dev_id: dev} if dev is not None else {}
         return self._data
@@ -911,10 +912,17 @@ class DeviceTxn:
                 if new_ls != inc:
                     dev = dict(dev)
                     dev['last_seen'] = new_ls
+                doc = _dumps(dev)
+                # 8.0.2 (perf): a block that changed nothing writes nothing. A check-in opens this transaction twice (the beat itself, then the custom checks), and the
+                # second one rewrote the same row and moved the store's write stamp on every beat of every host. The text of a stored row is what _dumps made of it (sorted keys,
+                # compact), so equal text and an equal last_seen mean the row is already what would be written; a row stored in another layout still differs and is rewritten.
+                if doc == self._orig and new_ls == self._cur_ls:
+                    self.conn.execute('COMMIT')
+                    return False
                 self.conn.execute(
                     'INSERT INTO devices(id, doc, last_seen) VALUES(?,?,?) '
                     'ON CONFLICT(id) DO UPDATE SET doc=excluded.doc, last_seen=excluded.last_seen',
-                    (self.dev_id, _dumps(dev), new_ls))
+                    (self.dev_id, doc, new_ls))
                 _touch(self.conn, DEVICES_FILE_NAME)
                 self.conn.execute('COMMIT')
             else:

@@ -913,6 +913,7 @@ class DeviceTxn:
         row = conn.execute('SELECT doc, last_seen FROM devices WHERE id=%s',
                            (self.dev_id,)).fetchone()
         self._cur_ls = int(row['last_seen']) if row else 0
+        self._orig = row['doc'] if row else None
         dev = json.loads(row['doc']) if row else None
         self._data = {self.dev_id: dev} if dev is not None else {}
         return self._data
@@ -930,10 +931,15 @@ class DeviceTxn:
                 if new_ls != inc:
                     dev = dict(dev)
                     dev['last_seen'] = new_ls
+                doc = _dumps(dev)
+                # 8.0.2 (perf): a block that changed nothing writes nothing (see the SQLite DeviceTxn).
+                if doc == self._orig and new_ls == self._cur_ls:
+                    conn.execute('COMMIT')
+                    return False
                 conn.execute(
                     'INSERT INTO devices(id, doc, last_seen) VALUES(%s,%s,%s) '
                     'ON CONFLICT(id) DO UPDATE SET doc=excluded.doc, last_seen=excluded.last_seen',
-                    (self.dev_id, _dumps(dev), new_ls))
+                    (self.dev_id, doc, new_ls))
                 _touch(conn, DEVICES_FILE_NAME)
                 conn.execute('COMMIT')
             else:
