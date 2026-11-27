@@ -83,7 +83,10 @@ def _period_activity(devices, now, days=30):
     except Exception as e:
         A.sys.stderr.write(f'[remotepower] report period/alerts failed: {e}\n')
 
-    def _delta(hist_file, key):
+    # the scheduled report is built with no signed-in user: it is the operator's own report and reads the whole installation
+    system = True if not A.verify_token(A.get_token_from_request())[0] else None
+
+    def _delta(kind, key):
         """Value at the start of the window vs now, from a daily sampler."""
         try:
             # Both daily samplers write {'fleet': [{date, ts, score, …}], …} —
@@ -91,9 +94,9 @@ def _period_activity(devices, now, days=30):
             # rather than assumed. A guessed key here would have returned an
             # empty list forever and the delta would simply never appear, which
             # is indistinguishable from "no history yet".
-            blob = A.load(hist_file) or {}
-            rows = blob.get('fleet') if isinstance(blob, dict) else blob
-            rows = rows if isinstance(rows, list) else []
+            # 8.0.2: the series the caller may read. The stored one is the whole installation's; a tenant's administrator or a role limited
+            # to some hosts gets the health series of their own hosts and no compliance series (api._fleet_series_for_caller).
+            rows = A._fleet_series_for_caller(kind, whole=system)
             rows = [r for r in rows if isinstance(r, dict) and r.get(key) is not None]
             if not rows:
                 return None, None
@@ -107,8 +110,8 @@ def _period_activity(devices, now, days=30):
             A.sys.stderr.write(f'[remotepower] report delta {key} failed: {e}\n')
             return None, None
 
-    h_before, h_now = _delta(A.HEALTH_HIST_FILE, 'score')
-    c_before, c_now = _delta(A.COMPLIANCE_HIST_FILE, 'score')
+    h_before, h_now = _delta('health', 'score')
+    c_before, c_now = _delta('compliance', 'score')
     out['previous'] = {'health_score': h_before, 'compliance_pct': c_before}
     out['delta'] = {
         'health_score': (round(h_now - h_before, 1)
@@ -916,7 +919,11 @@ def handle_evidence_pack():
     days = max(1, min(366, days))
     now = int(A.time.time())
     since = now - days * 86400
-    comp_hist = [s for s in ((A.load(A.COMPLIANCE_HIST_FILE) or {}).get('fleet') or [])
+    # 8.0.2: the delivered-report archive and the compliance percentage are records of the whole installation with no host in them to cut
+    # down by, so only a caller who reads the whole installation gets them. A tenant's administrator, a key or a role limited to some hosts
+    # gets the pack of its own hosts and a `limits` note that says what was left out (the same rule as GET /api/report/archive).
+    whole = A._caller_reads_whole_installation()
+    comp_hist = [s for s in A._fleet_series_for_caller('compliance')
                  if isinstance(s, dict) and int(s.get('ts', 0) or 0) >= since][-days:]
     audit = [e for e in A._audit_entries_for_caller((A.load(A.AUDIT_LOG_FILE) or {}).get('entries') or [])
              if isinstance(e, dict) and int(e.get('ts', 0) or 0) >= since]
@@ -939,11 +946,15 @@ def handle_evidence_pack():
                           'snapshot. Period coverage comes from '
                           'compliance_history, audit_excerpt and '
                           'archived_reports.',
-        'archived_reports': _archive_index(since=since, until=now),
+        'archived_reports': _archive_index(since=since, until=now) if whole else [],
         'compliance_history': comp_hist,
         'audit_excerpt':  audit[-2000:],   # cap so the pack can't balloon
         'audit_count':    len(audit),
     }
+    if not whole:
+        pack['limits'] = ('This pack covers the hosts you may see. The report archive and the compliance history are records of the whole '
+                          'installation and have no host in them to cut down by, so they are left out. The audit excerpt holds the entries '
+                          'you may read.')
     # v5.4.1 (C4): tamper-evidence signature over the canonical pack (computed
     # before the `signature` field is added; verify = recompute over the pack
     # minus `signature`). Closes the "evidence exports are unsigned" gap.
@@ -1064,7 +1075,7 @@ def _archive_scope_guard():
     and the same wording shape as handle_ai_rag_search's refusal for the RAG
     corpus — until the artifact carries scope, the honest answer is no.
     """
-    if A._caller_scope() is not None or A._tenant_gate() is not None:
+    if not A._caller_reads_whole_installation():
         A.respond(403, {'error': 'The report archive is limited to full-access '
                                  'roles — a stored report is a whole-fleet '
                                  'snapshot and carries no per-role or '

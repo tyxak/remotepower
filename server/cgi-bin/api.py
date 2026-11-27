@@ -14872,11 +14872,20 @@ def _run_automation_action(action, event, payload, dev_id, cfg, rule):
                      if s.get('id') == sid), None)
         if not body:
             return
-        # Queue exec exactly like the scheduler. Quarantine is enforced at the
-        # command-dispatch chokepoint, so a quarantined host still won't run it.
+        # 8.0.2: what every other path that queues a command asks first (a quarantined host, an audit-mode agent, server maintenance mode). The
+        # attempt is written to the ledger as suppressed, which counts toward neither guard, and the rule runs again at its next event. Quarantine
+        # was left to the command-dispatch chokepoint, which drops the command at the host's next check-in; the other two were not asked at all.
+        queued = f'exec:{body}'
+        _blocked = _command_block_reason((load(DEVICES_FILE) or {}).get(dev_id) or {}, queued)
+        if _blocked:
+            _why = _batch_reason(_blocked[1])
+            _record_remediation_attempt(rule, dev_id, event, sid, 'suppressed', _why)
+            audit_log('automation', 'rule_run_script_suppressed',
+                      f"rule={rule.get('id')} dev={dev_id} script={sid} reason={_why}")
+            return
+        # Queue exec exactly like the scheduler.
         with _LockedUpdate(CMDS_FILE) as cmds:
             q = cmds.setdefault(dev_id, [])
-            queued = f'exec:{body}'
             if queued not in q:
                 q.append(queued)
         nm = ((load(DEVICES_FILE) or {}).get(dev_id) or {}).get('name', dev_id)
@@ -20661,6 +20670,20 @@ def _tenant_filter_devices(devices):
         return devices
     return {k: v for k, v in (devices or {}).items()
             if isinstance(v, dict) and _device_tenant(v) == gate}
+
+
+def _caller_reads_whole_installation():
+    """8.0.2: True when nothing narrows what the caller reads of the installation as a whole: no role scope, no key scope and no tenant
+    isolation (the organisation that runs the installation, and every caller of a single-tenant install that has no scope).
+
+    A record that carries no host id cannot be cut down to a scope afterwards: the delivered-report archive, and the daily compliance
+    percentage that is one number for the whole fleet. A caller for whom this is False is not shown them (the report archive answers 403,
+    the series come back empty). The health series is the exception: it keeps one series per host, so `_fleet_series_for_caller` builds it
+    from the hosts the caller may see.
+
+    Asked after the handler's own sign-in check: a request that carries no user is not a caller who reads the whole installation. The one
+    piece of work the server starts by itself that reads these series, the scheduled report, says so itself (`_period_activity`)."""
+    return _caller_scope() is None and _tenant_gate() is None
 
 
 def _ticket_tenant(t, devices=None):
@@ -28059,10 +28082,13 @@ def _verb_unsupported_on(dev, command):
     return None if fam in _VERB_OS_SUPPORT[verb] else (verb, fam)
 
 
-def _command_block_reason(dev, command):
+def _command_block_reason(dev, command, maintenance=True):
     """v6.2.0: the shared, NON-responding pre-flight for any path that queues a
     command on a host. Returns (status, message) when the command must not be
     queued, or None when it may.
+
+    8.0.2: `maintenance=False` leaves server maintenance mode out, for a caller that has asked it once for the whole batch (`_block_if_maintenance`) and
+    now asks about each host.
 
     Extracted from `_queue_command` so that the OTHER queueing path —
     `_mcp_execute`, the post-approval executor behind maker-checker and the AI
@@ -28078,7 +28104,7 @@ def _command_block_reason(dev, command):
     # matching the long-standing carve-out.
     if str(command).startswith('poll_interval:'):
         return None
-    _direct = _direct_block_reason(dev)             # v5.0.0 #R3 maintenance mode, v3.4.0 quarantine: never queue actions for a quarantined device
+    _direct = _direct_block_reason(dev, maintenance=maintenance)   # v5.0.0 #R3 maintenance mode, v3.4.0 quarantine: never queue actions for a quarantined device
     if _direct:
         return _direct
     # v4.11.0: an audit-mode (read-only) agent refuses every command locally.
@@ -28102,6 +28128,17 @@ def _command_block_reason(dev, command):
     if _old:
         return (409, _old)
     return None
+
+
+def _refuse_if_command_blocked(dev, command):
+    """8.0.2: answers (and so does not return) with the shared block reason when `command` must not be queued on this host now: server
+    maintenance mode (503), a quarantined host or an audit-mode agent (409), a verb the host's agent does not implement (409). For the
+    paths that queue a command and need no change approval; `_preflight_command` gives the same answer and then asks for the approval."""
+    _blocked = _command_block_reason(dev, command)
+    if _blocked:
+        _status, _msg = _blocked
+        _extra = {'maintenance': True} if _status == 503 else {}
+        respond(_status, dict({'error': _msg}, **_extra))
 
 
 def _preflight_command(dev_id, dev, command, actor, body=None, reason=None, ticket_ref=None,
@@ -28141,8 +28178,9 @@ def _preflight_command(dev_id, dev, command, actor, body=None, reason=None, tick
 def _batch_reason(error):
     """The short reason code a batch job record keeps for a host that was not queued, from the gateway's message."""
     e = str(error or '')
-    for needle, code in (('not found', 'not_found'), ('Invalid host', 'not_found'), ('quarantined', 'quarantined'),
-                         ('audit', 'audit_mode'), ('Queue full', 'queue_full'), ('Not implemented', 'unsupported')):
+    for needle, code in (('not found', 'not_found'), ('Invalid host', 'not_found'), ('maintenance mode', 'maintenance'), ('quarantined', 'quarantined'),
+                         ('audit', 'audit_mode'), ('Queue full', 'queue_full'), ('Not implemented', 'unsupported'),
+                         ('does not implement', 'unsupported'), ('too old', 'agent_too_old')):
         if needle in e:
             return code
     return e[:60] or 'refused'
@@ -28289,19 +28327,12 @@ def _queue_command_batch(dev_ids, command, actor, reason=None, ticket_ref=None, 
                 results[dev_id] = {'ok': False, 'error': 'Invalid host ID'}; continue
             if dev_id not in devices:
                 results[dev_id] = {'ok': False, 'error': 'Host not found'}; continue
-            if _device_quarantined(devices[dev_id]) and not str(command).startswith('poll_interval:'):
-                results[dev_id] = {'ok': False, 'error': 'Host is quarantined'}; continue
-            # v5.0.1: mirror _queue_command — refuse to enqueue onto an audit-mode
-            # (read-only) host so bulk ops report a clear error, not false success.
-            if (devices[dev_id].get('sysinfo') or {}).get('audit_mode'):
-                results[dev_id] = {'ok': False, 'error': 'Host is in audit (read-only) mode'}; continue
-            # v6.4.3: and mirror the OS-support gate, so a mixed-platform batch
-            # reports the hosts whose agent cannot run this verb instead of
-            # counting them as queued successes.
-            _vu = _verb_unsupported_on(devices[dev_id], command)
-            if _vu:
-                results[dev_id] = {'ok': False, 'error':
-                    f'Not implemented by the {_OS_LABEL.get(_vu[1], _vu[1])} agent'}; continue
+            # 8.0.2: the shared predicate (`_command_block_reason`) for a quarantined host, an audit-mode (read-only) agent, a verb the agent does not
+            # implement and an agent too old to have it, so a batch reports each host that was refused instead of counting it as queued and this loop
+            # cannot drift from the single-host path again (it had its own copy of three of the four). Maintenance mode was asked once above.
+            _blocked = _command_block_reason(devices[dev_id], command, maintenance=False)
+            if _blocked:
+                results[dev_id] = {'ok': False, 'error': _blocked[1]}; continue
             if dev_id not in cmds:
                 cmds[dev_id] = []
             if len(cmds[dev_id]) >= MAX_QUEUED_PER_DEVICE:
@@ -28330,6 +28361,7 @@ def _queue_command_map(dev_cmds, actor):
     regardless of its specific payload, so gating on the first is correct."""
     if not dev_cmds:
         return {}
+    _block_if_maintenance(next(iter(dev_cmds.values())))   # 8.0.2: the whole call is refused while the server is in maintenance mode, as a batch is
     devices = load(DEVICES_FILE); results = {}
     _kind = _command_kind(next(iter(dev_cmds.values())))
     if _needs_approval(_kind):
@@ -28347,17 +28379,10 @@ def _queue_command_map(dev_cmds, actor):
                 results[dev_id] = {'ok': False, 'error': 'Invalid host ID'}; continue
             if dev_id not in devices:
                 results[dev_id] = {'ok': False, 'error': 'Host not found'}; continue
-            if _device_quarantined(devices[dev_id]):
-                results[dev_id] = {'ok': False, 'error': 'Host is quarantined'}; continue
-            if (devices[dev_id].get('sysinfo') or {}).get('audit_mode'):
-                results[dev_id] = {'ok': False, 'error': 'Host is in audit (read-only) mode'}; continue
-            # v6.4.3: and mirror the OS-support gate, so a mixed-platform batch
-            # reports the hosts whose agent cannot run this verb instead of
-            # counting them as queued successes.
-            _vu = _verb_unsupported_on(devices[dev_id], command)
-            if _vu:
-                results[dev_id] = {'ok': False, 'error':
-                    f'Not implemented by the {_OS_LABEL.get(_vu[1], _vu[1])} agent'}; continue
+            # 8.0.2: the shared predicate, as in _queue_command_batch (maintenance mode was asked once above)
+            _blocked = _command_block_reason(devices[dev_id], command, maintenance=False)
+            if _blocked:
+                results[dev_id] = {'ok': False, 'error': _blocked[1]}; continue
             if dev_id not in cmds:
                 cmds[dev_id] = []
             if len(cmds[dev_id]) >= MAX_QUEUED_PER_DEVICE:
@@ -28451,7 +28476,7 @@ def _ups_shutdown_dependents(source_dev_id, ups_name, source_dev_name):
     with _LockedUpdate(CMDS_FILE) as cmds:
         for dev_id in targets:
             dev = devices[dev_id]
-            if _device_quarantined(dev) or (dev.get('sysinfo') or {}).get('audit_mode'):
+            if _command_block_reason(dev, 'shutdown', maintenance=False):    # 8.0.2: the shared predicate (maintenance mode was asked above)
                 continue
             if dev_id not in cmds:
                 cmds[dev_id] = []
@@ -28770,6 +28795,7 @@ def handle_uninstall_agent(dev_id):
         if dev_id not in devices:
             respond(404, {'error': 'Host not found'})
         dev_name = devices[dev_id].get('name', dev_id)
+        _dev = dict(devices[dev_id])
         # v6.4.3: this handler appends to CMDS_FILE directly and so never
         # reaches _command_block_reason — the per-platform verb gate does not
         # cover it. The macOS agent has NO uninstall path, so without this the
@@ -28783,12 +28809,9 @@ def handle_uninstall_agent(dev_id):
                                'delete the host here.'})
     # v3.14.0: 4-eyes — park the uninstall for a second admin when enabled.
     # (Done before marking the record so an un-approved request leaves no trace.)
-    if _needs_approval('uninstall'):
-        _why, _tkt = _approval_context(get_json_obj())   # v6.4.3
-        cid = _park_for_approval(dev_id, 'uninstall', actor, 'uninstall',
-                                 reason=_why, ticket_ref=_tkt)
-        respond(202, {'ok': True, 'approval_required': True, 'confirmation_id': cid,
-                      'detail': 'Parked — a second admin must approve it.'})
+    # 8.0.2: the shared pre-flight asks first for what it asks everywhere (a quarantined host, an audit-mode agent, server maintenance mode: this
+    # handler marked the host as uninstalled and queued the command whatever its state) and then for the approval.
+    _preflight_command(dev_id, _dev, 'uninstall', actor, body=get_json_obj())
     with _LockedUpdate(DEVICES_FILE) as devices:
         if dev_id not in devices:
             respond(404, {'error': 'Host not found'})
@@ -29065,6 +29088,9 @@ def handle_upgrade_device():
     body = get_json_body(); ids = _resolve_targets(body)
     if not ids: respond(400, {'error': 'No valid host targets'})
     actor = require_perm('patch', ids)   # v3.4.2 RBAC
+    # 8.0.2: server maintenance mode pauses new commands for every target, as it does for a batch of any other command (docs/patches.md has said that upgrades
+    # are commands that maintenance mode, quarantine and change approval apply to; this handler asked for the approval and for nothing else)
+    _block_if_maintenance('upgrade')
 
     # v7.0.2: `cmds` is a SNAPSHOT used to decide (queue depth, duplicate
     # suppression); the queue itself is mutated once at the end, under the
@@ -29072,6 +29098,7 @@ def handle_upgrade_device():
     # unlocked put commands the agent had already run back in the queue.
     devices = load(DEVICES_FILE); cmds = load(CMDS_FILE); results = {}; dev_updates = {}
     _queue_adds = {}          # device_id -> [command, ...] to append
+    _block_status = {}        # device_id -> the status of the refusal, for the answer to a single host
     _gate = _needs_approval('upgrade')   # v3.14.0: 4-eyes — park upgrades for a second admin
     _up_why, _up_tkt = _approval_context(body)   # v6.4.3 — see handle_shutdown
     for dev_id in ids:
@@ -29097,6 +29124,14 @@ def handle_upgrade_device():
             except Exception:
                 pass
             results[dev_id] = {'ok': True, 'approval_required': True, 'confirmation_id': cid}; continue
+        # 8.0.2: a quarantined host, an audit-mode agent and an agent that cannot run the verb are refused, and the host that was refused is named in
+        # `results` with the words the queue uses (maintenance mode was asked above, once for all of them). A change that waits for a second admin is
+        # parked as before, as it is for a batch: the approval asks again when it is given (docs/approvals.md).
+        _blocked = _command_block_reason(dev, queued_str, maintenance=False)
+        if _blocked:
+            results[dev_id] = {'ok': False, 'error': _blocked[1]}
+            _block_status[dev_id] = _blocked[0]
+            continue
         if dev_id not in cmds:
             cmds[dev_id] = []
         if len(cmds[dev_id]) >= MAX_QUEUED_PER_DEVICE and queued_str not in cmds[dev_id]:
@@ -29142,7 +29177,7 @@ def handle_upgrade_device():
                           'confirmation_id': r.get('confirmation_id'),
                           'detail': 'Parked — a second admin must approve it.'})
         if r.get('ok'): respond(200, {'ok': True})
-        else:           respond(400, {'error': r.get('error', 'Failed')})
+        else:           respond(_block_status.get(ids[0], 400), {'error': r.get('error', 'Failed')})
     # v6.4.2: a batch record, so "how many of the 800 actually got patched, and
     # which ones didn't?" has an answer after the toast fades. This handler
     # builds `results` itself rather than going through _queue_command_batch,
@@ -42708,6 +42743,17 @@ def _fire_schedule_job(job):
                 queued = f'container:{_rt}:restart:{cname}'
             else:
                 queued = command
+            # 8.0.2: what every other path that queues a command asks first. A quarantined host, an audit-mode agent, a verb the host's agent cannot
+            # run and server maintenance mode refuse it now: the firing is skipped and the command history says why (the job is claimed, so a one-time
+            # job is not made up afterwards and a repeating one fires again at its next time). Before this the command was queued whatever the state:
+            # the host's next check-in dropped it (quarantine), its agent refused it (audit mode) or it went out while the server was paused for
+            # maintenance.
+            for _c in (queued, _queue_after):
+                _blocked = _command_block_reason(devices[dev_id], _c) if _c else None
+                if _blocked:
+                    log_command(f"scheduler({job['actor']})", dev_id, job['device_name'],
+                                command + ' (skipped: ' + _blocked[1].split(' — ')[0] + ')')
+                    return
             _sched_adds = []
             _sched_parked = []
             # v6.2.0: the Windows/macOS reboot half of upgrade_and_reboot is
@@ -45638,13 +45684,10 @@ def handle_device_container_action(dev_id):
             if _ver_tuple(dev.get('version')) >= _CONTAINER_TAIL_MIN_AGENT:
                 tail_applied = tail_want
                 cmd_payload += f':{tail_applied}'
-    # v3.14.0: 4-eyes — park container actions for a second admin when enabled.
-    if _needs_approval('container'):
-        _why, _tkt = _approval_context(body)   # v6.4.3 — see handle_shutdown
-        cid = _park_for_approval(dev_id, cmd_payload, actor, 'container',
-                                 reason=_why, ticket_ref=_tkt)
-        respond(202, {'ok': True, 'approval_required': True, 'confirmation_id': cid,
-                      'detail': 'Parked — a second admin must approve it.'})
+    # 8.0.2: what every other path that queues a command asks first: a quarantined host, an audit-mode agent and server maintenance mode refuse it,
+    # and change approval (v3.14.0, the `container` kind) parks it for a second admin. This handler wrote the queue without the first half, so a
+    # container could be stopped, restarted or updated on a host that was quarantined, and while the server was paused for maintenance.
+    _preflight_command(dev_id, dev, cmd_payload, actor, body=body)
     # v6.4.2: run-and-wait for `logs`. The other verbs stay fire-and-forget —
     # blocking a request on a `stop` buys nothing (the container list refreshes
     # on the next report anyway), whereas logs are useless until they arrive.
@@ -58853,6 +58896,45 @@ def _fleet_health_for_caller():
 _HEALTH_HIST_MAX = 180   # keep ~6 months of daily samples per series
 
 
+def _fleet_series_for_caller(kind, whole=None):
+    """8.0.2: the daily fleet series ('health' or 'compliance') as the caller may read it.
+
+    Both samplers store ONE series for the whole installation, so the plain series is the score of every host of every tenant and scope. A
+    caller who reads the whole installation gets it as stored (`_caller_reads_whole_installation`). Anyone else gets what their own hosts
+    allow: the health sampler also keeps one series per host, so the fleet series is built again from the hosts the caller may see (the
+    mean of their scores of the day, the way the stored one is the mean of all of them); the compliance sampler keeps only the percentage
+    of the whole fleet, which no host can be taken out of, so the series is empty.
+
+    `whole` is True for work the server starts by itself (the scheduled report has no signed-in user and is the operator's own); None asks
+    `_caller_reads_whole_installation()`."""
+    if whole is None:
+        whole = _caller_reads_whole_installation()
+    if kind == 'health':
+        store = _load_ro(HEALTH_HIST_FILE) or {}
+        fleet = store.get('fleet') if isinstance(store.get('fleet'), list) else []
+        if whole:
+            return [dict(r) for r in fleet if isinstance(r, dict)]
+        per = store.get('devices') if isinstance(store.get('devices'), dict) else {}
+        days = {}
+        for did in _scope_filter_devices(_load_ro(DEVICES_FILE) or {}):
+            for r in (per.get(did) if isinstance(per.get(did), list) else []):
+                if (isinstance(r, dict) and isinstance(r.get('date'), str)
+                        and isinstance(r.get('score'), (int, float)) and not isinstance(r.get('score'), bool)):
+                    days.setdefault(r['date'], []).append(r)
+        out = []
+        for date in sorted(days):
+            rows = days[date]
+            score = round(sum(r['score'] for r in rows) / len(rows))
+            stamps = [r['ts'] for r in rows if isinstance(r.get('ts'), (int, float)) and not isinstance(r.get('ts'), bool)]
+            out.append({'date': date, 'ts': int(min(stamps)) if stamps else 0, 'score': score, 'grade': _health_grade(score)})
+        return out[-_HEALTH_HIST_MAX:]
+    store = _load_ro(COMPLIANCE_HIST_FILE) or {}
+    fleet = store.get('fleet') if isinstance(store.get('fleet'), list) else []
+    if not whole:
+        return []
+    return [dict(r) for r in fleet if isinstance(r, dict)]
+
+
 def _maybe_sample_health(now=None):
     """Record at most one health-score sample per UTC day (fleet + per device).
 
@@ -58924,7 +59006,7 @@ def handle_fleet_health_history():
         _scope_block_device(dev_id, strict=True)   # v3.5.0 RBAC v2: per-device series
         series = (store.get('devices') or {}).get(dev_id) or []
         respond(200, {'device_id': dev_id, 'series': series})
-    respond(200, {'series': store.get('fleet') or []})
+    respond(200, {'series': _fleet_series_for_caller('health')})
 
 
 def handle_device_metrics_history(dev_id):
@@ -59798,7 +59880,7 @@ def handle_home():
         # home health panel's sparkline — one cheap file read, no recompute.
         # v6.4.3: _load_ro — this reads one key and slices it; the whole
         # per-device tree was being deepcopied to reach the fleet series.
-        'health_history': (_load_ro(HEALTH_HIST_FILE) or {}).get('fleet', [])[-30:],
+        'health_history': _fleet_series_for_caller('health')[-30:],
         # Echo the few config flags the Home renderer reads, so the page
         # doesn't need a separate /api/config round-trip.
         'config': {
@@ -61436,6 +61518,8 @@ def handle_drift_fetch_content(dev_id):
     paths = body.get('paths') or []
     if not isinstance(paths, list):
         respond(400, {'error': 'paths must be a list'})
+    # 8.0.2: a command to the host like any other: a quarantined host, an audit-mode agent and server maintenance mode refuse it
+    _refuse_if_command_blocked(devices[dev_id], 'exec:cat')
 
     watched = get_watched_files_for(dev_id, devices)
     queued, denied, not_watched = [], [], []
@@ -64588,7 +64672,7 @@ def handle_compliance_baseline():
     require_auth()
     # v3.5.0 RBAC v2: evaluate only the caller's in-scope devices.
     rep = _compute_compliance(_scope_filter_devices(load(DEVICES_FILE) or {}))
-    rep['history'] = ((load(COMPLIANCE_HIST_FILE) or {}).get('fleet') or [])[-90:]
+    rep['history'] = _fleet_series_for_caller('compliance')[-90:]
     rep['available_checks'] = [{'id': cid, 'title': t, 'severity': s}
                                for cid, t, s, _ in _cis_checks()]
     rep['disabled'] = sorted(_cis_disabled())

@@ -173,7 +173,8 @@ status under **Patching → Rollouts → Recent installs & jobs**.
 **Uninstall agent** in the host drawer (administrators) queues an `uninstall` command. On its
 next heartbeat the agent stops and removes itself: its service or task, its credentials and, on
 Linux, its binary and unit file. The host stays in the list with its history, tags and group,
-marked as agent uninstalled, so you can enrol it again later. It waits for
+marked as agent uninstalled, so you can enrol it again later. A quarantined host, a host whose agent
+is in audit mode and a server in maintenance mode refuse it, and the host is not marked. It waits for
 [approval](approvals.md) when change approval is on (the *Agent uninstall* kind is in the
 default list). The macOS agent has no self-uninstall: remove it on the host, then delete the
 host here.

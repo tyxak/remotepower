@@ -31,7 +31,7 @@ that event on that host. A maintenance window holds notifications, not rules.
 
 | Action | What it does |
 | --- | --- |
-| **Run script** | Queues a saved custom script on the event's host. The script goes through the normal command queue: a quarantined host drops it, a host in audit mode refuses it, and a maintenance window that gates commands holds it until the window opens. |
+| **Run script** | Queues a saved custom script on the event's host. The script goes through the normal command queue: when the rule fires, a quarantined host, a host in audit mode and a server in maintenance mode refuse it (the attempt is recorded as suppressed and the rule runs again at its next event), and a maintenance window that gates commands holds it until the window opens. |
 | **Notify** | Re-dispatches the event to a named webhook destination. The destination's own event list, minimum priority and digest window still apply. |
 | **Open a ticket** | Opens a helpdesk ticket for the event's host (requires the Tickets module, which is on by default). Priority follows the event severity (critical and high give P2, medium P3, anything else P4) unless you pick one. Deduped per rule: while a ticket of the rule for that host is still open, a flapping event does not open another. |
 | **Add a tag** | Adds a tag (up to 40 characters) to the event's host — handy for auto-classifying ("seen-flapping", "needs-review"). |

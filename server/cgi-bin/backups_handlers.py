@@ -802,8 +802,12 @@ def _backup_queue_and_wait(dev_id, cmd, actor, dev_name, label, timeout=120):
     """Queue a server-generated backup command on ONE device via the longpoll slot
     and block for its output. Returns (status, output_dict) — 'ok' | 'timeout' |
     'shutdown'. Shared by run-and-wait feedback AND the archive-list step."""
-    A._longpoll_put(dev_id, {'cmd': cmd, 'ready': False, 'output': None, 'ts': int(time.time())})
     _q = f'exec:{cmd}'
+    # 8.0.2: what every other path that queues a command asks first: a quarantined host, an audit-mode agent and server maintenance mode refuse it.
+    # Asked before the wait slot is opened. (Change approval is not asked: the command is a job an administrator configured, see
+    # tests/test_v750_command_approval.py.)
+    A._refuse_if_command_blocked((A._load_ro(A.DEVICES_FILE) or {}).get(dev_id) or {}, _q)
+    A._longpoll_put(dev_id, {'cmd': cmd, 'ready': False, 'output': None, 'ts': int(time.time())})
     # the queue is read and written under its lock: a host that takes its commands, or an administrator who queues one, while this ran was put back or lost
     with A._LockedUpdate(A.CMDS_FILE) as cmds:
         cmds.setdefault(dev_id, [])
@@ -1951,7 +1955,14 @@ def process_backup_jobs():
         # v6.3.0 baseline: fan out to every targeted device (skipping quarantined).
         if _bc:
             for dev_id in _backup_job_targets(job):
-                if dev_id not in devices or A._device_quarantined(devices[dev_id]):
+                if dev_id not in devices:
+                    continue
+                # 8.0.2: the shared pre-flight of every command (a quarantined host, an audit-mode agent, server maintenance mode): the host is skipped, and the
+                # history says why. A quarantined host was skipped without a word and the other two were not asked.
+                _blocked = A._command_block_reason(devices[dev_id], f'exec:{_bc}')
+                if _blocked:
+                    A.log_command(f'backup({job["created_by"]})', dev_id, devices[dev_id].get('name', dev_id),
+                                  f'backup:{job["name"]} SKIPPED ({_blocked[1].split(" — ")[0]})')
                     continue
                 # v6.4.3: the SCHEDULED path needs the same OS gate as create,
                 # update and run. Without it a pre-existing job kept queueing a

@@ -61,6 +61,10 @@ range, which the form above will not take: write that one as separate jobs.
   [Approvals](approvals.md)). A request that nobody approves within an hour
   expires, and a one-time job is then gone; a repeating job is parked again at
   its next time.
+- A command that comes due while the host is quarantined, its agent is in audit mode or the server
+  is in [maintenance mode](maintenance.md#maintenance-mode-is-something-else) is skipped, and the
+  [command history](command-history.md) says why. A repeating job fires again at its next time; a
+  one-time job is not made up.
 - If the server was down at the time, a repeating job catches up on what it
   missed in the last hour, and no more. A one-time job that came due while the
   server was down runs as soon as the server is back.

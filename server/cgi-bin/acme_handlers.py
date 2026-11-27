@@ -378,6 +378,12 @@ def _acme_queue_command(dev_id, action, domain, cmd_str):
     # the one funnel for issue/force-renew/revoke. (Read siblings already do.)
     A._scope_block_device(dev_id, strict=True)
     action_id = secrets.token_hex(6)
+    # Tag the command so we can detect its output and route it
+    tagged = f'exec:#acme:{action_id}#{cmd_str}'
+    # 8.0.2: what every other path that queues a command asks first: a quarantined host, an audit-mode agent and server maintenance mode refuse it.
+    # Asked before the log is reserved, so a refused request leaves no pending row behind. (Change approval is not asked: 7.5.0 left the
+    # certificate commands out of it, see tests/test_v750_command_approval.py.)
+    A._refuse_if_command_blocked(devices[dev_id], tagged)
     # Reserve the log file so the action shows up in the detail view
     # immediately, as `pending`, before the agent has even collected it.
     #
@@ -415,8 +421,6 @@ def _acme_queue_command(dev_id, action, domain, cmd_str):
     # in handle_command_output below).
     with A._LockedUpdate(A.CMDS_FILE) as cmds:
         pending = cmds.get(dev_id) or []
-        # Tag the command so we can detect its output and route it
-        tagged = f'exec:#acme:{action_id}#{cmd_str}'
         pending.append(tagged)
         cmds[dev_id] = pending
     # v3.9.0: record it in the command history so it shows in the Command

@@ -176,6 +176,12 @@ of the report that was sent at the time.
   not an end-of-period snapshot — the pack states this in a `posture_note`
   field, and its period coverage comes from `compliance_history`,
   `audit_excerpt` and `archived_reports`.
+- The archive index and the compliance history describe the whole installation, so only a
+  full-access role gets them in the pack. For a tenant's administrator, and for a role or key
+  limited to some hosts, both are empty and the pack says so in a `limits` field. The same
+  holds for the health and compliance history on the Home, Health and Compliance pages and the
+  `period` block of the posture report: a limited caller sees the health history of its own
+  hosts, and no compliance history.
 
 ## AI summary
 

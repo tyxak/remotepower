@@ -90,7 +90,9 @@ like any other (a reboot is confirmed as delivered).
 
 - Progress and per-host results also appear in the batch-jobs view; live status
   updates while a rollout runs.
-- Rollouts skip quarantined hosts. The commands a ring queues wait in each
+- Rollouts skip quarantined hosts and hosts whose agent is in audit mode, and a ring waits while the
+  server is in [maintenance mode](maintenance.md#maintenance-mode-is-something-else). The commands a
+  ring queues wait in each
   host's queue like any other, so a
   [maintenance window](maintenance.md) with **Gate command/upgrade execution**
   ticked holds them until it opens.

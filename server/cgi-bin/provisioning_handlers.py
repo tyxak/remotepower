@@ -75,6 +75,9 @@ def _rollout_advance(roll, devices, cmds, pending=None):
     now = int(time.time())
     mutated = False
     if rstate.get('state') == 'pending':
+        # 8.0.2: server maintenance mode pauses new commands, and a ring is a batch of them: it waits for the mode to end and is dispatched then
+        if A._maintenance_active()[0]:
+            return False
         dispatched, queued = A._rollout_dispatch_ring(roll, idx, devices, cmds)
         rstate['dispatched_ids'] = dispatched
         rstate['dispatched_at'] = now
@@ -190,7 +193,9 @@ def _rollout_dispatch_ring(roll, idx, devices, cmds):
     actor = roll.get('created_by', 'system')
     for dev_id in ids:
         dev = devices.get(dev_id)
-        if not dev or A._device_quarantined(dev):
+        # 8.0.2: a quarantined host, an audit-mode agent and a host whose agent cannot run the verb are skipped (maintenance mode was asked for the
+        # ring). An upgrade is a different command on each platform, so the verb asked about is the one this host is given.
+        if not dev or A._command_block_reason(dev, A._upgrade_command_for(dev) if is_upgrade else queued, maintenance=False):
             continue
         cmds.setdefault(dev_id, [])
         if is_upgrade:

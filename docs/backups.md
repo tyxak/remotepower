@@ -266,8 +266,9 @@ encryption key, not an application password.
 
 ## Troubleshooting
 
-- **A job skips a host.** The host is Windows or macOS, or it is quarantined. Backup
-  jobs run on Linux hosts and not on quarantined ones.
+- **A job skips a host.** The host is Windows or macOS, it is quarantined, its agent is in audit
+  mode, or the server is in maintenance mode. Backup jobs run on Linux hosts and not on those
+  others, and the command history says which one applied.
 - **The host's Backups section is empty.** Nothing is watching a path on that host yet.
   Add one under **Settings → Alerting → Backup file monitoring**.
 - **`backup_verify_failed` for restic or borg.** The agent has no passphrase. Set

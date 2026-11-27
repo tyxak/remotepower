@@ -154,8 +154,10 @@ class TestBatchAuditGuard(unittest.TestCase):
         i = API_SRC.index("def _queue_command_batch(")
         end = API_SRC.index("\ndef ", i + 1)
         body = API_SRC[i:end]
-        self.assertIn("audit_mode", body,
-                      "_queue_command_batch must refuse audit-mode devices")
+        # 8.0.2: the refusal of an audit-mode host is the shared predicate's (`_command_block_reason`, which reads the flag); the batch asks it for each host
+        # instead of carrying a copy (tests/test_v802_authz_command_gate.py drives a batch with an audit-mode host)
+        self.assertIn("_command_block_reason(", body,
+                      "_queue_command_batch must ask the shared predicate, which refuses audit-mode devices")
 
 
 class TestEpssFeedUrl(unittest.TestCase):

@@ -197,7 +197,7 @@ class TestContainerActionWaitAndTail(unittest.TestCase):
         api.audit_log = lambda *a, **k: None
         api.log_command = lambda *a, **k: None
         api.fire_webhook = lambda *a, **k: None
-        api._needs_approval = lambda kind: False
+        api._needs_approval = lambda kind, cfg=None: False
         self.waited = []
         api._longpoll_wait = lambda dev, to: (self.waited.append((dev, to)),
                                               ('ok', {'cmd': 'x', 'output': 'LOGS', 'rc': 0}))[1]
@@ -338,7 +338,7 @@ class TestContainerActionWaitAndTail(unittest.TestCase):
         self.assertIn('container:docker:logs:web:200', self._queued())
 
     def test_approval_still_wins_over_wait(self):
-        api._needs_approval = lambda kind: True
+        api._needs_approval = lambda kind, cfg=None: True
         api._park_for_approval = lambda *a, **k: 'conf-1'
         status, body = self._call({'action': 'logs', 'container_id': 'web',
                                    'runtime': 'docker', 'wait': True})

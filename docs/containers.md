@@ -510,7 +510,9 @@ about a minute later. A container has to be in the host's last report, so refres
 after you start something new.
 
 Who can do this: administrators and roles that hold the **containers** permission (see
-[users-and-roles.md](users-and-roles.md)). When change approval covers **Container action**,
+[users-and-roles.md](users-and-roles.md)). A quarantined host, a host whose agent is in audit mode and
+a server in [maintenance mode](maintenance.md#maintenance-mode-is-something-else) refuse every action,
+a log request included. When change approval covers **Container action**,
 every action waits for a second admin, a log request included. See
 [approvals.md](approvals.md).
 
