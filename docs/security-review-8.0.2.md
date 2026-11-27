@@ -131,7 +131,7 @@ of items, and the fleet view worked out again on every call). The two matrices a
 ## The penetration test
 
 The last test drove the product as someone who holds an administrator's session and not their password, which is the person the fresh sign-in (the step-up) exists to stop. It ran
-against a seeded copy of the product, behind the nginx files that ship with it, on one machine. Nothing else was touched. It found two High issues, eleven Medium and ten Low so far. All
+against a seeded copy of the product, behind the nginx files that ship with it, on one machine. Nothing else was touched. It found two High issues, twelve Medium and nine Low so far. All
 are fixed, and each has a test that fails on the code without the fix.
 
 The places that make a credential are found by reading the source, and a test holds the list. A handler that draws 16 or more random bytes, or calls a function that does, either asks for
@@ -217,6 +217,15 @@ their own, held the same way.
   The mailbox is optional and polled every five minutes, 200 messages at a time. A sender address in a mail can be forged by whoever can forge mail to your server; your mail server's own
   checks (SPF, DKIM, DMARC) are what stop that. In 8.0.0.
 
+- **A name typed at the sign-in page could write a record of its own into the syslog copy of the audit log.** The forward to a syslog collector wrote `actor=… action=… ip=… detail=…` with the
+  values as they were. The actor of a failed sign-in is the name that was typed, and the audit log kept a line break inside it. The test sent `mallory`, a line break and a complete
+  forged record (`actor=admin action=user_delete`) from an address with no account: the collector received two records, and the second looked as if the server had written it. A space in the
+  name did the same inside one line: a second `action=` and `ip=` in front of the real ones. The same went for a note that a host or an account with less power than the audited one had
+  written into a detail. The audit entry is one line now (a control character becomes a space), the forward puts one value after each key, and the detail, which is free text and comes last,
+  keeps its words. The metrics page escaped the backslash, the quote and the line feed in a label as the format asks, and let a carriage return and other control characters through; they
+  become a space. The calendar and schedule feeds turned a line feed into the escaped `\n` and left a carriage return, which a reader that splits on it takes for a line break, so a title
+  that held one could start an event of its own in the feed people subscribe to; they escape it the same way now. The mail and chat builders were driven with the same text and held. In 8.0.0.
+
 - **The token that lets an identity provider set roles could be guessed, and could be as short as the administrator typed it.** The SCIM routes have no session: the provider sends a bearer
   token, and the token can put any account in the administrator group. An administrator may type the token, and any text was taken (`abc` was). Wrong tokens had no cost: 120 from one
   address were all answered with 401 and the right token worked after them, so a short token could be guessed from anywhere the route is reachable. A token you type has to be 24
@@ -269,15 +278,6 @@ their own, held the same way.
   not). Rotating the export-signing key makes every earlier signature, and the one-click links in mails already sent, stop verifying, which is also what a person who altered an export
   would want. Both ask for the fresh sign-in now, and an API key answers 403. In 8.0.0.
 
-- **A name typed at the sign-in page could write a record of its own into the syslog copy of the audit log.** The forward to a syslog collector wrote `actor=… action=… ip=… detail=…` with the
-  values as they were. The actor of a failed sign-in is the name that was typed, and the audit log kept a line break inside it. The test sent `mallory`, a line break and a complete
-  forged record (`actor=admin action=user_delete`) from an address with no account: the collector received two records, and the second looked as if the server had written it. A space in the
-  name did the same inside one line: a second `action=` and `ip=` in front of the real ones. The same went for a note that a host or an account with less power than the audited one had
-  written into a detail. The audit entry is one line now (a control character becomes a space), the forward puts one value after each key, and the detail, which is free text and comes last,
-  keeps its words. The metrics page escaped the backslash, the quote and the line feed in a label as the format asks, and let a carriage return and other control characters through; they
-  become a space. The calendar and schedule feeds turned a line feed into the escaped `\n` and left a carriage return, which a reader that splits on it takes for a line break, so a title
-  that held one could start an event of its own in the feed people subscribe to; they escape it the same way now. The mail and chat builders were driven with the same text and held. In 8.0.0.
-
 - **Three patterns were written with a doubled backslash, so they matched a backslash and a letter and not a class.** `\\d{1,7}` in a raw string is a backslash and up to seven letters d. The
   route that sends a signal to a process on a host refused every request as "invalid pid", and the two places that read the number of a parent ticket from `#RP-12` stripped nothing, so
   only a bare number found its parent. Nothing was let through that should not have been; a check that never matches is one that was never tested with a good value. A test reads the
@@ -320,6 +320,15 @@ Nothing that is an attack. The remainders are in the next sections.
   `saml_sp_entity_id`) are built from the host name the request came in on. A provider checks the callback against the addresses you registered, so a request with a forged name
   cannot finish a flow, and the mail links that carry a secret are built from the address you configured and never from the request. Advice: use the shipped nginx files with a
   `server_name` of your own, and set `saml_sp_entity_id`.
+- **Some pages print a number or a name from a fixed list as it is stored, and rely on whoever writes it to have checked it.** A browser sweep put a marker that breaks out of an attribute and
+  of text, and runs a handler if the page lets it, into the text-looking strings of every store of the demo data (12,020 markers in 118 stores), then drove 85 pages, the settings panes, 30 host
+  drawers with every tab, 400 clicks and every page tab and list: nothing ran and no marker became markup, and the control that the scan sees one when it is there was seen. A second run
+  also put markers into the names of fixed lists and into every number (209,557 markers): 119 ran, on 76 fields, all of them a number or a name from a list that the page prints without
+  escaping, the maintenance window's event names and the custom check's target kind among them. For each the writer was read: the window's events are checked against the list of events at
+  save, the target kind against four words, a threshold, a duration, a percentage of inodes and the age of an account are integers or floats at ingest, and the interface counters the demo data holds
+  are not what the agent sends (it sends the change since the last poll). So no value that a host or an account can send reaches those places as text. The sweep does not prove it for the 32
+  stores that no page showed (the monitor and metrics history, the calendar, time entries, invoices, quotes, the persistence list of a Windows host, ...), and the sweep ran without the content
+  security policy that nginx adds, so the markers that ran would not have run behind it. Advice: none; a new page that prints a field that a person or a host can write should escape it.
 - **Ten wrong passwords lock an account for a while, so someone who knows a name can keep its owner out.** The lock grows from ten seconds to two hours as it repeats, it is the same for a
   name that does not exist (so it says nothing about which names do), and it is what stops a second factor being guessed past the lockout. Advice: an IP allow-list, or single sign-on, for
   the accounts that matter; `remotepower-passwd` on the server resets a password.
