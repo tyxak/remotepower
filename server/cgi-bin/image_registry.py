@@ -37,6 +37,8 @@ import urllib.error
 import urllib.parse
 import urllib.request
 
+import safe_opener
+
 DOCKER_HUB = "registry-1.docker.io"
 USER_AGENT = "RemotePower-imagecheck/1.0"
 
@@ -194,7 +196,7 @@ def _build_auth(www_authenticate, creds, timeout, opener=None, url_guard=None):
             treq_headers["Authorization"] = _basic(creds)
         treq = urllib.request.Request(token_url, headers=treq_headers, method="GET")
         with _open(treq, timeout, opener) as r:
-            data = json.loads(r.read().decode("utf-8", "replace"))
+            data = json.loads(safe_opener.read_capped(r, 256 * 1024).decode("utf-8", "replace"))      # 8.0.2: the registry is named by a host and is not ours
         token = data.get("token") or data.get("access_token")
         return ("Bearer " + token) if token else None
     if scheme == "basic":

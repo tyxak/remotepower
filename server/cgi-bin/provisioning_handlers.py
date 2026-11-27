@@ -580,16 +580,16 @@ def handle_blueprint_create():
         A.respond(400, {'error': 'name, a valid kind, and content are required'})
     if len(content.encode('utf-8')) > A.MAX_BLUEPRINT_BYTES:
         A.respond(400, {'error': f'blueprint too large (max {A.MAX_BLUEPRINT_BYTES} bytes)'})
-    data = A._blueprints_load()
-    if len(data['blueprints']) >= A.MAX_BLUEPRINTS:
-        A.respond(400, {'error': f'blueprint limit reached (max {A.MAX_BLUEPRINTS})'})
     bp = {'id': secrets.token_urlsafe(8), 'name': name, 'kind': kind,
           'folder': A._bp_clean_folder(body.get('folder', '')),
           'content': content, 'variables': A._bp_clean_vars(body.get('variables')),
           'created': int(time.time()), 'updated': int(time.time()),
           'created_by': actor}
-    data['blueprints'].append(bp)
-    A.save(A.PROVISION_FILE, data)
+    with A._LockedUpdate(A.PROVISION_FILE) as data:     # 8.0.2: the blueprints are read and written under the lock, as the delete and the run already did
+        bps = data.setdefault('blueprints', [])
+        if len(bps) >= A.MAX_BLUEPRINTS:
+            A.respond(400, {'error': f'blueprint limit reached (max {A.MAX_BLUEPRINTS})'})
+        bps.append(bp)
     A.audit_log(actor, 'blueprint_create', detail=f'blueprint={bp["id"]} name={name} kind={kind}')
     A.respond(200, {'ok': True, 'id': bp['id']})
 
@@ -777,27 +777,26 @@ def handle_blueprint_update(bp_id):
     if A.method() != 'PUT':
         A.respond(405, {'error': 'Method not allowed'})
     body = A.get_json_obj()
-    data = A._blueprints_load()
-    bp = next((b for b in data['blueprints'] if b['id'] == bp_id), None)
-    if not bp:
-        A.respond(404, {'error': 'blueprint not found'})
-    if 'name' in body:
-        bp['name'] = A._sanitize_str(body['name'], 120).strip() or bp['name']
-    if 'folder' in body:
-        bp['folder'] = A._bp_clean_folder(body['folder'])
-    if 'kind' in body and body['kind'] in A._BLUEPRINT_KINDS:
-        bp['kind'] = body['kind']
-    if 'content' in body:
-        c = body['content']
-        if not isinstance(c, str) or not c.strip():
-            A.respond(400, {'error': 'content must be non-empty'})
-        if len(c.encode('utf-8')) > A.MAX_BLUEPRINT_BYTES:
-            A.respond(400, {'error': 'blueprint too large'})
-        bp['content'] = c
-    if 'variables' in body:
-        bp['variables'] = A._bp_clean_vars(body['variables'])
-    bp['updated'] = int(time.time())
-    A.save(A.PROVISION_FILE, data)
+    with A._LockedUpdate(A.PROVISION_FILE) as data:     # 8.0.2: read and written under the lock
+        bp = next((b for b in data.setdefault('blueprints', []) if b['id'] == bp_id), None)
+        if not bp:
+            A.respond(404, {'error': 'blueprint not found'})
+        if 'name' in body:
+            bp['name'] = A._sanitize_str(body['name'], 120).strip() or bp['name']
+        if 'folder' in body:
+            bp['folder'] = A._bp_clean_folder(body['folder'])
+        if 'kind' in body and body['kind'] in A._BLUEPRINT_KINDS:
+            bp['kind'] = body['kind']
+        if 'content' in body:
+            c = body['content']
+            if not isinstance(c, str) or not c.strip():
+                A.respond(400, {'error': 'content must be non-empty'})
+            if len(c.encode('utf-8')) > A.MAX_BLUEPRINT_BYTES:
+                A.respond(400, {'error': 'blueprint too large'})
+            bp['content'] = c
+        if 'variables' in body:
+            bp['variables'] = A._bp_clean_vars(body['variables'])
+        bp['updated'] = int(time.time())
     A.audit_log(actor, 'blueprint_update', detail=f'blueprint={bp_id}')
     A.respond(200, {'ok': True})
 

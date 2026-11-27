@@ -10,6 +10,7 @@ tables and all existing callers are untouched. Constants and routes stay in
 api.py. Adding a feature here: edit this file; new routes go in api.py's
 _PATTERN_ROUTE_DEFS / _build_exact_routes as usual.
 """
+import contextlib
 import secrets
 import time
 import urllib
@@ -144,6 +145,12 @@ def _cmdb_load() -> dict:
     store = A.load(A.CMDB_FILE)
     if not isinstance(store, dict):
         return {}
+    _cmdb_migrate(store)
+    return store
+
+
+def _cmdb_migrate(store: dict) -> None:
+    """The in-place migration of the records of a CMDB store (see _cmdb_load), shared by the read and by the locked write."""
     # Lightweight in-memory migration. Cheap to do on every load (just
     # walks N records, conditional). Pushing it into save() would mean
     # records weren't migrated until they were modified.
@@ -172,7 +179,18 @@ def _cmdb_load() -> dict:
             _nat = str(rec.get('nat_ip') or '').strip()
             rec['interfaces'] = ([{'iface': _pi, 'ip': '', 'nat_ip': _nat,
                                    'primary': True}] if (_pi or _nat) else [])
-    return store
+
+
+@contextlib.contextmanager
+def _cmdb_locked():
+    """The CMDB store for a handler that changes it: read and written under the lock of the store, with the same migration as _cmdb_load (8.0.2).
+
+    Every writer of this store (credentials, documents, the record itself) read the whole document, changed one host's record and saved the whole
+    document, so a change to one host put back the records of every other host as they had been when the request read them: a credential that was
+    rotated or deleted on one host came back from the copy another request held. A response is sent after the block, so the write is done first."""
+    with A._LockedUpdate(A.CMDB_FILE) as store:
+        _cmdb_migrate(store)
+        yield store
 
 
 def _cmdb_record_default() -> dict:
@@ -435,48 +453,47 @@ def handle_cmdb_credentials_add(dev_id: str) -> None:
     if not password:
         A.respond(400, {'error': 'password required'})
 
-    cmdb = A._cmdb_load()
-    rec = cmdb.get(dev_id) or A._cmdb_record_default()
-    creds = rec.get('credentials') or []
-    if len(creds) >= A.MAX_CMDB_CREDS:
-        A.respond(400, {'error': f'max {A.MAX_CMDB_CREDS} credentials per asset'})
+    with _cmdb_locked() as cmdb:
+        rec = cmdb.get(dev_id) or A._cmdb_record_default()
+        creds = rec.get('credentials') or []
+        if len(creds) >= A.MAX_CMDB_CREDS:
+            A.respond(400, {'error': f'max {A.MAX_CMDB_CREDS} credentials per asset'})
 
-    try:
-        blob = A.cmdb_vault.encrypt(key, password)
-    except A.cmdb_vault.VaultError as e:
-        A.respond(500, {'error': f'encrypt failed: {e}'})
+        try:
+            blob = A.cmdb_vault.encrypt(key, password)
+        except A.cmdb_vault.VaultError as e:
+            A.respond(500, {'error': f'encrypt failed: {e}'})
 
-    try:
-        rotate_after_days = int(body.get('rotate_after_days', 0) or 0)
-    except (TypeError, ValueError, OverflowError):
-        rotate_after_days = 0
-    if not (0 <= rotate_after_days <= 3650):
-        A.respond(400, {'error': 'rotate_after_days must be 0 (off) to 3650'})
+        try:
+            rotate_after_days = int(body.get('rotate_after_days', 0) or 0)
+        except (TypeError, ValueError, OverflowError):
+            rotate_after_days = 0
+        if not (0 <= rotate_after_days <= 3650):
+            A.respond(400, {'error': 'rotate_after_days must be 0 (off) to 3650'})
 
-    now = int(time.time())
-    new_id = 'cred_' + secrets.token_hex(8)
-    creds.append({
-        'id':         new_id,
-        'label':      label,
-        'username':   username,
-        'note':       note,
-        'nonce':      blob['nonce'],
-        'ct':         blob['ct'],
-        'rotate_after_days': rotate_after_days,
-        'rotated_at': now,   # v3.7.0: anchor for rotation reminders
-        # v5.0.0 (#C3): mark a sensitive credential (root/IPMI/etc.) for
-        # break-glass — its reveal then requires a SECOND admin's approval.
-        'break_glass': bool(body.get('break_glass')),
-        'created_by': actor,
-        'created_at': now,
-        'updated_by': actor,
-        'updated_at': now,
-    })
-    rec['credentials'] = creds
-    rec['updated_by']  = actor
-    rec['updated_at']  = now
-    cmdb[dev_id] = rec
-    A.save(A.CMDB_FILE, cmdb)
+        now = int(time.time())
+        new_id = 'cred_' + secrets.token_hex(8)
+        creds.append({
+            'id':         new_id,
+            'label':      label,
+            'username':   username,
+            'note':       note,
+            'nonce':      blob['nonce'],
+            'ct':         blob['ct'],
+            'rotate_after_days': rotate_after_days,
+            'rotated_at': now,   # v3.7.0: anchor for rotation reminders
+            # v5.0.0 (#C3): mark a sensitive credential (root/IPMI/etc.) for
+            # break-glass — its reveal then requires a SECOND admin's approval.
+            'break_glass': bool(body.get('break_glass')),
+            'created_by': actor,
+            'created_at': now,
+            'updated_by': actor,
+            'updated_at': now,
+        })
+        rec['credentials'] = creds
+        rec['updated_by']  = actor
+        rec['updated_at']  = now
+        cmdb[dev_id] = rec
     A.audit_log(actor, 'cmdb_credential_add',
               detail=f'device={dev_id} cred={new_id} label={label[:40]}')
     A.respond(200, {'ok': True, 'id': new_id})
@@ -510,19 +527,18 @@ def handle_cmdb_credentials_delete(dev_id: str, cred_id: str) -> None:
     if not cred_id.startswith('cred_') or not A._validate_id(cred_id[len('cred_'):]):
         A.respond(404, {'error': 'credential not found'})
 
-    cmdb = A._cmdb_load()
-    rec = cmdb.get(dev_id)
-    if not rec:
-        A.respond(404, {'error': 'credential not found'})
-    creds = rec.get('credentials') or []
-    remaining = [c for c in creds if c.get('id') != cred_id]
-    if len(remaining) == len(creds):
-        A.respond(404, {'error': 'credential not found'})
-    rec['credentials'] = remaining
-    rec['updated_by']  = actor
-    rec['updated_at']  = int(time.time())
-    cmdb[dev_id] = rec
-    A.save(A.CMDB_FILE, cmdb)
+    with _cmdb_locked() as cmdb:
+        rec = cmdb.get(dev_id)
+        if not rec:
+            A.respond(404, {'error': 'credential not found'})
+        creds = rec.get('credentials') or []
+        remaining = [c for c in creds if c.get('id') != cred_id]
+        if len(remaining) == len(creds):
+            A.respond(404, {'error': 'credential not found'})
+        rec['credentials'] = remaining
+        rec['updated_by']  = actor
+        rec['updated_at']  = int(time.time())
+        cmdb[dev_id] = rec
     A.audit_log(actor, 'cmdb_credential_delete',
               detail=f'device={dev_id} cred={cred_id}')
     A.respond(200, {'ok': True})
@@ -689,71 +705,70 @@ def handle_cmdb_credentials_update(dev_id: str, cred_id: str) -> None:
     if not cred_id.startswith('cred_') or not A._validate_id(cred_id[len('cred_'):]):
         A.respond(404, {'error': 'credential not found'})
 
-    cmdb = A._cmdb_load()
-    rec = cmdb.get(dev_id)
-    if not rec:
-        A.respond(404, {'error': 'credential not found'})
-    creds = rec.get('credentials') or []
-    idx = next((i for i, c in enumerate(creds) if c.get('id') == cred_id), -1)
-    if idx < 0:
-        A.respond(404, {'error': 'credential not found'})
+    with _cmdb_locked() as cmdb:
+        rec = cmdb.get(dev_id)
+        if not rec:
+            A.respond(404, {'error': 'credential not found'})
+        creds = rec.get('credentials') or []
+        idx = next((i for i, c in enumerate(creds) if c.get('id') == cred_id), -1)
+        if idx < 0:
+            A.respond(404, {'error': 'credential not found'})
 
-    body = A.get_json_obj()
-    cred = dict(creds[idx])
-    changed = []
+        body = A.get_json_obj()
+        cred = dict(creds[idx])
+        changed = []
 
-    if 'label' in body:
-        label = A._sanitize_str(body.get('label', ''), A.MAX_CMDB_LABEL, allow_empty=False)
-        if not label:
-            A.respond(400, {'error': 'label cannot be empty'})
-        cred['label'] = label
-        changed.append('label')
-    if 'username' in body:
-        cred['username'] = A._sanitize_str(body.get('username', ''),
-                                         A.MAX_CMDB_USERNAME, allow_empty=True) or ''
-        changed.append('username')
-    if 'note' in body:
-        cred['note'] = A._sanitize_str(body.get('note', ''),
-                                     A.MAX_CMDB_CRED_NOTE, allow_empty=True) or ''
-        changed.append('note')
-    if 'password' in body:
-        password = body.get('password', '')
-        if not isinstance(password, str):
-            A.respond(400, {'error': 'password must be a string'})
-        if len(password) > A.MAX_CMDB_PASSWORD:
-            A.respond(400, {'error': f'password too long (max {A.MAX_CMDB_PASSWORD})'})
-        if not password:
-            A.respond(400, {'error': 'password cannot be empty'})
-        key, _meta = A._cmdb_require_unlocked()
-        try:
-            blob = A.cmdb_vault.encrypt(key, password)
-        except A.cmdb_vault.VaultError as e:
-            A.respond(500, {'error': f'encrypt failed: {e}'})
-        cred['nonce'] = blob['nonce']
-        cred['ct']    = blob['ct']
-        cred['rotated_at'] = int(time.time())   # v3.7.0: a password change is a rotation
-        changed.append('password')
-    if 'rotate_after_days' in body:
-        try:
-            rad = int(body.get('rotate_after_days', 0) or 0)
-        except (TypeError, ValueError, OverflowError):
-            A.respond(400, {'error': 'rotate_after_days must be an integer'})
-        if not (0 <= rad <= 3650):
-            A.respond(400, {'error': 'rotate_after_days must be 0 (off) to 3650'})
-        cred['rotate_after_days'] = rad
-        changed.append('rotate_after_days')
+        if 'label' in body:
+            label = A._sanitize_str(body.get('label', ''), A.MAX_CMDB_LABEL, allow_empty=False)
+            if not label:
+                A.respond(400, {'error': 'label cannot be empty'})
+            cred['label'] = label
+            changed.append('label')
+        if 'username' in body:
+            cred['username'] = A._sanitize_str(body.get('username', ''),
+                                             A.MAX_CMDB_USERNAME, allow_empty=True) or ''
+            changed.append('username')
+        if 'note' in body:
+            cred['note'] = A._sanitize_str(body.get('note', ''),
+                                         A.MAX_CMDB_CRED_NOTE, allow_empty=True) or ''
+            changed.append('note')
+        if 'password' in body:
+            password = body.get('password', '')
+            if not isinstance(password, str):
+                A.respond(400, {'error': 'password must be a string'})
+            if len(password) > A.MAX_CMDB_PASSWORD:
+                A.respond(400, {'error': f'password too long (max {A.MAX_CMDB_PASSWORD})'})
+            if not password:
+                A.respond(400, {'error': 'password cannot be empty'})
+            key, _meta = A._cmdb_require_unlocked()
+            try:
+                blob = A.cmdb_vault.encrypt(key, password)
+            except A.cmdb_vault.VaultError as e:
+                A.respond(500, {'error': f'encrypt failed: {e}'})
+            cred['nonce'] = blob['nonce']
+            cred['ct']    = blob['ct']
+            cred['rotated_at'] = int(time.time())   # v3.7.0: a password change is a rotation
+            changed.append('password')
+        if 'rotate_after_days' in body:
+            try:
+                rad = int(body.get('rotate_after_days', 0) or 0)
+            except (TypeError, ValueError, OverflowError):
+                A.respond(400, {'error': 'rotate_after_days must be an integer'})
+            if not (0 <= rad <= 3650):
+                A.respond(400, {'error': 'rotate_after_days must be 0 (off) to 3650'})
+            cred['rotate_after_days'] = rad
+            changed.append('rotate_after_days')
 
-    if not changed:
-        A.respond(400, {'error': 'no recognised fields to update'})
+        if not changed:
+            A.respond(400, {'error': 'no recognised fields to update'})
 
-    cred['updated_by'] = actor
-    cred['updated_at'] = int(time.time())
-    creds[idx] = cred
-    rec['credentials'] = creds
-    rec['updated_by']  = actor
-    rec['updated_at']  = int(time.time())
-    cmdb[dev_id] = rec
-    A.save(A.CMDB_FILE, cmdb)
+        cred['updated_by'] = actor
+        cred['updated_at'] = int(time.time())
+        creds[idx] = cred
+        rec['credentials'] = creds
+        rec['updated_by']  = actor
+        rec['updated_at']  = int(time.time())
+        cmdb[dev_id] = rec
     A.audit_log(actor, 'cmdb_credential_update',
               detail=f'device={dev_id} cred={cred_id} fields={",".join(changed)}')
     A.respond(200, {'ok': True})
@@ -786,28 +801,27 @@ def handle_cmdb_doc_add(dev_id: str) -> None:
     if doc_body is None:
         return
 
-    cmdb = A._cmdb_load()
-    rec = cmdb.get(dev_id) or A._cmdb_record_default()
-    docs = rec.get('docs') or []
-    if len(docs) >= A.MAX_CMDB_DOCS:
-        A.respond(400, {'error': f'too many docs (max {A.MAX_CMDB_DOCS} per asset)'})
+    with _cmdb_locked() as cmdb:
+        rec = cmdb.get(dev_id) or A._cmdb_record_default()
+        docs = rec.get('docs') or []
+        if len(docs) >= A.MAX_CMDB_DOCS:
+            A.respond(400, {'error': f'too many docs (max {A.MAX_CMDB_DOCS} per asset)'})
 
-    now = int(time.time())
-    new_doc = {
-        'id':         secrets.token_hex(6),   # 12 hex chars, ~48 bits — plenty per asset
-        'title':      title,
-        'body':       doc_body,
-        'created_by': actor,
-        'created_at': now,
-        'updated_by': actor,
-        'updated_at': now,
-    }
-    docs.append(new_doc)
-    rec['docs'] = docs
-    rec['updated_by'] = actor
-    rec['updated_at'] = now
-    cmdb[dev_id] = rec
-    A.save(A.CMDB_FILE, cmdb)
+        now = int(time.time())
+        new_doc = {
+            'id':         secrets.token_hex(6),   # 12 hex chars, ~48 bits — plenty per asset
+            'title':      title,
+            'body':       doc_body,
+            'created_by': actor,
+            'created_at': now,
+            'updated_by': actor,
+            'updated_at': now,
+        }
+        docs.append(new_doc)
+        rec['docs'] = docs
+        rec['updated_by'] = actor
+        rec['updated_at'] = now
+        cmdb[dev_id] = rec
     A.audit_log(actor, 'cmdb_doc_add', f'device={dev_id} doc={new_doc["id"]} title="{title}"')
     A.respond(200, new_doc)
 
@@ -828,27 +842,26 @@ def handle_cmdb_doc_delete(dev_id: str, doc_id: str) -> None:
     if dev_id not in devices:
         A.respond(404, {'error': 'Host not found'})
 
-    cmdb = A._cmdb_load()
-    rec = cmdb.get(dev_id)
-    if rec is None:
-        A.respond(404, {'error': 'no CMDB record'})
-    docs = rec.get('docs') or []
+    with _cmdb_locked() as cmdb:
+        rec = cmdb.get(dev_id)
+        if rec is None:
+            A.respond(404, {'error': 'no CMDB record'})
+        docs = rec.get('docs') or []
 
-    idx = next((i for i, d in enumerate(docs) if d.get('id') == doc_id), -1)
-    if idx < 0:
-        A.respond(404, {'error': 'doc not found'})
+        idx = next((i for i, d in enumerate(docs) if d.get('id') == doc_id), -1)
+        if idx < 0:
+            A.respond(404, {'error': 'doc not found'})
 
-    removed = docs.pop(idx)
-    # If we just deleted the last doc that's a legacy migration, clear
-    # the back-compat field too. Otherwise it'd reappear on next load.
-    if doc_id == 'legacy' and not docs:
-        rec['documentation'] = ''
+        removed = docs.pop(idx)
+        # If we just deleted the last doc that's a legacy migration, clear
+        # the back-compat field too. Otherwise it'd reappear on next load.
+        if doc_id == 'legacy' and not docs:
+            rec['documentation'] = ''
 
-    rec['docs'] = docs
-    rec['updated_by'] = actor
-    rec['updated_at'] = int(time.time())
-    cmdb[dev_id] = rec
-    A.save(A.CMDB_FILE, cmdb)
+        rec['docs'] = docs
+        rec['updated_by'] = actor
+        rec['updated_at'] = int(time.time())
+        cmdb[dev_id] = rec
     A.audit_log(actor, 'cmdb_doc_delete',
               f'device={dev_id} doc={doc_id} title="{removed.get("title", "")}"')
     A.respond(200, {'ok': True})
@@ -876,48 +889,47 @@ def handle_cmdb_doc_update(dev_id: str, doc_id: str) -> None:
         A.respond(404, {'error': 'Host not found'})
 
     body = A.get_json_obj()
-    cmdb = A._cmdb_load()
-    rec = cmdb.get(dev_id)
-    if rec is None:
-        A.respond(404, {'error': 'no CMDB record'})
-    docs = rec.get('docs') or []
+    with _cmdb_locked() as cmdb:
+        rec = cmdb.get(dev_id)
+        if rec is None:
+            A.respond(404, {'error': 'no CMDB record'})
+        docs = rec.get('docs') or []
 
-    idx = next((i for i, d in enumerate(docs) if d.get('id') == doc_id), -1)
-    if idx < 0:
-        A.respond(404, {'error': 'doc not found'})
-    doc = docs[idx]
+        idx = next((i for i, d in enumerate(docs) if d.get('id') == doc_id), -1)
+        if idx < 0:
+            A.respond(404, {'error': 'doc not found'})
+        doc = docs[idx]
 
-    changed = []
-    if 'title' in body:
-        title = A._cmdb_validate_doc_title(body.get('title'))
-        if title is None:
-            return
-        doc['title'] = title
-        changed.append('title')
-    if 'body' in body:
-        new_body = A._cmdb_validate_doc_body(body.get('body'))
-        if new_body is None:
-            return
-        doc['body'] = new_body
-        changed.append('body')
+        changed = []
+        if 'title' in body:
+            title = A._cmdb_validate_doc_title(body.get('title'))
+            if title is None:
+                return
+            doc['title'] = title
+            changed.append('title')
+        if 'body' in body:
+            new_body = A._cmdb_validate_doc_body(body.get('body'))
+            if new_body is None:
+                return
+            doc['body'] = new_body
+            changed.append('body')
 
-    if not changed:
-        A.respond(400, {'error': 'no recognised fields'})
+        if not changed:
+            A.respond(400, {'error': 'no recognised fields'})
 
-    now = int(time.time())
-    doc['updated_by'] = actor
-    doc['updated_at'] = now
-    # Promote legacy doc to a real id once edited
-    if doc_id == 'legacy':
-        doc['id'] = secrets.token_hex(6)
-        # Clear the legacy field — it's been superseded by the docs list
-        rec['documentation'] = ''
-    docs[idx] = doc
-    rec['docs'] = docs
-    rec['updated_by'] = actor
-    rec['updated_at'] = now
-    cmdb[dev_id] = rec
-    A.save(A.CMDB_FILE, cmdb)
+        now = int(time.time())
+        doc['updated_by'] = actor
+        doc['updated_at'] = now
+        # Promote legacy doc to a real id once edited
+        if doc_id == 'legacy':
+            doc['id'] = secrets.token_hex(6)
+            # Clear the legacy field — it's been superseded by the docs list
+            rec['documentation'] = ''
+        docs[idx] = doc
+        rec['docs'] = docs
+        rec['updated_by'] = actor
+        rec['updated_at'] = now
+        cmdb[dev_id] = rec
     A.audit_log(actor, 'cmdb_doc_update',
               f'device={dev_id} doc={doc["id"]} changed={",".join(changed)}')
     A.respond(200, doc)
@@ -1098,183 +1110,182 @@ def handle_cmdb_update(dev_id: str) -> None:
         A.respond(404, {'error': 'Host not found'})
 
     body = A.get_json_obj()
-    cmdb = A._cmdb_load()
-    rec = cmdb.get(dev_id) or A._cmdb_record_default()
+    with _cmdb_locked() as cmdb:
+        rec = cmdb.get(dev_id) or A._cmdb_record_default()
 
-    changed = []
+        changed = []
 
-    if 'asset_id' in body:
-        asset_id = str(body.get('asset_id') or '').strip()
-        if asset_id and not A._SAFE_ID_RE.match(asset_id):
-            A.respond(400, {'error': 'asset_id must match [A-Za-z0-9_-]{1,64}'})
-        if len(asset_id) > A.MAX_CMDB_ASSET_ID:
-            A.respond(400, {'error': f'asset_id too long (max {A.MAX_CMDB_ASSET_ID})'})
-        rec['asset_id'] = asset_id
-        changed.append('asset_id')
+        if 'asset_id' in body:
+            asset_id = str(body.get('asset_id') or '').strip()
+            if asset_id and not A._SAFE_ID_RE.match(asset_id):
+                A.respond(400, {'error': 'asset_id must match [A-Za-z0-9_-]{1,64}'})
+            if len(asset_id) > A.MAX_CMDB_ASSET_ID:
+                A.respond(400, {'error': f'asset_id too long (max {A.MAX_CMDB_ASSET_ID})'})
+            rec['asset_id'] = asset_id
+            changed.append('asset_id')
 
-    if 'server_function' in body:
-        fn = A._cmdb_validate_function(body.get('server_function'))
-        if fn is None:
-            A.respond(400, {'error': 'server_function: alphanumerics/spaces/_-/, max 64 chars'})
-        rec['server_function'] = fn
-        changed.append('server_function')
+        if 'server_function' in body:
+            fn = A._cmdb_validate_function(body.get('server_function'))
+            if fn is None:
+                A.respond(400, {'error': 'server_function: alphanumerics/spaces/_-/, max 64 chars'})
+            rec['server_function'] = fn
+            changed.append('server_function')
 
-    if 'environment' in body:
-        env = str(body.get('environment') or '').strip().lower()
-        if env not in A.CMDB_ENVIRONMENTS:
-            A.respond(400, {'error': f'environment must be one of: {", ".join(e for e in A.CMDB_ENVIRONMENTS if e)} (or empty)'})
-        rec['environment'] = env
-        changed.append('environment')
+        if 'environment' in body:
+            env = str(body.get('environment') or '').strip().lower()
+            if env not in A.CMDB_ENVIRONMENTS:
+                A.respond(400, {'error': f'environment must be one of: {", ".join(e for e in A.CMDB_ENVIRONMENTS if e)} (or empty)'})
+            rec['environment'] = env
+            changed.append('environment')
 
-    if 'criticality' in body:
-        crit = str(body.get('criticality') or '').strip().lower()
-        if crit not in A.CMDB_CRITICALITIES:
-            A.respond(400, {'error': f'criticality must be one of: {", ".join(c for c in A.CMDB_CRITICALITIES if c)} (or empty)'})
-        rec['criticality'] = crit
-        changed.append('criticality')
+        if 'criticality' in body:
+            crit = str(body.get('criticality') or '').strip().lower()
+            if crit not in A.CMDB_CRITICALITIES:
+                A.respond(400, {'error': f'criticality must be one of: {", ".join(c for c in A.CMDB_CRITICALITIES if c)} (or empty)'})
+            rec['criticality'] = crit
+            changed.append('criticality')
 
-    if 'business_function' in body:
-        bf = str(body.get('business_function') or '').strip()
-        if bf not in A.CMDB_BUSINESS_FUNCTIONS:
-            A.respond(400, {'error': f'business_function must be one of: {", ".join(b for b in A.CMDB_BUSINESS_FUNCTIONS if b)} (or empty)'})
-        rec['business_function'] = bf
-        changed.append('business_function')
+        if 'business_function' in body:
+            bf = str(body.get('business_function') or '').strip()
+            if bf not in A.CMDB_BUSINESS_FUNCTIONS:
+                A.respond(400, {'error': f'business_function must be one of: {", ".join(b for b in A.CMDB_BUSINESS_FUNCTIONS if b)} (or empty)'})
+            rec['business_function'] = bf
+            changed.append('business_function')
 
-    if 'vlan' in body:
-        vlan = str(body.get('vlan') or '').strip()
-        if vlan and not A._CMDB_VLAN_RE.match(vlan):
-            A.respond(400, {'error': 'vlan: alphanumerics/spaces/_-/,() , max 64 chars'})
-        rec['vlan'] = vlan
-        changed.append('vlan')
+        if 'vlan' in body:
+            vlan = str(body.get('vlan') or '').strip()
+            if vlan and not A._CMDB_VLAN_RE.match(vlan):
+                A.respond(400, {'error': 'vlan: alphanumerics/spaces/_-/,() , max 64 chars'})
+            rec['vlan'] = vlan
+            changed.append('vlan')
 
-    # W5-3: rack placement. rack_id references the rack registry (or '' to
-    # unplace). rack_unit is the bottom U (1-based); rack_height_u the size.
-    if 'rack_id' in body:
-        rid = A._sanitize_str(str(body.get('rack_id') or ''), 32)
-        if rid and rid not in (A.load(A.RACKS_FILE) or {}):
-            A.respond(400, {'error': 'rack_id: unknown rack'})
-        rec['rack_id'] = rid
-        if not rid:
-            rec['rack_unit'] = 0
-        changed.append('rack_id')
-    if 'rack_unit' in body:
-        try:
-            ru = int(body.get('rack_unit') or 0)
-        except (TypeError, ValueError, OverflowError):
-            A.respond(400, {'error': 'rack_unit must be an integer'})
-        if not (0 <= ru <= 100):
-            A.respond(400, {'error': 'rack_unit must be 0–100 (0 = not placed)'})
-        rec['rack_unit'] = ru
-        changed.append('rack_unit')
-    if 'rack_height_u' in body:
-        try:
-            rh = int(body.get('rack_height_u') or 1)
-        except (TypeError, ValueError, OverflowError):
-            A.respond(400, {'error': 'rack_height_u must be an integer'})
-        if not (1 <= rh <= 60):
-            A.respond(400, {'error': 'rack_height_u must be 1–60'})
-        rec['rack_height_u'] = rh
-        changed.append('rack_height_u')
-
-    # v5.0.0: primary interface name (free-form NIC label).
-    if 'primary_interface' in body:
-        iface = str(body.get('primary_interface') or '').strip()
-        if iface and not A._CMDB_IFACE_RE.match(iface):
-            A.respond(400, {'error': 'primary_interface: letters/digits/.:_- , max 32 chars'})
-        rec['primary_interface'] = iface
-        changed.append('primary_interface')
-
-    # v5.0.0: NAT / public IP attached to the primary interface as a child.
-    # Validated as a real IPv4/IPv6 literal (or '' to clear).
-    if 'nat_ip' in body:
-        nat = str(body.get('nat_ip') or '').strip()
-        if nat:
-            import ipaddress as _ipa
+        # W5-3: rack placement. rack_id references the rack registry (or '' to
+        # unplace). rack_unit is the bottom U (1-based); rack_height_u the size.
+        if 'rack_id' in body:
+            rid = A._sanitize_str(str(body.get('rack_id') or ''), 32)
+            if rid and rid not in (A.load(A.RACKS_FILE) or {}):
+                A.respond(400, {'error': 'rack_id: unknown rack'})
+            rec['rack_id'] = rid
+            if not rid:
+                rec['rack_unit'] = 0
+            changed.append('rack_id')
+        if 'rack_unit' in body:
             try:
-                if '%' in nat:
-                    raise ValueError('zone id')
-                nat = str(_ipa.ip_address(nat))
-            except ValueError:
-                A.respond(400, {'error': 'nat_ip must be a valid IPv4/IPv6 address or empty'})
-        rec['nat_ip'] = nat
-        changed.append('nat_ip')
-
-    if 'hypervisor_url' in body:
-        url = A._cmdb_validate_url(body.get('hypervisor_url'))
-        if url is None:
-            A.respond(400, {'error': 'hypervisor_url must be http(s)://… and ≤512 chars'})
-        rec['hypervisor_url'] = url
-        changed.append('hypervisor_url')
-
-    if 'ssh_port' in body:
-        # Accept int, numeric string, or empty/None → reset to default.
-        raw = body.get('ssh_port')
-        if raw in (None, '', 0):
-            port = A.CMDB_DEFAULT_SSH_PORT
-        else:
-            try:
-                port = int(raw)
+                ru = int(body.get('rack_unit') or 0)
             except (TypeError, ValueError, OverflowError):
-                A.respond(400, {'error': 'ssh_port must be an integer'})
-            if port < A.CMDB_SSH_PORT_MIN or port > A.CMDB_SSH_PORT_MAX:
-                A.respond(400, {'error': f'ssh_port must be between '
-                                       f'{A.CMDB_SSH_PORT_MIN} and {A.CMDB_SSH_PORT_MAX}'})
-        rec['ssh_port'] = port
-        changed.append('ssh_port')
+                A.respond(400, {'error': 'rack_unit must be an integer'})
+            if not (0 <= ru <= 100):
+                A.respond(400, {'error': 'rack_unit must be 0–100 (0 = not placed)'})
+            rec['rack_unit'] = ru
+            changed.append('rack_unit')
+        if 'rack_height_u' in body:
+            try:
+                rh = int(body.get('rack_height_u') or 1)
+            except (TypeError, ValueError, OverflowError):
+                A.respond(400, {'error': 'rack_height_u must be an integer'})
+            if not (1 <= rh <= 60):
+                A.respond(400, {'error': 'rack_height_u must be 1–60'})
+            rec['rack_height_u'] = rh
+            changed.append('rack_height_u')
 
-    if 'documentation' in body:
-        doc = body.get('documentation') or ''
-        if not isinstance(doc, str):
-            A.respond(400, {'error': 'documentation must be a string'})
-        if len(doc) > A.MAX_CMDB_DOC_LEN:
-            A.respond(400, {'error': f'documentation too large (max {A.MAX_CMDB_DOC_LEN} bytes)'})
-        rec['documentation'] = doc
-        changed.append('documentation')
+        # v5.0.0: primary interface name (free-form NIC label).
+        if 'primary_interface' in body:
+            iface = str(body.get('primary_interface') or '').strip()
+            if iface and not A._CMDB_IFACE_RE.match(iface):
+                A.respond(400, {'error': 'primary_interface: letters/digits/.:_- , max 32 chars'})
+            rec['primary_interface'] = iface
+            changed.append('primary_interface')
 
-    # v3.5.0: lifecycle expiry dates. Each is an ISO YYYY-MM-DD string, or
-    # empty to clear. Validated for shape so the attention computation can
-    # parse them without try/excepting per device.
-    for _field in ('warranty_expiry', 'license_expiry', 'support_contract_expiry'):
-        if _field in body:
-            val = str(body.get(_field) or '').strip()
-            if val:
-                import datetime as _dt
+        # v5.0.0: NAT / public IP attached to the primary interface as a child.
+        # Validated as a real IPv4/IPv6 literal (or '' to clear).
+        if 'nat_ip' in body:
+            nat = str(body.get('nat_ip') or '').strip()
+            if nat:
+                import ipaddress as _ipa
                 try:
-                    _dt.date.fromisoformat(val)
+                    if '%' in nat:
+                        raise ValueError('zone id')
+                    nat = str(_ipa.ip_address(nat))
                 except ValueError:
-                    A.respond(400, {'error': f'{_field} must be an ISO date (YYYY-MM-DD) or empty'})
-            rec[_field] = val
-            changed.append(_field)
+                    A.respond(400, {'error': 'nat_ip must be a valid IPv4/IPv6 address or empty'})
+            rec['nat_ip'] = nat
+            changed.append('nat_ip')
 
-    # v3.12.0: business lists — contracts / contacts / licenses.
-    # v5.0.0: + interfaces (multi-NIC, multi-NAT). All validated by spec.
-    for _lf, _spec in A._CMDB_LIST_SPECS.items():
-        if _lf in body:
-            _clean, _err = A._cmdb_clean_list(body.get(_lf), _spec)
-            if _err:
-                A.respond(400, {'error': f'{_lf}: {_err}'})
-            rec[_lf] = _clean
-            changed.append(_lf)
+        if 'hypervisor_url' in body:
+            url = A._cmdb_validate_url(body.get('hypervisor_url'))
+            if url is None:
+                A.respond(400, {'error': 'hypervisor_url must be http(s)://… and ≤512 chars'})
+            rec['hypervisor_url'] = url
+            changed.append('hypervisor_url')
 
-    # v5.0.0: normalise interfaces to exactly one primary and mirror it into the
-    # legacy single fields so older readers (cmdb table/list) keep working.
-    if 'interfaces' in body:
-        ifaces = rec.get('interfaces') or []
-        prim_idx = next((i for i, x in enumerate(ifaces) if x.get('primary')),
-                        0 if ifaces else None)
-        for i, x in enumerate(ifaces):
-            x['primary'] = (i == prim_idx)
-        prim = ifaces[prim_idx] if prim_idx is not None else {}
-        rec['primary_interface'] = prim.get('iface', '')
-        rec['nat_ip'] = prim.get('nat_ip', '')
+        if 'ssh_port' in body:
+            # Accept int, numeric string, or empty/None → reset to default.
+            raw = body.get('ssh_port')
+            if raw in (None, '', 0):
+                port = A.CMDB_DEFAULT_SSH_PORT
+            else:
+                try:
+                    port = int(raw)
+                except (TypeError, ValueError, OverflowError):
+                    A.respond(400, {'error': 'ssh_port must be an integer'})
+                if port < A.CMDB_SSH_PORT_MIN or port > A.CMDB_SSH_PORT_MAX:
+                    A.respond(400, {'error': f'ssh_port must be between '
+                                           f'{A.CMDB_SSH_PORT_MIN} and {A.CMDB_SSH_PORT_MAX}'})
+            rec['ssh_port'] = port
+            changed.append('ssh_port')
 
-    if not changed:
-        A.respond(400, {'error': 'no recognised fields to update'})
+        if 'documentation' in body:
+            doc = body.get('documentation') or ''
+            if not isinstance(doc, str):
+                A.respond(400, {'error': 'documentation must be a string'})
+            if len(doc) > A.MAX_CMDB_DOC_LEN:
+                A.respond(400, {'error': f'documentation too large (max {A.MAX_CMDB_DOC_LEN} bytes)'})
+            rec['documentation'] = doc
+            changed.append('documentation')
 
-    rec['updated_by'] = actor
-    rec['updated_at'] = int(time.time())
-    cmdb[dev_id] = rec
-    A.save(A.CMDB_FILE, cmdb)
+        # v3.5.0: lifecycle expiry dates. Each is an ISO YYYY-MM-DD string, or
+        # empty to clear. Validated for shape so the attention computation can
+        # parse them without try/excepting per device.
+        for _field in ('warranty_expiry', 'license_expiry', 'support_contract_expiry'):
+            if _field in body:
+                val = str(body.get(_field) or '').strip()
+                if val:
+                    import datetime as _dt
+                    try:
+                        _dt.date.fromisoformat(val)
+                    except ValueError:
+                        A.respond(400, {'error': f'{_field} must be an ISO date (YYYY-MM-DD) or empty'})
+                rec[_field] = val
+                changed.append(_field)
+
+        # v3.12.0: business lists — contracts / contacts / licenses.
+        # v5.0.0: + interfaces (multi-NIC, multi-NAT). All validated by spec.
+        for _lf, _spec in A._CMDB_LIST_SPECS.items():
+            if _lf in body:
+                _clean, _err = A._cmdb_clean_list(body.get(_lf), _spec)
+                if _err:
+                    A.respond(400, {'error': f'{_lf}: {_err}'})
+                rec[_lf] = _clean
+                changed.append(_lf)
+
+        # v5.0.0: normalise interfaces to exactly one primary and mirror it into the
+        # legacy single fields so older readers (cmdb table/list) keep working.
+        if 'interfaces' in body:
+            ifaces = rec.get('interfaces') or []
+            prim_idx = next((i for i, x in enumerate(ifaces) if x.get('primary')),
+                            0 if ifaces else None)
+            for i, x in enumerate(ifaces):
+                x['primary'] = (i == prim_idx)
+            prim = ifaces[prim_idx] if prim_idx is not None else {}
+            rec['primary_interface'] = prim.get('iface', '')
+            rec['nat_ip'] = prim.get('nat_ip', '')
+
+        if not changed:
+            A.respond(400, {'error': 'no recognised fields to update'})
+
+        rec['updated_by'] = actor
+        rec['updated_at'] = int(time.time())
+        cmdb[dev_id] = rec
     A.audit_log(actor, 'cmdb_update', detail=f'device={dev_id} fields={",".join(changed)}')
     A.respond(200, {'ok': True, 'record': A._cmdb_strip_creds(rec)})
 
@@ -1521,7 +1532,13 @@ def handle_cmdb_vault_setup() -> None:
         A.respond(400, {'error': str(e)})
     new_meta['created_at'] = int(time.time())
     new_meta['created_by'] = actor
-    A.save(A.CMDB_VAULT_FILE, new_meta)
+    # 8.0.2: "one-shot" is held under the lock of the store. Two setups that met both passed the check above and the second wrote its salt and canary over the first's,
+    # so the key the first administrator was handed no longer opened the vault (the passphrase is the only way back in; nothing else is kept).
+    with A._LockedUpdate(A.CMDB_VAULT_FILE) as cur:
+        if A.cmdb_vault.is_configured(cur):
+            A.respond(409, {'error': 'vault already configured'})
+        cur.clear()
+        cur.update(new_meta)
     A.audit_log(actor, 'cmdb_vault_setup', detail=f'kdf={new_meta["kdf"]}')
     # Derive and return the key so the caller doesn't have to re-unlock
     key = A.cmdb_vault.derive_key_from_meta(passphrase, new_meta)

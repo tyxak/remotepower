@@ -10,6 +10,7 @@ tables and all existing callers are untouched. Constants and routes stay in
 api.py. Adding a feature here: edit this file; new routes go in api.py's
 _PATTERN_ROUTE_DEFS / _build_exact_routes as usual.
 """
+import copy
 import os
 import secrets
 import shutil
@@ -613,9 +614,6 @@ def handle_backup_job_create():
                             'with a platform-native tool for these hosts.'})
     if cron and not A._valid_cron(cron):
         A.respond(400, {'error': 'invalid cron expression'})
-    data = A._backup_jobs_load()
-    if len(data['jobs']) >= A.MAX_BACKUP_JOBS:
-        A.respond(400, {'error': f'job limit reached (max {A.MAX_BACKUP_JOBS})'})
     job = {'id': secrets.token_urlsafe(8), 'name': name,
            'device_ids': targets,
            'device_id': targets[0],   # legacy field = first target (old readers)
@@ -623,8 +621,11 @@ def handle_backup_job_create():
            'type': jtype, 'command': command, 'spec': spec,
            'cron': cron or None, 'enabled': True, 'created': int(time.time()),
            'created_by': actor, 'last_run': 0, 'last_fired_minute': int(time.time()) // 60 - 1}
-    data['jobs'].append(job)
-    A.save(A.BACKUP_JOBS_FILE, data)
+    with A._LockedUpdate(A.BACKUP_JOBS_FILE) as data:       # 8.0.2: the jobs are read and written under the lock (the cron sweep saves the same document)
+        jobs = data.setdefault('jobs', [])
+        if len(jobs) >= A.MAX_BACKUP_JOBS:
+            A.respond(400, {'error': f'job limit reached (max {A.MAX_BACKUP_JOBS})'})
+        jobs.append(job)
     A.audit_log(actor, 'backup_job_create',
                 detail=f'job={job["id"]} devices={len(targets)} type={jtype}')
     A.respond(200, {'ok': True, 'id': job['id'],
@@ -747,12 +748,12 @@ def handle_backup_job_delete(job_id):
     actor = A.require_admin_auth()
     if A.method() != 'DELETE':
         A.respond(405, {'error': 'Method not allowed'})
-    data = A._backup_jobs_load()
-    job = next((j for j in data['jobs'] if j['id'] == job_id), None)
-    if not job or not _backup_job_visible(job):
-        A.respond(404, {'error': 'job not found'})   # 404, not 403 — don't confirm cross-tenant existence
-    data['jobs'] = [j for j in data['jobs'] if j['id'] != job_id]
-    A.save(A.BACKUP_JOBS_FILE, data)
+    with A._LockedUpdate(A.BACKUP_JOBS_FILE) as data:
+        jobs = data.setdefault('jobs', [])
+        job = next((j for j in jobs if j['id'] == job_id), None)
+        if not job or not _backup_job_visible(job):
+            A.respond(404, {'error': 'job not found'})   # 404, not 403 — don't confirm cross-tenant existence
+        data['jobs'] = [j for j in jobs if j['id'] != job_id]
     A.audit_log(actor, 'backup_job_delete', detail=f'job={job_id}')
     A.respond(200, {'ok': True})
 
@@ -801,9 +802,7 @@ def _backup_queue_and_wait(dev_id, cmd, actor, dev_name, label, timeout=120):
     """Queue a server-generated backup command on ONE device via the longpoll slot
     and block for its output. Returns (status, output_dict) — 'ok' | 'timeout' |
     'shutdown'. Shared by run-and-wait feedback AND the archive-list step."""
-    lp = A.load(A.LONGPOLL_FILE)
-    lp[dev_id] = {'cmd': cmd, 'ready': False, 'output': None, 'ts': int(time.time())}
-    A.save(A.LONGPOLL_FILE, lp)
+    A._longpoll_put(dev_id, {'cmd': cmd, 'ready': False, 'output': None, 'ts': int(time.time())})
     _q = f'exec:{cmd}'
     # the queue is read and written under its lock: a host that takes its commands, or an administrator who queues one, while this ran was put back or lost
     with A._LockedUpdate(A.CMDS_FILE) as cmds:
@@ -865,8 +864,10 @@ def handle_backup_job_run(job_id):
         A.respond(400, {'error': str(e)}); return
     if not cmd:
         A.respond(400, {'error': 'job has no command'})
-    job['last_run'] = int(time.time())
-    A.save(A.BACKUP_JOBS_FILE, data)
+    with A._LockedUpdate(A.BACKUP_JOBS_FILE) as locked:     # 8.0.2: the stamp alone, under the lock (the whole document was saved from the copy read above)
+        cur = next((j for j in locked.get('jobs', []) if j['id'] == job_id), None)
+        if cur is not None:
+            cur['last_run'] = int(time.time())
     A.audit_log(actor, 'backup_job_run', detail=f'job={job_id} devices={len(targets)}')
     body = A.get_json_obj()
     devices = A.load(A.DEVICES_FILE)
@@ -995,68 +996,67 @@ def handle_backup_job_update(job_id):
     if A.method() != 'PUT':
         A.respond(405, {'error': 'Method not allowed'})
     body = A.get_json_obj()
-    data = A._backup_jobs_load()
-    job = next((j for j in data['jobs'] if j['id'] == job_id), None)
-    if not job or not _backup_job_visible(job):
-        # SECURITY: without the visibility gate a tenant admin could edit another
-        # tenant's job's command/spec/cron (leaving its device_ids intact) → the
-        # cron sweep then runs it as root on the victim's hosts. 404, not 403.
-        A.respond(404, {'error': 'job not found'})
-    if 'name' in body:
-        job['name'] = A._sanitize_str(body['name'], 80).strip() or job['name']
-    if 'command' in body:
-        c = str(body['command']).strip()
-        if not c or len(c) > A.MAX_BACKUP_CMD_LEN:
-            A.respond(400, {'error': 'Invalid command'})
-        job['command'] = c
-    if 'spec' in body and body['spec'] is not None:
-        ok, err = A.filebackup_mod.validate_spec(body['spec'])
-        if not ok:
-            A.respond(400, {'error': f'invalid file-backup spec: {err}'})
-        job['spec'] = body['spec']
-        job['type'] = 'file'
-    os_skipped = []
-    devices = None
-    if 'device_ids' in body or 'device_id' in body:
-        # v6.3.0 baseline: re-target the job (tenant/scope-filtered).
-        devices = A.load(A.DEVICES_FILE)
-        targets = [d for d in A._resolve_targets(body) if d in devices]
-        if not targets:
-            A.respond(400, {'error': 'select at least one host you can manage'})
-        job['device_ids'] = targets
-        job['device_id'] = targets[0]
-        job['device_name'] = A._backup_targets_summary(targets, devices)
+    with A._LockedUpdate(A.BACKUP_JOBS_FILE) as data:     # 8.0.2: read and written under the lock
+        job = next((j for j in data.setdefault('jobs', []) if j['id'] == job_id), None)
+        if not job or not _backup_job_visible(job):
+            # SECURITY: without the visibility gate a tenant admin could edit another
+            # tenant's job's command/spec/cron (leaving its device_ids intact) → the
+            # cron sweep then runs it as root on the victim's hosts. 404, not 403.
+            A.respond(404, {'error': 'job not found'})
+        if 'name' in body:
+            job['name'] = A._sanitize_str(body['name'], 80).strip() or job['name']
+        if 'command' in body:
+            c = str(body['command']).strip()
+            if not c or len(c) > A.MAX_BACKUP_CMD_LEN:
+                A.respond(400, {'error': 'Invalid command'})
+            job['command'] = c
+        if 'spec' in body and body['spec'] is not None:
+            ok, err = A.filebackup_mod.validate_spec(body['spec'])
+            if not ok:
+                A.respond(400, {'error': f'invalid file-backup spec: {err}'})
+            job['spec'] = body['spec']
+            job['type'] = 'file'
+        os_skipped = []
+        devices = None
+        if 'device_ids' in body or 'device_id' in body:
+            # v6.3.0 baseline: re-target the job (tenant/scope-filtered).
+            devices = A.load(A.DEVICES_FILE)
+            targets = [d for d in A._resolve_targets(body) if d in devices]
+            if not targets:
+                A.respond(400, {'error': 'select at least one host you can manage'})
+            job['device_ids'] = targets
+            job['device_id'] = targets[0]
+            job['device_name'] = A._backup_targets_summary(targets, devices)
 
-    # v6.4.3: the SAME Linux-only gate the create path applies, keyed on the
-    # job's POST-EDIT type rather than on whether this request re-targeted it.
-    #
-    # Two ways in, and the first fix only closed one of them: retarget an
-    # existing file job onto a Windows host, OR send a `spec` alone — which
-    # flips an existing COMMAND job (already pointing at Windows hosts) to
-    # type 'file' while touching no device id at all. Either way the cron sweep
-    # then dispatches a bash rsync/tar to a host that cannot run it, on every
-    # tick, forever, while the job reads as healthy. Gate on the end state.
-    if job.get('type') == 'file' and job.get('device_ids'):
-        _kept, os_skipped = A._split_targets_by_os_support(
-            job['device_ids'], supported=('linux',))
-        if not _kept:
-            A.respond(400, {'error': 'file-backup jobs run on Linux hosts only — '
-                            f'{A.plural(len(os_skipped), "target", "targets")} skipped '
-                            f'({", ".join(os_skipped[:5])}). Use a command job '
-                            'with a platform-native tool for these hosts.'})
-        if _kept != job['device_ids']:
-            job['device_ids'] = _kept
-            job['device_id'] = _kept[0]
-            job['device_name'] = A._backup_targets_summary(
-                _kept, devices if devices is not None else (A.load(A.DEVICES_FILE) or {}))
-    if 'cron' in body:
-        cron = A._sanitize_str(body['cron'], 64).strip()
-        if cron and not A._valid_cron(cron):
-            A.respond(400, {'error': 'invalid cron expression'})
-        job['cron'] = cron or None
-    if 'enabled' in body:
-        job['enabled'] = bool(body['enabled'])
-    A.save(A.BACKUP_JOBS_FILE, data)
+        # v6.4.3: the SAME Linux-only gate the create path applies, keyed on the
+        # job's POST-EDIT type rather than on whether this request re-targeted it.
+        #
+        # Two ways in, and the first fix only closed one of them: retarget an
+        # existing file job onto a Windows host, OR send a `spec` alone — which
+        # flips an existing COMMAND job (already pointing at Windows hosts) to
+        # type 'file' while touching no device id at all. Either way the cron sweep
+        # then dispatches a bash rsync/tar to a host that cannot run it, on every
+        # tick, forever, while the job reads as healthy. Gate on the end state.
+        if job.get('type') == 'file' and job.get('device_ids'):
+            _kept, os_skipped = A._split_targets_by_os_support(
+                job['device_ids'], supported=('linux',))
+            if not _kept:
+                A.respond(400, {'error': 'file-backup jobs run on Linux hosts only — '
+                                f'{A.plural(len(os_skipped), "target", "targets")} skipped '
+                                f'({", ".join(os_skipped[:5])}). Use a command job '
+                                'with a platform-native tool for these hosts.'})
+            if _kept != job['device_ids']:
+                job['device_ids'] = _kept
+                job['device_id'] = _kept[0]
+                job['device_name'] = A._backup_targets_summary(
+                    _kept, devices if devices is not None else (A.load(A.DEVICES_FILE) or {}))
+        if 'cron' in body:
+            cron = A._sanitize_str(body['cron'], 64).strip()
+            if cron and not A._valid_cron(cron):
+                A.respond(400, {'error': 'invalid cron expression'})
+            job['cron'] = cron or None
+        if 'enabled' in body:
+            job['enabled'] = bool(body['enabled'])
     A.audit_log(actor, 'backup_job_update', detail=f'job={job_id}')
     # Report the dropped hosts the same way the create path does, or the edit
     # answers "ok" while having silently narrowed the target list.
@@ -1901,23 +1901,43 @@ def handle_proxmox_backups_get() -> None:
                   'updated_at': cache.get('updated_at', 0), 'guests': guests})
 
 
+def _backup_job_due(job, now, current_minute):
+    """Whether one backup job is due at `now`, which is in the minute `current_minute`."""
+    if not job.get('enabled') or not job.get('cron'):
+        return False
+    if job.get('last_fired_minute') == current_minute:
+        return False
+    # v6.4.2: catch-up window, not an exact-minute match (see _cron_due_since).
+    return bool(A._cron_due_since(job['cron'], now, job.get('last_fired_minute')))
+
+
+def _claim_due_backup_jobs(now):
+    """The backup jobs that are due at `now`, claimed under the lock of the store (8.0.2).
+
+    The sweep runs on every request. It read the jobs, queued the commands of the due ones and saved the whole document at the end, so a job
+    that an administrator edited, switched off or deleted while it ran was put back as it had been, and two requests of the same minute queued
+    the same backup twice. The decision and the stamp are one step under the lock now, the commands are queued after it, and a request with
+    nothing due takes no lock."""
+    current_minute = now // 60
+    if not any(_backup_job_due(j, now, current_minute) for j in ((A._load_ro(A.BACKUP_JOBS_FILE) or {}).get('jobs') or [])):
+        return []
+    claimed = []
+    with A._LockedUpdate(A.BACKUP_JOBS_FILE) as data:
+        for job in data.setdefault('jobs', []):
+            if _backup_job_due(job, now, current_minute):
+                claimed.append(copy.deepcopy(job))
+                job['last_fired_minute'] = current_minute
+                job['last_run'] = now
+    return claimed
+
+
 def process_backup_jobs():
     """Per-request sweep: fire cron-scheduled backup jobs whose minute matches."""
-    data = A._backup_jobs_load()
     now = int(time.time())
-    current_minute = now // 60
-    changed = False
     # host id -> the commands this sweep queues for it. They are written to the queue once the sweep has decided them, under the queue's lock (a deciding that
     # reads the queue first and writes it whole last holds a snapshot as long as the sweep takes, one history write for each job that is due).
     to_queue = {}
-    for job in data['jobs']:
-        if not job.get('enabled') or not job.get('cron'):
-            continue
-        if job.get('last_fired_minute') == current_minute:
-            continue
-        # v6.4.2: catch-up window, not an exact-minute match (see _cron_due_since).
-        if not A._cron_due_since(job['cron'], now, job.get('last_fired_minute')):
-            continue
+    for job in _claim_due_backup_jobs(now):
         # A read-only view: this runs once per DUE job and only looks devices up, so the copy
         # load() makes of the whole fleet was paid again for every job due in the same minute.
         devices = A._load_ro(A.DEVICES_FILE)
@@ -1950,9 +1970,6 @@ def process_backup_jobs():
                     to_queue[dev_id].append(queued)
                 A.log_command(f'backup({job["created_by"]})', dev_id,
                             devices[dev_id].get('name', dev_id), f'backup:{job["name"]}')
-        job['last_fired_minute'] = current_minute
-        job['last_run'] = now
-        changed = True
     if to_queue:
         with A._LockedUpdate(A.CMDS_FILE) as cmds:
             for dev_id, new in to_queue.items():
@@ -1960,5 +1977,3 @@ def process_backup_jobs():
                 for queued in new:
                     if queued not in queue:
                         queue.append(queued)
-    if changed:
-        A.save(A.BACKUP_JOBS_FILE, data)

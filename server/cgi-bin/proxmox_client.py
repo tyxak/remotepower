@@ -234,7 +234,7 @@ def _request(pc: dict, path: str, method: str = 'GET',
         # obvious local/meta targets.)
         _opener = _ssrf_opener(ctx)
         with _opener.open(req, timeout=_HTTP_TIMEOUT) as resp:
-            raw = resp.read().decode('utf-8', 'replace')
+            raw = safe_opener.read_capped(resp, 16 << 20).decode('utf-8', 'replace')
     except urllib.error.HTTPError as e:
         # Proxmox returns useful status codes — translate the common
         # ones into operator-friendly messages.
@@ -338,7 +338,7 @@ def _int0(x) -> int:
     """Coerce to int, tolerating floats and float-strings; 0 on anything else."""
     try:
         return int(float(x))
-    except (ValueError, TypeError):
+    except (ValueError, TypeError, OverflowError):      # an infinity in a float-string is not a number to count
         return 0
 
 

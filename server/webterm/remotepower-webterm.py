@@ -1026,7 +1026,10 @@ class WebtermSession:
                 if (st.size or 0) > SFTP_MAX_FILE:
                     return {'error': f'file too large (> {SFTP_MAX_FILE // (1024*1024)} MB)'}
                 async with sftp.open(path, 'rb') as f:
-                    data = await f.read()
+                    # 8.0.2: up to the limit and one byte more. The size above is what the host said a moment ago, and the host decides what the read returns.
+                    data = await f.read(SFTP_MAX_FILE + 1)
+                if len(data) > SFTP_MAX_FILE:
+                    return {'error': f'file too large (> {SFTP_MAX_FILE // (1024*1024)} MB)'}
                 if isinstance(data, str):
                     data = data.encode('utf-8', 'replace')
                 return {'op': 'read', 'name': path.rsplit('/', 1)[-1],

@@ -370,7 +370,8 @@ def _os_mem_to_mb(val):
             if s.endswith(suf):
                 return int(float(s[: -len(suf)]) * mul)
         return int(float(s) / (1024 * 1024))
-    except (ValueError, TypeError):
+    # '1e999Gi' is a float infinity, which int() refuses
+    except (ValueError, TypeError, OverflowError):
         return 0
 
 

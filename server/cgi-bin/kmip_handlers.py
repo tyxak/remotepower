@@ -603,13 +603,14 @@ def handle_kmip_install_snippet():
         invalidate a working install the moment an operator looked twice.
     Admin-only, same trust model as the agent-install one-liner.
     """
-    _kmip_require_step_up()          # 8.0.2: the snippet carries the sidecar's secret, which opens the daemon routes of the API
+    actor = _kmip_require_step_up()          # 8.0.2: the snippet carries the sidecar's secret, which opens the daemon routes of the API
     A._require_platform_operator('The KMIP server')
     secret = _kmip_daemon_secret()
     if not secret:
         secret = secrets.token_hex(32)
         with A._LockedUpdate(A.CONFIG_FILE) as cfg:
             cfg['kmip_daemon_secret'] = secret
+        A.audit_log(actor, 'kmip_daemon_secret_create', detail='')       # 8.0.2: the credential of the key server's daemon is made once, here; the value is never in the entry
     path = str(_kmip_secret_file())
     # 0600 root:root on purpose — systemd reads EnvironmentFile as root, so no
     # group grant is needed and none should be given.
@@ -869,8 +870,10 @@ def handle_kmip_log_clear():
     actor = _kmip_require_step_up()
     if A.method() != 'DELETE':
         A.respond(405, {'error': 'Method not allowed'})
-    n = len((A.load(A.KMIP_LOG_FILE) or {}).get('entries') or [])
-    A.save(A.KMIP_LOG_FILE, {'entries': []})
+    with A._LockedUpdate(A.KMIP_LOG_FILE) as doc:       # 8.0.2: the count and the emptying under one lock, so no entry written between them is cleared uncounted
+        n = len(doc.get('entries') or [])
+        doc.clear()
+        doc['entries'] = []
     A.audit_log(actor, 'kmip_log_clear', detail=f'{n} entries',
                 source_ip=A._get_client_ip())
     A._kmip_log('admin', op='log_clear', actor=actor, ok=True,

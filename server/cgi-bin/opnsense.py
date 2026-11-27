@@ -161,7 +161,7 @@ def _request(host, key, secret, method, path, body=None,
     except urllib.error.HTTPError as e:
         detail = ""
         try:
-            detail = e.read().decode("utf-8", "replace")[:300]
+            detail = e.read(4096).decode("utf-8", "replace")[:300]
         except Exception:
             pass
         if e.code in (401, 403):

@@ -483,7 +483,7 @@ class TestEveryWriterOfTheCommandQueue(unittest.TestCase):
     def test_the_walk_finds_the_population(self):
         """Control: an empty population would make every other assertion here pass."""
         self.assertGreaterEqual(len(self.found), 25, sorted(self.found))
-        for known in ("_queue_command", "handle_device_files", "handle_device_compose_action", "process_schedule", "handle_heartbeat",
+        for known in ("_queue_command", "handle_device_files", "handle_device_compose_action", "_fire_schedule_job", "handle_heartbeat",
                       "_rollout_tick"):
             self.assertIn(known, self.found)
         for converted in ("handle_exec_batch", "_handle_pkg_action"):

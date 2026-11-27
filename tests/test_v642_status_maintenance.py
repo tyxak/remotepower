@@ -11,6 +11,7 @@ Run: python3 -m pytest tests/test_v642_status_maintenance.py -q
 import os
 import sys
 import json
+import shutil
 import time
 import datetime
 import tempfile
@@ -169,22 +170,27 @@ class TestWindowFieldSurvivesAnEdit(unittest.TestCase):
         """
         body = {'scope': 'global', 'cron': '0 3 * * *', 'duration': 3600,
                 'reason': _REASON, 'public': True, 'public_title': 'Upgrade'}
-        saved = {}
-        orig = (api.require_admin_auth, api.method, api.get_json_body,
-                api.audit_log, api.save, api.load)
+        # 8.0.2: the window is written under the lock of the store (`_LockedUpdate`), which does not go through `api.save`, so the store itself is read back:
+        # a folder of its own for MAINT_FILE (the file name is the key of the SQL backends, so it is taken from the attribute replaced)
+        tmp = tempfile.mkdtemp(prefix='rp-v642-maint-')
+        orig = (api.require_admin_auth, api.method, api.get_json_body, api.audit_log, api.MAINT_FILE)
+        api.MAINT_FILE = Path(tmp) / orig[4].name
+        api._LOAD_CACHE.clear()
         api.require_admin_auth = lambda *a, **k: 'admin'
         api.method = lambda: 'POST'
         api.get_json_body = lambda *a, **k: dict(body)
         api.audit_log = lambda *a, **k: None
-        api.load = lambda f, *a, **k: {} if f == api.MAINT_FILE else orig[5](f, *a, **k)
-        api.save = lambda f, d, *a, **k: saved.update(d) if f == api.MAINT_FILE else None
         try:
-            api.handle_maintenance_add()
-        except (SystemExit, api.HTTPError):
-            pass
+            try:
+                api.handle_maintenance_add()
+            except (SystemExit, api.HTTPError):
+                pass
+            api._LOAD_CACHE.clear()
+            saved = api.load(api.MAINT_FILE) or {}
         finally:
-            (api.require_admin_auth, api.method, api.get_json_body,
-             api.audit_log, api.save, api.load) = orig
+            (api.require_admin_auth, api.method, api.get_json_body, api.audit_log, api.MAINT_FILE) = orig
+            api._LOAD_CACHE.clear()
+            shutil.rmtree(tmp, ignore_errors=True)
         windows = saved.get('windows') or []
         self.assertEqual(len(windows), 1, 'the create path stored no window')
         self.assertIs(windows[0].get('public'), True)

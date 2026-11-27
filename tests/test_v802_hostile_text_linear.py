@@ -10,7 +10,10 @@ call the ones that were slow, with the caps the ingest paths really have. Each i
     took 22 seconds. The registry is somebody else's server, and the host that runs an image chooses which one;
   * the three web patterns of the brute-force detector: the first word of the line was tried again for each shorter word, 1.8 ms for a line of 1,024 characters and one pattern, for
     the 100 lines of a unit and two web units a request of a host that chooses its log lines;
-  * the log prefix of a RouterOS firewall line (`appliance_evidence._ros_prefix`): 19 ms for a line of 1,861 characters, so nearly 4 seconds for the 200 lines of one syslog post.
+  * the log prefix of a RouterOS firewall line (`appliance_evidence._ros_prefix`): 19 ms for a line of 1,861 characters, so nearly 4 seconds for the 200 lines of one syslog post;
+  * the options of an apt source line (`repo_inventory._OPT_RE`): a name was looked for from every letter of a long word, 0.1 s for 8,000 letters of a repository file a host reports
+    (the file is cut at 12 KB, ten of them are kept: about a second of one heartbeat);
+  * the pointer sentence of a Cloudflare error (`edge_evidence._cf_error`): a run of blanks in the message was read again from each of them.
 
 Time is the CPU time of this process, so a busy machine does not fail the test. Each test also holds the new reading to the old one: the old pattern is written out here and the two
 give the same answer on random text (the web patterns differ only for a line that glues the quoted request to its first word, which no web server writes).
@@ -31,8 +34,10 @@ sys.path.insert(0, str(_CGI))
 os.environ.setdefault('RP_DATA_DIR', tempfile.mkdtemp(prefix='rp-v802-linear-'))
 
 import appliance_evidence as AE  # noqa: E402
+import edge_evidence as EE  # noqa: E402
 import image_registry as IR  # noqa: E402
 import rag_index as RAG  # noqa: E402
+import repo_inventory as RI  # noqa: E402
 
 
 def cpu(fn, *args):
@@ -187,6 +192,48 @@ class TestTheRouterOsPrefix(unittest.TestCase):
             if (m.group('prefix') if m else '').strip().lower() != AE._ros_prefix(s).strip().lower():
                 differ.append(s)
         self.assertEqual(differ[:3], [])
+
+
+class TestTheOptionsOfAnAptSource(unittest.TestCase):
+    OLD = re.compile(r'([A-Za-z-]+)=(\S+)')
+
+    def test_a_long_word_in_the_brackets_is_read_once(self):
+        for opts in ('a' * 12000, 'arch ' * 2400, '-' * 12000, 'x=' + 'a' * 12000 + ' ' + 'b' * 12000):
+            line = 'deb [%s] http://deb.example.com/debian bookworm main' % opts
+            secs, rows = cpu(RI._parse_apt_list, '/etc/apt/sources.list', line)
+            self.assertLess(secs, 0.05, 'a line of %d characters took %.3f s (0.2 s before)' % (len(line), secs))
+            self.assertEqual(len(rows), 1)
+
+    def test_real_options_are_read(self):
+        rows = RI._parse_apt_list('/etc/apt/sources.list.d/x.list', 'deb [arch=amd64 signed-by=/usr/share/keyrings/x.gpg] https://deb.example.com/debian bookworm main contrib')
+        self.assertEqual(len(rows), 1)
+        self.assertTrue(rows[0]['signed'])
+        unsigned = RI._parse_apt_list('/etc/apt/sources.list', 'deb [trusted=yes] https://deb.example.com/debian bookworm main')
+        self.assertFalse(unsigned[0]['signed'])
+
+    def test_the_new_pattern_gives_the_old_answer_on_random_options(self):
+        rng = random.Random(13)
+        toks = ['arch', '=', 'amd64', 'signed-by', '/usr/share/keyrings/x.gpg', ' ', ' ', '  ', 'trusted', 'yes', 'a-b', '-', '1', '=', 'x', ',', '\t', 'é', 'check-valid-until', 'no']
+        new = RI._OPT_RE
+        self.assertNotEqual(new.pattern, self.OLD.pattern, 'control: the two are different patterns')
+        differ = []
+        for _ in range(40000):
+            s = ''.join(rng.choice(toks) for _ in range(rng.randint(0, 18)))
+            if self.OLD.findall(s) != new.findall(s):
+                differ.append(s)
+        self.assertEqual(differ[:3], [])
+
+
+class TestTheCloudflareErrorMessage(unittest.TestCase):
+    def test_a_message_of_blanks_costs_next_to_nothing(self):
+        for msg in (' ' * 400000, '\t' * 400000, 'a' + ' ' * 400000):
+            secs, out = cpu(EE._cf_error, 400, {'errors': [{'message': msg}]})
+            self.assertLess(secs, 0.1, 'a message of %d characters took %.2f s' % (len(msg), secs))
+            self.assertIs(out['ok'], False)
+
+    def test_the_pointer_sentence_is_still_dropped(self):
+        out = EE._cf_error(400, {'errors': [{'message': 'The query is not valid. Refer to this page for more details. https://developers.cloudflare.com/x'}]})
+        self.assertEqual(out['error'].strip(), 'The query is not valid.')
 
 
 if __name__ == '__main__':

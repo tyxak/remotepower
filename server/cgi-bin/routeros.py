@@ -130,7 +130,7 @@ def _request(host, user, password, method, path, body=None,
     except urllib.error.HTTPError as e:
         detail = ""
         try:
-            detail = e.read().decode("utf-8", "replace")[:300]
+            detail = e.read(4096).decode("utf-8", "replace")[:300]
         except Exception:
             pass
         raise RouterOSError(f"HTTP {e.code}: {detail or e.reason}")

@@ -56,3 +56,20 @@ def strip_local_schemes(opener):
     for scheme in _LOCAL_SCHEMES:
         opener.handle_open.pop(scheme, None)
     return opener
+
+
+class ResponseTooLarge(OSError):
+    """A response body is longer than the caller will read. An OSError, so the paths that treat a failed fetch as one (every caller of these reads) handle it as one."""
+
+
+def read_capped(resp, limit):
+    """The body of an HTTP response, at most `limit` bytes (8.0.2).
+
+    `resp.read()` with no size reads until the other side stops, and the timeout of a socket applies to one read at a time, so a server that keeps sending (or an
+    endpoint that is somebody else's: an image registry named by a host, an identity provider, a vendor API) holds the worker and grows its memory for as long as it
+    likes. A body that is longer than `limit` raises ResponseTooLarge instead of being read to the end; a shorter one is returned whole.
+    """
+    data = resp.read(limit + 1)
+    if len(data) > limit:
+        raise ResponseTooLarge("a response of more than %d bytes" % limit)
+    return data

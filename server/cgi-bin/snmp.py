@@ -46,6 +46,7 @@ API:
 """
 from __future__ import annotations
 
+import functools
 import hashlib
 import secure_eq
 import hmac as _hmac
@@ -259,6 +260,20 @@ def _build_get_request(community, request_id, oids):
         pdu
     )
     return _encode_tlv(TAG_SEQUENCE, msg_body)
+
+
+def _as_snmp_error(fn):
+    """A malformed answer is an SnmpError for the callers, which catch SnmpError (8.0.2: the three SNMPv3 parsers were left out of the rule _parse_response states: a
+    truncated reply made them raise IndexError, which went past every caller)."""
+    @functools.wraps(fn)
+    def wrapper(*args, **kwargs):
+        try:
+            return fn(*args, **kwargs)
+        except SnmpError:
+            raise
+        except (IndexError, ValueError, OverflowError, struct.error, UnicodeError) as e:
+            raise SnmpError(f'malformed response ({type(e).__name__})')
+    return wrapper
 
 
 def _parse_response(buf, expected_request_id):
@@ -697,6 +712,7 @@ def _encode_pdu(pdu_tag, request_id, oids):
         _encode_tlv(TAG_SEQUENCE, vb)))
 
 
+@_as_snmp_error
 def _v3_parse(buf):
     """Parse an SNMPv3Message into a dict of its parts. Tracks the absolute
     byte offset of the authParams value in `buf` so the caller can zero it
@@ -749,6 +765,7 @@ def _v3_parse(buf):
     }
 
 
+@_as_snmp_error
 def _v3_scoped_parse(scoped_body, expected_request_id):
     """contextEngineID + contextName + PDU → {oid: value}; REPORT → SnmpError."""
     off = 0
@@ -885,7 +902,10 @@ def _v3_request(host, creds, pdu_tag, oids, port=161, timeout=2.0, retries=1,
         priv_kul = _usm_localize_key(hash_fn, priv_secret, engine_id)
         iv = struct.pack('>II', parts['boots'], parts['time']) + parts['priv_params']
         plain = _aes_cfb(priv_kul[:16], iv, parts['data'], encrypt=False)
-        t, scoped_body, _ = _decode_tlv(plain, 0)
+        try:
+            t, scoped_body, _ = _decode_tlv(plain, 0)
+        except IndexError:        # a wrong priv password decrypts to noise, and noise can be too short to hold a header
+            t = None
         if t != TAG_SEQUENCE:
             raise SnmpError('SNMPv3: decryption produced garbage '
                             '(check the priv password/protocol)')

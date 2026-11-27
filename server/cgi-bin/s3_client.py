@@ -34,6 +34,7 @@ import urllib.parse
 import urllib.request
 from typing import Any, Callable
 
+import safe_opener
 import safe_xml
 
 ALGORITHM = "AWS4-HMAC-SHA256"
@@ -390,7 +391,8 @@ class S3Client:
         self.prefix = prefix
         # a bucket name in the host name needs a name to put it in front of
         self.path_style = path_style or ":" in host or bool(re.match(r"^[0-9.]+$", host))
-        self.opener = opener or urllib.request.build_opener()
+        # 8.0.2: a bare build_opener() opens file:, ftp: and data: too; the endpoint is an operator's setting, but the guarantee belongs to the opener
+        self.opener = opener or safe_opener.strip_local_schemes(urllib.request.build_opener())
         self.timeout = timeout
 
     def __repr__(self) -> str:  # never shows the secret

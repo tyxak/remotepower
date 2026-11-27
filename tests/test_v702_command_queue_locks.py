@@ -99,7 +99,7 @@ class TestTheCollectingHandlersStillDeduplicate(unittest.TestCase):
 
     def test_both_check_membership_before_appending(self):
         by_name = {n: b for n, _l, b in _functions_writing_the_queue()}
-        for name in ('handle_upgrade_device', 'process_schedule'):
+        for name in ('handle_upgrade_device', '_fire_schedule_job'):      # 8.0.2: process_schedule claims the due jobs, _fire_schedule_job queues one
             self.assertIn(name, by_name)
             body = by_name[name]
             self.assertIn('_LockedUpdate(CMDS_FILE', body)

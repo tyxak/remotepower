@@ -202,10 +202,6 @@ STOP_AT = {
 
 # What is left, by (function, store): each is a bare read and save of a store a host reaches, kept on purpose.
 EXEMPT = {
-    ('_resolve_longpoll', 'LONGPOLL_FILE'):
-        'one slot per host, written by the host that answers and read by the one request that waits for it; the same '
-        'file is read and saved bare by six more functions of the long-poll protocol, so the file is converted as '
-        'a whole or not at all, and a lost slot reads as "no answer from the host within the timeout"',
     ('_record_metrics', 'METRICS_FILE'):
         'the branch of the JSON backend only; the SQL backends, which are the default, append one row to a table. A lost '
         'update there is one point of a chart, and the JSON store keeps the last window of every host in one blob',

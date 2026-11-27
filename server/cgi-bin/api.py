@@ -983,6 +983,7 @@ import image_registry as image_registry_mod
 # and LXC containers on a single Proxmox node.
 import proxmox_client
 import ssrf_ip
+import safe_opener   # 8.0.2: read_capped (a response is read up to a size) and strip_local_schemes
 # v1.11.0: TLS/DNS expiry monitor. Server-side cron-driven probes; results
 # stored alongside the watchlist for UI rendering and webhook alerting.
 import tls_monitor
@@ -4225,8 +4226,10 @@ def _password_breached(plain):
         req = urllib.request.Request(
             f'https://api.pwnedpasswords.com/range/{prefix}',
             headers={'User-Agent': 'RemotePower', 'Add-Padding': 'true'})
-        with urllib.request.urlopen(req, timeout=4) as r:  # nosec B310 - fixed https host
-            for line in r.read().decode('utf-8', 'replace').splitlines():
+        # 8.0.2: through the shared opener (public addresses only, no redirect, no file: ftp: or data:) like every other outbound request of the server; the stdlib
+        # default follows a redirect to ftp:, and the host is somebody else's
+        with _ssrf_safe_opener(allow_loopback=False, no_redirect=True).open(req, timeout=4) as r:
+            for line in safe_opener.read_capped(r, 4 << 20).decode('utf-8', 'replace').splitlines():
                 h, _, count = line.partition(':')
                 if h.strip().upper() == suffix and (count.strip() or '0') != '0':
                     return True
@@ -5026,13 +5029,12 @@ def handle_maintenance_run():
     if _storage_backend() == 'sqlite':
         try:
             db = storage.maintenance(DATA_DIR, full=True)
-            st = load(SQLITE_MAINT_FILE) or {}
-            st['last_checkpoint'] = int(time.time())
-            st['db_bytes'] = db.get('db_bytes')
-            if 'integrity' in db:
-                st['last_integrity'] = db['integrity']
-                st['last_integrity_at'] = int(time.time())
-            save(SQLITE_MAINT_FILE, st)
+            with _LockedUpdate(SQLITE_MAINT_FILE) as st:
+                st['last_checkpoint'] = int(time.time())
+                st['db_bytes'] = db.get('db_bytes')
+                if 'integrity' in db:
+                    st['last_integrity'] = db['integrity']
+                    st['last_integrity_at'] = int(time.time())
         except Exception as e:
             db = {'error': str(e)}
     audit_log(actor, 'maintenance_run',
@@ -9140,13 +9142,12 @@ def log_command(actor, device_id, device_name, command):
         _m.list_append(HISTORY_FILE, entry, cap=cap)
         _invalidate_load_cache(HISTORY_FILE)
         return
-    history = load(HISTORY_FILE)
-    entries = history.get('entries', [])
-    entries.append(entry)
-    if len(entries) > cap:
-        _archive_history_entries(entries[:-cap])
-    history['entries'] = entries[-cap:]
-    save(HISTORY_FILE, history)
+    with _LockedUpdate(HISTORY_FILE) as history:     # 8.0.2: JSON backend; two commands logged together lost one of them
+        entries = history.get('entries', [])
+        entries.append(entry)
+        if len(entries) > cap:
+            _archive_history_entries(entries[:-cap])
+        history['entries'] = entries[-cap:]
 
 
 def _command_history_cap():
@@ -17685,7 +17686,7 @@ def handle_device_delete(dev_id):
 
 
 def handle_device_tags(dev_id):
-    require_admin_auth()
+    actor = require_admin_auth()
     if method() != 'PATCH':
         respond(405, {'error': 'Method not allowed'})
     if not _validate_id(dev_id):
@@ -17700,6 +17701,7 @@ def handle_device_tags(dev_id):
         if dev_id not in devices:
             respond(404, {'error': 'Host not found'})
         devices[dev_id]['tags'] = tags
+    audit_log(actor, 'device_tags', detail=f'device={dev_id} tags={",".join(tags)[:120]}')
     respond(200, {'ok': True, 'tags': tags})
 
 
@@ -19275,16 +19277,16 @@ def handle_timesheet_watchers():
         respond(400, {'error': 'unknown target user'})
     if scope == 'user' and value == watcher:
         respond(400, {'error': 'a user cannot watch themselves'})
-    data = _ts_watch_load()
-    if len(data['grants']) >= MAX_TS_WATCH_GRANTS:
-        respond(400, {'error': 'watch-grant limit reached'})
-    if any(g.get('watcher') == watcher and g.get('scope') == scope and g.get('value') == value
-           for g in data['grants']):
-        respond(400, {'error': 'that grant already exists'})
-    grant = {'id': secrets.token_urlsafe(8), 'watcher': watcher, 'scope': scope,
-             'value': value, 'created': int(time.time()), 'created_by': actor}
-    data['grants'].append(grant)
-    save(TIMESHEET_WATCH_FILE, data)
+    with _LockedUpdate(TIMESHEET_WATCH_FILE) as data:     # 8.0.2: who may see whose time sheets is read and written under the lock
+        data.setdefault('grants', [])
+        if len(data['grants']) >= MAX_TS_WATCH_GRANTS:
+            respond(400, {'error': 'watch-grant limit reached'})
+        if any(g.get('watcher') == watcher and g.get('scope') == scope and g.get('value') == value
+               for g in data['grants']):
+            respond(400, {'error': 'that grant already exists'})
+        grant = {'id': secrets.token_urlsafe(8), 'watcher': watcher, 'scope': scope,
+                 'value': value, 'created': int(time.time()), 'created_by': actor}
+        data['grants'].append(grant)
     audit_log(actor, 'timesheet_watch_add',
               detail=f'watcher={watcher} scope={scope} value={value}')
     respond(200, {'ok': True, 'id': grant['id']})
@@ -19295,12 +19297,11 @@ def handle_timesheet_watcher_delete(gid):
     actor = require_admin_auth()
     if method() != 'DELETE':
         respond(405, {'error': 'Method not allowed'})
-    data = _ts_watch_load()
-    n = len(data['grants'])
-    data['grants'] = [g for g in data['grants'] if g.get('id') != gid]
-    if len(data['grants']) == n:
-        respond(404, {'error': 'grant not found'})
-    save(TIMESHEET_WATCH_FILE, data)
+    with _LockedUpdate(TIMESHEET_WATCH_FILE) as data:       # 8.0.2: a revoked grant could be put back by a save from an older copy
+        grants = data.setdefault('grants', [])
+        data['grants'] = [g for g in grants if g.get('id') != gid]
+        if len(data['grants']) == len(grants):
+            respond(404, {'error': 'grant not found'})
     audit_log(actor, 'timesheet_watch_delete', detail=f'grant={gid}')
     respond(200, {'ok': True})
 
@@ -20297,19 +20298,18 @@ def handle_site_create():
     name = name.strip()
     if not name:
         respond(400, {'error': 'name required'})
-    sites = load(SITES_FILE)
-    if len(sites) >= MAX_SITES:
-        respond(400, {'error': f'site limit reached (max {MAX_SITES})'})
-    if any((str(s.get('name', '')).lower() == name.lower()) for s in sites.values()):
-        respond(409, {'error': 'a site with that name already exists'})
     site_id = secrets.token_urlsafe(8)
     lat, lng, _ = _coerce_latlng(get_json_obj())   # W5-5
-    sites[site_id] = {'name': name, 'slug': _site_slugify(name),
-                      'created': int(time.time()), 'created_by': actor}
-    if lat is not None and lng is not None:
-        sites[site_id]['lat'] = lat
-        sites[site_id]['lng'] = lng
-    save(SITES_FILE, sites)
+    with _LockedUpdate(SITES_FILE) as sites:
+        if len(sites) >= MAX_SITES:
+            respond(400, {'error': f'site limit reached (max {MAX_SITES})'})
+        if any((str(s.get('name', '')).lower() == name.lower()) for s in sites.values()):
+            respond(409, {'error': 'a site with that name already exists'})
+        sites[site_id] = {'name': name, 'slug': _site_slugify(name),
+                          'created': int(time.time()), 'created_by': actor}
+        if lat is not None and lng is not None:
+            sites[site_id]['lat'] = lat
+            sites[site_id]['lng'] = lng
     audit_log(actor, 'site_create', detail=f'site={site_id} name={name}')
     respond(200, {'ok': True, 'id': site_id, 'name': name})
 
@@ -20319,27 +20319,28 @@ def handle_site_update(site_id):
     actor = require_admin_auth()
     if method() != 'PUT':
         respond(405, {'error': 'Method not allowed'})
-    sites = load(SITES_FILE)
-    if site_id not in sites:
+    if site_id not in load(SITES_FILE):      # answered before the body is read, as it always was; re-checked under the lock below
         respond(404, {'error': 'site not found'})
     _body = _read_valid(request_models.SiteUpdateRequest)
     name = _sanitize_str(_body.get('name', ''), MAX_SITE_NAME_LEN).strip()
     if not name:
         respond(400, {'error': 'name required'})
-    sites[site_id]['name'] = name
-    sites[site_id]['slug'] = _site_slugify(name)
-    if 'note' in _body:
-        sites[site_id]['note'] = _sanitize_str(str(_body.get('note') or ''), 1024)
     # W5-5: set/clear coordinates (empty string clears; both must be present to set).
     lat, lng, present = _coerce_latlng(_body)
-    if present:
-        if lat is not None and lng is not None:
-            sites[site_id]['lat'] = lat
-            sites[site_id]['lng'] = lng
-        else:
-            sites[site_id].pop('lat', None)
-            sites[site_id].pop('lng', None)
-    save(SITES_FILE, sites)
+    with _LockedUpdate(SITES_FILE) as sites:
+        if site_id not in sites:
+            respond(404, {'error': 'site not found'})
+        sites[site_id]['name'] = name
+        sites[site_id]['slug'] = _site_slugify(name)
+        if 'note' in _body:
+            sites[site_id]['note'] = _sanitize_str(str(_body.get('note') or ''), 1024)
+        if present:
+            if lat is not None and lng is not None:
+                sites[site_id]['lat'] = lat
+                sites[site_id]['lng'] = lng
+            else:
+                sites[site_id].pop('lat', None)
+                sites[site_id].pop('lng', None)
     audit_log(actor, 'site_update', detail=f'site={site_id} name={name}')
     respond(200, {'ok': True, 'id': site_id, 'name': name})
 
@@ -20349,11 +20350,10 @@ def handle_site_delete(site_id):
     actor = require_admin_auth()
     if method() != 'DELETE':
         respond(405, {'error': 'Method not allowed'})
-    sites = load(SITES_FILE)
-    if site_id not in sites:
-        respond(404, {'error': 'site not found'})
-    sites.pop(site_id, None)
-    save(SITES_FILE, sites)
+    with _LockedUpdate(SITES_FILE) as sites:
+        if site_id not in sites:
+            respond(404, {'error': 'site not found'})
+        sites.pop(site_id, None)
     # Unassign any devices that referenced it (soft delete of the link).
     with _LockedUpdate(DEVICES_FILE) as devices:
         touched = 0
@@ -20932,7 +20932,7 @@ def handle_tenant_branding(tid):
 
 def handle_device_site(dev_id):
     """PATCH /api/devices/{id}/site — assign a device to a site (or '')."""
-    require_admin_auth()
+    actor = require_admin_auth()
     if method() != 'PATCH':
         respond(405, {'error': 'Method not allowed'})
     if not _validate_id(dev_id):
@@ -20947,6 +20947,7 @@ def handle_device_site(dev_id):
             if site_id not in sites:
                 respond(400, {'error': 'unknown site'})
         devices[dev_id]['site'] = site_id
+    audit_log(actor, 'device_site', detail=f'device={dev_id} site={site_id}')
     respond(200, {'ok': True, 'site': site_id})
 
 
@@ -21467,9 +21468,7 @@ def handle_device_files(dev_id):
         # _command_kind), and refused in maintenance mode like every other command. Nothing waits for the agent when it is parked.
         _preflight_command(dev_id, devices[dev_id], command, actor, body=body)
     audit_log(actor, 'file_manager', detail=f'device={dev_id} op={op} path={path}'[:200])
-    lp = load(LONGPOLL_FILE)
-    lp[dev_id] = {'cmd': command, 'ready': False, 'output': None, 'ts': int(time.time())}
-    save(LONGPOLL_FILE, lp)
+    _longpoll_put(dev_id, {'cmd': command, 'ready': False, 'output': None, 'ts': int(time.time())})
     with _LockedUpdate(CMDS_FILE) as cmds:
         cmds.setdefault(dev_id, [])
         if command not in cmds[dev_id]:
@@ -22338,9 +22337,6 @@ def handle_autopatch_create():
         respond(400, {'error': 'target.value required for this target type'})
     if not cron or not _valid_cron(cron):
         respond(400, {'error': 'a valid cron schedule is required'})
-    data = _autopatch_load()
-    if len(data['policies']) >= MAX_AUTOPATCH:
-        respond(400, {'error': f'policy limit reached (max {MAX_AUTOPATCH})'})
     pol = {'id': secrets.token_urlsafe(8), 'name': name,
            'target': {'type': ttype, 'value': tval}, 'cron': cron,
            'reboot': bool(body.get('reboot', False)), 'enabled': True,
@@ -22366,8 +22362,11 @@ def handle_autopatch_create():
             pol['verify_minutes'] = max(1, min(120, int(body.get('verify_minutes') or 15)))
         except (TypeError, ValueError, OverflowError):
             pol['verify_minutes'] = 15
-    data['policies'].append(pol)
-    save(AUTOPATCH_FILE, data)
+    with _LockedUpdate(AUTOPATCH_FILE) as data:     # 8.0.2: the policies are read and written under the lock (a cron sweep saves the same document)
+        pols = data.setdefault('policies', [])
+        if len(pols) >= MAX_AUTOPATCH:
+            respond(400, {'error': f'policy limit reached (max {MAX_AUTOPATCH})'})
+        pols.append(pol)
     _autopatch_sync(pol)   # v3.13.0: mirror into maintenance window + calendar
     audit_log(actor, 'autopatch_create', detail=f'policy={pol["id"]} {ttype}:{tval}')
     respond(200, {'ok': True, 'id': pol['id']})
@@ -22379,53 +22378,52 @@ def handle_autopatch_update(pol_id):
     if method() != 'PUT':
         respond(405, {'error': 'Method not allowed'})
     body = _read_valid(request_models.AutopatchUpdateRequest)
-    data = _autopatch_load()
-    pol = next((p for p in data['policies'] if p['id'] == pol_id), None)
-    _autopatch_block(pol)     # v7.0.2 — BEFORE the tenant_gate re-stamp below,
-                              # which would otherwise transfer ownership
-    if not pol:
-        respond(404, {'error': 'policy not found'})
-    mine = _caller_scope()
-    _refuse_object_beyond_scope(pol, mine)     # a key limited to part of the fleet changes only a policy that stays inside that part
-    if 'name' in body:
-        pol['name'] = _sanitize_str(body['name'], 80).strip() or pol['name']
-    if 'cron' in body:
-        cron = _sanitize_str(body['cron'], 64).strip()
-        if not cron or not _valid_cron(cron):
-            respond(400, {'error': 'invalid cron'})
-        pol['cron'] = cron
-    if 'reboot' in body:
-        pol['reboot'] = bool(body['reboot'])
-    if 'enabled' in body:
-        pol['enabled'] = bool(body['enabled'])
-    if 'target' in body and isinstance(body['target'], dict):
-        tt = str(body['target'].get('type', 'all'))
-        tv = _sanitize_str(str(body['target'].get('value', '')), 64)
-        if tt in ('all', 'device', 'group', 'tag', 'site'):
-            pol['target'] = {'type': tt, 'value': tv}
-            # SEC (v6.4.0): re-stamp the tenant gate to the editor's scope when the
-            # target changes, so an edited target can't reach another tenant.
-            pol['tenant_gate'] = _tenant_gate()
-            # ...and the scope to the editor's, for the same reason: a policy keeps to the limit of whoever last set its target. A key
-            # that has a scope got past the check above only for a policy inside its scope, so this is its own scope again.
-            pol['scope_gate'] = copy.deepcopy(mine)
-    # v5.8.0 (B1.3): rings + gate. Passing an empty list clears staged mode.
-    if 'rings' in body:
-        _rings = _autopatch_clean_rings(body.get('rings'))
-        if _rings:
-            pol['rings'] = _rings
-        else:
-            pol.pop('rings', None)
-    if 'auto_promote' in body:
-        pol['auto_promote'] = bool(body['auto_promote'])
-    if 'health_gate' in body:
-        pol['health_gate'] = _autopatch_clean_health_gate(body.get('health_gate'))
-    if 'verify_minutes' in body:
-        try:
-            pol['verify_minutes'] = max(1, min(120, int(body['verify_minutes'])))
-        except (TypeError, ValueError, OverflowError):
-            pass
-    save(AUTOPATCH_FILE, data)
+    with _LockedUpdate(AUTOPATCH_FILE) as data:     # 8.0.2: read and written under the lock
+        pol = next((p for p in data.setdefault('policies', []) if p['id'] == pol_id), None)
+        _autopatch_block(pol)     # v7.0.2 — BEFORE the tenant_gate re-stamp below,
+                                  # which would otherwise transfer ownership
+        if not pol:
+            respond(404, {'error': 'policy not found'})
+        mine = _caller_scope()
+        _refuse_object_beyond_scope(pol, mine)     # a key limited to part of the fleet changes only a policy that stays inside that part
+        if 'name' in body:
+            pol['name'] = _sanitize_str(body['name'], 80).strip() or pol['name']
+        if 'cron' in body:
+            cron = _sanitize_str(body['cron'], 64).strip()
+            if not cron or not _valid_cron(cron):
+                respond(400, {'error': 'invalid cron'})
+            pol['cron'] = cron
+        if 'reboot' in body:
+            pol['reboot'] = bool(body['reboot'])
+        if 'enabled' in body:
+            pol['enabled'] = bool(body['enabled'])
+        if 'target' in body and isinstance(body['target'], dict):
+            tt = str(body['target'].get('type', 'all'))
+            tv = _sanitize_str(str(body['target'].get('value', '')), 64)
+            if tt in ('all', 'device', 'group', 'tag', 'site'):
+                pol['target'] = {'type': tt, 'value': tv}
+                # SEC (v6.4.0): re-stamp the tenant gate to the editor's scope when the
+                # target changes, so an edited target can't reach another tenant.
+                pol['tenant_gate'] = _tenant_gate()
+                # ...and the scope to the editor's, for the same reason: a policy keeps to the limit of whoever last set its target. A key
+                # that has a scope got past the check above only for a policy inside its scope, so this is its own scope again.
+                pol['scope_gate'] = copy.deepcopy(mine)
+        # v5.8.0 (B1.3): rings + gate. Passing an empty list clears staged mode.
+        if 'rings' in body:
+            _rings = _autopatch_clean_rings(body.get('rings'))
+            if _rings:
+                pol['rings'] = _rings
+            else:
+                pol.pop('rings', None)
+        if 'auto_promote' in body:
+            pol['auto_promote'] = bool(body['auto_promote'])
+        if 'health_gate' in body:
+            pol['health_gate'] = _autopatch_clean_health_gate(body.get('health_gate'))
+        if 'verify_minutes' in body:
+            try:
+                pol['verify_minutes'] = max(1, min(120, int(body['verify_minutes'])))
+            except (TypeError, ValueError, OverflowError):
+                pass
     _autopatch_sync(pol)   # v3.13.0: keep the maintenance window + calendar in sync
     audit_log(actor, 'autopatch_update', detail=f'policy={pol_id}')
     respond(200, {'ok': True})
@@ -22436,14 +22434,12 @@ def handle_autopatch_delete(pol_id):
     actor = require_admin_auth()
     if method() != 'DELETE':
         respond(405, {'error': 'Method not allowed'})
-    data = _autopatch_load()
-    _autopatch_block(next((p for p in data['policies']
-                           if p['id'] == pol_id), None))       # v7.0.2
-    n = len(data['policies'])
-    data['policies'] = [p for p in data['policies'] if p['id'] != pol_id]
-    if len(data['policies']) == n:
-        respond(404, {'error': 'policy not found'})
-    save(AUTOPATCH_FILE, data)
+    with _LockedUpdate(AUTOPATCH_FILE) as data:
+        pols = data.setdefault('policies', [])
+        _autopatch_block(next((p for p in pols if p['id'] == pol_id), None))       # v7.0.2
+        data['policies'] = [p for p in pols if p['id'] != pol_id]
+        if len(data['policies']) == len(pols):
+            respond(404, {'error': 'policy not found'})
     _autopatch_sync({'id': pol_id}, remove=True)   # v3.13.0: drop linked window + event
     audit_log(actor, 'autopatch_delete', detail=f'policy={pol_id}')
     respond(200, {'ok': True})
@@ -22630,8 +22626,10 @@ def handle_autopatch_run(pol_id):
     _autopatch_block(pol)                                      # v7.0.2
     _refuse_object_beyond_scope(pol, _caller_scope())          # a key limited to part of the fleet runs only a policy inside that part
     n = _autopatch_queue(pol, actor)
-    pol['last_run'] = int(time.time())
-    save(AUTOPATCH_FILE, data)
+    with _LockedUpdate(AUTOPATCH_FILE) as locked:       # 8.0.2: the stamp alone, under the lock; the whole document was saved from the copy read above
+        cur = next((p for p in locked.get('policies', []) if p['id'] == pol_id), None)
+        if cur is not None:
+            cur['last_run'] = int(time.time())
     audit_log(actor, 'autopatch_run', detail=f'policy={pol_id} queued={n}')
     # v6.4.2: report the approvals this run enforced, and be honest that the
     # pin only rides the LINUX command — the Windows/macOS `upgrade` verb has
@@ -22642,29 +22640,43 @@ def handle_autopatch_run(pol_id):
                   'declined_enforced_on': 'linux' if _dec else ''})
 
 
+def _autopatch_policy_due(pol, now, current_minute):
+    """Whether one auto-patch policy is due at `now`, which is in the minute `current_minute`."""
+    if not pol.get('enabled') or not pol.get('cron'):
+        return False
+    if pol.get('last_fired_minute') == current_minute:
+        return False
+    # v6.4.2: catch-up window, not an exact-minute match (see _cron_due_since).
+    return bool(_cron_due_since(pol['cron'], now, pol.get('last_fired_minute')))
+
+
+def _claim_due_autopatch_policies(now):
+    """The policies that are due at `now`, claimed under the lock of the store (8.0.2).
+
+    The sweep ran on every request, read the policies, queued the patch commands of the due ones and saved the whole document at the end. A policy
+    that an operator switched off while it ran was switched on again by that save, and the hosts were patched (and rebooted) that the operator had
+    just excluded; two requests in the same minute also queued the same policy twice. The decision and the stamp are one step under the lock now,
+    the commands are queued after it (queueing takes the locks of other stores), and a request with nothing due takes no lock."""
+    current_minute = now // 60
+    if not any(_autopatch_policy_due(p, now, current_minute) for p in ((_load_ro(AUTOPATCH_FILE) or {}).get('policies') or [])):
+        return []
+    claimed = []
+    with _LockedUpdate(AUTOPATCH_FILE) as data:
+        for pol in data.setdefault('policies', []):
+            if _autopatch_policy_due(pol, now, current_minute):
+                claimed.append(copy.deepcopy(pol))
+                pol['last_fired_minute'] = current_minute
+                pol['last_run'] = now
+    return claimed
+
+
 def process_autopatch():
     """Per-request sweep: fire cron-scheduled auto-patch policies."""
-    data = _autopatch_load()
-    now = int(time.time())
-    current_minute = now // 60
-    changed = False
-    for pol in data['policies']:
-        if not pol.get('enabled') or not pol.get('cron'):
-            continue
-        if pol.get('last_fired_minute') == current_minute:
-            continue
-        # v6.4.2: catch-up window, not an exact-minute match (see _cron_due_since).
-        if not _cron_due_since(pol['cron'], now, pol.get('last_fired_minute')):
-            continue
+    for pol in _claim_due_autopatch_policies(int(time.time())):
         try:
             _autopatch_queue(pol, f'autopatch({pol.get("created_by", "system")})')
         except Exception:
             pass
-        pol['last_fired_minute'] = current_minute
-        pol['last_run'] = now
-        changed = True
-    if changed:
-        save(AUTOPATCH_FILE, data)
 
 
 # ── v3.7.0: Ansible playbook runner ─────────────────────────────────────────
@@ -22738,14 +22750,14 @@ def handle_ansible_playbook_create():
         respond(400, {'error': 'name and content are required'})
     if len(content.encode('utf-8')) > MAX_PLAYBOOK_BYTES:
         respond(400, {'error': f'playbook too large (max {MAX_PLAYBOOK_BYTES} bytes)'})
-    data = _ansible_load()
-    if len(data['playbooks']) >= MAX_PLAYBOOKS:
-        respond(400, {'error': f'playbook limit reached (max {MAX_PLAYBOOKS})'})
     pb = {'id': secrets.token_urlsafe(8), 'name': name, 'content': content,
           'created': int(time.time()), 'created_by': actor,
           'last_run': 0, 'last_rc': None}
-    data['playbooks'].append(pb)
-    save(ANSIBLE_FILE, data)
+    with _LockedUpdate(ANSIBLE_FILE) as data:           # 8.0.2: a playbook is code that runs on hosts; the list is read and written under the lock
+        pbs = data.setdefault('playbooks', [])
+        if len(pbs) >= MAX_PLAYBOOKS:
+            respond(400, {'error': f'playbook limit reached (max {MAX_PLAYBOOKS})'})
+        pbs.append(pb)
     audit_log(actor, 'ansible_playbook_create', detail=f'playbook={pb["id"]} name={name}')
     respond(200, {'ok': True, 'id': pb['id']})
 
@@ -22756,20 +22768,19 @@ def handle_ansible_playbook_update(pb_id):
     if method() != 'PUT':
         respond(405, {'error': 'Method not allowed'})
     body = _read_valid(request_models.AnsiblePlaybookUpdateRequest)
-    data = _ansible_load()
-    pb = next((p for p in data['playbooks'] if p['id'] == pb_id), None)
-    if not pb:
-        respond(404, {'error': 'playbook not found'})
-    if 'name' in body:
-        pb['name'] = _sanitize_str(body['name'], 80).strip() or pb['name']
-    if 'content' in body:
-        c = body['content']
-        if not isinstance(c, str) or not c.strip():
-            respond(400, {'error': 'content must be non-empty'})
-        if len(c.encode('utf-8')) > MAX_PLAYBOOK_BYTES:
-            respond(400, {'error': 'playbook too large'})
-        pb['content'] = c
-    save(ANSIBLE_FILE, data)
+    with _LockedUpdate(ANSIBLE_FILE) as data:     # 8.0.2: read and written under the lock
+        pb = next((p for p in data.setdefault('playbooks', []) if p['id'] == pb_id), None)
+        if not pb:
+            respond(404, {'error': 'playbook not found'})
+        if 'name' in body:
+            pb['name'] = _sanitize_str(body['name'], 80).strip() or pb['name']
+        if 'content' in body:
+            c = body['content']
+            if not isinstance(c, str) or not c.strip():
+                respond(400, {'error': 'content must be non-empty'})
+            if len(c.encode('utf-8')) > MAX_PLAYBOOK_BYTES:
+                respond(400, {'error': 'playbook too large'})
+            pb['content'] = c
     audit_log(actor, 'ansible_playbook_update', detail=f'playbook={pb_id}')
     respond(200, {'ok': True})
 
@@ -22779,12 +22790,11 @@ def handle_ansible_playbook_delete(pb_id):
     actor = require_admin_auth()
     if method() != 'DELETE':
         respond(405, {'error': 'Method not allowed'})
-    data = _ansible_load()
-    n = len(data['playbooks'])
-    data['playbooks'] = [p for p in data['playbooks'] if p['id'] != pb_id]
-    if len(data['playbooks']) == n:
-        respond(404, {'error': 'playbook not found'})
-    save(ANSIBLE_FILE, data)
+    with _LockedUpdate(ANSIBLE_FILE) as data:
+        pbs = data.setdefault('playbooks', [])
+        data['playbooks'] = [p for p in pbs if p['id'] != pb_id]
+        if len(data['playbooks']) == len(pbs):
+            respond(404, {'error': 'playbook not found'})
     audit_log(actor, 'ansible_playbook_delete', detail=f'playbook={pb_id}')
     respond(200, {'ok': True})
 
@@ -22912,9 +22922,13 @@ def handle_ansible_playbook_run(pb_id):
     finally:
         _sh.rmtree(workdir, ignore_errors=True)
 
-    pb['last_run'] = int(time.time())
-    pb['last_rc'] = rc
-    save(ANSIBLE_FILE, data)
+    # 8.0.2: the stamp alone, under the lock. A run takes up to 15 minutes, and the whole document was saved from the copy read before it: a playbook that
+    # was edited, added or deleted meanwhile was put back as it had been (a deleted playbook came back, and an edited one went back to the old code).
+    with _LockedUpdate(ANSIBLE_FILE) as locked:
+        cur = next((p for p in locked.get('playbooks', []) if p['id'] == pb_id), None)
+        if cur is not None:
+            cur['last_run'] = int(time.time())
+            cur['last_rc'] = rc
     audit_log(actor, 'ansible_playbook_run',
               detail=f'playbook={pb_id} hosts={len(ids)} rc={rc}')
     respond(200, {'ok': rc == 0, 'rc': rc, 'output': out, 'hosts': len(ids)})
@@ -23073,7 +23087,7 @@ _TF_ENV_PROTECTED = frozenset({
 
 
 def handle_device_group(dev_id):
-    require_admin_auth()
+    actor = require_admin_auth()
     if method() != 'PATCH':
         respond(405, {'error': 'Method not allowed'})
     if not _validate_id(dev_id):
@@ -23086,11 +23100,12 @@ def handle_device_group(dev_id):
         if dev_id not in devices:
             respond(404, {'error': 'Host not found'})
         devices[dev_id]['group'] = group
+    audit_log(actor, 'device_group', detail=f'device={dev_id} group={group}')
     respond(200, {'ok': True, 'group': group})
 
 
 def handle_device_poll_interval(dev_id):
-    require_admin_auth()
+    actor = require_admin_auth()
     if method() != 'PATCH':
         respond(405, {'error': 'Method not allowed'})
     if not _validate_id(dev_id):
@@ -23111,6 +23126,7 @@ def handle_device_poll_interval(dev_id):
             cmds[dev_id] = []
         cmds[dev_id] = [c for c in cmds[dev_id] if not c.startswith('poll_interval:')]
         cmds[dev_id].append(f'poll_interval:{interval}')
+    audit_log(actor, 'device_poll_interval', detail=f'device={dev_id} seconds={interval}')
     respond(200, {'ok': True, 'poll_interval': interval})
 
 
@@ -23156,7 +23172,7 @@ def handle_device_icon(dev_id):
 
 
 def handle_device_monitored(dev_id):
-    require_admin_auth()
+    actor = require_admin_auth()
     if method() != 'PATCH':
         respond(405, {'error': 'Method not allowed'})
     if not _validate_id(dev_id):
@@ -23167,6 +23183,7 @@ def handle_device_monitored(dev_id):
         if dev_id not in devices:
             respond(404, {'error': 'Host not found'})
         devices[dev_id]['monitored'] = monitored
+    audit_log(actor, 'device_monitored', detail=f'device={dev_id} monitored={monitored}')
     # If disabling monitoring, clear any pending offline notification
     if not monitored:
         # v6.4.2: locked RMW. An unlocked load/mutate/save of the WHOLE config
@@ -23282,7 +23299,7 @@ def handle_device_compose_enabled(dev_id):
 
 
 def handle_enroll_pin():
-    require_admin_auth()
+    actor = require_admin_auth()
     _pin_tenant = _enrol_tenant()
     if method() != 'POST':
         respond(405, {'error': 'Method not allowed'})
@@ -23305,6 +23322,7 @@ def handle_enroll_pin():
             del pins[_stale]
         pins[_hash_device_token(pin)] = ({'created': now, 'tenant': _pin_tenant}
                                          if _pin_tenant else {'created': now})
+    audit_log(actor, 'enroll_pin_create', detail=f'valid for {PIN_TTL} s')      # the PIN itself is never written down
     respond(200, {'pin': pin, 'expires': now + PIN_TTL})
 
 
@@ -30373,7 +30391,7 @@ def ping_healthchecks_if_due():
         _opener = _ssrf_safe_opener(allow_loopback=True,
                                     ssl_ctx=_get_ssl_context(), no_redirect=True)
         with _opener.open(req, timeout=5) as resp:
-            resp.read()
+            safe_opener.read_capped(resp, 65536)
     except Exception:
         # External dependency — never let a hc.io blip break the
         # CGI request. The next request will retry.
@@ -42437,11 +42455,6 @@ def handle_schedule_add():
     elif not isinstance(run_at, (int, float)) or run_at <= int(time.time()):
         respond(400, {'error': 'run_at must be a future unix timestamp'})
 
-    schedule = load(SCHEDULE_FILE)
-    jobs = schedule.get('jobs', [])
-    if len(jobs) >= MAX_SCHEDULE_JOBS:
-        respond(400, {'error': f'Schedule limit reached (max {MAX_SCHEDULE_JOBS} jobs)'})
-
     job = {
         'id':          secrets.token_hex(6),
         'device_id':   dev_id,
@@ -42453,9 +42466,15 @@ def handle_schedule_add():
         'created':     int(time.time()),
         'recurring':   bool(cron),
     }
-    jobs.append(job)
-    schedule['jobs'] = jobs
-    save(SCHEDULE_FILE, schedule)
+    # 8.0.2: under the lock. The sweep that fires due jobs (process_schedule) runs on every request and saves the whole list, and a
+    # job added while it ran was written over: the operator saw the 201 and the job never ran.
+    with _LockedUpdate(SCHEDULE_FILE) as schedule:
+        jobs = schedule.get('jobs', [])
+        if len(jobs) >= MAX_SCHEDULE_JOBS:
+            respond(400, {'error': f'Schedule limit reached (max {MAX_SCHEDULE_JOBS} jobs)'})
+        jobs.append(job)
+        schedule['jobs'] = jobs
+    audit_log(actor, 'schedule_add', detail=f'job={job["id"]} device={dev_id} command={command[:60]} cron={cron or "-"}')
     # v3.14.0: warn (non-fatal) if a power-down host can't be woken on a schedule.
     warning = ''
     if command in ('shutdown', 'suspend') and not str(devices[dev_id].get('mac') or '').strip():
@@ -42508,11 +42527,12 @@ def handle_schedule_update(job_id):
             'last_fired_minute': int(time.time()) // 60 - 1,
         })
         schedule['jobs'] = jobs
+    audit_log(actor, 'schedule_update', detail=f'job={job_id} device={dev_id} command={command[:60]} cron={cron or "-"}')
     respond(200, {'ok': True, 'job': target})
 
 
 def handle_schedule_delete(job_id):
-    require_admin_auth()
+    actor = require_admin_auth()
     if method() != 'DELETE': respond(405, {'error': 'Method not allowed'})
     if not _validate_id(job_id): respond(404, {'error': 'job not found'})
     visible = _confined_host_ids()
@@ -42522,166 +42542,182 @@ def handle_schedule_delete(job_id):
         if not target or (visible is not None and target.get('device_id') not in visible):
             respond(404, {'error': 'job not found'})
         schedule['jobs'] = [j for j in jobs if j is not target]
+    audit_log(actor, 'schedule_delete', detail=f'job={job_id} device={target.get("device_id", "")}')
     respond(200, {'ok': True})
 
 
-def process_schedule():
-    schedule = load(SCHEDULE_FILE)
-    jobs     = schedule.get('jobs', [])
-    now      = int(time.time())
-    remaining = []
-    changed = False
+def _schedule_job_due(job, now, current_minute):
+    """Whether one job of the schedule is due at `now`, which is in the minute `current_minute`."""
+    if job.get('recurring') and job.get('cron'):
+        # Guard: fire at most once per minute even if process_schedule()
+        # is invoked many times per minute (once per CGI request).
+        if job.get('last_fired_minute') != current_minute:
+            # v6.4.2: catch-up window (see _cron_due_since).
+            return bool(_cron_due_since(job['cron'], now, job.get('last_fired_minute')))
+        return False
+    return bool(job.get('run_at') and job['run_at'] <= now)
+
+
+def _claim_due_schedule_jobs(now):
+    """The jobs that are due at `now`, claimed under the lock of the schedule store (8.0.2).
+
+    process_schedule runs on every request, so two requests reach it in the same minute. It read the list, fired what was due and saved the
+    whole list at the end: a job that an operator added, edited or deleted in between was written over (the 201 was answered and the job never
+    ran), and a due job was fired once by each of the requests. Now the decision is made and written under the lock: a recurring job takes this
+    minute as its `last_fired_minute`, a one-shot job leaves the list, and the caller is handed copies to fire. They are fired with no lock of the
+    schedule held, because queueing a command takes the locks of other stores and the SQL backends cannot take one lock inside another.
+    A request that finds nothing due takes no lock."""
     current_minute = now // 60
-    for job in jobs:
-        due = False
-        if job.get('recurring') and job.get('cron'):
-            # Guard: fire at most once per minute even if process_schedule()
-            # is invoked many times per minute (once per CGI request).
-            if job.get('last_fired_minute') != current_minute:
-                # v6.4.2: catch-up window (see _cron_due_since).
-                due = _cron_due_since(job['cron'], now, job.get('last_fired_minute'))
-        elif job.get('run_at') and job['run_at'] <= now:
-            due = True
-        if due:
-            dev_id  = job['device_id']
-            command = job['command']
-            # v6.1.2: re-check against the SAME whitelist the create/update
-            # handlers use (SCHED_STATIC_COMMANDS) rather than a third private
-            # copy that could silently drift out of step with them.
-            is_script = command.startswith('script:') and _validate_id(command[7:])
-            is_creq = (command.startswith('container_restart:')
-                       and 0 < len(command.split(':', 1)[1].strip()) <= 128)
-            if (command not in SCHED_STATIC_COMMANDS
-                    and not is_script and not is_creq):  # extra safety
-                if job.get('recurring'):
-                    remaining.append(job)
-                changed = True
+    if not any(_schedule_job_due(j, now, current_minute) for j in ((_load_ro(SCHEDULE_FILE) or {}).get('jobs') or [])):
+        return []
+    claimed = []
+    with _LockedUpdate(SCHEDULE_FILE) as schedule:
+        remaining = []
+        for job in schedule.get('jobs', []):
+            if not _schedule_job_due(job, now, current_minute):
+                remaining.append(job)
                 continue
-            if _validate_id(dev_id):
-                # Read-only views of the fleet, scripts and containers: this runs once per DUE job, and
-                # fleet-wide schedules make hundreds due in the same minute, each of which used to copy
-                # the whole fleet. `cmds` below stays a private copy; it is edited before it is persisted.
-                devices = _load_ro(DEVICES_FILE)
-                if dev_id in devices:
-                    # v3.14.0: wake-on-LAN can't be queued (the host is down) —
-                    # the server sends the magic packet directly when due.
-                    if command == 'wol':
-                        ok, _info = _send_wol(devices[dev_id])
-                        log_command(f"scheduler({job['actor']})", dev_id,
-                                    job['device_name'], 'wol' if ok else 'wol(failed)')
-                        if job.get('recurring'):
-                            job['last_fired_minute'] = current_minute
-                            remaining.append(job)
-                        changed = True
-                        continue
-                    # v7.0.2: `cmds` is a snapshot used to decide (duplicate
-                    # suppression); the append happens under the lock at the
-                    # end of this branch. This sweep runs from every request,
-                    # so racing the heartbeat's drain was not a rare window —
-                    # and writing the stale snapshot back re-queued a command
-                    # the agent had already executed.
-                    cmds = load(CMDS_FILE)
-                    if dev_id not in cmds: cmds[dev_id] = []
-                    # Translate named commands to exec: strings.
-                    # v6.2.0: OS-aware. A scheduled upgrade on a Windows/macOS
-                    # host used to queue a BASH script (see _upgrade_command_for);
-                    # both agents implement the bare `upgrade` command instead.
-                    _queue_after = None      # v6.2.0: appended AFTER `queued`
-                    if command == 'upgrade_packages':
-                        queued = _upgrade_command_for(devices.get(dev_id))
-                    elif command == 'upgrade_and_reboot':
-                        if _device_os_family(devices.get(dev_id)) in ('windows', 'darwin'):
-                            # Neither agent auto-reboots on `upgrade` (Windows
-                            # passes -IgnoreReboot; brew has no such concept), so
-                            # the reboot must be queued separately. It has to land
-                            # AFTER the upgrade — appending it here would put it
-                            # FIRST in the queue and reboot the box before patching.
-                            # v6.4.0: conditional verb ("if required" semantics).
-                            queued = 'upgrade'
-                            _queue_after = 'reboot-if-required'
-                        else:
-                            queued = f"exec:{_linux_upgrade_cmd(devices.get(dev_id), 'scheduled_reboot')}"
-                    elif is_script:
-                        sid = command[7:]
-                        scripts_data = _load_ro(SCRIPTS_FILE)
-                        body = next((s.get('body', '') for s in scripts_data.get('scripts', [])
-                                     if s.get('id') == sid), None)
-                        if not body:
-                            # Script deleted — skip this firing but keep recurring job
-                            if job.get('recurring'): remaining.append(job)
-                            changed = True; continue
-                        queued = f'exec:{body}'
-                    # v6.1.2: nightly docker hygiene. The SAFE scope
-                    # only — a recurring job that quietly deletes volumes every
-                    # night is precisely the thing nobody wants, and an unattended
-                    # cron can't be shown a "this destroys data" confirmation.
-                    # Destructive cleanup stays an explicit, confirmed, on-demand
-                    # action (see handle_device_docker_prune).
-                    elif command == 'docker_prune':
-                        queued = 'exec:' + _DOCKER_PRUNE_SAFE['all']
-                    # v6.1.2: scheduled container restart ("restart Home
-                    # Assistant nightly at 04:00"). Reuses the SAME container:
-                    # action channel the on-demand restart button queues, so the
-                    # agent's existing validation/handling applies unchanged.
-                    # The wire format is container:<runtime>:<action>:<id> — FOUR
-                    # parts; the runtime comes from what the agent reported for
-                    # this container (docker vs podman), not from a guess.
-                    elif is_creq:
-                        cname = command.split(':', 1)[1].strip()
-                        _items = ((_load_ro(CONTAINERS_FILE) or {}).get(dev_id) or {}
-                                  ).get('items', []) or []
-                        _rt = next((c.get('runtime') for c in _items
-                                    if isinstance(c, dict) and c.get('name') == cname
-                                    and c.get('runtime') in ('docker', 'podman')), None)
-                        if not _rt:
-                            # Container gone (renamed/removed) — skip this firing
-                            # but keep a recurring job so it resumes if it returns.
-                            if job.get('recurring'):
-                                job['last_fired_minute'] = current_minute
-                                remaining.append(job)
-                            changed = True
-                            continue
-                        queued = f'container:{_rt}:restart:{cname}'
-                    else:
-                        queued = command
-                    _sched_adds = []
-                    _sched_parked = []
-                    # v6.2.0: the Windows/macOS reboot half of upgrade_and_reboot is
-                    # appended AFTER the upgrade so it runs in the right order.
-                    # 7.5.0: change approval is asked when the job FIRES (docs/schedule.md has always said a scheduled command rides
-                    # the approval controls of any other host command; the sweep queued it directly). A due command of a gated kind
-                    # is parked for a second admin in the name of whoever scheduled it, and the no-self rule counts that person as
-                    # the requester. Auto-patch policies already work this way.
-                    _appr_cfg = _config_ro()
-                    for _c in (queued, _queue_after):
-                        if not _c:
-                            continue
-                        _ck = _command_kind(_c)
-                        if _needs_approval(_ck, _appr_cfg):
-                            _sched_parked.append((_c, _ck))
-                        elif _c not in cmds[dev_id]:
-                            cmds[dev_id].append(_c)
-                            _sched_adds.append(_c)
-                    if _sched_adds:
-                        with _LockedUpdate(CMDS_FILE) as _cq:
-                            _slot = _cq.setdefault(dev_id, [])
-                            for _c in _sched_adds:
-                                if _c not in _slot:
-                                    _slot.append(_c)
-                    for _c, _ck in _sched_parked:
-                        _park_for_approval(dev_id, _c, f"scheduler({job['actor']})", _ck,
-                                           reason=f"scheduled job {job.get('id', '')} ({command}) came due")
-                    log_command(f"scheduler({job['actor']})", dev_id, job['device_name'],
-                                command + (' (parked for approval)' if _sched_parked else ''))
+            claimed.append(dict(job))
             if job.get('recurring'):
                 job['last_fired_minute'] = current_minute
                 remaining.append(job)
-            changed = True
-        else:
-            remaining.append(job)
-    if changed:
-        schedule['jobs'] = remaining
-        save(SCHEDULE_FILE, schedule)
+        if claimed:
+            schedule['jobs'] = remaining
+    return claimed
+
+
+def _fire_schedule_job(job):
+    """Queue (or park for approval, or send) the command of one claimed job. Returns when the firing is skipped: a command the whitelist no longer
+    holds, a host that is gone, a script that was deleted, a container that is not there."""
+    dev_id  = job['device_id']
+    command = job['command']
+    # v6.1.2: re-check against the SAME whitelist the create/update
+    # handlers use (SCHED_STATIC_COMMANDS) rather than a third private
+    # copy that could silently drift out of step with them.
+    is_script = command.startswith('script:') and _validate_id(command[7:])
+    is_creq = (command.startswith('container_restart:')
+               and 0 < len(command.split(':', 1)[1].strip()) <= 128)
+    if (command not in SCHED_STATIC_COMMANDS
+            and not is_script and not is_creq):  # extra safety
+        return
+    if _validate_id(dev_id):
+        # Read-only views of the fleet, scripts and containers: this runs once per DUE job, and
+        # fleet-wide schedules make hundreds due in the same minute, each of which used to copy
+        # the whole fleet. `cmds` below stays a private copy; it is edited before it is persisted.
+        devices = _load_ro(DEVICES_FILE)
+        if dev_id in devices:
+            # v3.14.0: wake-on-LAN can't be queued (the host is down) —
+            # the server sends the magic packet directly when due.
+            if command == 'wol':
+                ok, _info = _send_wol(devices[dev_id])
+                log_command(f"scheduler({job['actor']})", dev_id,
+                            job['device_name'], 'wol' if ok else 'wol(failed)')
+                return
+            # v7.0.2: `cmds` is a snapshot used to decide (duplicate
+            # suppression); the append happens under the lock at the
+            # end of this branch. This sweep runs from every request,
+            # so racing the heartbeat's drain was not a rare window —
+            # and writing the stale snapshot back re-queued a command
+            # the agent had already executed.
+            cmds = load(CMDS_FILE)
+            if dev_id not in cmds: cmds[dev_id] = []
+            # Translate named commands to exec: strings.
+            # v6.2.0: OS-aware. A scheduled upgrade on a Windows/macOS
+            # host used to queue a BASH script (see _upgrade_command_for);
+            # both agents implement the bare `upgrade` command instead.
+            _queue_after = None      # v6.2.0: appended AFTER `queued`
+            if command == 'upgrade_packages':
+                queued = _upgrade_command_for(devices.get(dev_id))
+            elif command == 'upgrade_and_reboot':
+                if _device_os_family(devices.get(dev_id)) in ('windows', 'darwin'):
+                    # Neither agent auto-reboots on `upgrade` (Windows
+                    # passes -IgnoreReboot; brew has no such concept), so
+                    # the reboot must be queued separately. It has to land
+                    # AFTER the upgrade — appending it here would put it
+                    # FIRST in the queue and reboot the box before patching.
+                    # v6.4.0: conditional verb ("if required" semantics).
+                    queued = 'upgrade'
+                    _queue_after = 'reboot-if-required'
+                else:
+                    queued = f"exec:{_linux_upgrade_cmd(devices.get(dev_id), 'scheduled_reboot')}"
+            elif is_script:
+                sid = command[7:]
+                scripts_data = _load_ro(SCRIPTS_FILE)
+                body = next((s.get('body', '') for s in scripts_data.get('scripts', [])
+                             if s.get('id') == sid), None)
+                if not body:
+                    # Script deleted — skip this firing but keep recurring job
+                    return
+                queued = f'exec:{body}'
+            # v6.1.2: nightly docker hygiene. The SAFE scope
+            # only — a recurring job that quietly deletes volumes every
+            # night is precisely the thing nobody wants, and an unattended
+            # cron can't be shown a "this destroys data" confirmation.
+            # Destructive cleanup stays an explicit, confirmed, on-demand
+            # action (see handle_device_docker_prune).
+            elif command == 'docker_prune':
+                queued = 'exec:' + _DOCKER_PRUNE_SAFE['all']
+            # v6.1.2: scheduled container restart ("restart Home
+            # Assistant nightly at 04:00"). Reuses the SAME container:
+            # action channel the on-demand restart button queues, so the
+            # agent's existing validation/handling applies unchanged.
+            # The wire format is container:<runtime>:<action>:<id> — FOUR
+            # parts; the runtime comes from what the agent reported for
+            # this container (docker vs podman), not from a guess.
+            elif is_creq:
+                cname = command.split(':', 1)[1].strip()
+                _items = ((_load_ro(CONTAINERS_FILE) or {}).get(dev_id) or {}
+                          ).get('items', []) or []
+                _rt = next((c.get('runtime') for c in _items
+                            if isinstance(c, dict) and c.get('name') == cname
+                            and c.get('runtime') in ('docker', 'podman')), None)
+                if not _rt:
+                    # Container gone (renamed/removed) — skip this firing
+                    # but keep a recurring job so it resumes if it returns.
+                    return
+                queued = f'container:{_rt}:restart:{cname}'
+            else:
+                queued = command
+            _sched_adds = []
+            _sched_parked = []
+            # v6.2.0: the Windows/macOS reboot half of upgrade_and_reboot is
+            # appended AFTER the upgrade so it runs in the right order.
+            # 7.5.0: change approval is asked when the job FIRES (docs/schedule.md has always said a scheduled command rides
+            # the approval controls of any other host command; the sweep queued it directly). A due command of a gated kind
+            # is parked for a second admin in the name of whoever scheduled it, and the no-self rule counts that person as
+            # the requester. Auto-patch policies already work this way.
+            _appr_cfg = _config_ro()
+            for _c in (queued, _queue_after):
+                if not _c:
+                    continue
+                _ck = _command_kind(_c)
+                if _needs_approval(_ck, _appr_cfg):
+                    _sched_parked.append((_c, _ck))
+                elif _c not in cmds[dev_id]:
+                    cmds[dev_id].append(_c)
+                    _sched_adds.append(_c)
+            if _sched_adds:
+                with _LockedUpdate(CMDS_FILE) as _cq:
+                    _slot = _cq.setdefault(dev_id, [])
+                    for _c in _sched_adds:
+                        if _c not in _slot:
+                            _slot.append(_c)
+            for _c, _ck in _sched_parked:
+                _park_for_approval(dev_id, _c, f"scheduler({job['actor']})", _ck,
+                                   reason=f"scheduled job {job.get('id', '')} ({command}) came due")
+            log_command(f"scheduler({job['actor']})", dev_id, job['device_name'],
+                        command + (' (parked for approval)' if _sched_parked else ''))
+
+
+def process_schedule():
+    now = int(time.time())
+    for job in _claim_due_schedule_jobs(now):
+        # one job that cannot be fired must not take the others of the same minute with it: they are claimed already
+        try:
+            _fire_schedule_job(job)
+        except Exception as exc:
+            sys.stderr.write(f"[remotepower] scheduled job {_log_field(job.get('id', ''), 32)} could not be fired: "
+                             f"{exc.__class__.__name__}: {_log_text(str(exc), 200)}\n")
 
 
 def handle_custom_cmd():
@@ -43117,7 +43153,7 @@ def _warranty_lookup_serial(serial, cfg):
                                                    'Accept': 'application/json'}, method='GET')
         try:
             with opener(req, timeout=15) as resp:
-                return _parse_lenovo_warranty(_json.loads(resp.read().decode('utf-8', 'replace')))
+                return _parse_lenovo_warranty(_json.loads(safe_opener.read_capped(resp, 1 << 20).decode('utf-8', 'replace')))
         except Exception:
             return ''
     return ''     # Dell (TechDirect OAuth) — wired when creds are provided
@@ -45131,10 +45167,9 @@ def handle_device_containers_clear(dev_id: str) -> None:
     if dev_id not in devices:
         respond(404, {'error': 'Host not found'})
 
-    store = load(CONTAINERS_FILE)
-    had_entry = dev_id in store
-    store.pop(dev_id, None)
-    save(CONTAINERS_FILE, store)
+    with _LockedUpdate(CONTAINERS_FILE) as store:     # 8.0.2: every host writes this store; the whole of it was saved from a copy read earlier
+        had_entry = dev_id in store
+        store.pop(dev_id, None)
 
     # Also clear any lingering stale-notified flag so the next time this
     # device goes stale we generate a fresh webhook rather than thinking
@@ -45340,10 +45375,8 @@ def handle_device_docker_prune(dev_id):
         # Run-and-wait: queue into the longpoll slot so the agent's next
         # heartbeat resolves it with the real docker output (reclaimed space,
         # deleted volumes). Same mechanism as the file-manager round-trip.
-        lp = load(LONGPOLL_FILE)
-        lp[dev_id] = {'cmd': shell_cmd, 'ready': False, 'output': None,
-                      'ts': int(time.time())}
-        save(LONGPOLL_FILE, lp)
+        _longpoll_put(dev_id, {'cmd': shell_cmd, 'ready': False, 'output': None,
+                               'ts': int(time.time())})
         with _LockedUpdate(CMDS_FILE) as cmds:
             cmds.setdefault(dev_id, [])
             cmds[dev_id].append(cmd_payload)
@@ -45591,14 +45624,12 @@ def handle_device_container_action(dev_id):
             timeout = max(10, min(int(body.get('timeout') or 90), 120))
         except (TypeError, ValueError, OverflowError):
             timeout = 90
-        lp = load(LONGPOLL_FILE)
         # `match` = the exact command we queued. Without it the first output the
         # device sends back resolves this slot whatever it was for, so a `logs`
         # request behind a queued `restart` would render the restart's output as
         # the container's logs.
-        lp[dev_id] = {'cmd': cmd_payload, 'ready': False, 'output': None,
-                      'ts': int(time.time()), 'match': cmd_payload}
-        save(LONGPOLL_FILE, lp)
+        _longpoll_put(dev_id, {'cmd': cmd_payload, 'ready': False, 'output': None,
+                               'ts': int(time.time()), 'match': cmd_payload})
 
     # v7.0.2: the read-modify-write is under ONE lock. Nine writers to the
     # command queue did load/mutate/save with nothing held across the pair,
@@ -47813,16 +47844,15 @@ def handle_tunnel_add() -> None:
     # Normalise to canonical order so duplicate-detection works regardless
     # of which end the user clicked first.
     canonical = sorted([a, b])
-    raw = _tunnels_load()
-    if len(raw) >= MAX_TUNNELS:
-        respond(400, {'error': f'max {MAX_TUNNELS} tunnels'})
-    for t in raw.values():
-        existing = sorted(t.get('endpoints') or [])
-        if existing == canonical:
-            respond(409, {'error': 'tunnel already exists between these hosts'})
-    new_id = 'tun_' + secrets.token_hex(6)
-    raw[new_id] = {'endpoints': canonical, 'created_at': int(time.time()), 'created_by': actor}
-    save(TUNNELS_FILE, raw)
+    with _LockedUpdate(TUNNELS_FILE) as raw:     # 8.0.2: read and written under the lock
+        if len(raw) >= MAX_TUNNELS:
+            respond(400, {'error': f'max {MAX_TUNNELS} tunnels'})
+        for t in raw.values():
+            existing = sorted(t.get('endpoints') or [])
+            if existing == canonical:
+                respond(409, {'error': 'tunnel already exists between these hosts'})
+        new_id = 'tun_' + secrets.token_hex(6)
+        raw[new_id] = {'endpoints': canonical, 'created_at': int(time.time()), 'created_by': actor}
     audit_log(actor, 'tunnel_add', detail=f'{canonical[0]} ↔ {canonical[1]}')
     respond(200, {'ok': True, 'id': new_id, 'endpoints': canonical})
 
@@ -47963,14 +47993,13 @@ def handle_link_add() -> None:
     record, err = _normalize_link(body)
     if err:
         respond(400, {'error': err})
-    store = _links_load()
-    if len(store) >= MAX_LINKS:
-        respond(400, {'error': f'max {MAX_LINKS} links'})
-    new_id = 'lnk_' + secrets.token_hex(6)
-    record['created_by'] = actor
-    record['created_at'] = int(time.time())
-    store[new_id] = record
-    save(LINKS_FILE, store)
+    with _LockedUpdate(LINKS_FILE) as store:     # 8.0.2: read and written under the lock
+        if len(store) >= MAX_LINKS:
+            respond(400, {'error': f'max {MAX_LINKS} links'})
+        new_id = 'lnk_' + secrets.token_hex(6)
+        record['created_by'] = actor
+        record['created_at'] = int(time.time())
+        store[new_id] = record
     audit_log(actor, 'link_add',
               detail=f'id={new_id} title={record["title"][:40]} scope={record["scope"]}')
     respond(200, {'ok': True, 'id': new_id})
@@ -47987,20 +48016,19 @@ def handle_link_update(link_id: str) -> None:
         respond(405, {'error': 'Method not allowed'})
     if not link_id.startswith('lnk_'):
         respond(404, {'error': 'link not found'})
-    store = _links_load()
-    if link_id not in store:
-        respond(404, {'error': 'link not found'})
-    body = get_json_body()
-    record, err = _normalize_link(body)
-    if err:
-        respond(400, {'error': err})
-    # Preserve original creation metadata
-    record['created_by'] = store[link_id].get('created_by', '')
-    record['created_at'] = store[link_id].get('created_at', 0)
-    record['updated_by'] = actor
-    record['updated_at'] = int(time.time())
-    store[link_id] = record
-    save(LINKS_FILE, store)
+    with _LockedUpdate(LINKS_FILE) as store:
+        if link_id not in store:
+            respond(404, {'error': 'link not found'})
+        body = get_json_body()
+        record, err = _normalize_link(body)
+        if err:
+            respond(400, {'error': err})
+        # Preserve original creation metadata
+        record['created_by'] = store[link_id].get('created_by', '')
+        record['created_at'] = store[link_id].get('created_at', 0)
+        record['updated_by'] = actor
+        record['updated_at'] = int(time.time())
+        store[link_id] = record
     audit_log(actor, 'link_update',
               detail=f'id={link_id} title={record["title"][:40]}')
     respond(200, {'ok': True})
@@ -48011,18 +48039,17 @@ def handle_link_delete(link_id: str) -> None:
     actor = require_admin_auth()
     if not link_id.startswith('lnk_'):
         respond(404, {'error': 'link not found'})
-    store = _links_load()
-    if link_id not in store:
-        respond(404, {'error': 'link not found'})
-    title = store[link_id].get('title', '?')
-    del store[link_id]
-    save(LINKS_FILE, store)
+    with _LockedUpdate(LINKS_FILE) as store:
+        if link_id not in store:
+            respond(404, {'error': 'link not found'})
+        title = store[link_id].get('title', '?')
+        del store[link_id]
     audit_log(actor, 'link_delete', detail=f'id={link_id} title={title[:40]}')
     respond(200, {'ok': True})
 
 
 def handle_device_allowlist(dev_id):
-    require_admin_auth()
+    actor = require_admin_auth()
     if not _validate_id(dev_id): respond(404, {'error': 'Host not found'})
     devices = load(DEVICES_FILE)
     if dev_id not in devices: respond(404, {'error': 'Host not found'})
@@ -48036,6 +48063,7 @@ def handle_device_allowlist(dev_id):
         with _LockedUpdate(DEVICES_FILE) as devices:
             if dev_id in devices:
                 devices[dev_id]['allowed_commands'] = cmds_clean
+        audit_log(actor, 'device_allowlist_set', detail=f'device={dev_id} commands={len(cmds_clean)}')
         respond(200, {'ok': True, 'allowed_commands': cmds_clean})
     respond(405, {'error': 'Method not allowed'})
 
@@ -48047,24 +48075,26 @@ def handle_cmd_library_list():
 
 
 def handle_cmd_library_add():
-    require_admin_auth()
+    actor = require_admin_auth()
     if method() != 'POST': respond(405, {'error': 'Method not allowed'})
     body = _read_valid(request_models.CmdLibraryAddRequest)
     name = _sanitize_str(body.get('name', ''), 64)
     cmd  = _sanitize_str(body.get('cmd', ''), 512)
     desc = _sanitize_str(body.get('description', ''), 256)
     if not name or not cmd: respond(400, {'error': 'name and cmd required'})
-    lib = load(CMD_LIBRARY_FILE); snippets = lib.get('snippets', [])
-    if len(snippets) >= 200: respond(400, {'error': 'Library limit reached (max 200 snippets)'})
-    snippet = {'id': secrets.token_hex(6), 'name': name, 'cmd': cmd,
-               'description': desc, 'created': int(time.time())}
-    snippets.append(snippet); lib['snippets'] = snippets; save(CMD_LIBRARY_FILE, lib)
+    with _LockedUpdate(CMD_LIBRARY_FILE) as lib:
+        snippets = lib.get('snippets', [])
+        if len(snippets) >= 200: respond(400, {'error': 'Library limit reached (max 200 snippets)'})
+        snippet = {'id': secrets.token_hex(6), 'name': name, 'cmd': cmd,
+                   'description': desc, 'created': int(time.time())}
+        snippets.append(snippet); lib['snippets'] = snippets
+    audit_log(actor, 'cmd_library_add', detail=f'id={snippet["id"]} name={name}')
     respond(201, {'ok': True, 'snippet': snippet})
 
 
 def handle_cmd_library_update(snippet_id):
     """PUT /api/cmd-library/<id> — edit an existing snippet (v3.3.0)."""
-    require_admin_auth()
+    actor = require_admin_auth()
     if method() != 'PUT': respond(405, {'error': 'Method not allowed'})
     if not _validate_id(snippet_id): respond(404, {'error': 'Snippet not found'})
     body = _read_valid(request_models.CmdLibraryUpdateRequest)
@@ -48081,17 +48111,19 @@ def handle_cmd_library_update(snippet_id):
         target['description'] = desc
         target['updated'] = int(time.time())
         lib['snippets'] = snippets
+    audit_log(actor, 'cmd_library_update', detail=f'id={snippet_id} name={name}')
     respond(200, {'ok': True, 'snippet': target})
 
 
 def handle_cmd_library_delete(snippet_id):
-    require_admin_auth()
+    actor = require_admin_auth()
     if method() != 'DELETE': respond(405, {'error': 'Method not allowed'})
     if not _validate_id(snippet_id): respond(404, {'error': 'Snippet not found'})
-    lib = load(CMD_LIBRARY_FILE)
-    snippets = [s for s in lib.get('snippets', []) if s['id'] != snippet_id]
-    if len(snippets) == len(lib.get('snippets', [])): respond(404, {'error': 'Snippet not found'})
-    lib['snippets'] = snippets; save(CMD_LIBRARY_FILE, lib)
+    with _LockedUpdate(CMD_LIBRARY_FILE) as lib:
+        snippets = [s for s in lib.get('snippets', []) if s['id'] != snippet_id]
+        if len(snippets) == len(lib.get('snippets', [])): respond(404, {'error': 'Snippet not found'})
+        lib['snippets'] = snippets
+    audit_log(actor, 'cmd_library_delete', detail=f'id={snippet_id}')
     respond(200, {'ok': True})
 
 
@@ -48303,12 +48335,7 @@ def handle_scripts_add():
     if not script_body.strip():
         respond(400, {'error': 'body required'})
 
-    data = load(SCRIPTS_FILE)
-    scripts = data.get('scripts', [])
-    if len(scripts) >= MAX_SCRIPTS:
-        respond(400, {'error': f'Script library limit reached (max {MAX_SCRIPTS} scripts)'})
-
-    lint = _script_lint(script_body)
+    lint = _script_lint(script_body)      # runs bash -n: outside the lock
     new = {
         'id':          secrets.token_hex(6),
         'name':        name,
@@ -48320,9 +48347,12 @@ def handle_scripts_add():
         'last_lint':   lint,
         'tenant_gate': _tenant_gate(),
     }
-    scripts.append(new)
-    data['scripts'] = scripts
-    save(SCRIPTS_FILE, data)
+    with _LockedUpdate(SCRIPTS_FILE) as data:
+        scripts = data.get('scripts', [])
+        if len(scripts) >= MAX_SCRIPTS:
+            respond(400, {'error': f'Script library limit reached (max {MAX_SCRIPTS} scripts)'})
+        scripts.append(new)
+        data['scripts'] = scripts
     audit_log(actor, 'script_create', detail=f'name={name!r} id={new["id"]} '
               f'body_len={len(script_body)} dangerous={lint["dangerous"]}')
     respond(201, {'ok': True, 'script': new, 'lint': lint})
@@ -48338,28 +48368,34 @@ def handle_scripts_update(script_id):
     _ok, _err = request_models.validate(request_models.ScriptsUpdateRequest, body)
     if not _ok:
         respond(400, {'error': _err})
-    data = load(SCRIPTS_FILE)
-    scripts = data.get('scripts', [])
-    if not _script_by_id(script_id, data):
-        respond(404, {'error': 'Script not found'})
-    for s in scripts:
-        if s.get('id') == script_id:
-            if 'name' in body:
-                s['name'] = _sanitize_str(body['name'], MAX_SCRIPT_NAME, allow_empty=False) or s['name']
-            if 'description' in body:
-                s['description'] = _sanitize_str(body['description'], MAX_SCRIPT_DESC)
-            if 'body' in body:
-                new_body = _sanitize_script_body(body['body'])
-                if new_body.strip():
+    new_body = new_lint = None
+    if 'body' in body:
+        _nb = _sanitize_script_body(body['body'])
+        if _nb.strip():
+            new_body, new_lint = _nb, _script_lint(_nb)     # runs bash -n: outside the lock
+    updated = None
+    with _LockedUpdate(SCRIPTS_FILE) as data:
+        scripts = data.get('scripts', [])
+        if not _script_by_id(script_id, data):
+            respond(404, {'error': 'Script not found'})
+        for s in scripts:
+            if s.get('id') == script_id:
+                if 'name' in body:
+                    s['name'] = _sanitize_str(body['name'], MAX_SCRIPT_NAME, allow_empty=False) or s['name']
+                if 'description' in body:
+                    s['description'] = _sanitize_str(body['description'], MAX_SCRIPT_DESC)
+                if new_body is not None:
                     s['body'] = new_body
-                    s['last_lint'] = _script_lint(new_body)
-            s['updated'] = int(time.time())
-            data['scripts'] = scripts
-            save(SCRIPTS_FILE, data)
-            audit_log(actor, 'script_update',
-                      detail=f'id={script_id} name={s["name"]!r}')
-            respond(200, {'ok': True, 'script': s})
-    respond(404, {'error': 'Script not found'})
+                    s['last_lint'] = new_lint
+                s['updated'] = int(time.time())
+                data['scripts'] = scripts
+                updated = s
+                break
+    if updated is None:
+        respond(404, {'error': 'Script not found'})
+    audit_log(actor, 'script_update',
+              detail=f'id={script_id} name={updated["name"]!r}')
+    respond(200, {'ok': True, 'script': updated})
 
 
 def handle_scripts_delete(script_id):
@@ -48368,21 +48404,20 @@ def handle_scripts_delete(script_id):
         respond(405, {'error': 'Method not allowed'})
     if not _validate_id(script_id):
         respond(404, {'error': 'Script not found'})
-    data = load(SCRIPTS_FILE)
-    scripts = data.get('scripts', [])
-    if not _script_by_id(script_id, data):
-        respond(404, {'error': 'Script not found'})
-    before = len(scripts)
     deleted_name = None
-    for s in scripts:
-        if s.get('id') == script_id:
-            deleted_name = s.get('name')
-            break
-    scripts = [s for s in scripts if s.get('id') != script_id]
-    if len(scripts) == before:
-        respond(404, {'error': 'Script not found'})
-    data['scripts'] = scripts
-    save(SCRIPTS_FILE, data)
+    with _LockedUpdate(SCRIPTS_FILE) as data:
+        scripts = data.get('scripts', [])
+        if not _script_by_id(script_id, data):
+            respond(404, {'error': 'Script not found'})
+        before = len(scripts)
+        for s in scripts:
+            if s.get('id') == script_id:
+                deleted_name = s.get('name')
+                break
+        scripts = [s for s in scripts if s.get('id') != script_id]
+        if len(scripts) == before:
+            respond(404, {'error': 'Script not found'})
+        data['scripts'] = scripts
     audit_log(actor, 'script_delete',
               detail=f'id={script_id} name={deleted_name!r}')
     respond(200, {'ok': True})
@@ -48405,9 +48440,12 @@ def handle_scripts_dry_run(script_id):
     s = _script_by_id(script_id, data)
     if not s:
         respond(404, {'error': 'Script not found'})
-    lint = _script_lint(s.get('body', ''))
-    s['last_lint'] = lint
-    save(SCRIPTS_FILE, data)
+    lint = _script_lint(s.get('body', ''))      # runs bash -n: outside the lock
+    with _LockedUpdate(SCRIPTS_FILE) as locked:
+        cur = _script_by_id(script_id, locked)
+        if not cur:
+            respond(404, {'error': 'Script not found'})
+        cur['last_lint'] = lint
     respond(200, {'ok': True, 'lint': lint})
 
 
@@ -54770,10 +54808,6 @@ def handle_custom_script_create():
     """POST /api/custom-scripts — create a new script definition (admin)."""
     actor = require_admin_auth()
     body = _read_valid(request_models.CustomScriptCreateRequest)
-    scripts = _load_custom_scripts()
-
-    if len(scripts) >= MAX_CUSTOM_SCRIPTS:
-        respond(400, {'error': f'Fleet limit of {MAX_CUSTOM_SCRIPTS} scripts reached'})
 
     name = _sanitize_str(str(body.get('name', '')).strip(), MAX_CUSTOM_SCRIPT_NAME)
     if not name:
@@ -54811,7 +54845,7 @@ def handle_custom_script_create():
 
     now = int(time.time())
     sid = _cs_id()
-    scripts[sid] = {
+    record = {
         'id':               sid,
         'name':             name,
         'description':      desc,
@@ -54823,11 +54857,16 @@ def handle_custom_script_create():
         'updated_at':       now,
         'created_by':       actor,
     }
-    save(CUSTOM_SCRIPTS_FILE, scripts)
+    # 8.0.2: a script is code the agents run as root, so the store that says which exist is read and written under the lock: a script that was
+    # deleted or edited while another request saved the whole document came back as it had been.
+    with _LockedUpdate(CUSTOM_SCRIPTS_FILE) as scripts:
+        if len(scripts) >= MAX_CUSTOM_SCRIPTS:
+            respond(400, {'error': f'Fleet limit of {MAX_CUSTOM_SCRIPTS} scripts reached'})
+        scripts[sid] = record
     audit_log(actor, 'custom_script_create', f'script_id={sid} name={name}')
     _record_fleet_event('custom_script_create', {
         'name': name, 'script_id': sid, 'device_count': len(assigned)})
-    respond(201, scripts[sid])
+    respond(201, record)
 
 
 def handle_custom_script_update(script_id):
@@ -54837,44 +54876,43 @@ def handle_custom_script_update(script_id):
     _ok, _err = request_models.validate(request_models.CustomScriptUpdateRequest, body)
     if not _ok:
         respond(400, {'error': _err})
-    scripts = _load_custom_scripts()
-    s = scripts.get(script_id)
-    # Filtering `assigned_devices` alone would have left the bigger door open:
-    # editing the BODY of a script already assigned elsewhere is the same root
-    # execution on the same foreign host, with no assignment change at all.
-    if not s or not _custom_script_reachable(s):
-        respond(404, {'error': 'Script not found'})
+    with _LockedUpdate(CUSTOM_SCRIPTS_FILE) as scripts:     # 8.0.2: read and written under the lock (a script is code the agents run as root)
+        s = scripts.get(script_id)
+        # Filtering `assigned_devices` alone would have left the bigger door open:
+        # editing the BODY of a script already assigned elsewhere is the same root
+        # execution on the same foreign host, with no assignment change at all.
+        if not s or not _custom_script_reachable(s):
+            respond(404, {'error': 'Script not found'})
 
-    if 'name' in body:
-        s['name'] = _sanitize_str(str(body['name']).strip(), MAX_CUSTOM_SCRIPT_NAME) or s['name']
-    if 'description' in body:
-        s['description'] = _sanitize_str(str(body['description']), MAX_CUSTOM_SCRIPT_DESC)
-    if 'mode' in body:
-        s['mode'] = nagios_result.clean_mode(body['mode'])
-    if 'body' in body:
-        new_body = str(body['body']).strip()
-        if '\x00' in new_body:
-            respond(400, {'error': 'Script body must not contain NUL bytes'})
-        if len(new_body.encode()) > MAX_CUSTOM_SCRIPT_BODY:
-            respond(400, {'error': f'Script body exceeds {MAX_CUSTOM_SCRIPT_BODY // 1024} KB limit'})
-        s['body'] = new_body
-    if 'assigned_devices' in body:
-        raw_devs = body['assigned_devices']
-        if not isinstance(raw_devs, list):
-            respond(400, {'error': 'assigned_devices must be a list'})
-        # Scope-filtered for the same reason as create: this is the other door
-        # into the same root-execution assignment, and it was equally open.
-        devices = _scope_filter_devices(_load_ro(DEVICES_FILE) or {})
-        assigned = []
-        for d in raw_devs[:MAX_CUSTOM_SCRIPTS_PER_DEVICE * 10]:
-            d = str(d).strip()
-            if _validate_id(d) and d in devices:
-                assigned.append(d)
-        s['assigned_devices'] = assigned
+        if 'name' in body:
+            s['name'] = _sanitize_str(str(body['name']).strip(), MAX_CUSTOM_SCRIPT_NAME) or s['name']
+        if 'description' in body:
+            s['description'] = _sanitize_str(str(body['description']), MAX_CUSTOM_SCRIPT_DESC)
+        if 'mode' in body:
+            s['mode'] = nagios_result.clean_mode(body['mode'])
+        if 'body' in body:
+            new_body = str(body['body']).strip()
+            if '\x00' in new_body:
+                respond(400, {'error': 'Script body must not contain NUL bytes'})
+            if len(new_body.encode()) > MAX_CUSTOM_SCRIPT_BODY:
+                respond(400, {'error': f'Script body exceeds {MAX_CUSTOM_SCRIPT_BODY // 1024} KB limit'})
+            s['body'] = new_body
+        if 'assigned_devices' in body:
+            raw_devs = body['assigned_devices']
+            if not isinstance(raw_devs, list):
+                respond(400, {'error': 'assigned_devices must be a list'})
+            # Scope-filtered for the same reason as create: this is the other door
+            # into the same root-execution assignment, and it was equally open.
+            devices = _scope_filter_devices(_load_ro(DEVICES_FILE) or {})
+            assigned = []
+            for d in raw_devs[:MAX_CUSTOM_SCRIPTS_PER_DEVICE * 10]:
+                d = str(d).strip()
+                if _validate_id(d) and d in devices:
+                    assigned.append(d)
+            s['assigned_devices'] = assigned
 
-    s['updated_at'] = int(time.time())
-    scripts[script_id] = s
-    save(CUSTOM_SCRIPTS_FILE, scripts)
+        s['updated_at'] = int(time.time())
+        scripts[script_id] = s
     audit_log(actor, 'custom_script_update', f'script_id={script_id} name={s["name"]}')
     respond(200, s)
 
@@ -54882,15 +54920,14 @@ def handle_custom_script_update(script_id):
 def handle_custom_script_delete(script_id):
     """DELETE /api/custom-scripts/:id — remove script and clear stored results."""
     actor = require_admin_auth()
-    scripts = _load_custom_scripts()
-    # Deleting another tenant's script is a denial of their monitoring, and the
-    # cleanup below walks the whole DEVICES store to strip results.
-    if script_id not in scripts or not _custom_script_reachable(scripts[script_id]):
-        respond(404, {'error': 'Script not found'})
+    with _LockedUpdate(CUSTOM_SCRIPTS_FILE) as scripts:
+        # Deleting another tenant's script is a denial of their monitoring, and the
+        # cleanup below walks the whole DEVICES store to strip results.
+        if script_id not in scripts or not _custom_script_reachable(scripts[script_id]):
+            respond(404, {'error': 'Script not found'})
 
-    name = scripts[script_id].get('name', script_id)
-    del scripts[script_id]
-    save(CUSTOM_SCRIPTS_FILE, scripts)
+        name = scripts[script_id].get('name', script_id)
+        del scripts[script_id]
 
     # Remove stored results from every device that had them
     with _locked_update(DEVICES_FILE) as devices:
@@ -60315,7 +60352,7 @@ def handle_ha_bridge():
 def handle_status_token():
     """POST /api/status-token — generate (or rotate) the status token.
     Body {"enabled": false} clears it, disabling the status endpoint."""
-    require_instance_admin_auth('The public status page')
+    actor = require_instance_admin_auth('The public status page')
     body = _read_valid(request_models.StatusTokenRequest)
     with _LockedUpdate(CONFIG_FILE) as cfg:
         if body.get('enabled') is False:
@@ -60324,6 +60361,7 @@ def handle_status_token():
         else:
             token = secrets.token_urlsafe(24)
             cfg['status_token'] = token
+    audit_log(actor, 'status_token_rotate' if token else 'status_token_disable', detail='')      # the token is never in the detail
     respond(200, {'ok': True, 'status_token': token})
 
 
@@ -61603,15 +61641,14 @@ def handle_satellites_create():
     if not name:
         respond(400, {'error': 'name required'})
     scanner = bool(body.get('scanner'))
-    sats = load(SATELLITES_FILE)
-    if len(sats) >= 50:
-        respond(400, {'error': 'satellite limit reached (max 50)'})
     token = secrets.token_urlsafe(32)
     sid = secrets.token_hex(8)
-    sats[sid] = {'name': name, 'token_hash': _satellite_token_hash(token),
-                 'created': int(time.time()), 'last_seen': None, 'last_ip': '',
-                 'scanner': scanner}
-    save(SATELLITES_FILE, sats)
+    with _LockedUpdate(SATELLITES_FILE) as sats:
+        if len(sats) >= 50:
+            respond(400, {'error': 'satellite limit reached (max 50)'})
+        sats[sid] = {'name': name, 'token_hash': _satellite_token_hash(token),
+                     'created': int(time.time()), 'last_seen': None, 'last_ip': '',
+                     'scanner': scanner}
     audit_log(actor, 'satellite_create',
               detail=f'name={name} id={sid} scanner={scanner}')
     respond(201, {'ok': True, 'id': sid, 'token': token, 'scanner': scanner,
@@ -61641,12 +61678,13 @@ def handle_satellites_delete(sid):
     """DELETE /api/satellites/<id> — revoke a satellite."""
     actor = require_admin_auth()
     sid = _sanitize_str(sid, 32)
-    sats = load(SATELLITES_FILE)
-    if sid in sats:
-        nm = sats[sid].get('name', '')
-        del sats[sid]
-        save(SATELLITES_FILE, sats)
-        audit_log(actor, 'satellite_delete', detail=f'id={sid} name={nm}')
+    dropped = None
+    with _LockedUpdate(SATELLITES_FILE) as sats:
+        if sid in sats:
+            dropped = sats[sid].get('name', '')
+            del sats[sid]
+    if dropped is not None:
+        audit_log(actor, 'satellite_delete', detail=f'id={sid} name={dropped}')
     respond(200, {'ok': True})
 
 
@@ -62402,19 +62440,18 @@ def handle_scan_targets_create():
     kind, target = _classify_scan_target(raw)
     if not kind:
         respond(400, {'error': 'target must be a valid domain or IP address'})
-    targets = load(SCAN_TARGETS_FILE) or {}
-    for t in targets.values():
-        if isinstance(t, dict) and t.get('target') == target:
-            respond(409, {'error': 'target already registered'})
-    if len(targets) >= 200:
-        respond(400, {'error': 'scan-target limit reached (max 200)'})
     tid = secrets.token_hex(8)
     token = 'rpscan-' + secrets.token_urlsafe(24)
     rec = {'id': tid, 'target': target, 'kind': kind, 'token': token,
            'verified': False, 'verified_at': None, 'method': '',
            'created': int(time.time()), 'actor': actor}
-    targets[tid] = rec
-    save(SCAN_TARGETS_FILE, targets)
+    with _LockedUpdate(SCAN_TARGETS_FILE) as targets:
+        for t in targets.values():
+            if isinstance(t, dict) and t.get('target') == target:
+                respond(409, {'error': 'target already registered'})
+        if len(targets) >= 200:
+            respond(400, {'error': 'scan-target limit reached (max 200)'})
+        targets[tid] = rec
     audit_log(actor, 'scan_target_create', f'target={target} kind={kind}')
     respond(201, {
         'ok': True, 'id': tid, 'target': target, 'kind': kind, 'token': token,
@@ -62465,12 +62502,13 @@ def handle_scan_target_delete(tid):
     if method() != 'DELETE':
         respond(405, {'error': 'Method not allowed'})
     tid = _sanitize_str(tid, 32)
-    targets = load(SCAN_TARGETS_FILE)
-    if tid in targets:
-        tg = targets[tid].get('target', '')
-        del targets[tid]
-        save(SCAN_TARGETS_FILE, targets)
-        audit_log(actor, 'scan_target_delete', f'id={tid} target={tg}')
+    dropped = None
+    with _LockedUpdate(SCAN_TARGETS_FILE) as targets:
+        if tid in targets:
+            dropped = targets[tid].get('target', '')
+            del targets[tid]
+    if dropped is not None:
+        audit_log(actor, 'scan_target_delete', f'id={tid} target={dropped}')
     respond(200, {'ok': True})
 
 
@@ -62817,8 +62855,10 @@ def handle_client_error():
         respond(200, _paginate_list(errs) if _env('QUERY_STRING') else {'ok': True, 'errors': errs[:100]})
     if method() == 'DELETE':
         actor = require_admin_auth()
-        n = len((load(CLIENT_ERRORS_FILE) or {}).get('errors') or [])
-        save(CLIENT_ERRORS_FILE, {'errors': []})
+        with _LockedUpdate(CLIENT_ERRORS_FILE) as store:
+            n = len(store.get('errors') or [])
+            store.clear()
+            store['errors'] = []
         audit_log(actor, 'client_errors_clear', f'{n} entries cleared')
         respond(200, {'ok': True, 'cleared': n})
     if method() != 'POST':
@@ -62994,6 +63034,7 @@ def handle_apikeys_create():
     with _LockedUpdate(APIKEYS_FILE) as apikeys:
         if len(apikeys) >= 50: respond(400, {'error': 'API key limit reached (max 50)'})
         apikeys[kid] = rec
+    audit_log(actor, 'apikey_create', detail=f'id={kid} name={name} role={role}')     # 8.0.2: a key was minted and the audit log said nothing (the secret is never in the detail)
     if role == 'admin':
         # An admin API key is a non-expiring-by-default bearer credential with
         # the same reach as an admin login, and it is minted without a password.
@@ -63004,7 +63045,7 @@ def handle_apikeys_create():
 
 
 def handle_apikeys_delete(kid):
-    require_admin_auth()
+    actor = require_admin_auth()
     if method() != 'DELETE': respond(405, {'error': 'Method not allowed'})
     if not _validate_id(kid): respond(404, {'error': 'API key not found'})
     # v7.0.2: lock the read-modify-write. A bare load/mutate/save loses a
@@ -63013,7 +63054,9 @@ def handle_apikeys_delete(kid):
     with _LockedUpdate(APIKEYS_FILE) as apikeys:
         if kid not in apikeys: respond(404, {'error': 'API key not found'})
         _apikey_tenant_block(apikeys[kid])
+        _gone = str((apikeys[kid] or {}).get('name', '')) if isinstance(apikeys[kid], dict) else ''
         del apikeys[kid]
+    audit_log(actor, 'apikey_delete', detail=f'id={kid} name={_gone}')
     respond(200, {'ok': True})
 
 
@@ -63024,7 +63067,7 @@ def handle_apikeys_update(kid):
     never touched, so consumers keep working — you no longer have to delete +
     regenerate (which mints a new secret and breaks scripts) just to extend an
     expiry or change the rate limit. Only the fields present in the body change."""
-    require_admin_auth()
+    actor = require_admin_auth()
     if method() not in ('PATCH', 'POST'): respond(405, {'error': 'Method not allowed'})
     if not _validate_id(kid): respond(404, {'error': 'API key not found'})
     apikeys = load(APIKEYS_FILE)
@@ -63100,6 +63143,7 @@ def handle_apikeys_update(kid):
         # field was edited: its own scope cannot be widened or cleared (PATCH its own key to scope all), and a key that reaches more than
         # the caller does cannot be renamed or promoted to administrator either. A caller with no limit passes.
         _refuse_beyond_scope(rec.get('scope'), mine)
+    audit_log(actor, 'apikey_update', detail='id=%s fields=%s' % (kid, ','.join(k for k in ('name', 'role', 'rate_limit', 'expires_at', 'scope', 'ip_allow', 'rotate_after_days') if k in body)))
     respond(200, {'ok': True})
 
 
@@ -63171,6 +63215,22 @@ def handle_apikeys_rotate(kid):
                           'The rotated-out key is now inactive.'})
 
 
+def _longpoll_put(dev_id, slot):
+    """Set the slot a request is about to wait on, under the lock of the long-poll store (8.0.2).
+
+    One slot per host lives in one document. Every writer of it (the file manager, the run-and-wait console, the docker prune, the container
+    logs, the backup steps) used to read the document, change its host's slot and save the lot, so two operators who each waited on a different
+    host put each other's slot back as it had been, and the one that lost it read "no answer from the host" for a command the host ran."""
+    with _LockedUpdate(LONGPOLL_FILE) as lp:
+        lp[dev_id] = slot
+
+
+def _longpoll_drop(dev_id):
+    """Remove the slot of one host, under the lock of the long-poll store."""
+    with _LockedUpdate(LONGPOLL_FILE) as lp:
+        lp.pop(dev_id, None)
+
+
 def _longpoll_wait(dev_id, timeout):
     """Block up to `timeout`s for the agent to return this device's queued
     longpoll command output (set by _resolve_longpoll on the next heartbeat).
@@ -63187,7 +63247,7 @@ def _longpoll_wait(dev_id, timeout):
         deadline = time.time() + timeout
         while time.time() < deadline:
             if _sd['flag']:
-                lp = load(LONGPOLL_FILE); lp.pop(dev_id, None); save(LONGPOLL_FILE, lp)
+                _longpoll_drop(dev_id)
                 return ('shutdown', None)
             time.sleep(1)
             # CRITICAL: the agent's follow-up heartbeat writes `ready:True` from a
@@ -63199,9 +63259,9 @@ def _longpoll_wait(dev_id, timeout):
             slot = load(LONGPOLL_FILE).get(dev_id, {})
             if slot.get('ready'):
                 output = slot.get('output', {})
-                lp = load(LONGPOLL_FILE); lp.pop(dev_id, None); save(LONGPOLL_FILE, lp)
+                _longpoll_drop(dev_id)
                 return ('ok', output)
-        lp = load(LONGPOLL_FILE); lp.pop(dev_id, None); save(LONGPOLL_FILE, lp)
+        _longpoll_drop(dev_id)
         return ('timeout', None)
     finally:
         if _prev is not None:
@@ -63222,16 +63282,18 @@ def _resolve_longpoll(dev_id, cmd_output):
     worse than no logs at all. Unmatched output is left alone (it still lands in
     cmd_output normally) and the slot keeps waiting. Slots with no `match` —
     every pre-existing caller — behave exactly as before."""
-    lp = load(LONGPOLL_FILE)
-    slot = lp.get(dev_id)
-    if not isinstance(slot, dict):
+    # Most outputs have nobody waiting for them: look first, without a lock, and take it only for a slot that exists.
+    if not isinstance((_load_ro(LONGPOLL_FILE) or {}).get(dev_id), dict):
         return
-    want = slot.get('match')
-    if want and str((cmd_output or {}).get('cmd') or '') != str(want):
-        return
-    slot['output'] = cmd_output
-    slot['ready']  = True
-    save(LONGPOLL_FILE, lp)
+    with _LockedUpdate(LONGPOLL_FILE) as lp:
+        slot = lp.get(dev_id)
+        if not isinstance(slot, dict):
+            return
+        want = slot.get('match')
+        if want and str((cmd_output or {}).get('cmd') or '') != str(want):
+            return
+        slot['output'] = cmd_output
+        slot['ready']  = True
 
 
 def handle_longpoll_exec():
@@ -63319,9 +63381,7 @@ def handle_longpoll_exec():
     if len((load(CMDS_FILE) or {}).get(dev_id) or []) >= MAX_QUEUED_PER_DEVICE:
         respond(429, {'error': 'Too many commands are already waiting for this host. It may be offline: cancel or clear its queued commands first.'})
 
-    lp = load(LONGPOLL_FILE)
-    lp[dev_id] = {'cmd': cmd_str, 'ready': False, 'output': None, 'ts': int(time.time())}
-    save(LONGPOLL_FILE, lp)
+    _longpoll_put(dev_id, {'cmd': cmd_str, 'ready': False, 'output': None, 'ts': int(time.time())})
 
     # v7.0.2: the read-modify-write is under ONE lock. Nine writers to the
     # command queue did load/mutate/save with nothing held across the pair,
@@ -63363,7 +63423,7 @@ def handle_longpoll_exec():
         deadline = time.time() + timeout
         while time.time() < deadline:
             if _shutting_down['flag']:
-                lp = load(LONGPOLL_FILE); lp.pop(dev_id, None); save(LONGPOLL_FILE, lp)
+                _longpoll_drop(dev_id)
                 respond(503, {'ok': False, 'shutdown': True,
                               'message': 'Server is restarting — the command is queued; '
                                          'poll the /output endpoint shortly.'})
@@ -63372,11 +63432,10 @@ def handle_longpoll_exec():
             # heartbeat writes `ready:True` from another process, which our own
             # memoised snapshot would otherwise never reflect (see _longpoll_wait).
             _invalidate_load_cache(LONGPOLL_FILE)
-            lp   = load(LONGPOLL_FILE)
-            slot = lp.get(dev_id, {})
+            slot = load(LONGPOLL_FILE).get(dev_id, {})
             if slot.get('ready'):
                 output = slot.get('output', {})
-                del lp[dev_id]; save(LONGPOLL_FILE, lp)
+                _longpoll_drop(dev_id)
                 _answer = {'ok': True, 'output': output}
                 if _report_cwd:
                     # the directory the command ended in is the last line of what it printed: it is taken out of the output and said on its own
@@ -63386,7 +63445,7 @@ def handle_longpoll_exec():
                         _answer['cwd'] = _now_in
                 respond(200, _answer)
 
-        lp = load(LONGPOLL_FILE); lp.pop(dev_id, None); save(LONGPOLL_FILE, lp)
+        _longpoll_drop(dev_id)
         respond(200, {'ok': False, 'timeout': True,
                       'message': 'Output not received within timeout — poll /output endpoint'})
     finally:
@@ -66411,14 +66470,18 @@ def handle_audit_log_clear():
     #
     # Refusing is the safe direction: the operator keeps their audit log and
     # gets the reason, and can retry once the cause is fixed.
+    # 8.0.2: the archive and the wipe are one step under the lock of the log. They were two: an entry written between the archive and the
+    # wipe was in neither (an audit entry that existed nowhere), and a failed archive now raises inside the lock, so nothing is wiped.
+    arch = DATA_DIR / f'audit_log_prewipe_{int(time.time())}.jsonl.gz'
     try:
         import gzip
-        cur = load(AUDIT_LOG_FILE) or {}
-        arch = DATA_DIR / f'audit_log_prewipe_{int(time.time())}.jsonl.gz'
-        with gzip.open(str(arch), 'wt') as f:
-            for e in cur.get('entries', []):
-                f.write(json.dumps(e) + '\n')
-        _n = len(cur.get('entries', []))
+        with _LockedUpdate(AUDIT_LOG_FILE) as cur:
+            _n = len(cur.get('entries', []))
+            with gzip.open(str(arch), 'wt') as f:
+                for e in cur.get('entries', []):
+                    f.write(json.dumps(e) + '\n')
+            cur.clear()
+            cur['entries'] = []
     except Exception as _aw:
         log_json('error', 'pre-wipe audit archive failed', error=str(_aw))
         audit_log(actor, 'clear_audit_log_refused',
@@ -66427,7 +66490,6 @@ def handle_audit_log_clear():
                                'the audit log was NOT cleared — clearing without '
                                'one would destroy the record with nothing to fall '
                                f'back on. Reason: {str(_aw)[:200]}'})
-    save(AUDIT_LOG_FILE, {'entries': []})
     # Log the clear itself as the first new (chained) entry
     audit_log(actor, 'clear_audit_log',
               f'audit log cleared ({_n} entries archived to {arch.name})')
@@ -67787,7 +67849,10 @@ def handle_alert_mutes():
         _mutes = [m for m in _all if not _mute_expired(m, _now)]
         if len(_mutes) != len(_all):
             try:
-                save(ALERT_MUTES_FILE, {'mutes': _mutes})
+                # 8.0.2: under the lock, and only the expired ones are dropped from what is stored NOW. The list that was read above was saved whole, so a mute
+                # that was added between the read and the save (the POST below takes the lock) was removed by somebody opening the Alerts page.
+                with _LockedUpdate(ALERT_MUTES_FILE) as _md:
+                    _md['mutes'] = [m for m in (_md.get('mutes') or []) if not _mute_expired(m, _now)]
             except Exception:
                 pass   # listing must not fail just because the tidy-up did
         # v6.1.1: tenant-gate — don't leak another tenant's muted (device,event)
@@ -70560,7 +70625,7 @@ def _oidc_discover(issuer):
     _ctx = _get_ssl_context() if url.lower().startswith('https') else None
     opener = _ssrf_safe_opener(allow_loopback=True, ssl_ctx=_ctx, no_redirect=True)
     with opener.open(req, timeout=10) as resp:
-        meta = json.loads(resp.read().decode('utf-8'))
+        meta = json.loads(safe_opener.read_capped(resp, 1 << 20).decode('utf-8'))
     _OIDC_METADATA_CACHE[issuer] = (now + 3600, meta)
     return meta
 
@@ -70808,7 +70873,7 @@ def handle_oidc_callback():
         _ctx = _get_ssl_context() if token_endpoint.lower().startswith('https') else None
         _opener = _ssrf_safe_opener(allow_loopback=True, ssl_ctx=_ctx, no_redirect=True)
         with _opener.open(req, timeout=15) as resp:
-            token_resp = json.loads(resp.read().decode('utf-8'))
+            token_resp = json.loads(safe_opener.read_capped(resp, 1 << 20).decode('utf-8'))
     except urllib.error.HTTPError as e:
         # The error body from a token endpoint can echo back the client_secret
         # or a partial token — never write it to the server log. Log only the
@@ -70816,7 +70881,7 @@ def handle_oidc_callback():
         # return just the code to the caller.
         err_code = ''
         try:
-            _parsed = json.loads(e.read().decode('utf-8', errors='replace') or '{}')
+            _parsed = json.loads(safe_opener.read_capped(e, 65536).decode('utf-8', errors='replace') or '{}')
             if isinstance(_parsed, dict):
                 err_code = _sanitize_str(str(_parsed.get('error', '')), 64)
         except Exception:
@@ -71606,14 +71671,13 @@ def handle_image_ignore_add():
         respond(400, {'error': 'valid image ref (image:tag) required'})
     images = (load(IMAGE_UPDATES_FILE) or {}).get('images') or {}
     acked = (images.get(ref) or {}).get('registry_digest', '') or ''
-    ignores = load(IMAGE_IGNORE_FILE) or {}
-    ignores[ref] = {
-        'acked_digest': acked,
-        'reason':       reason,
-        'actor':        actor,
-        'ts':           int(time.time()),
-    }
-    save(IMAGE_IGNORE_FILE, ignores)
+    with _LockedUpdate(IMAGE_IGNORE_FILE) as ignores:
+        ignores[ref] = {
+            'acked_digest': acked,
+            'reason':       reason,
+            'actor':        actor,
+            'ts':           int(time.time()),
+        }
     audit_log(actor, 'image_ignore_add',
               detail=f'{ref} acked={acked[:19]} reason={reason[:80]}')
     respond(200, {'ok': True, 'ignored': ref})
@@ -71624,10 +71688,12 @@ def handle_image_ignore_remove():
     actor = require_admin_auth()
     body = _read_valid(request_models.ImageIgnoreRemoveRequest)
     ref = _sanitize_str(body.get('ref', ''), 600, allow_empty=False)
-    ignores = load(IMAGE_IGNORE_FILE) or {}
-    if ref in ignores:
-        del ignores[ref]
-        save(IMAGE_IGNORE_FILE, ignores)
+    removed = False
+    with _LockedUpdate(IMAGE_IGNORE_FILE) as ignores:
+        if ref in ignores:
+            del ignores[ref]
+            removed = True
+    if removed:
         audit_log(actor, 'image_ignore_remove', detail=ref)
     respond(200, {'ok': True})
 
@@ -74117,7 +74183,7 @@ def _fetch_feed_bytes(url, timeout=30, allow_redirect=False):
                                no_redirect=not allow_redirect, enforce_ip=True)
     req = urllib.request.Request(url, headers={'User-Agent': f'RemotePower/{SERVER_VERSION}'})
     with opener.open(req, timeout=timeout) as resp:
-        return resp.read()
+        return safe_opener.read_capped(resp, 128 << 20)      # the KEV catalogue and the EPSS scores are a few MB; a feed that goes on is not one
 
 
 def refresh_kev_epss_if_due(force=False):
@@ -76095,11 +76161,10 @@ def handle_maintenance_add():
         'scope_gate': _caller_scope_stamp(),
     })
 
-    maint = load(MAINT_FILE)
-    windows = maint.get('windows') or []
-    windows.append(window)
-    maint['windows'] = windows
-    save(MAINT_FILE, maint)
+    with _LockedUpdate(MAINT_FILE) as maint:
+        windows = maint.get('windows') or []
+        windows.append(window)
+        maint['windows'] = windows
     audit_log(actor, 'maintenance_add',
               detail=f'id={window["id"]} scope={scope} target={target} suppress={window["suppress"]} '
                      f'reason={reason[:60]}')
@@ -76228,15 +76293,14 @@ def handle_maintenance_update(window_id):
 def handle_maintenance_delete(window_id):
     """DELETE /api/maintenance/{id}"""
     actor = require_admin_auth()
-    maint = load(MAINT_FILE)
-    windows = maint.get('windows') or []
-    if not any(w.get('id') == window_id for w in _visible_windows(windows)):
-        respond(404, {'error': 'Window not found'})
-    remaining = [w for w in windows if w.get('id') != window_id]
-    if len(remaining) == len(windows):
-        respond(404, {'error': 'Window not found'})
-    maint['windows'] = remaining
-    save(MAINT_FILE, maint)
+    with _LockedUpdate(MAINT_FILE) as maint:
+        windows = maint.get('windows') or []
+        if not any(w.get('id') == window_id for w in _visible_windows(windows)):
+            respond(404, {'error': 'Window not found'})
+        remaining = [w for w in windows if w.get('id') != window_id]
+        if len(remaining) == len(windows):
+            respond(404, {'error': 'Window not found'})
+        maint['windows'] = remaining
     audit_log(actor, 'maintenance_delete', detail=f'id={window_id}')
     respond(200, {'ok': True})
 
@@ -78622,24 +78686,23 @@ def handle_log_rules_global_add():
     if err:
         respond(400, {'error': err})
 
-    store = load(LOG_RULES_GLOBAL_FILE)
-    rules = store.get('rules') or []
-    # Dedup by (unit, pattern) — same rule can't exist twice
-    for existing in rules:
-        if existing.get('unit') == rule['unit'] and existing.get('pattern') == rule['pattern']:
-            respond(409, {'error': 'rule with this unit+pattern already exists'})
-    if len(rules) >= MAX_GLOBAL_LOG_RULES:
-        respond(400, {'error': f'max {MAX_GLOBAL_LOG_RULES} global rules'})
-    _why = _fleet_event_rules_error(rules + [rule])
-    if _why:
-        respond(400, {'error': _why})
+    with _LockedUpdate(LOG_RULES_GLOBAL_FILE) as store:
+        rules = store.get('rules') or []
+        # Dedup by (unit, pattern) — same rule can't exist twice
+        for existing in rules:
+            if existing.get('unit') == rule['unit'] and existing.get('pattern') == rule['pattern']:
+                respond(409, {'error': 'rule with this unit+pattern already exists'})
+        if len(rules) >= MAX_GLOBAL_LOG_RULES:
+            respond(400, {'error': f'max {MAX_GLOBAL_LOG_RULES} global rules'})
+        _why = _fleet_event_rules_error(rules + [rule])
+        if _why:
+            respond(400, {'error': _why})
 
-    rule['id']         = secrets.token_hex(8)
-    rule['created_by'] = actor
-    rule['created_at'] = int(time.time())
-    rules.append(rule)
-    store['rules'] = rules
-    save(LOG_RULES_GLOBAL_FILE, store)
+        rule['id']         = secrets.token_hex(8)
+        rule['created_by'] = actor
+        rule['created_at'] = int(time.time())
+        rules.append(rule)
+        store['rules'] = rules
     audit_log(actor, 'log_rule_global_add',
               detail=f'id={rule["id"]} unit={rule["unit"]} pattern={rule["pattern"][:60]}')
     respond(200, {'ok': True, 'rule': rule})
@@ -78691,13 +78754,12 @@ def handle_log_rules_global_delete(rule_id):
     if not rule_id:
         respond(400, {'error': 'invalid id'})
 
-    store = load(LOG_RULES_GLOBAL_FILE)
-    rules = store.get('rules') or []
-    remaining = [r for r in rules if r.get('id') != rule_id]
-    if len(remaining) == len(rules):
-        respond(404, {'error': 'rule not found'})
-    store['rules'] = remaining
-    save(LOG_RULES_GLOBAL_FILE, store)
+    with _LockedUpdate(LOG_RULES_GLOBAL_FILE) as store:
+        rules = store.get('rules') or []
+        remaining = [r for r in rules if r.get('id') != rule_id]
+        if len(remaining) == len(rules):
+            respond(404, {'error': 'rule not found'})
+        store['rules'] = remaining
     audit_log(actor, 'log_rule_global_delete', detail=f'id={rule_id}')
     respond(200, {'ok': True})
 
@@ -79023,23 +79085,22 @@ def handle_calendar_import():
             pass
     if 'BEGIN:VEVENT' not in text:
         respond(400, {'error': 'no VEVENT found — is this a .ics file?'})
-    store = load(CALENDAR_FILE)
-    events = store.get('events') or []
     added = skipped = 0
-    for ev in _parse_ics_events(text):
-        if len(events) >= MAX_CALENDAR_EVENTS:
-            break
-        clean, err = _sanitize_event(ev)
-        if err:
-            skipped += 1
-            continue
-        clean['id'] = secrets.token_hex(8)
-        clean['created_by'] = actor
-        clean['created_at'] = int(time.time())
-        events.append(clean)
-        added += 1
-    store['events'] = events
-    save(CALENDAR_FILE, store)
+    with _LockedUpdate(CALENDAR_FILE) as store:      # 8.0.2: read and written under the lock, like every other write to a store two requests can reach
+        events = store.get('events') or []
+        for ev in _parse_ics_events(text):
+            if len(events) >= MAX_CALENDAR_EVENTS:
+                break
+            clean, err = _sanitize_event(ev)
+            if err:
+                skipped += 1
+                continue
+            clean['id'] = secrets.token_hex(8)
+            clean['created_by'] = actor
+            clean['created_at'] = int(time.time())
+            events.append(clean)
+            added += 1
+        store['events'] = events
     audit_log(actor, 'calendar_import', detail=f'{added} added, {skipped} skipped')
     respond(200, {'ok': True, 'imported': added, 'skipped': skipped})
 
@@ -79054,16 +79115,15 @@ def handle_calendar_add():
     if err:
         respond(400, {'error': err})
 
-    store = load(CALENDAR_FILE)
-    events = store.get('events') or []
-    if len(events) >= MAX_CALENDAR_EVENTS:
-        respond(400, {'error': f'max {MAX_CALENDAR_EVENTS} events'})
-    clean['id']         = secrets.token_hex(8)
-    clean['created_by'] = actor
-    clean['created_at'] = int(time.time())
-    events.append(clean)
-    store['events'] = events
-    save(CALENDAR_FILE, store)
+    with _LockedUpdate(CALENDAR_FILE) as store:
+        events = store.get('events') or []
+        if len(events) >= MAX_CALENDAR_EVENTS:
+            respond(400, {'error': f'max {MAX_CALENDAR_EVENTS} events'})
+        clean['id']         = secrets.token_hex(8)
+        clean['created_by'] = actor
+        clean['created_at'] = int(time.time())
+        events.append(clean)
+        store['events'] = events
     audit_log(actor, 'calendar_add', detail=f'id={clean["id"]} title={clean["title"][:60]}')
     respond(200, {'ok': True, 'event': clean})
 
@@ -79075,25 +79135,23 @@ def handle_calendar_update(event_id):
     if not event_id:
         respond(400, {'error': 'invalid id'})
 
-    store = load(CALENDAR_FILE)
-    events = store.get('events') or []
-    idx = next((i for i, e in enumerate(events) if e.get('id') == event_id), -1)
-    if idx < 0:
-        respond(404, {'error': 'event not found'})
-
     body = get_json_body()
     clean, err = _sanitize_event(body)
-    if err:
-        respond(400, {'error': err})
-    # Preserve id + created_by/at, merge in the new fields
-    clean['id']         = event_id
-    clean['created_by'] = events[idx].get('created_by', '')
-    clean['created_at'] = events[idx].get('created_at', 0)
-    clean['updated_by'] = actor
-    clean['updated_at'] = int(time.time())
-    events[idx] = clean
-    store['events'] = events
-    save(CALENDAR_FILE, store)
+    with _LockedUpdate(CALENDAR_FILE) as store:
+        events = store.get('events') or []
+        idx = next((i for i, e in enumerate(events) if e.get('id') == event_id), -1)
+        if idx < 0:
+            respond(404, {'error': 'event not found'})
+        if err:
+            respond(400, {'error': err})
+        # Preserve id + created_by/at, merge in the new fields
+        clean['id']         = event_id
+        clean['created_by'] = events[idx].get('created_by', '')
+        clean['created_at'] = events[idx].get('created_at', 0)
+        clean['updated_by'] = actor
+        clean['updated_at'] = int(time.time())
+        events[idx] = clean
+        store['events'] = events
     audit_log(actor, 'calendar_update', detail=f'id={event_id}')
     respond(200, {'ok': True, 'event': clean})
 
@@ -79105,13 +79163,12 @@ def handle_calendar_delete(event_id):
     if not event_id:
         respond(400, {'error': 'invalid id'})
 
-    store = load(CALENDAR_FILE)
-    events = store.get('events') or []
-    remaining = [e for e in events if e.get('id') != event_id]
-    if len(remaining) == len(events):
-        respond(404, {'error': 'event not found'})
-    store['events'] = remaining
-    save(CALENDAR_FILE, store)
+    with _LockedUpdate(CALENDAR_FILE) as store:
+        events = store.get('events') or []
+        remaining = [e for e in events if e.get('id') != event_id]
+        if len(remaining) == len(events):
+            respond(404, {'error': 'event not found'})
+        store['events'] = remaining
     audit_log(actor, 'calendar_delete', detail=f'id={event_id}')
     respond(200, {'ok': True})
 
@@ -79211,33 +79268,32 @@ def handle_tasks_add():
     if err:
         respond(400, {'error': err})
 
-    store = load(TASKS_FILE)
-    tasks = store.get('tasks') or []
-    if len(tasks) >= MAX_TASKS:
-        respond(400, {'error': f'max {MAX_TASKS} tasks — close some first'})
+    with _LockedUpdate(TASKS_FILE) as store:
+        tasks = store.get('tasks') or []
+        if len(tasks) >= MAX_TASKS:
+            respond(400, {'error': f'max {MAX_TASKS} tasks — close some first'})
 
-    # v7.0.2 (SECURITY): the same guard handle_tasks_update carries on a
-    # retarget. Creating a task pinned to another tenant's device plants a row
-    # on their board and confirms a device id the creator cannot otherwise see;
-    # the two handlers share _sanitize_task, so only one of them enforced it.
-    if clean.get('device_id') and not _tenant_visible(
-            device_get(clean['device_id']) or {}):
-        respond(404, {'error': 'Host not found'})
+        # v7.0.2 (SECURITY): the same guard handle_tasks_update carries on a
+        # retarget. Creating a task pinned to another tenant's device plants a row
+        # on their board and confirms a device id the creator cannot otherwise see;
+        # the two handlers share _sanitize_task, so only one of them enforced it.
+        if clean.get('device_id') and not _tenant_visible(
+                device_get(clean['device_id']) or {}):
+            respond(404, {'error': 'Host not found'})
 
-    now = int(time.time())
-    task = {
-        'id':          secrets.token_hex(8),
-        'title':       clean['title'],
-        'description': clean.get('description', ''),
-        'state':       clean.get('state', 'upcoming'),
-        'device_id':   clean.get('device_id', ''),
-        'created_by':  actor,
-        'created_at':  now,
-        'updated_at':  now,
-    }
-    tasks.append(task)
-    store['tasks'] = tasks
-    save(TASKS_FILE, store)
+        now = int(time.time())
+        task = {
+            'id':          secrets.token_hex(8),
+            'title':       clean['title'],
+            'description': clean.get('description', ''),
+            'state':       clean.get('state', 'upcoming'),
+            'device_id':   clean.get('device_id', ''),
+            'created_by':  actor,
+            'created_at':  now,
+            'updated_at':  now,
+        }
+        tasks.append(task)
+        store['tasks'] = tasks
     audit_log(actor, 'task_add', detail=f'id={task["id"]} title={task["title"][:60]}')
     respond(200, {'ok': True, 'task': task})
 
@@ -79270,16 +79326,22 @@ def handle_tasks_update(task_id):
             device_get(clean['device_id']) or {}):
         respond(404, {'error': 'Host not found'})
 
-    for k in ('title', 'description', 'state', 'device_id'):
-        if k in clean:
-            tasks[idx][k] = clean[k]
-    tasks[idx]['updated_at'] = int(time.time())
-    tasks[idx]['updated_by'] = actor
-    store['tasks'] = tasks
-    save(TASKS_FILE, store)
+    with _LockedUpdate(TASKS_FILE) as store:
+        # the row is found again under the lock: another request may have moved or removed it since the check above
+        tasks = store.get('tasks') or []
+        idx = next((i for i, t in enumerate(tasks) if t.get('id') == task_id), -1)
+        if idx < 0 or not _task_tenant_visible(tasks[idx]):
+            respond(404, {'error': 'task not found'})
+        for k in ('title', 'description', 'state', 'device_id'):
+            if k in clean:
+                tasks[idx][k] = clean[k]
+        tasks[idx]['updated_at'] = int(time.time())
+        tasks[idx]['updated_by'] = actor
+        store['tasks'] = tasks
+        task = tasks[idx]
     audit_log(actor, 'task_update',
               detail=f'id={task_id} fields={",".join(sorted(clean.keys()))}')
-    respond(200, {'ok': True, 'task': tasks[idx]})
+    respond(200, {'ok': True, 'task': task})
 
 
 def handle_tasks_delete(task_id):
@@ -79289,18 +79351,17 @@ def handle_tasks_delete(task_id):
     if not task_id:
         respond(400, {'error': 'invalid id'})
 
-    store = load(TASKS_FILE)
-    tasks = store.get('tasks') or []
-    victim = next((t for t in tasks if t.get('id') == task_id), None)
-    # v6.4.3 (SECURITY): tenancy — deleting another tenant's task is the most
-    # destructive of the three and was the least guarded.
-    if victim is None or not _task_tenant_visible(victim):
-        respond(404, {'error': 'task not found'})
-    remaining = [t for t in tasks if t.get('id') != task_id]
-    if len(remaining) == len(tasks):
-        respond(404, {'error': 'task not found'})
-    store['tasks'] = remaining
-    save(TASKS_FILE, store)
+    with _LockedUpdate(TASKS_FILE) as store:
+        tasks = store.get('tasks') or []
+        victim = next((t for t in tasks if t.get('id') == task_id), None)
+        # v6.4.3 (SECURITY): tenancy — deleting another tenant's task is the most
+        # destructive of the three and was the least guarded.
+        if victim is None or not _task_tenant_visible(victim):
+            respond(404, {'error': 'task not found'})
+        remaining = [t for t in tasks if t.get('id') != task_id]
+        if len(remaining) == len(tasks):
+            respond(404, {'error': 'task not found'})
+        store['tasks'] = remaining
     audit_log(actor, 'task_delete', detail=f'id={task_id}')
     respond(200, {'ok': True})
 
@@ -82867,7 +82928,7 @@ def handle_iac_request():
     Sets force_iac_collect on the device and returns a request_id the
     frontend can poll with /api/iac/status.
     """
-    require_admin_auth()
+    actor = require_admin_auth()
     if method() != 'POST':
         respond(405, {'error': 'Method not allowed'})
         return
@@ -82929,6 +82990,7 @@ def handle_iac_request():
             'error':        None,
         })
 
+    audit_log(actor, 'iac_request', detail=f'device={dev_id} categories={",".join(str(c) for c in categories)[:120]}')      # the host's configuration is read
     respond(200, {
         'ok':              True,
         'request_id':      request_id,
@@ -83379,7 +83441,7 @@ def handle_ai_prompts_get():
 
 def handle_ai_prompts_save():
     """POST /api/ai/prompts — body {key, text}. Empty text = revert to default."""
-    require_instance_admin_auth('AI prompts')
+    actor = require_instance_admin_auth('AI prompts')
     if method() != 'POST':
         respond(405, {'error': 'Method not allowed'}); return
     body = _read_valid(request_models.AiPromptsSaveRequest)
@@ -83398,6 +83460,7 @@ def handle_ai_prompts_save():
         else:
             overrides.pop(key, None)   # empty text = revert to default
         cfg['ai_prompt_overrides'] = overrides
+    audit_log(actor, 'ai_prompt_save', detail=f'key={key} customized={bool(text.strip())}')
     respond(200, {
         'ok':      True,
         'key':     key,
@@ -83709,7 +83772,7 @@ def handle_ai_params_get():
 def handle_ai_params_save():
     """POST /api/ai/params — body {key, temperature, top_p, max_tokens, num_ctx,
     reasoning_effort}. Each field may be omitted/empty/null to clear (revert to default)."""
-    require_instance_admin_auth('AI model parameters')
+    actor = require_instance_admin_auth('AI model parameters')
     if method() != 'POST':
         respond(405, {'error': 'Method not allowed'}); return
     body = _read_valid(request_models.AiParamsSaveRequest)
@@ -83759,6 +83822,7 @@ def handle_ai_params_save():
         else:
             overrides.pop(key, None)
         cfg['ai_param_overrides'] = overrides
+    audit_log(actor, 'ai_params_save', detail=f'key={key} fields={",".join(sorted(out))}')
     respond(200, {'ok': True, 'key': key, 'params': out})
 
 

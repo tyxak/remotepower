@@ -40,7 +40,8 @@ def clamp_seconds(value):
     a fat-fingered timer is worse than acting on a safe default one."""
     try:
         n = int(float(value))
-    except (TypeError, ValueError):
+    # float('1e999') is inf, and int(inf) raises OverflowError
+    except (TypeError, ValueError, OverflowError):
         return DEFAULT_DISABLE_SECONDS
     return max(MIN_DISABLE_SECONDS, min(MAX_DISABLE_SECONDS, n))
 

@@ -212,7 +212,8 @@ def _row(file: str, kind: str, url: str, **kw: Any) -> dict[str, Any]:
 
 
 # ── apt ──────────────────────────────────────────────────────────────────────
-_OPT_RE = re.compile(r"([A-Za-z-]+)=(\S+)")
+# a name starts where a word starts (8.0.2): from every letter of a long word it was looked for again, 0.1 s for 8,000 letters of a repository file a host reports
+_OPT_RE = re.compile(r"(?<![A-Za-z-])([A-Za-z-]+)=(\S+)")
 
 
 def _apt_signed(opts: dict[str, str]) -> bool:

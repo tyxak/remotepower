@@ -336,7 +336,7 @@ def _cf_error(status, body):
     if isinstance(body, dict):
         errs = body.get("errors")
         if isinstance(errs, list) and errs and isinstance(errs[0], dict):
-            msg = _short(_POINTER_RE.sub("", str(errs[0].get("message") or "")), 200)
+            msg = _short(_POINTER_RE.sub("", str(errs[0].get("message") or "")[:2000]), 200)     # 8.0.2: the pointer sentence is read in the first 2,000 characters; the pattern is quadratic in a run of blanks
             code = str(errs[0].get("code") or (errs[0].get("extensions") or {}).get("code") or "")
             path = errs[0].get("path")
             if "does not have access to the path" in msg.lower() or (

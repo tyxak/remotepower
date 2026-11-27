@@ -295,7 +295,7 @@ class TestScheduledContainerActions(unittest.TestCase):
         # The agent parses container:<runtime>:<action>:<id> — a three-part
         # string is rejected as malformed, so the runtime must be looked up.
         src = (_CGI / "api.py").read_text()
-        block = py_function(src, "process_schedule")
+        block = py_function(src, "_fire_schedule_job")      # 8.0.2: process_schedule claims the due jobs, this fires one
         self.assertIn("elif is_creq:", block)
         self.assertIn("f'container:{_rt}:restart:{cname}'", block)
         self.assertIn("('docker', 'podman')", block)

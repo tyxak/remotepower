@@ -1568,7 +1568,10 @@ def _iso_minute(ts):
     if t <= 0:
         return ''
     import time as _t
-    return _t.strftime('%Y-%m-%d %H:%M UTC', _t.gmtime(t))
+    try:
+        return _t.strftime('%Y-%m-%d %H:%M UTC', _t.gmtime(t))
+    except (OverflowError, OSError, ValueError):       # a stamp past the year 292 billion: the one row is shown without a time and the index is still built
+        return ''
 
 
 def build_edge_threats_corpus(intel, now=0):

@@ -142,6 +142,10 @@ def _api(method, path, body=None, mcp_prompt=None):
         raise RuntimeError(
             "REMOTEPOWER_URL not set. Add it to the MCP server's env config."
         )
+    # 8.0.2: urllib opens file: and ftp: as well, and the token goes with the request. The five daemons and the TLS check refuse a base that is not http(s);
+    # this client was the one that did not.
+    if not API_URL.lower().startswith(("http://", "https://")):
+        raise RuntimeError("REMOTEPOWER_URL must be an http(s) URL.")
     url = f"{API_URL}{path}"
     data = json.dumps(body).encode("utf-8") if body is not None else None
     req = urllib.request.Request(url, data=data, method=method)

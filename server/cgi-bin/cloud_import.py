@@ -19,6 +19,7 @@ import re
 import urllib.parse
 import urllib.request
 import xml.etree.ElementTree as ET  # nosemgrep: use-defused-xml -- every parse routes through safe_xml.fromstring, which refuses DTD/entity over the whole buffer
+import safe_opener
 import safe_xml
 
 
@@ -152,9 +153,9 @@ def import_aws(region, access_key, secret_key, timeout=15, _opener=None):
     try:
         opener = _opener or urllib.request.urlopen
         with opener(req, timeout=timeout) as resp:
-            body = resp.read().decode('utf-8', 'replace')
+            body = safe_opener.read_capped(resp, 64 << 20).decode('utf-8', 'replace')
     except urllib.error.HTTPError as e:
-        detail = e.read().decode('utf-8', 'replace')[:300] if hasattr(e, 'read') else ''
+        detail = e.read(4096).decode('utf-8', 'replace')[:300] if hasattr(e, 'read') else ''
         raise RuntimeError(f'AWS EC2 API error (HTTP {e.code}): {detail}') from None
     except Exception as e:
         raise RuntimeError(f'Could not reach AWS EC2: {e}') from None
@@ -171,9 +172,9 @@ def _bearer_get_json(url, token, timeout, _opener):
     try:
         opener = _opener or urllib.request.urlopen
         with opener(req, timeout=timeout) as resp:
-            return _json.loads(resp.read().decode('utf-8', 'replace'))
+            return _json.loads(safe_opener.read_capped(resp, 64 << 20).decode('utf-8', 'replace'))
     except urllib.error.HTTPError as e:
-        detail = e.read().decode('utf-8', 'replace')[:300] if hasattr(e, 'read') else ''
+        detail = e.read(4096).decode('utf-8', 'replace')[:300] if hasattr(e, 'read') else ''
         raise RuntimeError(f'API error (HTTP {e.code}): {detail}') from None
     except Exception as e:
         raise RuntimeError(f'Could not reach API: {e}') from None
@@ -250,9 +251,9 @@ def _oauth2_token(url, form, timeout, _opener):
     try:
         opener = _opener or urllib.request.urlopen
         with opener(req, timeout=timeout) as resp:
-            tok = _json.loads(resp.read().decode('utf-8', 'replace'))
+            tok = _json.loads(safe_opener.read_capped(resp, 1 << 20).decode('utf-8', 'replace'))
     except urllib.error.HTTPError as e:
-        detail = e.read().decode('utf-8', 'replace')[:300] if hasattr(e, 'read') else ''
+        detail = e.read(4096).decode('utf-8', 'replace')[:300] if hasattr(e, 'read') else ''
         # The detail is the provider's own error body — "AADSTS7000215: Invalid
         # client secret" is the whole diagnosis, and swallowing it would leave
         # the operator guessing between a wrong secret, a wrong tenant and a

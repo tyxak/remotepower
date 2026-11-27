@@ -48,8 +48,8 @@ class _Resp:
     def __init__(self, payload):
         self._b = json.dumps(payload).encode()
 
-    def read(self):
-        return self._b
+    def read(self, n=-1):       # 8.0.2: the importers read up to a size (safe_opener.read_capped), as a real response does
+        return self._b if n is None or n < 0 else self._b[:n]
 
     def __enter__(self):
         return self

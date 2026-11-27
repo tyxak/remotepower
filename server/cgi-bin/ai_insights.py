@@ -66,7 +66,9 @@ def cron_prompt(description):
 
 def parse_cron_response(text):
     """-> {cron, explanation, valid, error}. Validates the field count/ranges."""
-    data = extract_json(text) or {}
+    data = extract_json(text)
+    if not isinstance(data, dict):          # 8.0.2: a reply of `-1` or `[1]` is JSON and not an object
+        data = {}
     cron = str(data.get('cron', '')).strip()
     explanation = str(data.get('explanation', '')).strip()
     if not cron:

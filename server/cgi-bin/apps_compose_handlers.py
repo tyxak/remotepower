@@ -298,17 +298,16 @@ def handle_compose_stack_create():
     devices = A.load(A.DEVICES_FILE)
     if device_id not in devices:
         A.respond(404, {'error': 'Host not found'})
-    stacks = A.load(A.COMPOSE_STACKS_FILE) or {}
-    for s in stacks.values():
-        if s.get('device_id') == device_id and s.get('name') == name:
-            A.respond(409, {'error': f'a stack named "{name}" already exists on this host'})
     stack_id = 's-' + os.urandom(6).hex()
-    stacks[stack_id] = {
-        'name': name, 'device_id': device_id, 'yaml': yaml,
-        'status': 'created', 'created_by': actor, 'created_ts': int(time.time()),
-        'last_action': '', 'last_action_ts': 0, 'last_rc': None, 'last_output': '',
-    }
-    A.save(A.COMPOSE_STACKS_FILE, stacks)
+    with A._LockedUpdate(A.COMPOSE_STACKS_FILE) as stacks:      # 8.0.2: read and written under the lock
+        for s in stacks.values():
+            if s.get('device_id') == device_id and s.get('name') == name:
+                A.respond(409, {'error': f'a stack named "{name}" already exists on this host'})
+        stacks[stack_id] = {
+            'name': name, 'device_id': device_id, 'yaml': yaml,
+            'status': 'created', 'created_by': actor, 'created_ts': int(time.time()),
+            'last_action': '', 'last_action_ts': 0, 'last_rc': None, 'last_output': '',
+        }
     A.audit_log(actor, 'compose_stack_create', f'{name} dev={device_id}')
     A.respond(200, {'ok': True, 'id': stack_id})
 
@@ -319,13 +318,14 @@ def handle_compose_stack_delete(stack_id):
     Does NOT tear down running containers — run "down" first if you want
     that. We only forget the stack."""
     actor = A.require_admin_auth()
-    stacks = A.load(A.COMPOSE_STACKS_FILE) or {}
-    if stack_id in stacks:
-        # v6.2.2: block a tenant admin from deleting another tenant's stack.
-        A._scope_block_device(stacks[stack_id].get('device_id') or '')
-        name = stacks[stack_id].get('name', '')
-        del stacks[stack_id]
-        A.save(A.COMPOSE_STACKS_FILE, stacks)
+    name = None
+    with A._LockedUpdate(A.COMPOSE_STACKS_FILE) as stacks:
+        if stack_id in stacks:
+            # v6.2.2: block a tenant admin from deleting another tenant's stack.
+            A._scope_block_device(stacks[stack_id].get('device_id') or '')
+            name = stacks[stack_id].get('name', '')
+            del stacks[stack_id]
+    if name is not None:
         A.audit_log(actor, 'compose_stack_delete', f'{name} ({stack_id})')
     A.respond(200, {'ok': True})
 
@@ -348,10 +348,13 @@ def handle_compose_stack_action(stack_id):
         A.respond(404, {'error': 'target host not found'})
     if not dev.get('compose_enabled', False):
         A.respond(403, {'error': 'compose deploys are disabled on this host — enable them first'})
-    s['status'] = 'deploying'
-    s['last_action'] = action
-    s['last_action_ts'] = int(time.time())
-    A.save(A.COMPOSE_STACKS_FILE, stacks)
+    with A._LockedUpdate(A.COMPOSE_STACKS_FILE) as locked:      # 8.0.2: the whole store was saved from the copy read above
+        s = locked.get(stack_id)
+        if not s:
+            A.respond(404, {'error': 'stack not found'})
+        s['status'] = 'deploying'
+        s['last_action'] = action
+        s['last_action_ts'] = int(time.time())
     # _queue_command_batch queues without responding (unlike _queue_command);
     # the agent fetches the YAML itself via /api/compose/fetch.
     # v7.0.2: bind the PAYLOAD into the command, not just the stack id.

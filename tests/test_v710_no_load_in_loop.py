@@ -33,7 +33,6 @@ KNOWN = {
     ('api.py', 'handle_host_config_export'): 'one config file per path in the loop',
     ('api.py', '_longpoll_wait'): 'a poll loop must re-read each pass; see "In-request poll loops MUST bust _LOAD_CACHE"',
     ('api.py', 'handle_longpoll_exec'): 'same poll loop, same reason',
-    ('api.py', 'process_schedule'): 'the command queue is a private copy, edited before it is persisted, per due job',
     ('api.py', 'run_mitigate_verify_if_due'): 'one device read per unverified mitigation, which is rare; device_get() would also do',
     ('storage.py', 'verify_migration'): 'one store file per iteration',
 }
