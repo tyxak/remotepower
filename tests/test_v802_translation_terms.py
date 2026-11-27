@@ -57,9 +57,10 @@ ONE_TERM = (
 
 # (language, the concept, English key regex, the variant): how many entries use the variant at 8.0.2. The number only goes down.
 RECORDED = {
-    ('de', 'an alert is a Warnung in the menu and an Alarm in other texts', r'alert', r'Alarm'): 146,
+    # the Settings tab 'Alert parameters' is Alarmparameter in the menu itself, and the palette row built from it repeats the word: 147
+    ('de', 'an alert is a Warnung in the menu and an Alarm in other texts', r'alert', r'Alarm'): 147,
     ('de', 'credentials are Anmeldedaten in the menu and Zugangsdaten in other texts', r'credential', r'Zugangsdaten'): 58,
-    ('de', 'findings are Befunde in some texts and Funde in the menu', r'finding', r'(?<![Bb]e)[Ff]und(?:e|en)?\b'): 23,
+    ('de', 'findings are Funde in the menu (Befund for one) and Befunde in other texts', r'finding', r'Befunde'): 17,
 }
 
 _MAP = {

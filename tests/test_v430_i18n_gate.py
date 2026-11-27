@@ -242,13 +242,18 @@ class TestSubtitleTranslationCoverage(unittest.TestCase):
     def test_every_page_subtitle_is_translated(self):
         subs = _page_subtitles()
         self.assertGreater(len(subs), 60, "page-subtitle extraction looks broken")
-        # A subtitle is covered if its normalized innerHTML is a key in either
-        # table (text-node DICT or whole-subtitle HTMLDICT).
-        keys = set(self.dict_entries) | set(self.htmldict_entries)
+        # A subtitle is covered if its normalized innerHTML is a key of HTMLDICT. It
+        # used to be "either table", and that let one through at 8.0.2: the
+        # Browser extensions search subtitle had a DICT entry and no HTMLDICT
+        # entry, so it read English in all six languages (a .page-subtitle is
+        # translated by its whole innerHTML from HTMLDICT, and the text-node walk
+        # skips it, so a DICT entry for it is never read).
+        keys = set(self.htmldict_entries)
         missing = sorted(s for s in subs if s not in keys)
         self.assertEqual(missing, [],
-                         "page subtitles with no DICT/HTMLDICT entry (new page "
-                         f"shipped without a subtitle translation?): {missing}")
+                         "page subtitles with no HTMLDICT entry (new page "
+                         "shipped without a subtitle translation, or the "
+                         f"translation went into DICT, which a subtitle never reads?): {missing}")
 
     def test_no_translation_entry_links_a_doc_that_does_not_exist(self):
         """The version-doc deletion cascade reaches i18n.js, and did not.
@@ -531,6 +536,11 @@ _DELIBERATE_ENGLISH = {
     # 8.0.2: the two package managers a Windows host installs with, in the Install software card: brand names
     "Chocolatey",
     "winget",
+    # 8.0.2: dialog titles that are product names
+    "AI",
+    "OPNsense",
+    "RouterOS",
+    "docker compose",
 }
 
 # v6.4.3 (second pass): the same three categories, but the gate only ever read
@@ -577,6 +587,10 @@ _UNGUARDED_PATTERNS = (
     ('option',  r'<option[^>]*>([^<]{2,%d})</option>' % _TEXT_NODE_CAP),
     ('th',      r'<th[^>]*>([^<]{2,%d})</th>' % _TEXT_NODE_CAP),
     ('label',   r'<label[^>]*>([^<]{2,%d})</label>' % _TEXT_NODE_CAP),
+    # 8.0.2: the title and the plain-text subtitle of every dialog. Neither was read by anything, and 43 titles (Reboot host?, Shut down host?,
+    # Delete LXC container?, Power control ...) and 26 subtitles read English in all six languages until a rendered census opened the dialogs.
+    ('modal-title',    r'<div[^>]*\bclass="[^"]*\bmodal-title\b[^"]*"[^>]*>([^<]{2,%d})</div>' % _TEXT_NODE_CAP),
+    ('modal-subtitle', r'<div[^>]*\bclass="[^"]*\bmodal-subtitle\b[^"]*"[^>]*>([^<]{2,%d})</div>' % _TEXT_NODE_CAP),
 )
 
 
