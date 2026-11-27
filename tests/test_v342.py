@@ -682,7 +682,7 @@ class TestV342SettingsActions(unittest.TestCase):
     def test_sign_password_is_masked(self):
         # the password must be entered through the masked uiPrompt({type:'password'}),
         # not the native prompt() which renders cleartext.
-        for fn in ('signingSignNow', 'signingToggle'):
+        for fn in ('signingSignNow',):       # 8.0.2: signingToggle is gone with the switch that stored a flag nothing read
             j = self.APP.find('function ' + fn + '(')
             seg = self.APP[j:self.APP.find('\nasync function ', j + 1)]
             self.assertIn("uiPrompt({", seg, f'{fn} should use uiPrompt')

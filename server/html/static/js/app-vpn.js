@@ -161,6 +161,7 @@ async function loadVpn() {
 // ── Tunnel create / edit ─────────────────────────────────────────────────────
 function _vpnTunnelModalReset() {
   document.getElementById('vpn-tunnel-name').value = '';
+  document.getElementById('vpn-tunnel-endpoint').value = '';
   const portEl = document.getElementById('vpn-tunnel-port');
   if (portEl) { portEl.value = ''; portEl.disabled = false; }
   document.getElementById('vpn-tunnel-allow-internet').checked = false;
@@ -185,7 +186,8 @@ async function openVpnTunnelCreate() {
   try {
     const r = await api('GET', '/vpn-default-template');
     const tmpl = r && r.template;
-    if (tmpl && (tmpl.reach_scope_type || tmpl.allow_internet || tmpl.dns)) {
+    if (tmpl && (tmpl.reach_scope_type || tmpl.allow_internet || tmpl.dns || tmpl.endpoint_host)) {
+      document.getElementById('vpn-tunnel-endpoint').value = tmpl.endpoint_host || '';
       document.getElementById('vpn-tunnel-allow-internet').checked = !!tmpl.allow_internet;
       document.getElementById('vpn-tunnel-reach-type').value = tmpl.reach_scope_type || 'none';
       document.getElementById('vpn-tunnel-reach-value').value = tmpl.reach_scope_value || '';
@@ -202,6 +204,7 @@ async function vpnSaveTunnelDefaults() {
     reach_scope_type: document.getElementById('vpn-tunnel-reach-type')?.value || 'none',
     reach_scope_value: document.getElementById('vpn-tunnel-reach-value')?.value.trim() || '',
     dns: document.getElementById('vpn-tunnel-dns')?.value.trim() || '',
+    endpoint_host: document.getElementById('vpn-tunnel-endpoint')?.value.trim() || '',
   };
   const r = await api('POST', '/vpn-default-template', body);
   if (!r || r.error) { toast((r && r.error) || 'Failed to save default', 'error'); return; }
@@ -216,6 +219,7 @@ function editVpnTunnel(id) {
   const btn = document.getElementById('vpn-tunnel-save-btn'); if (btn) btn.textContent = 'Save changes';
   _vpnTunnelModalReset();
   document.getElementById('vpn-tunnel-name').value = t.name || '';
+  document.getElementById('vpn-tunnel-endpoint').value = String(t.endpoint || '').replace(/:\d+$/, '').replace(/^\[(.*)\]$/, '$1');
   // Port is immutable after creation (iface/port/pool are fixed) — show it read-only.
   const portEl = document.getElementById('vpn-tunnel-port');
   if (portEl) { portEl.value = t.listen_port || ''; portEl.disabled = true; }
@@ -266,6 +270,7 @@ async function vpnTunnelSave() {
     reach_scope_value: (reach_scope_type === 'site' || reach_scope_type === 'group' || reach_scope_type === 'tag') ? reach_scope_value : '',
     dns: document.getElementById('vpn-tunnel-dns').value.trim(),
     expires_at: _vpnReadTtl('vpn-tunnel-ttl-num', 'vpn-tunnel-ttl-unit'),
+    endpoint_host: document.getElementById('vpn-tunnel-endpoint').value.trim(),
   };
   // Listen port is optional and immutable — only send it when creating.
   if (!_vpnTunnelEditId) {

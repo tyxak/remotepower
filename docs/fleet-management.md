@@ -87,9 +87,9 @@ operator).
   on Windows). Once the file exists, that agent requires a valid signature and refuses the
   update when the signature is missing or wrong. A host without the file checks the SHA-256
   only. Create `require-signed-updates` in the same folder and the host also refuses every
-  update while no key is pinned. The **Enable/Disable enforcement** switch records a setting
-  on the server. The agents do not read it: each one enforces from its own `release.pub`.
-  Switching it off asks for your admin password.
+  update while no key is pinned. The page has no enforcement switch: each agent enforces from
+  its own `release.pub`, and the server cannot switch that off for it. (`POST /api/signing/toggle`
+  still stores a flag that `GET /api/signing/status` reports as `enabled`. Nothing reads it.)
 - **"signed but INVALID":** the published binary changed after it was signed (every deploy
   republishes it). Click **Sign current agent** to sign again. `deploy-server.sh` signs the
   Linux agent again by itself when a server key exists, so the signature stays valid across

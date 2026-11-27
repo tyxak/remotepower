@@ -37,9 +37,13 @@ the starting values for the next tunnel you create (a platform operator action).
 tunnel inherits nothing by itself: you still press **Create**.
 
 Each tunnel takes its own /24 from `10.97.0.0/16`, and the server holds up to 32
-tunnels. The public endpoint in a client's config is the host name you used to open the
-dashboard when you created the tunnel, with the tunnel's port. Open the dashboard by the
-name your clients can reach before you create a tunnel.
+tunnels. The public endpoint in a client's config is the tunnel's **Endpoint address**,
+with the tunnel's port. Leave the field blank and it is the host name you used to open the
+dashboard when you created the tunnel, so either fill it in or open the dashboard by the name
+your clients can reach before you create a tunnel. **Save as default** keeps the address for the
+next tunnels, and the same value is the `vpn_endpoint_host` setting (`POST /api/config`).
+Changing it on a tunnel that exists applies to the clients you add from then on: a config you
+issued keeps the address it has.
 
 You can run several tunnels at once — e.g. an "HQ" full-fleet tunnel, a
 "Contractors" tunnel scoped to one tag, and an "Internet-only" full-tunnel — each
@@ -170,7 +174,8 @@ depends on it.
 
 You also need the hub's **UDP ports** reachable from where your clients connect
 (forward the tunnel's UDP port to the server), and a public **endpoint** hostname
-or IP for the client configs: the name you open the dashboard by when you create the tunnel.
+or IP for the client configs: the tunnel's **Endpoint address**, or the name you open the
+dashboard by when you create it.
 
 ## Nobody can connect
 

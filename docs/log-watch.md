@@ -55,8 +55,11 @@ The same data is available at `GET /api/logs/search`, `GET /api/logs/tail`,
 A rule is a pattern with a severity. When enough matching lines arrive, a
 `log_alert` event fires: it lands in the Alerts inbox and goes to your webhooks
 and email, like any other alert. Press **+ Add rule**. The two tabs hold
-**Per-host** rules and **Fleet-wide** rules. The dialog saves at most 10 per-host
-rules for one host, and the installation holds at most 50 fleet-wide rules.
+**Per-host** rules and **Fleet-wide** rules. A host keeps at most 50 per-host rules, and the
+installation holds at most 50 fleet-wide rules. A save that has a rule the server cannot keep
+(a threshold outside 1 to 100, no unit or path, no pattern, a path that is not absolute or has a
+wildcard, or more than 50 rules) is refused with what a rule needs, and the host's rules stay as
+they were.
 
 | Field | Notes |
 |---|---|

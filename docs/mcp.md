@@ -68,9 +68,8 @@ While you are in the dialog, consider these:
 
 The five write tools call `/api/mcp/acknowledge_alert`, `/api/mcp/reboot_device`,
 `/api/mcp/run_saved_script`, `/api/mcp/force_package_scan` and `/api/mcp/force_acme_rescan`.
-They share one switch with the hosted endpoint below: while **Settings → Advanced →
-Optional modules → MCP endpoint** is off, they answer 404. Switch it on if you want them.
-The read tools do not depend on it.
+They do not depend on the **MCP endpoint** switch under **Settings → Advanced → Optional
+modules**, which belongs to the hosted endpoint below: they work with it off.
 
 ### 2. Copy the MCP server to your laptop
 
@@ -346,9 +345,10 @@ Check the role and the host scope on **Admin → API Keys**.
 
 ### "HTTP 404" on a write tool
 
-The write tools share the **MCP endpoint** switch with the hosted endpoint. Turn it on under
-**Settings → Advanced → Optional modules → MCP endpoint**. The answer's `module_disabled`
-field says `mcp` while it is off.
+Check the server address in the bridge's configuration: it is the address of RemotePower with
+nothing after it. The write tools work with **MCP endpoint** off. An answer whose body says
+`module_disabled` comes from a server older than 8.0.2, which closed these five routes together
+with the hosted endpoint: update the server, or switch the module on until you do.
 
 ### A write tool answers "pending confirmation"
 

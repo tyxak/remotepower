@@ -30408,14 +30408,12 @@ async function loadSigning() {
     unsigned: '<span class="sev-pill sev-low">unsigned</span>',
     unverifiable: '<span class="sev-pill sev-medium">signed (unverifiable)</span>',
   }[s.signature_status] || '';
-  const enPill = s.enabled ? '<span class="sev-pill sev-success">on</span>' : '<span class="sev-pill sev-low">off</span>';
   // Explain an INVALID result (almost always: binary re-baked after signing).
   const sigWhy = (s.signature_status === 'invalid' && s.signature_detail)
     ? `<div class="fs-12 c-red mb-12">${escHtml(s.signature_detail)}. Click <strong>Sign current agent</strong> to re-sign.</div>`
     : '';
   box.innerHTML = `<div class="settings-section">
-    <div class="row-8-center mb-12"><strong>Enforcement</strong> ${enPill}
-      <strong class="ml-8">Current release</strong> ${sigPill}</div>
+    <div class="row-8-center mb-12"><strong>Current release</strong> ${sigPill}</div>
     ${sigWhy}
     <div class="fs-14 c-muted mb-12">${s.has_key
       ? `Server signing key: <code class="ff-mono">${escHtml(s.fingerprint)}</code>`
@@ -30423,7 +30421,6 @@ async function loadSigning() {
     <div class="row-8-center">
       ${s.has_key
         ? `<button class="btn-primary" data-action="signingSignNow">Sign current agent</button>
-           <button class="btn-secondary" data-action="signingToggle" data-arg="${s.enabled ? '0' : '1'}">${s.enabled ? 'Disable' : 'Enable'} enforcement</button>
            <button class="btn-secondary" data-action="signingGenerate" data-arg="force">Regenerate key</button>`
         : `<button class="btn-primary" data-action="signingGenerate" data-arg="">Generate signing key</button>`}
       <span id="signing-action-status" class="fs-12 c-muted"></span>
@@ -30474,22 +30471,7 @@ async function signingSignNow() {
   loadSigning();
 }
 
-async function signingToggle(on) {
-  const enable = on === '1' || on === 1;
-  const body = { enabled: enable };
-  if (!enable) {
-    // Disabling enforcement is a security downgrade — re-verify the admin password (masked).
-    const pw = await uiPrompt({ title: 'Disable signing enforcement', type: 'password',
-      confirmText: 'Disable', danger: true,
-      message: 'Enter your admin password to confirm this security downgrade.' });
-    if (!pw) return;            // cancelled or empty
-    body.password = pw;
-  }
-  const r = await api('POST', '/signing/toggle', body).catch(() => null);
-  if (!r || r.error) { failToast(r); return; }
-  toast(r.enabled ? 'Signature enforcement on' : 'Enforcement off', 'success');
-  loadSigning();
-}
+// 8.0.2: there is no enforcement switch here. It stored a flag that nothing read (an agent enforces from the release.pub pinned on its own host), and asked for a password to turn it off.
 
 // v3.5.0: SBOM (CycloneDX / SPDX) downloads. Streams the file via fetch with
 // the auth token and honours the server's Content-Disposition filename.
@@ -34140,7 +34122,7 @@ const _PAGE_HELP = {
   cmdlib:     { doc: 'docs/command-library.md' },
   catalog:    { doc: 'docs/app-catalog.md' },
   autopatch:  { doc: 'docs/auto-patch.md' },
-  scripts:    { doc: 'docs/custom-scripts.md' },
+  scripts:    { doc: 'docs/scripts.md' },
   'business-services': { doc: 'docs/business-services.md' },   // 7.4.9
   automation: { doc: 'docs/automations.md' },
   ai:         { doc: 'docs/ai.md' },

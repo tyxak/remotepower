@@ -337,11 +337,15 @@ def _build_fleet_report(site_id=None):
     # v3.4.1: fleet uptime % over the last 30 days (SLA headline).
     uptime = A.load(A.UPTIME_FILE) or {}
     win = now - 30 * 86400
+    # 8.0.2: the SLA card (GET /api/fleet/sla) and the SLA guide leave the one-shot maintenance windows out of the downtime; the headline here counted them as downtime, so the same
+    # fleet had two uptime numbers over the same 30 days.
+    windows = (A.load(A.MAINT_FILE) or {}).get('windows') or []
     sla_pcts = []
     for did, d in devices.items():
         if not isinstance(d, dict) or d.get('monitored') is False:
             continue
-        pct, _down, covered = A._uptime_pct((uptime.get(did) or {}).get('events') or [], win, now)
+        maint = A._maint_oneshot_intervals(windows, did, d.get('group') or '', win, now, dev=d)
+        pct, _down, covered = A._uptime_pct((uptime.get(did) or {}).get('events') or [], win, now, maint_intervals=maint)
         if covered and pct is not None:
             sla_pcts.append(pct)
     fleet_uptime = round(sum(sla_pcts) / len(sla_pcts), 3) if sla_pcts else None

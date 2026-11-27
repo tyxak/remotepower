@@ -378,6 +378,11 @@ def handle_vpn_tunnels_list() -> None:
                     'tunnels': [A._vpn_tunnel_meta(t, now) for t in store['tunnels']]})
 
 
+# 8.0.2: `vpn_endpoint_host` was read when a tunnel was made and written nowhere, so a tunnel made while the dashboard was opened by an IP address handed that address to every
+# client for good. It is a field of the tunnel dialog now, a setting (POST /api/config and the default template) and the host of a tunnel can be changed (the next client gets it).
+_VPN_ENDPOINT_BAD = 'endpoint_host must be a host name or an IP address, without a scheme, a port or a path'
+
+
 def handle_vpn_default_template() -> None:
     """GET/POST /api/vpn-default-template — master-improvement-scoping #88.
     A saved default (allow_internet/reach_scope/dns) the tunnel-create form
@@ -406,10 +411,14 @@ def handle_vpn_default_template() -> None:
     dns = A._sanitize_str(body.get('dns', ''), 45)
     if dns and not wg_access.valid_host_ip(dns):
         A.respond(400, {'error': 'dns must be an IP address'})
+    ehost = A._sanitize_str(body.get('endpoint_host', ''), 253)
+    if ehost and not wg_access.valid_endpoint_host(ehost):
+        A.respond(400, {'error': _VPN_ENDPOINT_BAD})
     tmpl = {'allow_internet': allow_internet, 'reach_scope_type': rst,
-            'reach_scope_value': rsv, 'dns': dns}
+            'reach_scope_value': rsv, 'dns': dns, 'endpoint_host': ehost}
     with A._LockedUpdate(A.CONFIG_FILE) as cfg:   # v6.4.2: was an unlocked RMW
         cfg['vpn_default_template'] = tmpl
+        cfg['vpn_endpoint_host'] = ehost       # what a tunnel made without the field uses (8.0.2)
     A.audit_log(actor, 'vpn_default_template_set',
                 detail=f'internet={allow_internet} scope={rst}:{rsv}', source_ip=A._get_client_ip())
     A.respond(200, {'ok': True, 'template': tmpl})
@@ -446,7 +455,11 @@ def handle_vpn_tunnel_create() -> None:
     cfg = A.load(A.CONFIG_FILE) or {}
     pool_base = cfg.get('vpn_pool_base', wg_access.POOL_BASE)
     port_base = int(cfg.get('vpn_port_base', wg_access.PORT_BASE) or wg_access.PORT_BASE)
-    endpoint_host = (cfg.get('vpn_endpoint_host', '') or
+    ehost = A._sanitize_str(body.get('endpoint_host', ''), 253)
+    if ehost and not wg_access.valid_endpoint_host(ehost):
+        A.respond(400, {'error': _VPN_ENDPOINT_BAD})
+    # the tunnel's own field, then the setting, then the name the dashboard was opened by
+    endpoint_host = (ehost or cfg.get('vpn_endpoint_host', '') or
                      A._env('HTTP_HOST', '').split(':')[0] or 'CHANGE-ME')
     tid = 'wgt_' + secrets.token_hex(8)
     try:
@@ -465,7 +478,7 @@ def handle_vpn_tunnel_create() -> None:
             pool = wg_access.next_pool([t.get('pool') for t in tunnels], base=pool_base)
             tunnel = {
                 'id': tid, 'name': name, 'iface': iface, 'listen_port': port,
-                'pool': pool, 'endpoint': f'{endpoint_host}:{port}', 'dns': dns,
+                'pool': pool, 'endpoint': wg_access.endpoint_string(endpoint_host, port), 'dns': dns,
                 'hub_pubkey': '', 'allow_internet': allow_internet,
                 'reach_scope_type': rst, 'reach_scope_value': rsv,
                 'enabled': True, 'expires_at': expires_at,
@@ -524,6 +537,12 @@ def handle_vpn_tunnel_update(tid) -> None:
             if dns and not wg_access.valid_host_ip(dns):
                 A.respond(400, {'error': 'dns must be an IP address'})
             t['dns'] = dns
+        if body.get('endpoint_host'):
+            # the host of the endpoint of a tunnel that exists, kept with its port: the clients made from now on get it, a config that was issued keeps the one it has
+            ehost = A._sanitize_str(body.get('endpoint_host', ''), 253)
+            if not wg_access.valid_endpoint_host(ehost):
+                A.respond(400, {'error': _VPN_ENDPOINT_BAD})
+            t['endpoint'] = wg_access.endpoint_string(ehost, t.get('listen_port'))
         if 'expires_at' in body:
             t['expires_at'] = A._vpn_parse_expiry(body.get('expires_at'))
         if 'enabled' in body:

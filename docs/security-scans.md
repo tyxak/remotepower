@@ -337,8 +337,8 @@ index shows above the list. The host needs `lynis` installed (`apt install
 lynis` or `dnf install lynis`). Without it the scan comes back `failed` with
 that note. Audits run on **Linux** hosts only, and not from the containerized
 agent, which would audit its own image instead of the Docker host. A
-containerized agent skips the audit: the scan ends as **done** with no findings
-and a note that says why.
+containerized agent skips the audit: the scan ends as **failed** with no findings
+and a note that says why. A scan that did not run is never shown as done.
 
 ## Active (intrusive) scans — use with care
 

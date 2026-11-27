@@ -16,8 +16,8 @@ multi-select batch from the action bar.
 The Command Library is for one-liners you pick from the exec modal:
 `systemctl status nginx`, `apt-get clean`, `ip a`. Scripts have a different shape:
 
-- **Multi-line.** Up to 65,536 characters of body; a longer body is cut when you
-  save. Same execution path as `exec:` — the script body becomes `exec:<body>` when
+- **Multi-line.** Up to 65,536 characters of body; a longer body is refused when you
+  save, with the limit in the answer. Same execution path as `exec:` — the script body becomes `exec:<body>` when
   queued — so the agent doesn't need any new capability.
 - **Validated.** `bash -n` syntax check + a regex sweep for dangerous
   patterns. Both run on save and on demand via the Dry-run button.
@@ -38,9 +38,9 @@ into **Run command** runs, with the same timeout and the same limits.
   is not run by bash unless `/bin/sh` is bash. On Debian and Ubuntu `/bin/sh` is dash,
   which has no arrays or `[[ ]]`. A script that needs bash can hand its body to bash itself
   (`bash <<'EOF'` … `EOF`).
-- On a **Windows** host the agent runs an `exec:` body in PowerShell, so a bash script
-  does nothing useful there. Target Linux and macOS hosts. The run does not check the
-  operating system for you.
+- On a **Windows** host the agent runs an `exec:` body in PowerShell, so a shell script
+  does nothing useful there. A run skips a Windows host and says so in the job (*Skipped:
+  not a Linux host*), and queues the other hosts of the batch.
 - An **agentless** host is skipped.
 - The agent stops a command after 300 seconds and returns at most 32 KB of its output.
   The batch status window shows the first 8 KiB of it.
@@ -82,7 +82,7 @@ Limits (`api.py`):
 | Max scripts per server | 500 |
 | Max name length | 80 characters (cut when longer) |
 | Max description length | 512 characters (cut when longer) |
-| Max body length | 65,536 characters (cut when longer) |
+| Max body length | 65,536 characters (a longer body is refused, not cut) |
 | Max hosts in one run | 100 (a longer list is refused, not cut) |
 
 ## API
@@ -131,8 +131,9 @@ Create. Admin only.
 Server returns `201 Created` with `{"ok": true, "script": {…}, "lint": {…}}`: the new
 record and its lint result. The save is refused when `name` or `body` is empty (a body
 counts as empty after control characters other than `\t` and `\n` are removed) or when
-the library already holds 500 scripts. A longer `name`, `description` or `body` is cut
-to the limits above.
+the library already holds 500 scripts, or when the `body` is longer than the limit
+(`400`, with the limit in the answer). A longer `name` or `description` is cut to the
+limits above.
 
 ### `PUT /api/scripts/<id>`
 

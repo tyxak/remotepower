@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <!-- The translation dictionary, loaded on demand by app.js (_ensureI18n). Its URL
      lives here so the cache-bust tools stamp it like every other asset. -->
-<meta name="rp-i18n" content="static/js/i18n.js?v=8.0.2-93">
+<meta name="rp-i18n" content="static/js/i18n.js?v=8.0.2-94">
 <!-- v2.0: real favicon. v2.4.4: favicon.ico restored — browsers
      auto-request /favicon.ico, so it must exist as a real file. -->
 <link rel="icon" type="image/x-icon" href="favicon.ico">
@@ -28,7 +28,7 @@
 <!-- (v6.0.0: the self-hosted Inter/JetBrains/IBM Plex/Space Grotesk sheets are
      no longer loaded — the design uses the system font stacks. The vendored
      files stay on disk until the final industrial cleanup.) -->
-<link rel="stylesheet" href="static/css/styles.css?v=8.0.2-93">
+<link rel="stylesheet" href="static/css/styles.css?v=8.0.2-94">
 
 </head>
 <body>
@@ -1811,7 +1811,7 @@
 
           <div class="settings-section">
             <div class="section-title">Wake-on-LAN</div>
-            <p class="hint">Magic packets are sent via UDP broadcast from the server. Adjust if your network uses a directed broadcast address. <a href="docs/fleet-management.md#reboot-shutdown-wake-on-lan" class="c-accent">Documentation</a></p>
+            <p class="hint">A magic packet is sent by UDP from the server to the host's recorded IPv4 address, or to the broadcast address below when the host has none. Set that address if your network uses a directed broadcast address. <a href="docs/fleet-management.md#reboot-shutdown-wake-on-lan" class="c-accent">Documentation</a></p>
             <div class="settings-row">
               <div class="form-group">
                 <label for="cfg-wol-bcast" class="form-label">Broadcast address</label>
@@ -5747,7 +5747,7 @@ curl -X PATCH -H "X-Token: $T" -H "Content-Type: application/json" \
             <summary><strong>Scripts</strong> — the multi-line script library</summary>
             <div class="doc-body">
               <p>Like the command library but for full bash scripts — multi-line, with `set -euo pipefail`, error handling, the works. Stored in <code>scripts.json</code>; created and edited via the Scripts page.</p>
-              <p><strong>Save flow:</strong> paste a script → editor runs <code>bash -n</code> (syntax check) and a regex-based dangerous-pattern detector (<code>rm -rf /</code>, fork bomb, <code>dd if=/dev/zero of=/dev/sda</code>, <code>curl|bash</code>, <code>chmod 777 /</code>, etc.). Both must pass before save.</p>
+              <p><strong>Save flow:</strong> paste a script → the server runs <code>bash -n</code> (syntax check) and a regex-based dangerous-pattern detector (<code>rm -rf /</code>, fork bomb, <code>dd if=/dev/zero of=/dev/sda</code>, <code>curl|bash</code>, <code>chmod 777 /</code>, etc.) and keeps the result with the script. Neither blocks a save. A run refuses a script with a syntax error and asks you to confirm one with a dangerous pattern. The host runs the text with its <code>/bin/sh</code>, which is dash on Debian and Ubuntu.</p>
               <p><strong>Run on a host:</strong> Hosts page → ⋯ menu → "Run script…", pick from the library, confirm. Output comes back on the next heartbeat after execution finishes.</p>
               <p><strong>Batch run:</strong> tick checkboxes on multiple hosts, batch bar → "Run script", pick from the library. The batch tracker shows per-host progress; output collects under the batch job ID for ~1h.</p>
               <p><strong>Tagged runs:</strong> instead of ticking hosts, target a tag or group via the API: <code>POST /api/exec/batch</code> with <code>tag</code>, <code>group</code>, or <code>device_ids</code>.</p>
@@ -8206,7 +8206,7 @@ curl -X PATCH -H "X-Token: $T" -H "Content-Type: application/json" \
         <!-- v3.4.2: install software from repos, targeted at a host or tag/group -->
         <div data-pg-tab="software" class="dash-card mt-16" id="install-card">
           <div class="section-title">Install software</div>
-          <div class="page-subtitle mb-12">Install one or more packages from the host's own repositories — on a single host, or across a whole group or tag. Detects the package manager (apt / dnf / yum / zypper / pacman / apk). Requires the <code>exec</code> permission; honours quarantine and change-windows.</div>
+          <div class="page-subtitle mb-12">Install one or more packages from the host's own repositories — on a single host, or across a whole group or tag. Detects the package manager (apt / dnf / yum / zypper / pacman / apk). Requires the <code>packages</code> permission; honours quarantine and change-windows.</div>
           <div class="row-8-center mb-8">
             <select id="install-target-type" class="form-input input-auto" data-change="onInstallTargetChange" aria-label="Install target type">
               <option value="group">Group</option>
@@ -9892,7 +9892,7 @@ nextcloud mem=95 sustain=6</pre>
       <!-- ── v3.14.0: Fleet thermal roll-up (hottest hosts) ─────────────── -->
       <div id="page-thermal" class="page">
         <div class="page-title">Thermal health</div>
-        <div class="page-subtitle">Hottest hosts across the fleet — CPU, chipset and disk temperatures the agents already report. Each host shows its single hottest sensor; the list is sorted hottest-first and anything ≥75 °C is flagged. <a href="docs/thermal.md" class="c-accent">Documentation</a>.</div>
+        <div class="page-subtitle">Hottest hosts across the fleet — CPU, chipset and disk temperatures the agents already report. Each host shows its single hottest sensor; the list is sorted hottest-first and a host is flagged at or above the Sensor hot setting (75 °C unless you change it under Settings → Alert parameters → Thermal &amp; GPU). <a href="docs/thermal.md" class="c-accent">Documentation</a>.</div>
         <div class="toolbar">
           <button class="btn-icon" data-action="loadThermal" ><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="14" height="14"><use href="#ic-ce8e1447"/></svg> Refresh</button>
           <input type="text" class="form-input page-filter" placeholder="Filter host / sensor…" data-input="filterRows" data-input-el="1" data-filter-target="#thermal-tbody tr" aria-label="Filter host / sensor">
@@ -10996,6 +10996,7 @@ nextcloud mem=95 sustain=6</pre>
   <div class="modal-title" id="vpn-tunnel-modal-title">Create tunnel</div>
   <div class="modal-subtitle">A tunnel is a WireGuard hub interface. Clients you issue under it dial in and reach whatever you scope it to.</div>
   <div class="form-group"><label class="form-label" for="vpn-tunnel-name">Name</label><input type="text" id="vpn-tunnel-name" class="form-input" autocomplete="off" maxlength="64" placeholder="road-warriors" data-input="vpnReachPreview"></div>
+  <div class="form-group"><label class="form-label" for="vpn-tunnel-endpoint">Endpoint address (optional)</label><input type="text" id="vpn-tunnel-endpoint" class="form-input" autocomplete="off" maxlength="253"><span class="hint">The host name or IP address that clients dial, such as vpn.example.com. Blank = the name you opened the dashboard by. The clients you add from now on get it.</span></div>
   <div class="form-group"><label class="form-label" for="vpn-tunnel-port">Listen port</label><input type="number" id="vpn-tunnel-port" class="form-input mw-160" min="1" max="65535" autocomplete="off" placeholder="auto"><span class="hint">UDP port the hub listens on. Leave blank to auto-assign the next free port. Fixed once the tunnel exists.</span></div>
   <div class="form-group"><label class="form-label"><input type="checkbox" id="vpn-tunnel-allow-internet" data-change="vpnReachPreview"> Allow internet (full tunnel)</label><span class="hint">On = clients route all IPv4 traffic (0.0.0.0/0) through the hub. Off = split tunnel — only the scoped fleet / dashboard reach. <strong>IPv6 is not routed</strong>: the hub is IPv4-only, so on a dual-stack client IPv6 traffic keeps using the local connection and does not go through the tunnel.</span></div>
   <div class="form-group"><label class="form-label" for="vpn-tunnel-reach-type">Reach</label><select id="vpn-tunnel-reach-type" class="form-input" data-change="vpnReachTypeChanged"><option value="none">Dashboard only</option><option value="all">Entire fleet</option><option value="site">A site</option><option value="group">A group</option><option value="tag">A tag</option></select></div>
@@ -11883,7 +11884,7 @@ nextcloud mem=95 sustain=6</pre>
 <!-- v2.1.0: script editor modal (handles both add + edit; mode flag in script-edit-id) -->
 <div class="modal-overlay" role="dialog" aria-modal="true" aria-labelledby="script-edit-title" id="script-edit-modal"><div class="modal modal-wide">
   <div class="modal-title" id="script-edit-title">New script</div>
-  <div class="modal-subtitle">Bash script. Runs as root on the target host. <code>bash -n</code> syntax-checked + scanned for dangerous patterns before save.</div>
+  <div class="modal-subtitle">Shell script. Runs as root on the target host, with its /bin/sh (dash on Debian and Ubuntu). <code>bash -n</code> syntax-checked + scanned for dangerous patterns when saved: a run refuses a syntax error and asks you to confirm a dangerous pattern.</div>
   <input type="hidden" id="script-edit-id">
   <div class="form-group"><label class="form-label">Name</label><input type="text" id="script-edit-name" class="form-input" placeholder="rotate-nginx-logs.sh" maxlength="80" aria-label="Name"></div>
   <div class="form-group"><label class="form-label">Description</label><input type="text" id="script-edit-desc" class="form-input" placeholder="Rotate /var/log/nginx and reload nginx" maxlength="512" aria-label="Description"></div>
@@ -13856,39 +13857,39 @@ nextcloud mem=95 sustain=6</pre>
      /api/me reports one, and when the Settings language picker is opened.
      Every RPi18n call site in app.js is already `window.RPi18n && ...`-guarded,
      so its absence degrades to English rather than breaking. -->
-<script defer src="static/js/app.js?v=8.0.2-93"></script>
+<script defer src="static/js/app.js?v=8.0.2-94"></script>
 <!-- v3.4.0: feature modules split out of app.js (plain classic scripts, shared
      global scope, loaded after app.js; page init is DOMContentLoaded-deferred). -->
-<script defer src="static/js/app-calendar.js?v=8.0.2-93"></script>
-<script defer src="static/js/app-cmdb.js?v=8.0.2-93"></script>
-<script defer src="static/js/app-containers.js?v=8.0.2-93"></script>
-<script defer src="static/js/app-network.js?v=8.0.2-93"></script>
+<script defer src="static/js/app-calendar.js?v=8.0.2-94"></script>
+<script defer src="static/js/app-cmdb.js?v=8.0.2-94"></script>
+<script defer src="static/js/app-containers.js?v=8.0.2-94"></script>
+<script defer src="static/js/app-network.js?v=8.0.2-94"></script>
 <!-- v3.13.0: further app.js split (classic scripts, shared global scope, after app.js) -->
-<script defer src="static/js/app-hostconfig.js?v=8.0.2-93"></script>
-<script defer src="static/js/app-compliance.js?v=8.0.2-93"></script>
+<script defer src="static/js/app-hostconfig.js?v=8.0.2-94"></script>
+<script defer src="static/js/app-compliance.js?v=8.0.2-94"></script>
 <!-- v5.1.0: page modules split out of app.js (classic scripts, shared global
      scope, loaded after app.js; renderers are called at runtime via showPage /
      the data-action dispatcher, so declaration order among these is irrelevant). -->
-<script defer src="static/js/app-ai.js?v=8.0.2-93"></script>
-<script defer src="static/js/app-dns.js?v=8.0.2-93"></script>
-<script defer src="static/js/app-drift.js?v=8.0.2-93"></script>
-<script defer src="static/js/app-cve.js?v=8.0.2-93"></script>
-<script defer src="static/js/app-firewall.js?v=8.0.2-93"></script>
-<script defer src="static/js/app-backups.js?v=8.0.2-93"></script>
-<script defer src="static/js/app-iac.js?v=8.0.2-93"></script>
-<script defer src="static/js/app-proxmox.js?v=8.0.2-93"></script>
-<script defer src="static/js/app-virt.js?v=8.0.2-93"></script>
+<script defer src="static/js/app-ai.js?v=8.0.2-94"></script>
+<script defer src="static/js/app-dns.js?v=8.0.2-94"></script>
+<script defer src="static/js/app-drift.js?v=8.0.2-94"></script>
+<script defer src="static/js/app-cve.js?v=8.0.2-94"></script>
+<script defer src="static/js/app-firewall.js?v=8.0.2-94"></script>
+<script defer src="static/js/app-backups.js?v=8.0.2-94"></script>
+<script defer src="static/js/app-iac.js?v=8.0.2-94"></script>
+<script defer src="static/js/app-proxmox.js?v=8.0.2-94"></script>
+<script defer src="static/js/app-virt.js?v=8.0.2-94"></script>
 <!-- v5.6.0: further page modules split out of app.js (same pattern) -->
-<script defer src="static/js/app-logs.js?v=8.0.2-93"></script>
-<script defer src="static/js/app-remote.js?v=8.0.2-93"></script>
-<script defer src="static/js/app-tickets.js?v=8.0.2-93"></script>
+<script defer src="static/js/app-logs.js?v=8.0.2-94"></script>
+<script defer src="static/js/app-remote.js?v=8.0.2-94"></script>
+<script defer src="static/js/app-tickets.js?v=8.0.2-94"></script>
 <!-- v6.4.1: app.js split. app-self.js is EAGER on purpose — app-backups.js
      calls loadSelfStatus()/_selfFmtBytes() from the Backups page, so it cannot
      be keyed on navigating to `self`. The other extracted modules are lazy. -->
-<script defer src="static/js/app-self.js?v=8.0.2-93"></script>
+<script defer src="static/js/app-self.js?v=8.0.2-94"></script>
 <!-- v7.4.0: the shared tooltip. Eager because it listens at the document from the
      first hover; it has no page and no entry in the lazy map. -->
-<script defer src="static/js/app-tooltip.js?v=8.0.2-93"></script>
+<script defer src="static/js/app-tooltip.js?v=8.0.2-94"></script>
 <!-- v6.2.2: LAZY page modules — not loaded at boot. app.js's
      _LAZY_PAGE_MODULES map injects each on first navigation to its page (the
      data-action dispatcher has a load-and-replay fallback for stray cross-page
@@ -13898,6 +13899,6 @@ nextcloud mem=95 sustain=6</pre>
      with this comment; a module BOTH here and there loads twice. -->
 
 
-<script defer src="static/js/sw-register.js?v=8.0.2-93"></script>
+<script defer src="static/js/sw-register.js?v=8.0.2-94"></script>
 </body>
 </html>

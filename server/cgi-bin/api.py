@@ -13013,6 +13013,16 @@ def _modules_state():
     return {name: _module_on(name) for name in _MODULES}
 
 
+# 8.0.2: the hosted MCP endpoint is exactly /api/mcp, but the module's prefix also took the five guarded write tools of the local bridge (mcp/remotepower-mcp.py). They are
+# routes of their own that answered long before the module existed and are authenticated by an API key of the mcp role, so with the module off, its default, the bridge lost
+# them at the upgrade (404 `module_disabled: mcp`). These paths stay open; every other route under the prefix is still the module's. A test derives the list from the
+# dispatcher's table, so a sixth write tool has to be listed here.
+_MODULE_OPEN_PATHS = frozenset({
+    '/api/mcp/acknowledge_alert', '/api/mcp/reboot_device', '/api/mcp/run_saved_script',
+    '/api/mcp/force_package_scan', '/api/mcp/force_acme_rescan',
+})
+
+
 def _enforce_module_gate(pi):
     """404 every route belonging to a switched-off module.
 
@@ -13020,7 +13030,7 @@ def _enforce_module_gate(pi):
     off is unreachable, not just hidden. Cheap: _config_ro() is the
     shared no-deepcopy config read, and the prefix scan is over 6 entries.
     """
-    if not pi.startswith('/api/'):
+    if not pi.startswith('/api/') or pi in _MODULE_OPEN_PATHS:
         return
     for name, (key, default, prefixes) in _MODULES.items():
         for p in prefixes:
@@ -18152,13 +18162,19 @@ def handle_device_save_bulk(dev_id):
             if not isinstance(raw_lw, list):
                 respond(400, {'error': 'log_watch must be a list'})
             log_rules = []
-            for entry in raw_lw[:50]:
+            # 8.0.2: an entry that was left out (a ninth-and-fortieth past the cap, one that is not a rule, one with a unit and no pattern or the reverse) was dropped and the save answered 200:
+            # the rule looked saved and never fired. A row with neither is a blank row and is skipped; every other one is refused.
+            if len(raw_lw) > MAX_HOST_LOG_RULES:
+                respond(400, {'error': _LOG_RULES_TOO_MANY})
+            for entry in raw_lw:
                 if not isinstance(entry, dict):
-                    continue
+                    respond(400, {'error': _LOG_RULE_PARTIAL})
                 unit = _sanitize_str(entry.get('unit') or '', 128)
                 pattern = _sanitize_str(entry.get('pattern') or '', 256)
                 if unit and pattern:
                     log_rules.append({'unit': unit, 'pattern': pattern})
+                elif unit or pattern:
+                    respond(400, {'error': _LOG_RULE_PARTIAL})
             _why = _event_rules_shape_error(log_rules) or _event_rules_error(log_rules, dev)
             if _why:
                 respond(400, {'error': _why})       # a rule on an event unit no agent could feed, or on a thirteenth event id, would look saved and never fire
@@ -34108,6 +34124,12 @@ def handle_config_save():
     # v1.8.4: server identity
     if 'server_name' in body:
         cfg['server_name'] = _sanitize_str(body['server_name'], 80)
+    # 8.0.2: the host a new WireGuard tunnel gives its clients (an empty value clears it: the name the dashboard was opened by is used then)
+    if 'vpn_endpoint_host' in body:
+        _veh = _sanitize_str(str(body['vpn_endpoint_host'] or ''), 253)
+        if _veh and not wg_access.valid_endpoint_host(_veh):
+            respond(400, {'error': 'vpn_endpoint_host must be a host name or an IP address, without a scheme, a port or a path'})
+        cfg['vpn_endpoint_host'] = _veh
 
     # v1.8.4: default poll interval (used at enrollment)
     if 'default_poll_interval' in body:
@@ -48695,14 +48717,20 @@ def _script_lint(body):
     return result
 
 
-def _sanitize_script_body(s):
-    """Reject the obvious wrong shapes and truncate to budget."""
+# 8.0.2: a script longer than MAX_SCRIPT_BODY was cut without a word, and one cut inside a heredoc saved, then failed its own syntax check on the next save. It is refused with the limit.
+_SCRIPT_TOO_LONG = 'the script is longer than 64 KB (65,536 characters): split it into two scripts, or let it fetch the rest from a file'
+
+
+def _sanitize_script_body(s, refuse_long=False):
+    """Reject the obvious wrong shapes and bound the length: cut to the budget, or answer 400 when `refuse_long` (what a save asks for)."""
     if not isinstance(s, str):
         return ''
     # Reject ASCII control characters except tab + newline. Lets unicode
     # through (people put comments in Greek / Cyrillic / etc.) but blocks
     # anything that would confuse terminals or break JSON encoding.
     s = ''.join(c for c in s if c in '\t\n' or ord(c) >= 0x20)
+    if refuse_long and len(s) > MAX_SCRIPT_BODY:
+        respond(400, {'error': _SCRIPT_TOO_LONG})
     return s[:MAX_SCRIPT_BODY]
 
 
@@ -48838,7 +48866,7 @@ def handle_scripts_add():
     body = _read_valid(request_models.ScriptsAddRequest)
     name = _sanitize_str(body.get('name', ''), MAX_SCRIPT_NAME, allow_empty=False)
     desc = _sanitize_str(body.get('description', ''), MAX_SCRIPT_DESC)
-    script_body = _sanitize_script_body(body.get('body', ''))
+    script_body = _sanitize_script_body(body.get('body', ''), refuse_long=True)
     if not name:
         respond(400, {'error': 'name required'})
     if not script_body.strip():
@@ -48879,7 +48907,7 @@ def handle_scripts_update(script_id):
         respond(400, {'error': _err})
     new_body = new_lint = None
     if 'body' in body:
-        _nb = _sanitize_script_body(body['body'])
+        _nb = _sanitize_script_body(body['body'], refuse_long=True)
         if _nb.strip():
             new_body, new_lint = _nb, _script_lint(_nb)     # runs bash -n: outside the lock
     updated = None
@@ -49055,6 +49083,10 @@ def handle_exec_batch():
             per_device[dev_id] = {'queued': False, 'reason': 'not_found'}
         elif devices[dev_id].get('agentless'):
             per_device[dev_id] = {'queued': False, 'reason': 'agentless'}
+        elif _device_os_family(devices[dev_id]) == 'windows':
+            # 8.0.2: a script of the library is shell, and the Windows agent runs an `exec:` body in PowerShell, so the bash text was queued, run as PowerShell and failed
+            # on its first line. The host is skipped with the reason the page words for every command that is for Linux hosts ("Skipped: not a Linux host").
+            per_device[dev_id] = {'queued': False, 'reason': 'unsupported', 'name': devices[dev_id].get('name', dev_id)}
         else:
             queueable.append(dev_id)
     # 7.5.0: through the same gateway as every other bulk command (it takes the queue lock itself). This path used to append to the
@@ -62963,6 +62995,10 @@ def _apply_scan_results(scan_id, status, findings_raw, error, by, restrict_devic
     fire_webhook + audit run AFTER the lock commits."""
     scan_id = _sanitize_str(str(scan_id), 32)
     status = str(status).lower()
+    if status == 'skipped':
+        # 8.0.2: an agent that will not run a scan (lynis inside its container would score the container, not the host) answers `skipped`. It was stored as done, so the scan
+        # ended green with no findings and a note. It did not run: it ends as failed, with the agent's note, which is what the page shows under "No findings yet".
+        status = 'failed'
     if status not in ('done', 'failed'):
         status = 'done'
     if not isinstance(findings_raw, list):
@@ -63319,6 +63355,10 @@ def _create_scheduled_scan(sc):
     tools = (list(SCAN_ACTIVE_TOOLS if profile == 'active' else SCAN_TOOLS)
              if tool == 'all' else [tool])
     actor = f'schedule:{sc.get("id", "")}'
+    # A schedule asks for no maintenance window when it fires, on purpose: the operator chose its time of day when they made it, and attested then that they may scan the
+    # target, so the time is their window (a one-off scan has no such choice, which is why it asks). A rule that skipped a firing with no window open would stop
+    # every active schedule made before it, without a word, and an audit that never runs is the quieter failure of the two. The scan records `window_overridden`, and
+    # docs/security-scans.md says a schedule does not look for a window, so the operator knows to pick a time in one.
     attest = ({'attested': True, 'attested_by': actor, 'attested_at': int(time.time()),
                'window_overridden': True} if profile == 'active' and not is_host else {})
     now = int(time.time())
@@ -65460,6 +65500,11 @@ def _upgrade_verify_status(dev, now):
     return 'pending'
 
 
+# 8.0.2: what makes a command one of the patch commands the Patches page and a host's patch view list. The report of the fleet left out `yum`, so a yum host showed fewer
+# recent patch commands there than in its own view.
+_PATCH_CMD_WORDS = ('apt', 'dnf', 'yum', 'pacman', 'upgrade', 'update')
+
+
 def handle_patch_report():
     """Return detailed patch information across all devices."""
     require_auth()
@@ -65586,8 +65631,7 @@ def handle_patch_report():
 
         # Recent exec history for patch commands
         outputs = all_cmd_outputs.get(dev_id, [])
-        patch_cmds = [o for o in outputs if any(kw in o.get('cmd', '')
-                      for kw in ('apt', 'dnf', 'pacman', 'upgrade', 'update'))]
+        patch_cmds = [o for o in outputs if any(kw in o.get('cmd', '') for kw in _PATCH_CMD_WORDS)]
         entry['recent_patch_commands'] = patch_cmds[-5:]
 
         report['devices'].append(entry)
@@ -65625,8 +65669,7 @@ def handle_patch_report_device(dev_id):
 
     # All exec output related to patching
     outputs = load(CMD_OUTPUT_FILE).get(dev_id, [])
-    patch_cmds = [o for o in outputs if any(kw in o.get('cmd', '')
-                  for kw in ('apt', 'dnf', 'pacman', 'upgrade', 'update', 'yum'))]
+    patch_cmds = [o for o in outputs if any(kw in o.get('cmd', '') for kw in _PATCH_CMD_WORDS)]
 
     # Metrics history. v6.1.2 (perf #3): via _recent_metric_window — on a DB
     # backend the metrics.json window blob is no longer maintained, so reading it
@@ -78991,6 +79034,13 @@ def _event_rules_shape_error(rules):
     return None
 
 
+# One cap for the two writers of a host's log rules: the Add log rule dialog (services/config) kept the first 10 and the host settings (device save) the first 50, each without a word.
+MAX_HOST_LOG_RULES = 50
+_LOG_RULES_TOO_MANY = 'a host keeps at most 50 log rules'
+_LOG_RULE_PARTIAL = 'each log rule needs a unit and a pattern'
+_LOG_RULE_SHAPE = 'a log rule needs a unit or an absolute file path (no wildcards, up to 512 characters), a pattern, and a threshold from 1 to 100'
+
+
 def handle_services_config(dev_id):
     """
     GET/POST /api/devices/{id}/services/config
@@ -79034,9 +79084,13 @@ def handle_services_config(dev_id):
     log_rules_raw = body.get('log_watch') or []
     log_rules = []
     if isinstance(log_rules_raw, list):
-        for r in log_rules_raw[:10]:
+        # 8.0.2: a rule that was not kept was left out of the list and the save answered 200, so the rule looked saved and never fired (an eleventh rule, an entry that is not a rule,
+        # a path that is not absolute or holds a wildcard, no unit and no path, an empty pattern, a threshold outside 1 to 100). Each is refused now, with what a rule needs.
+        if len(log_rules_raw) > MAX_HOST_LOG_RULES:
+            respond(400, {'error': _LOG_RULES_TOO_MANY})
+        for r in log_rules_raw:
             if not isinstance(r, dict):
-                continue
+                respond(400, {'error': _LOG_RULE_SHAPE})
             # v3.0.1: rule may specify either a systemd unit OR a file path.
             # Path-based rules tell the agent to tail the file and submit
             # new lines under the synthetic unit name 'file:<path>'.
@@ -79051,7 +79105,7 @@ def handle_services_config(dev_id):
                         or '..' in path_raw
                         or len(path_raw) > 512
                         or any(c in path_raw for c in '*?[]<>\n\r\t')):
-                    continue
+                    respond(400, {'error': _LOG_RULE_SHAPE})
                 synthetic_unit = f'file:{path_raw}'
                 unit = synthetic_unit
                 file_path = path_raw
@@ -79093,6 +79147,8 @@ def handle_services_config(dev_id):
                 if tmpl:
                     rule_clean['display_template'] = tmpl
                 log_rules.append(rule_clean)
+            else:
+                respond(400, {'error': _LOG_RULE_SHAPE})
 
     _why = _event_rules_error(log_rules, devices[dev_id])
     if _why:

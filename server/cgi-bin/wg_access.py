@@ -62,6 +62,23 @@ def valid_name(s) -> bool:
     return isinstance(s, str) and bool(_NAME_RE.match(s.strip()))
 
 
+_HOST_LABEL_RE = re.compile(r"^[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?$")
+
+
+def valid_endpoint_host(s) -> bool:
+    """A host name or an IP address a client can dial for a tunnel: no scheme, port, path, space, wildcard or zone. An IPv6 address is written without brackets."""
+    if not isinstance(s, str) or not s or len(s) > 253 or s != s.strip():
+        return False
+    if valid_host_ip(s):
+        return True
+    return all(_HOST_LABEL_RE.match(label) for label in s.rstrip('.').split('.')) and not s.replace('.', '').isdigit()
+
+
+def endpoint_string(host, port) -> str:
+    """`host:port` for a client's config; an IPv6 address gets its brackets."""
+    return f"[{host}]:{port}" if ":" in str(host) else f"{host}:{port}"
+
+
 def valid_port(p) -> bool:
     try:
         p = int(p)
