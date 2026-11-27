@@ -1578,10 +1578,12 @@ def handle_cmdb_vault_change() -> None:
         A.audit_log(actor, 'cmdb_vault_change_aborted',
                     detail=f'a secret did not open with the old passphrase while it was rotated: {str(e)[:120]}')
         # The old passphrase does not open the vault any more: the usual cause
-        # is a rotation that finished first. The sentence is one the dashboard
-        # translates already; `detail` says what happened.
+        # is a rotation that finished first. The status is 409 and the sentence is
+        # its own (a wrong old passphrase is 403 and says so): the person whose
+        # passphrase is right must not be told that it is wrong. `detail` says
+        # what happened.
         A.respond(409, {
-            'error': 'invalid old passphrase',
+            'error': 'the vault changed while its passphrase was being changed',
             'detail': 'a stored secret changed while the passphrase was being '
                       'rotated, so the rotation stopped. Another rotation may '
                       'have finished first: open the vault with the passphrase '
@@ -1607,7 +1609,7 @@ def handle_cmdb_vault_change() -> None:
         A.audit_log(actor, 'cmdb_vault_change_aborted',
                     detail='the vault metadata was replaced by another rotation while this one ran')
         A.respond(409, {
-            'error': 'invalid old passphrase',
+            'error': 'the vault changed while its passphrase was being changed',
             'detail': 'another change of the vault passphrase finished while '
                       'this one ran, so this one was not applied. Open the '
                       'vault with the passphrase that is in use now.'})
