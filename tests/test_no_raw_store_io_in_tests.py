@@ -67,6 +67,9 @@ EXEMPT_FILES = {
     'test_v801_agent_samples.py':
         'reads the state file the AGENT writes (`THREAT_STATE_FILE`, in a directory of the test\'s own): an agent keeps its own file on the host it runs on, and what the test '
         'holds is what that file leaves out. It is not a server store.',
+    'test_v802_correct_install.py':
+        'runs remotepower-passwd and the update script as child processes against a data directory that the test lays out: it reads the users.json the tool changed on the JSON backend and writes the '
+        'storage marker, which is a real file read before any backend exists. What the tool does with that directory is the subject of the test, not a store read behind the backend.',
     'test_v802_seeder_fills_every_signal.py':
         'runs the seeder in a child process on the JSON backend and reads the `devices.json` it wrote into the output folder: the seeder writes real files before any backend '
         'exists, and what it wrote is the subject of the test.',
