@@ -48,9 +48,9 @@ every 6 hours. The agent keeps the time of the last run on disk on all three
 platforms, so a restart does not reset the clock.
 
 The scan is capped so it cannot hog a host: at most 200 findings, 5,000 files
-visited, 1 MiB read per file and about 12 seconds per run. Binary files,
-symlinks and noise folders (`.git`, `node_modules`, `venv` and similar) are
-skipped. A folder that is a link is not entered, and on a Windows host that includes a
+visited and about 12 seconds per run. It skips files over 1 MiB, binary files,
+symlinks and noise folders (`.git`, `node_modules`, `vendor`, `venv` and similar).
+A folder that is a link is not entered, and on a Windows host that includes a
 junction, which a person can make in a folder of their own without a privilege.
 
 ### Scan now
@@ -83,11 +83,17 @@ Two mute levels, both admin-only and both written to the audit log:
   multi-tenancy on, only the platform operator can do this, because the list
   is shared by every tenant.
 - **Mute host** silences a host whose findings you have accepted as a whole.
-  None of its findings alert or count, its open `secret_exposed` alerts are
-  closed, and its rows stay visible marked muted. A tenant admin can only do
-  this for hosts in their own tenant.
+  None of its findings raise an alert or count in the page's total, its open
+  `secret_exposed` alerts are closed, and its rows stay visible marked muted. A
+  tenant admin can only do this for hosts in their own tenant.
 
 **Unmute** and **Unmute host** reverse both.
+
+Each finding that is not muted adds to the host's risk score (**Credential in a
+file**, 10 points each up to 20; change the weight under **Settings → Alert
+parameters → Risk score weights**) and shows as a high finding on **Security →
+Advisory**. Only a mute on the finding itself takes it out of those two. A host
+mute does not.
 
 ## Canary files (honeytokens)
 
@@ -106,8 +112,10 @@ touches a decoy, so this is close to a zero-false-positive intrusion tripwire.
 A backup job or indexer that walks the path is the one benign trigger, so pick
 locations they skip.
 
-The settings page saves paths only. To give a decoy its own contents, send
-`content` for that entry through `POST /api/config` (see the table below).
+The settings page saves paths only. To give a decoy its own contents (up to
+4,000 characters), send `content` for that entry through `POST /api/config` (see
+the table below). Saving the box on the settings page replaces the whole list
+with bare paths, so it clears any `content` you set that way.
 
 ### Where a decoy can live
 
@@ -122,11 +130,16 @@ server and the agent both refuse places where the system runs what it finds:
 - executable and script types, for example `.sh`, `.py`, `.ps1`, `.exe`,
   `.service` and `.timer`.
 
+The list goes further: it also covers the drop-in folders of services such as
+sshd, logrotate, rsyslog and fail2ban, the library folders, the macOS launch
+folders and file types such as `.plist` and `.pkg`.
+
 Saving one of these returns 400 with the reason. Use a name a thief would open
 instead, such as `/root/.aws/credentials.bak`. Paths may be POSIX
 (`/root/.aws/credentials.bak`), drive-letter (`C:\Users\Public\payroll.xlsx`)
-or UNC (`\\server\share\decoy.docx`). Traversal (`..`) is rejected under either
-separator, and you can set up to 50 canaries.
+or UNC (`\\server\share\decoy.docx`). A path that is not absolute, or that holds
+`..` under either separator, is left out when you save, without an error. You
+can set up to 50 canaries.
 
 ### Checking that a decoy is really in place
 
@@ -141,8 +154,11 @@ in the **Canary files** row, worst first:
 | `armed` | The agent created the decoy and is watching it. |
 
 A host with a failed planting also gets a **Canary not armed** reason in its
-risk score. You can change its weight under **Settings → Alert parameters →
-Risk score weights**.
+risk score (6 points). The weight field is **Canary file not placed** under
+**Settings → Alert parameters → Risk score weights**. The **Canary files
+(honeytokens)** check on **Monitoring → Checks** is critical while a decoy could
+not be planted, warns while a path holds a real file, and is ok when every
+decoy is armed.
 
 ### Behaviour worth knowing
 

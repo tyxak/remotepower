@@ -8,7 +8,9 @@ window opens.
 
 ## How it works
 
-A window has a scope, a schedule and, optionally, a list of events.
+A window has a scope, a schedule and, optionally, a list of events. **New window**
+opens the dialog. Its **Step by step** switch shows the form a few fields at a
+time (see [Wizards](wizards.md#step-by-step)).
 
 - **Scope.** A single **host**, a **group**, a **site**, a **tag**, a **smart
   group**, or the whole fleet (**Entire fleet**). Site and tag are the ones to
@@ -121,7 +123,12 @@ before it.
 
 ## Where else a window counts
 
-- **Calendar.** Active and upcoming windows show on the [Calendar](calendar.md).
+- **Dashboard and calendar feed.** Active and upcoming windows show in the
+  **Upcoming** card on the dashboard. A one-shot window is also in the
+  `/api/schedule.ics` feed (see [Scheduled Commands](schedule.md#calendar-feed));
+  recurring windows and windows that follow a time period are not. The [Calendar](calendar.md) page lists calendar
+  events only, so a window you make by hand is not on its grid. An auto-patch
+  policy adds an event of its own there.
 - **Uptime and SLA.** Time inside a **one-shot** window does not count as downtime
   in the [SLA](sla.md) figures. Recurring windows and windows that follow a time
   period are not subtracted.

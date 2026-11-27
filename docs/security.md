@@ -6,18 +6,18 @@ service, elevation of privilege) rather than by feature, see
 [threat-model.md](threat-model.md).
 
 - Use HTTPS for anything internet-facing
-- Session tokens are configurable (default 30-day remember-me / 24-hour standard); API keys default to never-expire — set a per-key expiry, or rotate manually if compromised
-- Enrollment PINs are single-use, expire after 10 minutes
-- Host tokens are 256-bit random secrets
+- Session tokens last 24 hours, or 30 days when you tick Remember me. Change both under **Settings → Security → Session length** (5 minutes to 7 days, and 1 hour to 90 days). API keys never expire unless you set an expiry on the key or a default under **Settings → Security → Account guardrails**, so set one, or rotate a key by hand if it leaks
+- Enrollment PINs are single-use and expire after 10 minutes
+- Host tokens are 256-bit random secrets, stored as SHA-256 hashes
 - Passwords hashed with **bcrypt** (cost 12), with a **PBKDF2-HMAC-SHA256** (600 000 iterations, OWASP 2023 minimum) fallback where bcrypt is unavailable; legacy hashes auto-upgraded on next login
 - Webhook URLs (legacy single + multi-destination) stored server-side only, redacted from backup exports
 - CMDB vault uses AES-GCM with PBKDF2-derived keys; passphrase never persisted server-side
 - Custom commands run as root - use the per-host command allowlist for untrusted operators
 - Viewer role users cannot queue commands, change config, or access API keys
-- `apikeys.json`, `tokens.json`, and `users.json` are owned by the app-server user mode `700` - protect your server
+- The data directory is owned by the app-server user and is mode `700`; the files in it, `apikeys.json`, `tokens.json` and `users.json` among them, are mode `600`. Protect the server
 - Agent state files (`/var/lib/remotepower/` mode `0700`) use `O_NOFOLLOW` on every read/write to defeat symlink attacks from local non-root users
 - **Session tokens are hashed at rest** — `tokens.json` is keyed by the SHA-256 of the bearer token, never the token itself, so a leaked file yields no usable session
-- Agents verify the server's TLS certificate (`CERT_REQUIRED` + hostname check); an internal CA can be trusted via `RP_CA_BUNDLE` *in addition to* the system store, never instead of it. The agent→satellite relay hop can also run over HTTPS
+- Agents verify the server's TLS certificate (`CERT_REQUIRED` + hostname check) and refuse TLS older than 1.2; an internal CA can be trusted via `RP_CA_BUNDLE` *in addition to* the system store, never instead of it. The agent→satellite relay hop can also run over HTTPS
 
 ## Independent security testing
 
@@ -33,11 +33,12 @@ shipped configuration with nmap, nikto, nuclei and wapiti; and runs the full
 test suite on every storage backend. The write-ups for the last three releases
 are kept:
 
-- [security-review-8.0.2.md](security-review-8.0.2.md) — a review of the release and of the rule that is missed in one or two places: an API key that could set an
+- [security-review-8.0.2.md](security-review-8.0.2.md) — a review of the release and of the rule that is missed in one or two places: the high, medium and low
+  issues of two full runs and of a last read of the newest commits, all of them fixed. Among them are an API key that could set an
   administrator's password, a key that lifted its own scope, an export that carried credentials of every store, `RP_CONFIG_KEY` that sealed one field of seven, a revoked
-  session that came back, and tenants reading each other's Threat Intel and vulnerability data. Most of it was in 8.0.0, and all of it is fixed.
+  session that came back, and tenants reading each other's Threat Intel and vulnerability data. Most of it was in 8.0.0.
 - [security-review-8.0.0.md](security-review-8.0.0.md) — the release that added the Traffic view, the app finder, four handshake monitors, a
-  read-only MCP endpoint and automatic image updates: one high issue, nine medium ones and seven low ones and one informational one, all of
+  read-only MCP endpoint and automatic image updates: one high issue, nine medium ones, eight low ones and one informational one, all of
   them fixed. Among them are a host settings form that cleared what it never showed, three ways to run code on a host that ignored
   quarantine, a CSV export that ran a host name as a formula, one damaged report that made three views answer 500 for everyone, an
   export meant to be committed that held header values, two places that matched another organisation's hosts by name, and a Home page that gave a
@@ -50,9 +51,10 @@ are kept:
   to every role, a decoy-file channel that a Mac asking for signed commands did not refuse, and a self-update that could
   install a cut-off agent. It has the scans, the run over every route, the mutation checks, and what is left.
 
-Each review found real defects. The high and low ones were fixed before the
-release went out; a medium one that was too big for the release is named in the
-review, with its size, under "Open".
+Each review found real defects, and every one rated Medium or higher was fixed
+before the release went out. What a review lists under "Open" is not a way to
+attack an installation, and a behaviour that is the way the system works is
+under "Known and unchanged", with the advice that goes with it.
 
 The **Security → Firewall** page (view/edit
 nftables/iptables/ufw/firewalld rules and fail2ban jails), is safe by
@@ -71,28 +73,31 @@ The trust boundary around the agents and the secrets store:
   certificate** on every connection, pinned per host, so the server accepts
   heartbeats only from a known agent — not merely from anyone holding an
   enrolment token. Optional and additive; enable it per host or enforce it
-  fleet-wide once every agent has a certificate.
+  fleet-wide once every agent has a certificate (**Settings → Security → Agent
+  mutual TLS (mTLS)**).
 - **Encrypted disaster-recovery backups.** Data backups can be encrypted **at
   rest with AES-256-GCM**, with the key derived via **PBKDF2-SHA256** from a
-  passphrase supplied in the environment — the passphrase is never written to
-  disk. Restore is symmetric.
-- **Break-glass credential reveals.** Revealing a stored credential can require a
-  **two-person rule**: one operator requests, a second admin approves, and the
-  full exchange is written to the immutable audit log and raises a
-  `vault_break_glass` alert — so no single account can read the most sensitive
-  secrets alone.
+  passphrase supplied in the environment (`RP_BACKUP_PASSPHRASE`) — the
+  passphrase is never written to disk. Restore is symmetric.
+- **Break-glass credential reveals.** Revealing a CMDB credential that you flag
+  `break_glass` requires a **two-person rule**: one operator requests, a second
+  admin approves (an approval is good for 15 minutes, and only for the person
+  who asked), and the full exchange is written to the immutable audit log and
+  raises a `vault_break_glass` alert — so no single account can read the most
+  sensitive secrets alone.
 - **Per-API-key rate limiting.** Each named API key carries its own request
   budget, enforced independently of the per-IP login throttle, so a leaked or
   runaway automation key can't exhaust the server.
 - **Guided self-update with no shell.** The optional server self-update runs an
-  absolute script path that an admin configures by hand; it is run directly (never
-  through a shell), admin-only, and audit-logged, and stays disabled until set.
+  absolute script path that an admin configures by hand (**Settings → Install**);
+  it is run directly (never through a shell), admin-only, and audit-logged, and
+  stays disabled until set.
 - **Login banner / security notice.** An optional plain-text notice shown above
   the sign-in form (for example "Authorized use only. Activity is monitored."),
-  surfaced before authentication.
+  surfaced before authentication (**Settings → General**).
 - **No root in the Docker image's app tier.** The container entrypoint starts as
   root because it has to give the data volume to `www-data`, write the nginx
-  settings and generate the CA. From 7.4.9 it starts the app server, the
+  settings and generate the CA. It starts the app server, the
   scheduler and the push, SSH-gateway and web-terminal daemons as `www-data`
   (the user a bare-metal install uses), with no capabilities and no root group;
   only the nginx master stays root, as in the Debian package. The entrypoint
@@ -103,11 +108,12 @@ Every outbound feature — integrations, DNS providers, AI providers, web-push a
 the monitors — reuses the same connect-time SSRF guard (loopback / link-local /
 cloud-metadata refused, peer IP re-validated, no redirects), with credentials
 redacted from API responses and raw URLs kept admin-only. The strict
-Content-Security-Policy (`default-src 'self'`, no `unsafe-inline`), full
-security-header set (HSTS preload, X-Frame-Options, X-Content-Type-Options,
-Referrer-Policy, Permissions-Policy, COOP/CORP), same-origin enforcement on
-state-changing requests, and the SSRF-safe fetch path are verified against a
-running instance in each review.
+Content-Security-Policy (`default-src 'self'`, no `unsafe-inline`), the
+security-header set (X-Frame-Options, X-Content-Type-Options, Referrer-Policy,
+Permissions-Policy, COOP/CORP, and HSTS where you have turned it on, see
+"nginx hardening" below), same-origin enforcement on state-changing requests,
+and the SSRF-safe fetch path are verified against a running instance in each
+review.
 
 ### Further hardening
 
@@ -117,14 +123,16 @@ running instance in each review.
 - The rate-limit store is bounded, so an unauthenticated caller cannot grow it, and 6-digit enrollment PINs share one server-wide guess budget on top of the per-address limit.
 - The customer portal's sign-in link is built only from the configured Portal public URL, never from the request's Host header; with none set, no link is sent.
 - OIDC token-exchange failures log only the HTTP status + OAuth error code, never the IdP response body (which can echo a client secret).
-- Webhook-host classification is anchored to the apex / a real subdomain, so look-alike hosts (`discord.com.attacker.tld`) aren't trusted.
+- Webhook-host classification is anchored to the apex / a real subdomain, so look-alike hosts (`discord.com.example.net`) aren't trusted.
 - AWS cloud-import validates the region against the AWS region shape, fetches through the anti-rebinding, no-redirect opener, and refuses any EC2 response carrying a DTD / entity declarations before parsing (XXE / entity-expansion hardening).
-- Ansible runs trust host keys on first use (`accept-new` + a per-run `known_hosts`) instead of disabling host-key checking.
+- Ansible runs trust host keys on first use (`accept-new`) instead of disabling host-key checking. The keys it records are kept in a file in the data directory (`ansible_known_hosts`), so a later run that finds a different key for a host is refused.
 
-> **Defense-in-depth note:** agent self-update enforces a signature only when an
-> operator pins a release public key and enables *require-signed-updates*
-> (opt-in). On its own the server-supplied SHA-256 is an integrity check, not an
-> authenticity one — so a server compromise could push a binary. Enable signed
+> **Defense-in-depth note:** an agent checks the signature of a self-update only
+> when you pin a release public key on the host (`/etc/remotepower/release.pub`),
+> and refuses to update without a pinned key only when you also create the
+> *require-signed-updates* marker (both opt-in). On its own the server-supplied
+> SHA-256 is an integrity check, not an authenticity one — so a server
+> compromise could push a binary. Enable signed
 > updates on internet-exposed or multi-tenant deployments. Hosts managed over
 > RouterOS/MikroTik default to the vendor self-signed cert (TLS verification is a
 > per-host opt-in, `routeros.verify`); enable it where the host has a trusted cert.
@@ -142,7 +150,7 @@ keys are database rows rather than files. The most security-relevant of them:
 | `devices.json` | Enrolled hosts, MAC, group, notes, cached sysinfo + journal |
 | `tokens.json` | Active browser sessions (24 h standard / 30 d remember-me TTL), keyed by SHA-256 of the token |
 | `apikeys.json` | Named API keys — stored as a SHA-256 `key_hash` (the raw key is shown once at creation and never persisted) |
-| `pins.json` | Pending enrollment PINs |
+| `pins.json` | Pending enrollment PINs, stored as SHA-256 hashes |
 | `commands.json` | Pending command queue per host |
 | `config.json` | Webhook URL, WoL settings, monitor targets, patch threshold |
 | `history.json` | Command log (last 200 entries by default; tunable) |
@@ -157,8 +165,11 @@ keys are database rows rather than files. The most security-relevant of them:
 **Backup:**
 ```bash
 sudo tar czf remotepower-backup-$(date +%F).tar.gz /var/lib/remotepower/
-# Or via dashboard: Settings → Backups → Export backup
+# Or from the dashboard: Settings → Backups → Backup & restore → Full backup (tar.gz)
 ```
+
+The full backup restores accounts, so it holds password hashes and keys: keep it
+private. **Export (redacted ZIP)** on the same page is the copy you can share.
 
 ---
 
@@ -193,7 +204,9 @@ defences in place (kept current):
 - **Session tokens** are 256-bit, generated with `secrets.token_urlsafe(32)`,
   carried in the `X-Token` HTTP header. **Not cookies** — this means cross-site
   requests cannot forge state-changing API calls without a CORS preflight that
-  the server never permits.
+  the server never permits. The customer portal is the one exception: its
+  session lives in a cookie that is `HttpOnly`, `Secure` and `SameSite=Strict`,
+  is limited to `/api/portal` and lasts one hour.
 - **Passwords** are hashed with **bcrypt** (cost 12); where bcrypt is unavailable
   the server falls back to PBKDF2-HMAC-SHA256 at 600 000 iterations (OWASP minimum)
   with per-account salts. Legacy hashes are auto-upgraded on next login.
@@ -201,8 +214,10 @@ defences in place (kept current):
   uses accents, symbols or other scripts) is refused with a 400 that says so, in the page and in the API. An account made at
   install, or with `remotepower-passwd`, with a longer password is stored with PBKDF2 and signs in as usual; the upgrade at
   sign-in leaves it as it is.
-- **Password policy** (**Settings → Security → Password policy**). A minimum length, three of four character classes and a
-  breach-list check apply to new passwords. Two more rules are off until you set them:
+- **Password policy** (**Settings → Security → Password policy**). Each rule is off until you set it. A minimum length
+  (0 to 256 characters; 12 or more is recommended), three of four character classes and a breach-list check apply to new
+  passwords once you turn them on. Whatever you set, a password cannot equal the user name or run past 72 bytes. Two more
+  rules are off until you set them:
   - **Passwords remembered** (0 to 24): a user cannot choose any of their last N passwords, the one they have now included.
     At 3, a user can change P1 to P2, P3 and P4, and the fourth change, back to P1, is accepted.
   - **Maximum password age** (0 to 3650 days): a local password older than that has to be changed when its owner next signs in,
@@ -341,14 +356,18 @@ defences in place (kept current):
   refuses any self-update unless a release public key is pinned *and* the download
   carries a valid signature. Without the marker the default is fail-open (an
   unsigned update is allowed when no key is configured), so this flips the
-  posture for hosts that demand signed updates.
+  posture for hosts that demand signed updates. A signed release that is older
+  than the running agent is refused unless that host has an `allow-downgrade` file
+  (`/etc/remotepower/allow-downgrade` on Linux and macOS, and in the data folder on Windows).
 - Agent state files live in `/var/lib/remotepower/` (mode `0700`) with
   `O_NOFOLLOW` on every read and write. A `/tmp/` fallback exists for non-root
   deploys and uses the same anti-symlink hardening.
 - Enrollment credentials are written with `O_WRONLY|O_CREAT|O_EXCL|O_NOFOLLOW`
   at mode `0600` atomically — no race between create and chmod.
 - Server-pushed log-watch paths are passed through a deny list (`/etc/shadow`,
-  `/root/.ssh/`, `/proc/`, `/sys/`, `/dev/`, etc.) with `realpath()` resolution
+  `/etc/sudoers`, any `.ssh`, `.gnupg` or `.aws` folder, private-key and
+  certificate files such as `*.pem` and `*.key`, the agent's own configuration
+  and state, `/proc/`, `/sys/`, `/dev/`, and more) with `realpath()` resolution
   so symlinks cannot bypass.
 
 ### Backup export

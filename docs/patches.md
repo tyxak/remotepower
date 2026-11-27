@@ -344,6 +344,33 @@ completed patch in the window and, for the operator of an installation with
 tenants, for each tenant. `?mttp_days=30` or `?mttp_days=90` picks the window;
 any other value gives 30.
 
+## Approving and declining packages
+
+The **Patch catalog** on **Patching → Patches → Catalog and SLA** lists each pending
+package once, with the number of hosts it waits on and an **Approval** column. On a
+row, the check button **approves** the package, the cross **declines** it (you confirm
+first) and the bin clears the decision. A package with no decision shows a dash, and a
+line under the table counts the approved and the declined packages.
+
+- **A declined package is held back.** Before each run of an
+  [auto-patch](auto-patch.md) policy without rings, a Linux host pins up to 30 declined
+  packages (`apt-mark hold`, a version lock or `zypper addlock`, whichever its package
+  manager has) and un-pins the approved ones, so the pins follow your decisions. A
+  policy with rings does not apply the pins. Windows and macOS hosts have no
+  per-package exclusion, so a decline is not enforced there.
+- **An approved package is released.** The next run un-pins it and it upgrades again.
+- A decision is instance-wide, not per host or per tenant, and it records your account
+  name and the time. An administrator, or a role with at least one action permission,
+  sees the buttons and can change a decision. A read-only role sees the state without
+  them. With multi-tenancy on, only a platform superadmin can change a decision.
+- A package name is letters, digits and `. _ + : @ / -`, up to 128 characters. The
+  server keeps at most 2,000 decisions and drops the oldest past that.
+
+The API is `GET /api/patch-approvals`, `POST /api/patch-approvals` with `packages`
+and `state` (`approved` or `declined`) and an optional `note`, and `POST
+/api/patch-approvals/delete` with `packages`. Each change is audit-logged as
+`patch_approval_set` or `patch_approval_clear`.
+
 ## Acting on updates
 
 - Install, uninstall, or **hold / unhold** (pin) named packages on a target

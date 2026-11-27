@@ -91,7 +91,7 @@ triage an alert through a bounded read-only investigation and write a verdict
 with its evidence.
 
 Each host runs a small Python agent that polls the server over outbound HTTPS.
-Nothing opens on the client. Enrolment is a 6-digit PIN. The agent runs
+Nothing opens on the client. Enrolment uses a one-time token or a 6-digit PIN. The agent runs
 supervised on every platform: a systemd service on Linux, a launchd agent on
 macOS, and a Windows service that auto-restarts, installed by one elevated
 command. See [docs/windows-client.md](docs/windows-client.md) for the Windows
@@ -260,6 +260,10 @@ recipes → [docs/cookbook.md](docs/cookbook.md).
   were started, checks run from a host's own agent, a backup copy to an S3-compatible bucket that a
   server can be restored from, the CPU time split into I/O wait, steal and the rest, drawn over two days, and named time periods that quiet hours,
   after-hours detection, the ticket SLA clock and maintenance windows share. Update the agents.
+
+Older releases are in the [changelog](CHANGELOG.md), and the notes of the last three
+are in [docs/](docs/README.md).
+
 ## Security
 
 Every release gets a security review and a penetration test. The bar is that

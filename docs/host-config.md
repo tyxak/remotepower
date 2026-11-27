@@ -211,7 +211,7 @@ deletes `/etc/sudoers.d/remotepower` if it exists.
 Example:
 
 ```
-jakob ALL=(ALL) NOPASSWD:ALL
+alice ALL=(ALL) NOPASSWD:ALL
 deploy ALL=(ALL) NOPASSWD:/usr/bin/systemctl restart nginx
 ```
 
@@ -329,16 +329,16 @@ in it, so keep the file as private as the hosts.
   "services":    ["nginx.service", "docker.service"],
   "users": [
     {
-      "name":            "jakob",
+      "name":            "alice",
       "shell":           "/bin/bash",
       "groups":          ["sudo", "docker"],
-      "authorized_keys": "ssh-ed25519 AAAA... jakob@workstation\n"
+      "authorized_keys": "ssh-ed25519 AAAA... alice@workstation\n"
     }
   ],
   "groups": [
     { "name": "docker", "gid": 999 }
   ],
-  "sudoers": "jakob ALL=(ALL) NOPASSWD:ALL\n",
+  "sudoers": "alice ALL=(ALL) NOPASSWD:ALL\n",
   "motd":    "Welcome to production. All access is logged.\n",
   "apply_enabled": false,
   "enforce":       false

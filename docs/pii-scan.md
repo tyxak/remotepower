@@ -3,7 +3,7 @@
 *"Where is our regulated data?"* — the GDPR/PCI question no amount of monitoring
 answers. Opt-in, the agent walks configurable paths and reports which **files**
 contain emails, card numbers, national IDs, IBANs or phone numbers. Results appear
-on the **Compliance** page.
+on **Compliance → Compliance**, on the **Personal data** tab.
 
 Works on Linux, Windows and macOS.
 
@@ -48,12 +48,16 @@ would bury the real hits:
 | Windows | `C:\Users`, `C:\inetpub`, `C:\Data`, `D:\` |
 | macOS | `/Users`, `/srv`, `/opt`, `/usr/local/var`, `/Volumes` |
 
-Once the scan is on, a **Regulated data (PII)** card appears on the Compliance page
-with one block per host. **Scan now** on that card runs the scan on the next heartbeat.
+Once the scan is on, a **Regulated data (PII)** card appears on the **Personal data** tab of
+the Compliance page, with one block per host. While the scan is off the card is hidden, so an
+empty card is never read as an all-clear. Each block lists the 20 files with the most matches
+(the API returns up to 100). **Scan now** on the card runs the scan on the next heartbeat.
 
 A scan is bounded so it cannot stall a host. It stops after 300 findings, 8,000 files
 or 20 seconds, whichever comes first, and it skips files over 2 MiB, binary files,
-symbolic links and the usual dependency folders (`.git`, `node_modules` and similar).
+symbolic links and the usual dependency folders (`.git`, `node_modules`, `vendor`, `dist`,
+`build`, virtual environments and caches; on Windows also `AppData`, `Windows` and
+`Program Files`; on macOS `Library`).
 A folder that is a link is not entered either, and on a Windows host that includes a junction.
 On a large tree, a scan can therefore be partial.
 
@@ -64,6 +68,10 @@ An event per finding would be pure alert fatigue and would train operators to mu
 the one category they must not. So this fires nothing — it is an inventory, and it
 reads as one. The incident case (a *leaked credential*) is still covered by the
 `secret_exposed` alert.
+
+Three controls on the Compliance page do read the inventory: **PCI DSS 3.2.1**, **SOC 2 C1.1**
+and **SMB1001 S-data**. Each one fails while any host you can see has regulated data in files, and
+reads *Not assessed* while no host has a scan on record. See [compliance.md](compliance.md).
 
 ## API
 

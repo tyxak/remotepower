@@ -49,6 +49,7 @@ holds long-form docs that don't fit there.
 
 - **[api.md](api.md)** — REST endpoints + auth model. Interactive at
  `/swagger.html`; spec at `/api/openapi.json`.
+- **[environment-variables.md](environment-variables.md)** — Every environment variable the server, the sidecars, the installers, the Docker image, the agents and the scanner read: what it does, its default, and where to set it.
 - **[agent-commands.md](agent-commands.md)** — CLI for the Linux agent.
 - **[release-checklist.md](release-checklist.md)** — how a release goes from
  the test branch to production: version bump, the pre-release gate, tagging,
@@ -65,10 +66,10 @@ holds long-form docs that don't fit there.
  matrix, organized by attacker goal rather than by feature.
 - **[security-review-8.0.2.md](security-review-8.0.2.md)** — the v8.0.2 review, of what the release added and of the rule that is missed in one or two places: a key that
   could do what a person signs in again for, the scope of a key, the export, `RP_CONFIG_KEY`, the sensor, tenants in Threat Intel and the vulnerability pages. Most
-  of it was in 8.0.0. Fourteen high, thirty medium and fourteen low findings, all fixed, and what is not an attack and stays.
+  of it was in 8.0.0. Every High, Medium and Low finding is fixed, and the review lists what is not an attack and stays.
 - **[security-review-8.0.0.md](security-review-8.0.0.md)** — the v8.0.0 review: what the Traffic view, the app finder, the handshake monitors, the MCP
   endpoint and the automatic image updates can be made to do, and every place that turns text into a number, matches a host by name or
-  hides a secret on some surfaces and not on others. One high, nine medium, seven low and one informational finding, all fixed, the scans and
+  hides a secret on some surfaces and not on others. One high, nine medium, eight low and one informational finding, all fixed, the scans and
   the mutation checks behind them, and what is still open.
 - **[security-review-7.5.0.md](security-review-7.5.0.md)** — the v7.5.0 review, a second read of the whole product for rules the
   code applied in most places and missed in one or two: four-eyes approval on every command, a step-up on the restores, playbook
@@ -168,7 +169,7 @@ holds long-form docs that don't fit there.
  the healthchecks watchdog, and the `/api/metrics` Prometheus exposition.
 - **[cve.md](cve.md)** — Vulnerability scanning: the OSV.dev scanner, KEV + EPSS
  prioritisation, ignores/re-alert, SBOM (CycloneDX / SPDX).
-- **[dns.md](dns.md)** — The Admin → DNS dashboard: read/write records via provider
+- **[dns.md](dns.md)** — The Access → DNS dashboard: read/write records via provider
  APIs, live resolve + propagation, the resolver-health monitor.
 - **[backups.md](backups.md)** — Backup jobs, freshness + integrity monitoring,
  and encrypted control-plane disaster recovery.
@@ -300,6 +301,8 @@ index — a doc nobody can find is a doc nobody reads.)
 - **[dashboard.md](dashboard.md)** — The home dashboard: widgets, what each one
  counts, and how to customise the layout.
 - **[sites.md](sites.md)** — Sites and the fleet world map.
+- **[tags-and-groups.md](tags-and-groups.md)** — Fleet → Tags & Groups: every tag and group in use, with the hosts that carry it; rename, merge and delete across the fleet.
+- **[command-history.md](command-history.md)** — Fleet → History and Automation → Command Queue: what was sent to the hosts, by whom, and what is still waiting.
 - **[links.md](links.md)** — Per-host quick links to your other tools.
 - **[timeline.md](timeline.md)** — The fleet activity timeline.
 - **[status-board.md](status-board.md)** — The public/NOC status board.
@@ -339,6 +342,10 @@ index — a doc nobody can find is a doc nobody reads.)
  which hosts have drifted from it.
 - **[software-policy.md](software-policy.md)** — Allowed/forbidden software policy.
 
+- **[users-and-roles.md](users-and-roles.md)** — Admin → Users: accounts, the built-in roles, custom roles with a scope, access preview and timesheet watchers.
+- **[approvals.md](approvals.md)** — Change approval (maker-checker): which changes wait for a second administrator, and the Automation → Confirmations page.
+- **[audit-log.md](audit-log.md)** — Compliance → Audit: what the audit log records, the hash chain, retention and the archive, forwarding and the append-only sink.
+- **[ssh-keys.md](ssh-keys.md)** — Security → SSH Keys: every authorized key on the fleet with its fingerprint, weak and reused keys, and revoking a key.
 ### Automation & operations
 - **[schedule.md](schedule.md)** — Scheduled jobs.
 - **[cron.md](cron.md)** — Managing host crontabs and systemd timers.
@@ -350,6 +357,7 @@ index — a doc nobody can find is a doc nobody reads.)
 - **[rollouts.md](rollouts.md)** — Health-gated staged rollouts.
 - **[command-library.md](command-library.md)** — Saved commands and scripts.
 - **[app-catalog.md](app-catalog.md)** — One-click app deployment.
+- **[iac-generator.md](iac-generator.md)** — Automation → IaC Generator: turn a host's live state into Terraform, Ansible, Pulumi or cloud-init, and what leaves the server.
 - **[navigation.md](navigation.md)** — Finding your way around: the All-pages
  map, the sidebar, the command palette and the search box, and which to use
  when.
@@ -357,7 +365,7 @@ index — a doc nobody can find is a doc nobody reads.)
  filter in the toolbar.
 - **[data-explorer.md](data-explorer.md)** — Data Explorer: nested AND/OR
  conditions across hosts, CVEs, drift, packages, listening ports, services,
- containers and alerts; the 45 host fields you can query (posture, telemetry,
+ containers and alerts; the host fields you can query (posture, telemetry,
  inventory) and why the posture booleans are tri-state. Saved query
  templates.
 

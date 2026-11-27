@@ -25,20 +25,29 @@ Full documentation is published in the
 
 | Path | What |
 |---|---|
-| `server/cgi-bin/api.py` | The server (single CGI app). |
-| `server/html/` | The dashboard — `index.html`, `static/js/app.js`, `static/css/styles.css`, `sw.js`. |
+| `server/cgi-bin/api.py` | The server: request dispatch, the route tables and the core handlers. Subsystems that grew out of it live in `server/cgi-bin/*_handlers.py` and in single-purpose modules next to it. |
+| `server/cgi-bin/wsgi.py` | The Flask entry point that gunicorn runs. It calls the same `api.main()`. |
+| `server/html/` | The dashboard: `index.html`, one core `static/js/app.js` plus one `static/js/app-<page>.js` per page, `static/css/styles.css`, `sw.js`. |
+| `server/push`, `kmip`, `syslog`, `flow`, `webterm`, `sshgw` | The sidecar daemons. |
+| `server/rp` | The `rp` command that manages a server install. |
 | `client/remotepower-agent.py` | The Linux agent (the canonical agent). |
 | `client/remotepower-agent` | A byte-identical extensionless copy of the agent (kept in sync). |
-| `client/remotepower-agent-win.py` | The minimal Windows agent. |
+| `client/remotepower-agent-win.py`, `remotepower-agent-mac.py` | The Windows and macOS agents. |
+| `install.sh`, `install-server.sh`, `install-client.sh`, `docker/`, `packaging/` | The installers, the container files, the systemd units and the package recipes. |
+| `tools/` | Release, generator and lint helpers (`make help` lists the targets that use them). |
 | `tests/` | The unittest suite (`test_*.py`). |
-| `docs/` | Per-version notes, feature docs, the manual. |
+| `docs/` | The manual: one guide for each page and feature, `docs/features.md`, the release notes of the last three versions and the public security reviews. |
 
 ## Development setup
 
-Python 3.8+ (CI runs 3.14). The server imports a few runtime deps:
+Python 3.10 or newer for the server and the Linux agent (CI runs 3.14). The
+Windows and macOS agents also run on 3.8. The server needs `bcrypt`,
+`cryptography`, `dnspython`, `flask` and `gunicorn`; the other packages in
+`packaging/requirements-server.txt` switch features on when they are present.
+`.github/workflows/ci.yml` has the exact list CI installs:
 
 ```bash
-python -m pip install bcrypt cryptography dnspython   # + psutil for the agent
+python -m pip install bcrypt cryptography dnspython flask gunicorn pydantic   # + psutil for the agent
 ```
 
 ## Running the tests
@@ -82,8 +91,14 @@ These rules exist because each has been broken and patched before:
 - **Keep the agent copies in sync.** After editing `client/remotepower-agent.py`,
   run `cp client/remotepower-agent.py client/remotepower-agent`
   (a test enforces byte-identity).
-- **Document user-facing changes** across the doc surfaces (in-app docs page,
-  README, the per-version `docs/vX.Y.Z.md`).
+- **Say host, not device.** Anything a person reads (UI text, messages, docs,
+  e-mails) calls a managed machine a host. API paths and JSON fields keep their
+  spelling (`/api/devices`, `device_id`). `tests/test_v740_host_terminology.py`
+  holds it.
+- **Document user-facing changes** across the doc surfaces (the topic guide in
+  `docs/`, its entry in `docs/README.md`, the in-app docs page, README, the
+  per-version `docs/vX.Y.Z.md`). [`docs/maintaining-docs.md`](docs/maintaining-docs.md)
+  lists them all.
 - **One typography scale, one set of colors** — reuse the existing CSS literals;
   don't introduce new body sizes or ad-hoc colors.
 
@@ -98,10 +113,15 @@ These rules exist because each has been broken and patched before:
 
 ## Adding a webhook/alert event
 
-A new event type must be registered in **every** registry or it half-works
-silently (the canonical event tuple, the severity map, the channel-kind map, the
-dashboard activity set, and the click-through routing). If you add one, grep for
-an existing event (e.g. `smart_failure`) and mirror it everywhere; guardrail
-tests cover most but not all of these.
+A new event type is one entry in `EVENT_REGISTRY` in `server/cgi-bin/api.py`.
+The webhook event list, the severity map, the per-channel lists and the Settings
+table are built from it, so do not edit them by hand. The comment above the
+registry describes each field. For an alert that clears, give the entry the
+recovery event that `resolves` it. The dashboard needs two more places in
+`server/html/static/js/app.js`: the `FLEET_EVENTS` set and the
+`_homeActivityAttrs` case that decides where a click on the event goes. Copy an
+existing event such as `smart_failure` and its recovery; the guard tests
+(`tests/test_event_registry.py`, `tests/test_v223.py`, `tests/test_v225.py`)
+fail when one of the places is missing.
 
 Questions? Open a discussion or a draft PR — early feedback is welcome.

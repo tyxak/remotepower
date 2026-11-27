@@ -14,8 +14,9 @@ host. There are well over a hundred fields, grouped into labelled sections.
   `temp`, `inode` or `health` to jump to the matching fields.
 - **Changed only** hides every field that still has its default, so you see just your
   overrides. A field you have changed gets an accent edge and a small reset button.
-- Large values get a reading aid next to them, for example "about 180 days" beside a
-  figure in hours.
+- Large values get a reading aid under the field: hours of 48 or more show as days,
+  minutes of 120 or more as hours, seconds of 120 or more as minutes, and days of 60
+  or more as months (for example "≈ 180 days" beside 4320 hours).
 - Every field maps 1:1 to a key under `GET/POST /api/config`.
 - Leaving a field **blank** clears your override and restores the built-in default.
   The default is the input's placeholder, and the lists below show it in square
@@ -95,10 +96,15 @@ Server disk (used %, 0=off) [85].
 
 ### Patching & capacity
 
-How many pending updates are a finding, and how many hosts one incident must touch to
-count as fleet-wide.
+How many pending updates raise a `patch_alert` for a host, and how many hosts one alert
+must touch before a status-page incident opens on its own. The incident count applies
+only when **Settings → Notifications → Incident auto-promotion** is on.
 
-Fields: Pending updates [10], Incident host count [5].
+Fields: Pending updates [blank, off], Incident host count [5].
+
+Leave **Pending updates** blank, or enter 0, and no `patch_alert` fires. The box shows 10
+as an example, not as a default. Enter a number and a host raises the alert when its
+pending count reaches it (a Windows host's count leaves out Defender definition updates).
 
 ### Storage & backup
 
@@ -161,7 +167,7 @@ The load average cannot tell either from real work, so a host that looks busy be
 disk is slow, or because other guests on the same hypervisor take its CPU, is not told
 apart from one that is computing. All four lines are off at 0. A host's own lines under
 Metric thresholds win. The alert is a metric warning or critical with the kind **I/O wait**
-or **Steal**, and it closes when the share falls below the line. The host's menu shows the
+or **Steal**, and it closes when the share falls below the line. The host drawer shows the
 shares in **System info → CPU time**, and the host's **Metrics** window draws them over the last
 two days. Only Linux has these two states: a Windows or macOS host is not judged against the lines
 and shows the states its system has (user, system and idle, plus interrupts on Windows and nice on
@@ -330,7 +336,7 @@ Health decline/day [0.5], CVSS ≥ critical [9.0], CVSS ≥ high [7.0], CVSS ≥
   *fair* cannot invert the ladder.
 - The server delivers the cutoffs the dashboard uses with each page load, so there is one
   source of truth and the browser never re-hardcodes them.
-- Defaults are conservative, so an untouched install behaves as the product always has.
+- An untouched install runs on the defaults listed here.
 - Hosts can override many of these with their own **Metric thresholds** in the host
   drawer. The host's value wins.
 
@@ -340,20 +346,22 @@ Health decline/day [0.5], CVSS ≥ critical [9.0], CVSS ≥ high [7.0], CVSS ≥
 ## Preview impact
 
 Every field on this page applies **fleet-wide the moment you save**, and the checks
-engine recomputes for every host on the next read. Dropping `disk_warn_percent` from 90
-to 80 on a 400-host fleet is a hundred simultaneous new breaches, a Needs-Attention
-avalanche and a paging storm. The way back is **Settings → Advanced → Configuration
-history**, which restores the previous configuration.
+engine recomputes for every host on the next read. Raising **Disk fill ETA warn ≤ (days)**
+from 21 to 45 on a 400-host fleet can be a hundred simultaneous new warnings, a
+Needs-Attention avalanche and a paging storm. The way back is **Settings → Advanced →
+Configuration history**, which restores the previous configuration.
 
 **Preview impact** answers the question first. It recomputes every host's checks against
 the values currently in the form, without saving anything, and reports which checks would
-start breaching, which would stop, how many hosts each affects, and a few example host
-names.
+start breaching, which would stop, how many hosts each affects, and up to five example
+host names.
 
-- It drives the **real** checks engine against the proposed values, not a separate copy
-  of the rules.
-- **It only covers the thresholds the checks engine reads.** Many parameters fire through
-  the metric, risk, scoring or attention engines. The preview lists those separately as
+- It drives the checks engine against the proposed values, not a separate copy of the
+  rules.
+- **It only covers the thresholds the checks engine reads**: AV signature stale, Defender
+  sig warn, Cert-file expiring, CPU busy warn and critical (Windows/macOS), Disk fill ETA
+  warn and crit, NIC drop floor and Recent-OOM window. Many parameters fire through the
+  metric, risk, scoring or attention engines. The preview lists those separately as
   "could not be previewed here", so "no host-check changes state" is never a promise that
   the change is harmless. Review those by hand.
 - Only hosts within your role scope are counted.
@@ -361,5 +369,7 @@ names.
   recover events, or by muting them under Monitoring → Tuning. A preview showing "40
   host-checks would stop breaching" is about future firing, not about the inbox emptying.
 
-`POST /api/config/threshold-preview` takes the same body as `POST /api/config` and
-returns `changed`, `newly_breaching`, `newly_passing`, `evaluated` and `not_evaluated`.
+`POST /api/config/threshold-preview` needs an administrator. It takes the same body as
+`POST /api/config` and returns `changed`, `hosts_evaluated`, `newly_breaching`,
+`newly_passing`, `total_newly_breaching`, `total_newly_passing`, `evaluated`,
+`not_evaluated` and a `note`.

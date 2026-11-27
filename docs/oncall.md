@@ -89,15 +89,42 @@ already fired) sends a re-notification:
 ESCALATION tier 2 — unacknowledged 63m: Host Offline: web-1 · on-call: alice
 ```
 
-The message rides the **original alert's event** through
-`_send_webhook_to_url`, restricted to the tier's target destination if one is
-set. Fired tiers are recorded on the alert (`escalated_tiers`), so each
-(alert, tier) pair fires exactly once. **Acknowledging or resolving the alert
-stops all further escalation** — that's the whole point: ack early, ack often.
+The message rides the **original alert's event** through the same webhook
+destinations, restricted to the tier's target destination if one is set. The
+alert's age counts from the first time it fired, so a condition that fires
+again every minute does not restart its own clock. Fired tiers are recorded on
+the alert, so each (alert, tier) pair fires exactly once. **Acknowledging or
+resolving the alert stops all further escalation** — that's the whole point: ack
+early, ack often.
 
 Since escalation walks the Alerts inbox, it only applies to events that
 actually record an alert (and does nothing if the Alerts module is switched
 off).
+
+Escalation does not look at [maintenance windows](maintenance.md) or at quiet
+hours. A window that only holds notifications still lets the alert open in the
+inbox, and an unacknowledged critical or high alert then escalates on schedule.
+A window set to **Raise no alerts at all** opens no alert, so nothing escalates.
+
+---
+
+## Quiet hours
+
+**Settings → Alerting → Quiet hours** holds the notifications of lower-severity
+events while a daily window is open, so they do not page anyone overnight. Only
+the sending is held. The event still opens an alert in the [Alerts](alerts.md)
+inbox and shows in Recent Activity. Webhooks, e-mail, browser push and the
+personal notifications under **My Account → My notifications** are all held.
+
+- **Enabled** switches it on.
+- **Time period** picks a [named time period](time-periods.md) as the hours.
+  With **Use the times below**, the **Start** and **End** boxes apply every day on
+  the server's clock. A window can cross midnight, such as 22:00 to 07:00.
+- **Always deliver at/above** is the severity that goes through anyway:
+  **Critical** (the default), **High** or **Medium**.
+
+A held notice is not sent when quiet hours end. The escalation tiers above are not
+held: they re-notify an open alert at any hour.
 
 ---
 

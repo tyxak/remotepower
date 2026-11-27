@@ -16,7 +16,8 @@ Every route is also reachable under the permanent `/api/v1/...` alias.
   offending field, before the handler runs.
 - **A disabled module 404s its whole API prefix.** Switching a module off under
   Settings → Advanced → Optional modules (Alerts, Tickets, Billing, Knowledge base,
-  Compliance, Pentest, AI executor, Autonomy, SSH gateway) makes every route under its prefix return **404** at the
+  Compliance, Pentest, AI executor, Autonomous remediation, SSH Gateway, MCP endpoint, Traffic, Detections)
+  makes every route under its prefix return **404** at the
   dispatcher — e.g. all of `/api/tickets/*` with Tickets off. The module is
   off, not merely hidden from the sidebar.
 - **Tenant isolation.** Where tenancy is enforced, a host id belonging to another
@@ -92,7 +93,7 @@ Every route is also reachable under the permanent `/api/v1/...` alias.
 | `GET` | `/api/monitor` | | Run ping/TCP/HTTP/DNS/ICMP/DB checks |
 | `GET` | `/api/monitor/history?label=X` | | Check history for a target |
 
-### Checks (CheckMK-style per-host health) — v4.1.0
+### Checks (CheckMK-style per-host health)
 | Method | Endpoint | Auth | Description |
 |--------|----------|------|-------------|
 | `GET` | `/api/checks` | | Fleet check matrix (OK/WARN/CRIT/UNKNOWN per host; `?status=critical\|warning`). `?problems=1` adds `problem` (`state`, `alerts_open`, `resolved_by`, `resolved_at`) to each failing check whose host and kind have alerts |
@@ -158,7 +159,7 @@ Every route is also reachable under the permanent `/api/v1/...` alias.
 | `POST` | `/api/totp/disable` | | Disable 2FA (requires password) |
 | `GET` | `/api/totp/status` | | Check if 2FA is enabled |
 
-### Security (v4.2.0)
+### Security
 | Method | Endpoint | Auth | Description |
 |--------|----------|------|-------------|
 | `GET` | `/api/webauthn/available` | | Is the passkey feature available + enabled |
@@ -188,7 +189,7 @@ Every route is also reachable under the permanent `/api/v1/...` alias.
 | `POST` | `/api/scan-schedules/:id/run` | scan | Run a scheduled scan now |
 | `DELETE` | `/api/scan-schedules/:id` | scan | Delete a schedule |
 
-### Fleet & server control (v5.0.0)
+### Fleet & server control
 | Method | Endpoint | Auth | Description |
 |--------|----------|------|-------------|
 | `POST` | `/api/devices/bulk-delete` | admin | Delete many hosts by id list |
@@ -208,7 +209,7 @@ Every route is also reachable under the permanent `/api/v1/...` alias.
 | `POST` | `/api/webhook/replay` | admin | Replay past fleet events to a destination |
 | `GET` | `/api/version` | | Current vs latest release + update-available |
 
-### Ingest, key custody & liveness (v6.3.1–v6.4.1)
+### Ingest, key custody & liveness
 | Method | Endpoint | Auth | Description |
 |--------|----------|------|-------------|
 | `GET` | `/api/health` | - | Unauthenticated liveness probe. Returns `{"status":"ok"}` and **no version** *(v6.4.1)* — for orchestrators and load balancers |

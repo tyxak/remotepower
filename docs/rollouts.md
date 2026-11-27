@@ -1,5 +1,8 @@
 # Rollouts
 
+**Where to find it:** **Patching → Rollouts**. **New rollout** opens the dialog, **One-time install**
+opens the install dialog, and the *Rolling reboot* panel sits above the list of rollouts.
+
 **Patching → Rollouts** pushes a change to the fleet in **ordered rings** —
 canary, then pilot, then broad — so a bad change is caught on a few hosts before
 it reaches everything. A rollout does one of four things:
@@ -22,18 +25,27 @@ a rollback that runs a script waits the same way when **Run command** is gated.
   fleet**, the **first N hosts**, a pasted **host-id list** (up to 500), or
   **everything else** — which takes every host the rings above it did not, so
   the last ring can't silently omit ungrouped hosts or hosts enrolled after the
-  rollout was created. Up to 10 rings.
+  rollout was created. Up to 10 rings, and a ring name has up to 40 characters.
+  The dialog starts with three rings named canary, pilot and broad, **+ Add ring**
+  adds more, and a ring with no value is skipped.
 - Percentages and counts are of the whole fleet and resolve in host-id order,
-  so `1 %` → `10 %` → everything else is disjoint and adds up. They are
+  so `1 %` → `10 %` → everything else is disjoint and adds up. A percentage is
+  rounded up: 1 % of 40 hosts is one host. They are
   re-resolved when the ring is released, not frozen at creation — a host-id
   list is the one selector that *is* frozen.
+- A ring that reaches no host (an empty group, a tag nobody carries, hosts that
+  are all quarantined) is marked done at once, but the rollout does not go on by
+  itself, even with auto-promote. Press **Promote**, or cancel it.
 - A ring is released, then **verified** before the next ring starts. The **verify
-  window** is 30 minutes per ring unless you change it (1 to 1,440 minutes). What
+  window** is 30 minutes per ring unless you change it (1 to 1,440 minutes). The
+  rollout checks its rings about every 20 seconds. What
   "verified" means depends on the action:
   - **OS package upgrades** compare each host's pending-update count with the
     count when the ring was released. Lower counts as verified, and the same
     count after an hour counts as stalled. A host with nothing pending when the
     ring is released has nothing to compare, so it does not count as verified.
+    A ring in which no host has anything pending therefore has no verified
+    host, and halts the rollout when its window ends.
   - **Agent self-update** verifies that each host heartbeats again *on the
     new agent version* — an agent that took the update command but never came
     back within 10 minutes counts as stalled, and a canary ring that goes silent

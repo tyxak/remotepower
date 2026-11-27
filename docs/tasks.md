@@ -48,4 +48,5 @@ tenant.
 ## Related
 
 - [Calendar](calendar.md) holds shared dated events.
-- A task linked to a host gives you a quick path to that host's [CMDB](cmdb.md) entry.
+- The [CMDB](cmdb.md) holds the asset record of the host a task is linked to. The card
+  shows only the host's name.

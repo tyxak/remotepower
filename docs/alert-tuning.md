@@ -2,11 +2,11 @@
 
 Noisy, expected alerts drown the real signal. Two features address that.
 
-## Mute (the X button)
+## Mute
 
-On the **Alerts** page and the dashboard "Open alerts" widget, each alert row has an
-**X "Mute"** button. Bulk **Ack selected**, ticket auto-acknowledge and escalation
-work as before.
+On the **Alerts** page and in the dashboard's open-alerts widget, each alert row has a
+**Mute** button (a bell with a slash through it). Pressing **m** on the highlighted row in
+the inbox does the same.
 
 Muting silences **one exact alert from one host**: the specific `(host, event)` pair,
 for example *rkhunter warnings on web-01*. While a mute is in effect:
@@ -25,7 +25,7 @@ something without noticing. Muting is admin-only and audited, and a fleet can ho
 Two variations:
 
 - **A container mute** silences every alert about one container on one host. Use the
-  per-container **Mute** button in the Containers drawer.
+  per-container **Mute** button under **Fleet → Containers → View**.
 - **An alert with no host** (for example a Threat Intel report or an edge feed that is
   down) is muted for the whole install. Only an unscoped admin can do that, because
   everyone sees those alerts.
@@ -40,16 +40,25 @@ The Tuning page reads the fleet-event **timeline** over the last 30 days and ran
 - **Active mutes** — every mute, with **Un-silence** to lift it;
 - **Container exclude list** — containers kept out of alerts for the whole
   fleet, one entry per line (below);
+- **Log lines in an unhealthy container's alert** — how many of the container's last
+  log lines (0 to 10, default 0) ride along with the notification. Obvious passwords
+  and tokens are masked, but the lines go wherever the notification goes and are not
+  kept in the Alerts list;
 - **Container CPU and memory lines** — the fleet's CPU and memory limits for
-  containers, with a count of reports in a row before an alert. A line left empty
-  or at 0 keeps that resource off. See [containers.md](containers.md);
+  containers, with a count of reports in a row before an alert, and per-container
+  overrides, one per line. A line left empty or at 0 keeps that resource off. See
+  [containers.md](containers.md);
 - **Everything currently silenced** — every active suppression in one table,
   from all eight mechanisms: alert mutes, Needs Attention ignores and class
   rules, accepted-risk CVEs, exposure mutes, running maintenance windows, quiet
   hours and the container exclude list. Each row has the host, the reason and a
   link to the page that can lift it.
 
-Silencing from here creates the same `(host, event)` mute as the X button.
+Silencing from here creates the same `(host, event)` mute as the **Mute** button.
+
+The page has three tabs. **Noise** holds the two rankings, **Silenced** holds the active
+mutes and the table of everything silenced, and **Containers** holds the three
+container settings.
 
 To change the numbers that make an alert fire in the first place, use
 [Alert parameters](alert-parameters.md) instead.

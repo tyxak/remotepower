@@ -40,9 +40,10 @@ firewall by IP address, and the token stays on the server. [How that works](inbo
    server's firewall for the OPNsense address. The Docker image does not include
    the receiver.
 2. **Create a Syslog token.** In RemotePower, go to **Settings → Integrations →
-   Inbound webhooks**, click **New token**, set **Type** to *Syslog ingestion*,
-   and under **Pin to host** choose the firewall. Do not copy the token
-   anywhere. Its type must be *syslog*: an *alert* token does not receive logs.
+   Inbound webhooks & syslog**, click **New token**, set **Type** to *Syslog
+   ingestion*, and under **Pin to host** choose the firewall. Do not copy the
+   token anywhere. Its type must be *syslog*: an *alert* token does not receive
+   logs.
 3. **Tell OPNsense where to send.** Go to **System ‣ Settings ‣ Logging**, open
    the **Targets** tab (it is called **Remote** in some releases), and add a
    target:
@@ -126,7 +127,10 @@ firmware state, its DHCP leases and an archive of its configuration.
 TLS verification is **off** by default (OPNsense ships a self-signed cert;
 the trust model is "LAN + API credentials", the same posture as the
 RouterOS integration). Install a trusted cert and the integration still
-works.
+works with verification off. To check the certificate, send
+`PATCH /api/devices/{id}/opnsense` with `{"verify": true}`; the card has no
+switch for it. The connection refuses addresses on the loopback and link-local
+ranges (including the cloud metadata address), and it does not follow redirects.
 
 ### What the card shows
 
@@ -135,10 +139,12 @@ works.
   firmware upgrade, which can take several minutes and may reboot the firewall,
   and **Reboot** restarts it. Both ask you to confirm first. A check also feeds
   the update state shown on the [patch report](patches.md).
-- **DHCP leases.** The leases the Kea plugin reports, up to 100 rows.
+- **DHCP leases.** The leases the Kea plugin reports. The server reads at most
+  256 and the card lists the first 100.
 - **Firewall & NAT rules.** The rules you manage below.
 - **Configuration archive.** A daily copy of the running configuration with a
-  diff between revisions. It is described in [firewall.md](firewall.md).
+  diff between revisions. It is off until you switch it on, and it is described in
+  [firewall.md](firewall.md#appliance-configuration-archive).
 
 Each section degrades on its own. If one is unavailable the card names it
 (*Sections unavailable*) and shows the rest.
@@ -155,7 +161,14 @@ Each section degrades on its own. If one is unavailable the card names it
 **New rules are created disabled.** As with RouterOS, an added rule lands
 disabled so you can review it in the table before enabling it — a wrong
 rule can't lock you out the moment you click Add. Every change is followed
-by an `apply` so it takes effect on the live ruleset.
+by an `apply` so it takes effect on the live ruleset. A filter rule needs an
+**interface**, and a NAT rule needs an **interface** and a **target** (the
+translation address). Enabling and deleting a rule, like adding one, ask you to
+confirm.
+
+The card lists the rules that the OPNsense API manages (**Firewall ‣ Automation**).
+Rules made in the classic **Firewall ‣ Rules** pages are not exposed by that API
+and do not appear here.
 
 ### API endpoints used
 
@@ -164,13 +177,22 @@ All under `https://<host>/api`, HTTP Basic auth (`api_key`:`api_secret`):
 - Filter: `firewall/filter/{searchRule, addRule, delRule/{uuid}, toggleRule/{uuid}/{0|1}}`
 - NAT (outbound/source): `firewall/source_nat/{searchRule, addRule, delRule/{uuid}, toggleRule/{uuid}/{0|1}}`
 - Apply: `firewall/filter/apply`
+- System: `core/firmware/status` (read), `core/firmware/check`,
+  `core/firmware/upgrade` and `core/system/reboot`
+- DHCP leases: `kea/leases4/search`
+- Configuration archive: `core/backup/download/this`
+
+Use a dedicated OPNsense user for the key, and give it only the pages behind the
+endpoints you use.
 
 Reference: <https://docs.opnsense.org/development/api.html>
 
 ### Security model
 
-- **Admin-only + audited.** Every add/delete/toggle goes through an
-  admin-only endpoint and is written to the audit log (`device_opnsense_action`).
+- **Admin-only + audited.** Every add/delete/toggle and every system action goes
+  through an admin-only endpoint and is written to the audit log
+  (`device_opnsense_action`). Reading the card needs any signed-in role that can
+  see the host.
 - **Per-host opt-in.** Nothing reaches a firewall until you enable
   OPNsense on that specific host and store its credentials.
 - **Field allow-list.** Added rules are restricted to a whitelist of
@@ -183,6 +205,5 @@ Reference: <https://docs.opnsense.org/development/api.html>
 
 - "NAT" here is **outbound (source) NAT** via the firewall plugin's
   `source_nat` controller — the well-supported API surface. Port-forward
-  (destination NAT) follows the identical add/delete/toggle contract under
-  `firewall/d_nat` and can be added the same way if needed.
+  (destination NAT) rules are not managed from RemotePower.
 - The firewall plugin API is part of OPNsense core on current releases.

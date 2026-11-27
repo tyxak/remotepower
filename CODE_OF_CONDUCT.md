@@ -13,8 +13,12 @@
 
 ## Enforcement
 
-Violations can be reported to the repo owner via email (see SECURITY.md).
-Maintainers reserve the right to remove comments or ban contributors.
+Report a violation privately to the maintainer on GitHub: use the contact options
+on the profile of the repository owner (@tyxak), or the private reporting form
+described in [SECURITY.md](SECURITY.md) and say that it is a conduct report. Do
+not post it in a public issue or discussion.
+
+Maintainers may remove comments and ban contributors who break these rules.
 
 ## Attribution
 

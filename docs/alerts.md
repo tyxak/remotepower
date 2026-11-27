@@ -20,9 +20,11 @@ resolve them yourself after looking.
 
 ## Working the inbox
 
-- **Acknowledge** takes ownership. It can prompt for a comment (**Settings →
-  Notifications → Alerts inbox**), which is stored on the alert and included in the
-  acknowledgement webhook. **Ack selected** acknowledges several rows at once.
+- **Acknowledge** takes ownership. Tick rows and press **Ack selected**, press **Ack all**
+  on a host's header row, or press **a** on the highlighted row. The two buttons can prompt
+  for a comment (**Settings → Notifications → Alerts inbox**), which is stored on the alert
+  and included in the acknowledgement webhook. The **a** key acknowledges at once, with no
+  prompt, and the toast offers **Undo**.
 - **Assign** hands an alert to a person. **Assign to me** in the row's More menu takes it
   yourself, and **Assign…** asks for an account name. The name shows on the row (green when
   it is yours), also after the alert is resolved, so the inbox records who dealt with it. The
@@ -33,18 +35,22 @@ resolve them yourself after looking.
   account of another tenant, a role scoped to other hosts, or (for an alert that names no host)
   an account outside the organisation that runs the installation is refused. Whoever may
   acknowledge alerts may assign them. **Unassign** takes it back.
-- **Resolve, Resolve selected, Clear resolved, Clear all** are housekeeping, and history
-  is kept. Resolving an alert by hand, one at a time or in bulk, also asks its host to
+- **Resolve, Resolve selected, Resolve all** (on a host's header row), **Clear resolved**
+  and **Clear all** are housekeeping. Resolving keeps the row. **Clear resolved** and
+  **Clear all** delete rows for good: they need an administrator, ask first, and are
+  written to the audit log. The Recent Activity feed keeps its own history. Resolving an
+  alert by hand, one at a time or in bulk, also asks its host to
   send a fresh report on its next poll, so Needs Attention and Checks stop listing what
   you have already put right instead of waiting for the agent's next full report (about
   ten polls). A host with no agent is not asked, a host is asked at most once in two
   minutes, and an alert that closes on its own does not ask, because the host has just
   reported. Agents need to be up to date to read the request.
-- **Resolve with a note.** The pencil button next to Resolve asks what actually fixed it
-  and stores the answer on the alert (`resolve_note`, up to 256 characters). The note
-  shows on the resolved row and in the **Resolution timeline**, so the next person who
-  hits the same alert can see what worked last time. Plain Resolve still works with no
-  note. Reopening an alert (**unresolve**) clears the note along with the resolution.
+- **Resolve with a note.** **Resolve with a note** in the row's **More** menu (the `…`
+  button) asks what fixed it and stores the answer on the alert (`resolve_note`, up to
+  256 characters). The note shows on the resolved row and in the **Resolution timeline**,
+  so the next person who hits the same alert can see what worked last time. Plain
+  **Resolve** still works with no note. Reopening an alert (**unresolve**) clears the note
+  along with the resolution.
 - **Age, not last occurrence.** A repeating alert is one row: each new firing bumps its
   `count` and its `ts`. Every row also carries **`first_seen`**, the timestamp of the
   *first* observation, which is never rewritten. The inbox shows "age" from `first_seen`
@@ -52,12 +58,24 @@ resolve them yourself after looking.
   it has been firing for a week. MTTA and MTTR are measured from `first_seen` for the
   same reason.
 - **Group by host** folds symptom alerts under their probable root cause (a
-  `device_offline` folds the service and port alerts it likely caused).
-- **Filters.** The state tabs (Open, Acknowledged, Resolved, All), a free-text filter by
-  host, event or title, and **Views** for saved filters.
-- **Open a ticket.** With the [ticket system](ticket-system.md), an alert row can spawn a
-  linked ticket, and opening one acknowledges the alert.
-- **Mute** silences one alert from one host. See [alert-tuning.md](alert-tuning.md).
+  `device_offline` folds the service and port alerts it likely caused). A host that depends
+  on an offline upstream host shows **collateral** with the upstream's name.
+- **Filters.** A state drop-down (Open, Acknowledged, Resolved, All), a text filter by
+  host, event or title, drop-downs for severity (including **Critical + high**), host and
+  assignee, **Clear filters**, and **Views** for saved filters. The search and the filters
+  run on the server, and the line under the table says how many alerts match
+  (**Showing 1–100 of 340**). **Prev** and **Next** page through them, 50, 100, 200 or 500
+  to a page.
+- **Open a ticket.** With the [ticket system](ticket-system.md), **Open ticket** in the
+  More menu spawns a linked ticket, and opening one acknowledges the alert.
+- **Mute** silences one alert from one host. It asks for a number of hours (0.25 to 8,760),
+  or leave it blank to mute until you lift it under Monitoring → Tuning. See
+  [alert-tuning.md](alert-tuning.md).
+- **Fix** appears on alerts that have a guided remediation playbook (pending patches, a
+  filling disk, a failed service, a required reboot and so on) and runs it. **Timeline**
+  in the More menu opens the [Timeline](timeline.md) centred on the alert. **Declare
+  incident** opens a status-page incident that covers the open alerts of the same host.
+  **Copy link** copies a link that opens the inbox on that alert.
 - **Triage** runs a bounded agentic investigation on the alert: the model gathers
   evidence through read-only, host-scoped tools and stores a root-cause verdict with its
   evidence trail on the row. It can also run on its own for new alerts (off by default,
@@ -81,8 +99,10 @@ nothing else — no sidebar, no page title, larger type, and the list scrolling
 inside instead of running off the bottom. For a spare monitor or a wall panel.
 
 Everything still works: acknowledge, resolve, mute, the keyboard shortcuts, and
-any dialog a row opens. Press **Esc**, or the button that appears at the
-top-right on hover, to come back.
+any dialog a row opens. A small stamp reads **Updated 4s ago** and turns red once the
+inbox is more than three refresh periods old, so a display that lost its session or
+stopped refreshing cannot pass for a fleet with nothing wrong. Press **Esc**, or the
+button that appears at the top-right on hover, to come back.
 
 Add `?alertwall=1` to the URL to open straight into it, which is how you point
 a wall display at it — the browser's start URL does the whole job. The related
@@ -169,9 +189,9 @@ and addressing it by id returns 404 rather than 403.
 
 ## Turning the inbox off
 
-Alerts are an optional module (**Settings → Advanced → Optional modules**). Switched off,
-the whole `/api/alerts` surface 404s and the nav entry hides — alerts stop being
-**recorded**.
+Alerts are an optional module, on by default (**Settings → Advanced → Optional
+modules**). Switched off, `/api/alerts`, `/api/alert-mutes` and `/api/alert-tuning`
+answer 404 and the nav entries hide — alerts stop being **recorded**.
 
 What keeps working is the part people usually assume goes with it: webhooks and
 email are separate delivery channels, and the Recent Activity / fleet-event

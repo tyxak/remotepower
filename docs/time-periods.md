@@ -4,6 +4,11 @@ A **time period** is a named set of hours: office hours, a night shift, a Sunday
 **Settings → Alerting → Time periods** and then point the places that care about "when" at it. The settings that carry their own
 times keep working as they did.
 
+The section lists each period with its name, time zone and a summary of its hours. **Add a time period** opens the editor, and
+the pencil and bin icons on a row edit or delete that period. The editor has the fields described below: a name, a time zone (it
+suggests common ones, and any name from the time zone database works), an offset from UTC, **Add hours** for each day, and a list of
+holidays with one date per line.
+
 ## What a period holds
 
 - **Name.** Up to 64 characters. Two periods cannot have the same name.
