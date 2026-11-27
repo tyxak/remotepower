@@ -416,7 +416,10 @@ class TestEagerJsPayload(unittest.TestCase):
         # 8.0.2 the Install MSI file action: 2_831_000. The payload was 2_826_662, 1,338 under the budget, and is 2_828_150 now: 1,488 bytes more, all of it `runInstallFile` and its comment in
         # app-compliance.js (eager, with the other install functions): the two checks, the question, the body and the toasts. The row is in index.html, which this sum does not count, and its
         # sentences are in i18n.js, which is not eager. The budget is 2_831_000, 2,850 over what is measured.
-        self.assertLess(total, 2_831_000,
+        # 8.0.2 the step-up prompt on the calls that add a sign-in factor (`withStepUp` on the authenticator, passkey and administrator key calls, so a stolen session cannot make itself one),
+        # the Data Explorer's CSV button and the hints for its new entities, and the Fleet Query facet for operating system support: 2_835_000. The payload is 2_832_105 now, 3,184 bytes more
+        # than at the start of this round, 3,162 in app.js and 22 in app-self.js. The translations are in i18n.js, which is not eager. The budget is 2_835_000, 2,895 over what is measured.
+        self.assertLess(total, 2_835_000,
                         'the eager JS payload regressed past its budget')
 
 
