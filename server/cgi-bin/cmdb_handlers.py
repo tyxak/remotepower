@@ -1336,40 +1336,6 @@ def _rekey_dns(cfg, old_key, new_key):
     return count
 
 
-def _rekey_kmip(kmip, old_key, new_key):
-    """The private keys of the KMIP CA, of its server certificate and of every client certificate, in place. Returns how many, or None
-    when there is no key to rotate."""
-    if not isinstance(kmip, dict):
-        return None
-    count = 0
-    for section in ('ca', 'server_cert'):
-        blob = (kmip.get(section) or {}).get('key_enc')
-        if isinstance(blob, dict) and 'ct' in blob:
-            pt = A.cmdb_vault.decrypt(old_key, blob)
-            kmip[section]['key_enc'] = A.cmdb_vault.encrypt(new_key, pt)
-            count += 1
-    for c in (kmip.get('clients') or []):
-        blob = c.get('key_enc') if isinstance(c, dict) else None
-        if isinstance(blob, dict) and 'ct' in blob:
-            pt = A.cmdb_vault.decrypt(old_key, blob)
-            c['key_enc'] = A.cmdb_vault.encrypt(new_key, pt)
-            count += 1
-    return count or None
-
-
-def _rekey_kmip_objects(objs, old_key, new_key):
-    """The material of every KMIP key object, in place. It is raw bytes, so it uses the bytes codec. Returns how many, or None when
-    there is none."""
-    count = 0
-    for obj in (objs.values() if isinstance(objs, dict) else []):
-        blob = obj.get('material') if isinstance(obj, dict) else None
-        if isinstance(blob, dict) and 'ct' in blob:
-            raw = A.cmdb_vault.decrypt_bytes(old_key, blob)
-            obj['material'] = A.cmdb_vault.encrypt_bytes(new_key, raw)
-            count += 1
-    return count or None
-
-
 def _vault_rekey_plan(old_key, new_key):
     """Every ciphertext in the deployment that is encrypted under the CMDB
     vault key, decrypted under `old_key` and re-encrypted under `new_key`.
@@ -1386,21 +1352,24 @@ def _vault_rekey_plan(old_key, new_key):
     copies made at the start, so writing them put back every setting and
     secret that another request had saved since.
 
-    FOUR stores share this one passphrase, and until v6.4.3 the rotation
+    THREE stores share this one passphrase, and until v6.4.3 the rotation
     re-encrypted ONE of them:
 
       CMDB_FILE          per-device credentials          (was rotated)
       SCOPED_VAULT_FILE  group/tag-scoped credentials    (was orphaned)
       CONFIG_FILE        dns_vault_creds provider tokens (was orphaned)
-      KMIP_FILE          the KMIP CA and server-cert PRIVATE KEYS, and every
-                         stored key object's material    (was orphaned)
 
     Because the rotation also replaces the vault salt and canary, the old key
     became underivable — so every ordinary, entirely SUCCESSFUL rotation
-    permanently destroyed the other three. The KMIP one is the worst of them:
-    that CA key is what the key server signs client certificates with, so
-    losing it means every appliance stops being able to fetch its keys, and
-    encrypted volumes fail to mount at the next reboot.
+    permanently destroyed the other two.
+
+    The KMIP stores are not among them (8.0.2). v6.4.3 listed them as a fourth
+    store under this passphrase, but the KMIP server has always kept its CA and
+    server-certificate private keys and every key object under a master key of
+    its own, which this passphrase does not open: the rotation tried to open them
+    with the old vault key and stopped with a 409 on every server where KMIP had
+    been enabled, so the passphrase could never be changed there. The test of
+    6.4.3 wrote the KMIP stores under the vault key, which hid it.
     """
     writes, count = [], 0
 
@@ -1423,19 +1392,9 @@ def _vault_rekey_plan(old_key, new_key):
         count += n
         writes.append((A.CONFIG_FILE, cfg))
 
-    # ── KMIP: CA + server-cert private keys, and every object's material ──
-    kmip = A.load(A.KMIP_FILE) or {}
-    n = _rekey_kmip(kmip, old_key, new_key)
-    if n is not None:
-        count += n
-        writes.append((A.KMIP_FILE, kmip))
-
-    objs = A.load(A.KMIP_OBJECTS_FILE) or {}
-    n = _rekey_kmip_objects(objs, old_key, new_key)
-    if n is not None:
-        count += n
-        writes.append((A.KMIP_OBJECTS_FILE, objs))
-
+    # The KMIP stores (the CA, the server certificate and the client certificates, and the key objects) are not here: the KMIP server keeps them under a master key of its own
+    # (kmip_handlers._kmip_master_key), which this passphrase does not open. Rotating them under the vault key made every rotation on a server where KMIP had ever been
+    # enabled stop with "a stored secret could not be decrypted" before it wrote anything (8.0.2).
     return writes, count
 
 
@@ -1457,8 +1416,6 @@ def _vault_rekey_apply(old_key, new_key, paths):
         A.CMDB_FILE: _rekey_cmdb,
         A.SCOPED_VAULT_FILE: _rekey_scoped,
         A.CONFIG_FILE: _rekey_dns,
-        A.KMIP_FILE: _rekey_kmip,
-        A.KMIP_OBJECTS_FILE: _rekey_kmip_objects,
     }
     total = 0
     for path in paths:
@@ -1471,9 +1428,8 @@ def handle_cmdb_vault_change() -> None:
     """``POST /api/cmdb/vault/change`` — rotate passphrase, re-encrypt secrets.
 
     Re-encrypts EVERY store keyed by the vault passphrase — per-device
-    credentials, scoped credentials, DNS provider tokens, and the KMIP CA /
-    server-cert private keys and key-object material — see
-    ``_vault_rekey_plan`` for why that list matters.
+    credentials, scoped credentials and DNS provider tokens — see
+    ``_vault_rekey_plan`` for why that list matters (and why the KMIP stores are not in it).
 
     v6.4.3 fixed three things about this handler that were each independently
     destructive:

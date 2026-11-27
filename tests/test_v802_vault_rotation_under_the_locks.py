@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """8.0.2: the vault passphrase rotation rewrites each store under that store's lock.
 
-The rotation works in two passes. The first one reads the five stores that are encrypted under the vault passphrase, makes the
+The rotation works in two passes. The first one reads the three stores that are encrypted under the vault passphrase, makes the
 new ciphertext and writes nothing (the dry run is this pass). Until 8.0.2 the second pass then wrote the documents the first one
 had made. They were copies of whole stores, one of them the settings document of the server, so a setting that another
 administrator saved, or a credential that was added, between the two passes was written over without an error. Two rotations
@@ -66,7 +66,7 @@ class _Gap(_Base):
 
 class TestWhatOtherRequestsSaveInTheGapIsKept(_Gap):
     def test_a_setting_saved_in_the_gap_is_not_put_back(self):
-        """The settings document is one of the five stores. It holds every setting of the server, and the rotation wrote its copy
+        """The settings document is one of the three stores. It holds every setting of the server, and the rotation wrote its copy
         of the whole document back."""
         def hook(old_key, new_key):
             with api._LockedUpdate(api.CONFIG_FILE) as cfg:
@@ -88,10 +88,10 @@ class TestWhatOtherRequestsSaveInTheGapIsKept(_Gap):
         self.assertIn('d2', store, 'the rotation wrote over a credential that was added while it ran')
         late = store['d2']['credentials'][0]
         self.assertTrue(self._opens(late, self._new_key()), 'the credential added in the gap is not under the new key')
-        self.assertEqual(r['d'].get('rotated'), 6, 'the count has to be the secrets rotated, and there are six')
+        self.assertEqual(r['d'].get('rotated'), 4, 'the count has to be the secrets rotated, and there are four')
 
     def test_every_store_reads_again_under_its_lock(self):
-        """One change per store, each one that the second pass has to keep: the five stores are five code paths."""
+        """One change per store, each one that the second pass has to keep: the three stores are three code paths (the KMIP stores are not under the passphrase: a change in the gap is theirs and stays)."""
         def hook(old_key, new_key):
             self._late_credential(old_key)
             with api._LockedUpdate(api.SCOPED_VAULT_FILE) as scoped:
@@ -103,7 +103,7 @@ class TestWhatOtherRequestsSaveInTheGapIsKept(_Gap):
             with api._LockedUpdate(api.KMIP_FILE) as kmip:
                 kmip['enabled'] = False
             with api._LockedUpdate(api.KMIP_OBJECTS_FILE) as objs:
-                objs['uid2'] = {'material': cmdb_vault.encrypt_bytes(old_key, b'\x03late-object')}
+                objs['uid2'] = {'material': cmdb_vault.encrypt_bytes(self.master, b'\x03late-object')}
 
         self._in_the_gap(hook)
         r = self._rotate()
@@ -123,13 +123,13 @@ class TestWhatOtherRequestsSaveInTheGapIsKept(_Gap):
         with self.subTest(store='kmip'):
             kmip = api.load(api.KMIP_FILE)
             self.assertIs(kmip.get('enabled'), False, 'a setting of the KMIP store was put back')
-            cmdb_vault.decrypt(key, kmip['ca']['key_enc'])
+            cmdb_vault.decrypt(self.master, kmip['ca']['key_enc'])
         with self.subTest(store='kmip objects'):
             objs = api.load(api.KMIP_OBJECTS_FILE)
             self.assertEqual(sorted(objs), ['uid1', 'uid2'])
             for uid in objs:
-                cmdb_vault.decrypt_bytes(key, objs[uid]['material'])
-        self.assertEqual(r['d'].get('rotated'), 9)
+                cmdb_vault.decrypt_bytes(self.master, objs[uid]['material'])      # still under the master key: the passphrase's rotation did not touch them
+        self.assertEqual(r['d'].get('rotated'), 6)
 
 
 class TestTwoRotationsThatMeet(_Gap):
@@ -154,7 +154,7 @@ class TestTwoRotationsThatMeet(_Gap):
         self.assertEqual(r.get('s'), 409,
                          'the second rotation answered %r: it did not know that the first one had finished' % r.get('s'))
         self.assertIn('another', str(r.get('d')).lower())
-        # what the first one finished is what stands: its key opens all five secrets and the metadata is its own
+        # what the first one finished is what stands: its key opens every secret under the passphrase and the metadata is its own
         meta = api.load(api.CMDB_VAULT_FILE)
         key2 = cmdb_vault.derive_key_from_meta(NEW2, meta)
         self.assertTrue(cmdb_vault.verify_key(key2, meta), 'the passphrase of the rotation that finished first does not open the vault')

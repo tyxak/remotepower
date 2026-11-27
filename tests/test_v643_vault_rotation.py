@@ -1,24 +1,25 @@
 #!/usr/bin/env python3
 """Rotating the vault passphrase must not destroy the vault.
 
-FOUR stores are encrypted under the CMDB vault passphrase. The rotation
+THREE stores are encrypted under the CMDB vault passphrase. The rotation
 re-encrypted ONE:
 
     CMDB_FILE          per-device credentials            (was rotated)
     SCOPED_VAULT_FILE  group/tag-scoped credentials      (was orphaned)
     CONFIG_FILE        dns_vault_creds provider tokens   (was orphaned)
-    KMIP_FILE          the KMIP CA and server-cert PRIVATE KEYS, plus every
-    KMIP_OBJECTS_FILE  stored key object's material      (was orphaned)
 
 and because it replaces the vault salt and canary in place, the old key becomes
 underivable. So EVERY ORDINARY, ENTIRELY SUCCESSFUL ROTATION permanently
-destroyed three of the four, while the response said `{"ok": true}` and the UI
+destroyed two of the three, while the response said `{"ok": true}` and the UI
 toasted "Passphrase rotated."
 
-The KMIP one is the worst: that CA key is what the key server signs client
-certificates with. Losing it means appliances stop being able to fetch their
-keys and encrypted volumes fail to mount at the next reboot — a failure that
-surfaces days later, at a reboot, with no obvious connection to the rotation.
+The KMIP stores (KMIP_FILE, KMIP_OBJECTS_FILE) were listed here as a fourth and fifth
+until 8.0.2. They are not under this passphrase: the KMIP server keeps its CA and
+server-certificate private keys and every key object under a master key of its own
+(kmip_handlers._kmip_master_key). The fixture of 6.4.3 wrote them under the vault key, which
+is how a rotation that stopped with a 409 on every server where KMIP had been enabled
+passed for two years. They are written the way the KMIP server writes them now, and the
+rotation must leave them exactly as they were and still openable with their own key.
 
 TWO MORE DEFECTS IN THE SAME HANDLER:
 
@@ -84,11 +85,14 @@ class _Base(unittest.TestCase):
                  **cmdb_vault.encrypt(self.k_old, 'scoped-secret'))]})
         api.save(api.CONFIG_FILE, {'dns_vault_creds': {'cloudflare': {
             'api_token': cmdb_vault.encrypt(self.k_old, 'cf-token')}}})
-        api.save(api.KMIP_FILE, {'enabled': True,
-                                 'ca': {'key_enc': cmdb_vault.encrypt(
-                                     self.k_old, '-----BEGIN PRIVATE KEY-----')}})
+        # The KMIP stores the way the KMIP server writes them: under ITS master key (a file), by the real producer for the CA.
+        self.master = api._kmip_master_key(create=True)
+        kmip = {'enabled': True}
+        api._kmip_ensure_pki(kmip, self.master)
+        api.save(api.KMIP_FILE, kmip)
         api.save(api.KMIP_OBJECTS_FILE, {'uid1': {
-            'material': cmdb_vault.encrypt_bytes(self.k_old, b'\x01\x02rawkey')}})
+            'material': cmdb_vault.encrypt_bytes(self.master, b'\x01\x02rawkey')}})
+        self.kmip_before = (api.load(api.KMIP_FILE), api.load(api.KMIP_OBJECTS_FILE))
         self._bust()
 
         self._orig = {k: getattr(api, k) for k in (
@@ -125,7 +129,7 @@ class _Base(unittest.TestCase):
         return cmdb_vault.derive_key_from_meta(pw, api.load(api.CMDB_VAULT_FILE))
 
     def _readable(self, key):
-        """Which of the five secrets decrypt under `key`."""
+        """Which of the secrets decrypt under `key`. The KMIP ones are asked with the KMIP master key whatever `key` is: they are not under the passphrase."""
         out = {}
         try:
             c = (api.load(api.CMDB_FILE)['d1']['credentials'] or [{}])[0]
@@ -143,13 +147,13 @@ class _Base(unittest.TestCase):
         except Exception:
             out['dns'] = False
         try:
-            cmdb_vault.decrypt(key, api.load(api.KMIP_FILE)['ca']['key_enc'])
+            cmdb_vault.decrypt(self.master, api.load(api.KMIP_FILE)['ca']['key_enc'])
             out['kmip_ca'] = True
         except Exception:
             out['kmip_ca'] = False
         try:
             cmdb_vault.decrypt_bytes(
-                key, api.load(api.KMIP_OBJECTS_FILE)['uid1']['material'])
+                self.master, api.load(api.KMIP_OBJECTS_FILE)['uid1']['material'])
             out['kmip_obj'] = True
         except Exception:
             out['kmip_obj'] = False
@@ -157,7 +161,7 @@ class _Base(unittest.TestCase):
 
 
 class TestEveryStoreIsRotated(_Base):
-    def test_all_five_secrets_survive(self):
+    def test_every_secret_survives(self):
         r = self._rotate()
         self.assertEqual(r.get('s'), 200, r.get('d'))
         readable = self._readable(self._new_key())
@@ -165,20 +169,33 @@ class TestEveryStoreIsRotated(_Base):
                                     'kmip_ca': True, 'kmip_obj': True},
                          'a successful rotation orphaned a store: ' + str(readable))
 
-    def test_the_kmip_ca_key_specifically(self):
-        """Called out on its own because losing it does not fail loudly — the
+    def test_the_kmip_stores_are_left_exactly_as_they_were(self):
+        """Called out on its own because losing the CA key does not fail loudly — the
         key server keeps serving until an appliance next needs a certificate,
-        and then encrypted volumes do not mount at the following reboot."""
+        and then encrypted volumes do not mount at the following reboot. They are under
+        their own master key, so a rotation of the passphrase does not touch them, and it
+        does not stop at them (it did, with a 409, on every server where KMIP had been
+        enabled)."""
+        r = self._rotate()
+        self.assertEqual(r.get('s'), 200, r.get('d'))
+        self.assertEqual((api.load(api.KMIP_FILE), api.load(api.KMIP_OBJECTS_FILE)), self.kmip_before)
+        cmdb_vault.decrypt(self.master, api.load(api.KMIP_FILE)['ca']['key_enc'])
+        cmdb_vault.decrypt(self.master, api.load(api.KMIP_FILE)['server_cert']['key_enc'])
+
+    def test_the_passphrase_changes_on_a_server_where_kmip_was_enabled(self):
+        """The control of the finding: the rotation of 6.4.3 stopped on the CA key with the vault key, so the metadata never moved."""
+        meta_before = api.load(api.CMDB_VAULT_FILE)
         self._rotate()
-        cmdb_vault.decrypt(self._new_key(),
-                           api.load(api.KMIP_FILE)['ca']['key_enc'])
+        meta = api.load(api.CMDB_VAULT_FILE)
+        self.assertNotEqual(meta.get('salt'), meta_before.get('salt'))
+        self.assertTrue(cmdb_vault.verify_key(cmdb_vault.derive_key_from_meta(NEW, meta), meta))
 
     def test_the_count_reflects_every_store(self):
         r = self._rotate()
-        self.assertEqual(r['d'].get('rotated'), 5,
+        self.assertEqual(r['d'].get('rotated'), 3,
                          'the response undercounted, which is how "rotated: 1" '
                          'looked like success while three stores were lost')
-        self.assertGreaterEqual(r['d'].get('stores', 0), 4)
+        self.assertEqual(r['d'].get('stores'), 3)
 
     def test_the_old_passphrase_no_longer_opens_it(self):
         """The positive control for the whole file: rotation must actually
@@ -253,8 +270,8 @@ class TestTheDryRun(_Base):
 
     def test_preview_reports_what_it_would_touch(self):
         r = self._rotate(preview=True)
-        self.assertEqual(r['d'].get('would_rotate'), 5)
-        self.assertGreaterEqual(len(r['d'].get('stores') or []), 4)
+        self.assertEqual(r['d'].get('would_rotate'), 3)
+        self.assertEqual(len(r['d'].get('stores') or []), 3)
 
 
 class TestCrashRecoveryMetadata(_Base):

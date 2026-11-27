@@ -479,7 +479,7 @@ class TestTheEdgeThreshold(unittest.TestCase):
         self.assertEqual(te.qualifies(self.cf(2), 10, 3), (False, '2 of 3 Cloudflare refusals so far'))
         # ... but not when the general count is nearly there
         self.assertEqual(te.qualifies(self.cf(1), 2, 3), (False, '1 of 2 attempts so far'))
-        waf = {'src': {'waf': 2}, 'tok': {'waf': {'crs:942100': 2}}}
+        waf = {'src': {'waf': 2}, 'blk': 2, 'tok': {'waf': {'crs:942100': 2}}}
         self.assertEqual(te.qualifies(waf, 10), (False, '2 of 3 WAF refusals so far'))
 
     def test_a_weak_mechanism_does_not_use_the_edge_number(self):

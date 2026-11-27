@@ -242,7 +242,6 @@ def _advisory_weak_ssh_keys(ids):
         store = A._load_ro(A.SSH_KEY_BASELINE_FILE) or {}
     except Exception:
         return {}
-    weak = set(A._WEAK_SSH_TYPES)
     out = {}
     for did, users in store.items():
         if did not in ids or not isinstance(users, dict):
@@ -250,9 +249,10 @@ def _advisory_weak_ssh_keys(ids):
         rows = []
         for uname, keys in users.items():
             for k in (keys or [])[:200]:
-                ktype = str(k).split(None, 1)[0].lower() if k else ''
-                if ktype in weak:
-                    rows.append(f'{uname} — {ktype}')
+                # 8.0.2: read past the options of a line (`command="..." ssh-dss ...`); the first word is the type only when there are none
+                parsed = A.ssh_authkeys.parse_line(k)
+                if parsed and parsed['weak']:
+                    rows.append(f"{uname} — {parsed['type'].lower()}")
         if rows:
             out[did] = rows
     return out

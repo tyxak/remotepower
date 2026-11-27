@@ -419,6 +419,8 @@ def handle_taxonomy_list():
         'ungrouped': ungrouped,
         'untagged':  untagged,
         'devices':   len(devices),
+        # 8.0.2: how long a name may be and how many tags a host keeps, from the constants that cut them, so the page refuses a name over the limit and does not guess one
+        'limits':    {'tag': A.MAX_TAG_LEN, 'group': A.MAX_GROUP_LEN, 'tags_per_host': A.MAX_TAG_COUNT},
     })
 
 

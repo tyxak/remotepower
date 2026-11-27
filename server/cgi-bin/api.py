@@ -1034,6 +1034,7 @@ import pkg_refresh as pkg_refresh_mod   # the state of a host's package-list ref
 import agent_capabilities as agent_capabilities_mod   # what a Linux agent can see on its host: the cleaning of its report and the panel (pure)
 import zfs_stats as zfs_stats_mod   # 7.4.9: a host's ZFS cache counters and datasets, validated (pure)
 import secret_mask as secret_mask_mod   # 8.0.2: the one masking of secrets in host configuration (IaC, the host config export); the Linux agent carries a copy (pure)
+import ssh_authkeys   # 8.0.2: the one reading of an authorized_keys line, options included (the SSH Keys page, the alert, the revoke action, the advisory; pure)
 import peer_direction as peer_direction_mod   # v7.4.6 (#58): which way an observed TCP connection runs (pure)
 import thermal_sensors as thermal_sensors_mod   # a temperature history for every sensor, not only the hottest (pure)
 import disk_mounts as disk_mounts_mod   # which mounts of a host are one filesystem (pure)
@@ -21297,10 +21298,9 @@ def handle_device_user_action(dev_id):
         if not key and fp and action == 'revokekey':
             baseline = load(SSH_KEY_BASELINE_FILE) or {}
             for line in ((baseline.get(dev_id) or {}).get(username) or []):
-                parts = str(line).split()
-                if len(parts) < 2:
-                    continue
-                if _ssh_key_sha256(parts[1]) == fp or _ssh_key_fingerprint(line) == fp:
+                if ssh_authkeys.parse_line(line) is None:
+                    continue                     # not a key: the page does not list it, so no row names it
+                if _ssh_key_fingerprint(line) == fp:
                     key = str(line).strip()
                     break
             if not key:
@@ -45201,7 +45201,13 @@ def _scrub_age_days(scrub_str):
 # ── v2.8.0: SSH key audit ──────────────────────────────────────────────────────
 
 def _ssh_key_fingerprint(key_line):
-    """Return a short fingerprint token for an SSH key line (last field or first 16 chars)."""
+    """The OpenSSH `SHA256:...` fingerprint of an authorized_keys line (what the SSH Keys page shows and `ssh-keygen -lf` prints).
+
+    8.0.2: a line that starts with options (`command="..." ssh-ed25519 ...`) is read past them (ssh_authkeys.py). It used to take the second word for the key, which for such a
+    line is the key type, so the alert carried the comment instead of a fingerprint. A line that gives none (a body that does not decode) keeps the short token it always gave."""
+    parsed = ssh_authkeys.parse_line(key_line)
+    if parsed and parsed['fingerprint']:
+        return parsed['fingerprint']
     parts = key_line.strip().split()
     if len(parts) >= 3:
         return parts[-1][:40]   # comment field, usually user@host
@@ -45212,19 +45218,25 @@ def _audit_ssh_keys(dev_id, dev_name, users):
     """Compare current authorized_keys against stored baseline.
 
     Fires ssh_key_added once per new key per user (edge-triggered).
+
+    8.0.2: the first collection of a host sets the baseline and raises nothing (the port audit treats world exposure the same way): the keys a host already has are not
+    news, and the guide said to expect one alert per key. A user who first shows up in a later collection with keys counts as new keys. Only a line that is a key counts
+    (ssh_authkeys.parse_line): a comment line or a blank line in the file used to be announced as an added key.
     """
     if not users:
         return
-    dev_baseline = _entity_read_one(SSH_KEY_BASELINE_FILE, dev_id, None) or {}
+    stored = _entity_read_one(SSH_KEY_BASELINE_FILE, dev_id, None)
+    first_look = stored is None
+    dev_baseline = stored or {}
 
     changed = False
     for user_entry in users:
         uname = user_entry.get('name', '')
         ak    = user_entry.get('authorized_keys', '') or ''
-        current_keys = set(k.strip() for k in ak.splitlines() if k.strip())
+        current_keys = set(k.strip() for k in ak.splitlines() if ssh_authkeys.parse_line(k))
         known_keys   = set(dev_baseline.get(uname) or [])
 
-        for key in current_keys - known_keys:
+        for key in ([] if first_look else current_keys - known_keys):
             fp = _ssh_key_fingerprint(key)
             try:
                 fire_webhook('ssh_key_added', {
@@ -45250,16 +45262,12 @@ def _audit_ssh_keys(dev_id, dev_name, users):
 # key per device/user (for the ssh_key_added alert) — this surfaces it as a
 # fleet-wide audit with real OpenSSH SHA256 fingerprints, weak-type flags, and a
 # reuse count (same key across N hosts).
-_WEAK_SSH_TYPES = ('ssh-dss', 'ssh-rsa1', 'rsa1')
+_WEAK_SSH_TYPES = ssh_authkeys.WEAK_TYPES
 
 
 def _ssh_key_sha256(blob_b64):
     """OpenSSH-style SHA256:… fingerprint of a base64 key blob, '' on error."""
-    try:
-        raw = _base64.b64decode(blob_b64, validate=False)
-        return 'SHA256:' + _base64.b64encode(hashlib.sha256(raw).digest()).decode().rstrip('=')
-    except Exception:
-        return ''
+    return ssh_authkeys.blob_fingerprint(blob_b64)
 
 
 def handle_ssh_keys_fleet():
@@ -45275,19 +45283,22 @@ def handle_ssh_keys_fleet():
         dname = devices[dev_id].get('name', dev_id)
         for user, keys in users.items():
             for line in (keys or []):
-                parts = str(line).split()
-                if len(parts) < 2:
+                # 8.0.2: read past the options of a line (`command="..." ssh-ed25519 ...`): the Type column showed the options, the fingerprint was the comment and a weak
+                # type behind options was not flagged. A comment line or text that is no key is not a row.
+                key = ssh_authkeys.parse_line(line)
+                if key is None:
                     continue
-                ktype = parts[0]
-                fp = _ssh_key_sha256(parts[1])
+                fp = key['fingerprint']
                 rows.append({
                     'device_id':   dev_id,
                     'device':      dname,
                     'user':        _sanitize_str(str(user), 64),
-                    'type':        _sanitize_str(ktype, 32),
-                    'comment':     _sanitize_str(' '.join(parts[2:]), 120) if len(parts) > 2 else '',
+                    'type':        _sanitize_str(key['type'], 32),
+                    'comment':     _sanitize_str(key['comment'], 120),
+                    'options':     _sanitize_str(key['options'], 200),
+                    'cert_authority': key['cert_authority'],
                     'fingerprint': fp or _ssh_key_fingerprint(line),
-                    'weak':        ktype.lower() in _WEAK_SSH_TYPES,
+                    'weak':        key['weak'],
                 })
                 if fp:
                     by_fp.setdefault(fp, set()).add(dev_id)
@@ -75759,18 +75770,20 @@ def handle_schedule_ics(device_id=None):
                              summ, 'One-shot scheduled command',
                              dtend=_ics_dt(int(job['run_at']) + 900))
 
-    for w in (load(MAINT_FILE) or {}).get('windows') or []:
+    windows = (load(MAINT_FILE) or {}).get('windows') or []
+    if _ics_visible is not None:
+        # 8.0.2: a signed-in caller reads the windows the Maintenance page shows it (`_visible_windows`: the tenant gate, and a window aimed at a host out of sight is hidden).
+        # Every window that was not aimed at one host (a group, a tag, a site, a smart group or the whole fleet) was dropped for everybody who signed in, an unrestricted
+        # administrator included, although the page lists them for that caller; the status-token feed, which is the instance's, had them.
+        windows = _visible_windows(windows)
+    dev_rec = (_load_ro(DEVICES_FILE) or {}).get(device_id) if device_id else None
+    for w in windows:
         # A device-scoped window names its target in the DESCRIPTION, so it is
-        # only safe for a caller who can see that device. Group/tag/site
-        # windows are omitted for a scoped caller rather than rendered with a
-        # target string they may not be entitled to resolve.
-        if _ics_visible is not None:
-            if w.get('scope') == 'device':
-                if str(w.get('target')) not in _ics_visible:
-                    continue
-            elif w.get('scope'):
-                continue
-        if device_id and not (w.get('scope') == 'device' and str(w.get('target')) == str(device_id)):
+        # only safe for a caller who can see that device.
+        if _ics_visible is not None and w.get('scope') == 'device' and str(w.get('target')) not in _ics_visible:
+            continue
+        # The feed of one host holds the windows that cover it, as the page's count of covered hosts does, and not only the ones aimed at it by id.
+        if device_id and not _window_applies(w, device_id, dev=dev_rec):
             continue
         if w.get('start') and w.get('end'):
             try:

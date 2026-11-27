@@ -355,9 +355,8 @@ from a backup before trying again.
 Rotation re-encrypts **every** store keyed by this passphrase: per-host
 credentials, scoped credentials and DNS provider tokens. The KMIP key server keeps its keys
 under a master key of its own (see [the KMIP guide](kmip.md#security-model)), not under this
-passphrase. On a server where the KMIP server has been enabled, a rotation tries to open those
-keys with the old passphrase too and stops with the 409 described above. Nothing is changed
-when that happens.
+passphrase, so a rotation leaves them as they are and works the same on a server where the
+KMIP server has been enabled.
 
 If any stored secret fails to decrypt under the old passphrase, the rotation
 **aborts and changes nothing** rather than dropping that secret. Add

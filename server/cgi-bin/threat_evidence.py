@@ -1104,7 +1104,10 @@ def qualifies(ev, min_count, cf_min=None, waf_min=None):
     rep = _count(ev.get("rep"))
     if rep:
         return True, f"blocked {rep} times by a firewall while on a reputation list"
-    waf = _count((ev.get("src") or {}).get("waf"))
+    # 8.0.2: the setting counts REFUSALS, and src["waf"] is every request a rule matched: a rule that only warns matches, and so does a WAF in detection mode. One CRS warning on
+    # a harmless request (rule 920350, a host header that is an address) reported the address to AbuseIPDB and SniffCat as "requests blocked by a web application firewall".
+    # What was refused is `blk`, whatever refused it, so the WAF's own refusals are no more than the smaller of the two numbers.
+    waf = min(_count((ev.get("src") or {}).get("waf")), _count(ev.get("blk")))
     try:
         waf_need = max(1, int(waf_min)) if waf_min else WAF_MIN_BLOCKS
     except (TypeError, ValueError):

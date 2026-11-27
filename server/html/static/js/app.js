@@ -5272,30 +5272,46 @@ async function deleteRole(name) {
   });
 }
 
+// 8.0.2: the roles an account may hold, as options (the four built-in ones and the custom roles), for the Add user and Change role dialogs. A `selected` role the list lacks is added.
+async function _fillRoleSelect(sel, selected) {
+  if (!_rolesCache.length) { const r = await api('GET', '/roles').catch(() => null); _rolesCache = (r && r.roles) || []; }
+  const custom = _rolesCache.filter(x => !x.builtin);
+  sel.innerHTML = '<option value="admin">Admin (full access)</option><option value="auditor">Auditor (read-only + audit log / evidence / posture, runs nothing)</option><option value="finance">Finance (read-only + billing: worksheet, invoices, rates — runs nothing)</option><option value="viewer">Viewer (read-only dashboard)</option>'
+      + custom.map(r => `<option value="${escAttr(r.name)}">${escHtml(r.name)} (custom)</option>`).join('');
+  if (selected && ![...sel.options].some(o => o.value === selected)) {
+    sel.insertAdjacentHTML('afterbegin', `<option value="${escAttr(selected)}">${escHtml(selected)}</option>`);
+  }
+  if (selected) sel.value = selected;
+}
 async function openUserAdd() {
   document.getElementById('new-username').value = '';
   document.getElementById('new-password').value = '';
   // Populate the role dropdown with built-ins + any custom roles.
   const sel = document.getElementById('new-role');
-  if (sel) {
-    if (!_rolesCache.length) { const r = await api('GET', '/roles').catch(() => null); _rolesCache = (r && r.roles) || []; }
-    const custom = _rolesCache.filter(x => !x.builtin);
-    sel.innerHTML = '<option value="admin">Admin (full access)</option><option value="auditor">Auditor (read-only + audit log / evidence / posture, runs nothing)</option><option value="finance">Finance (read-only + billing: worksheet, invoices, rates — runs nothing)</option><option value="viewer">Viewer (read-only dashboard)</option>'
-      + custom.map(r => `<option value="${escAttr(r.name)}">${escHtml(r.name)} (custom)</option>`).join('');
-  }
+  if (sel) await _fillRoleSelect(sel);
   openModal('user-add-modal');
 }
 async function createUser() { const username = document.getElementById('new-username').value.trim(); const password = document.getElementById('new-password').value; const role = document.getElementById('new-role').value; if (!username || !password) { const _m = !username ? 'new-username' : 'new-password'; toast(!username ? 'Username is required' : 'Password is required', 'error', {transient: true}); const _e = document.getElementById(_m); if (_e) { _e.setAttribute('aria-invalid', 'true'); _e.focus(); } return; } const data = await withStepUp(() => api('POST', '/users', {username, password, role})); if (data?.ok) { toast(`User ${username} created (${data.role})`, 'success'); closeModal('user-add-modal'); loadUsers(); } else if (data?.code !== 'step_up_required') failToast(data); }
 async function deleteUser(username) { if (!await uiConfirm({ message: `Delete user "${username}"?`, confirmText: 'Delete', danger: true })) return; const data = await api('DELETE', '/users/' + username); if (data?.ok) { toast(`${username} deleted`, 'info'); loadUsers(); } else failToast(data); }
 
-// v3.3.0: flip a user between admin and viewer without delete+recreate.
-// Server refuses to demote the last admin.
+// v3.3.0: change the role of an account without delete+recreate. Server refuses to demote the last admin.
+// 8.0.2: it flipped admin and viewer only: for any other role it asked "Promote from viewer to admin?" and promoted. The dialog offers every role, the account's own selected.
+let _userRoleResolve = null;
+async function _chooseUserRole(username, currentRole) {
+  if (_userRoleResolve) { const r = _userRoleResolve; _userRoleResolve = null; r(null); }
+  document.getElementById('user-role-for').textContent = username;
+  await _fillRoleSelect(document.getElementById('user-role-select'), currentRole);
+  return new Promise(resolve => { _userRoleResolve = resolve; openModal('user-role-modal'); });
+}
+function saveUserRole() {
+  const r = _userRoleResolve; _userRoleResolve = null;
+  const role = document.getElementById('user-role-select').value;
+  closeModal('user-role-modal');
+  if (r) r(role);
+}
 async function editUserRole(username, currentRole) {
-  const newRole = currentRole === 'admin' ? 'viewer' : 'admin';
-  const msg = currentRole === 'admin'
-    ? `Demote "${username}" from admin to viewer?\n\nViewers can read everything but cannot mutate.`
-    : `Promote "${username}" from viewer to admin?\n\nAdmins can run commands, delete hosts, and change settings.`;
-  if (!await uiConfirm(msg)) return;
+  const newRole = await _chooseUserRole(username, currentRole);
+  if (!newRole || newRole === currentRole) return;
   const data = await withStepUp(() => api('PATCH', '/users/' + username, { role: newRole }));
   if (data?.ok) { toast(`${username} is now ${newRole}`, 'success'); loadUsers(); }
   else if (data?.code !== 'step_up_required') failToast(data);
@@ -19045,7 +19061,7 @@ function _renderSshKeys() {
       <td class="fw-500">${escHtml(r.device)}</td>
       <td>${escHtml(r.user)}</td>
       <td>${typeCell}</td>
-      <td class="hint">${escHtml(r.comment || '—')}</td>
+      <td class="hint"${r.options ? ` title="${escAttr(r.options)}"` : ''}>${escHtml(r.comment || '—')}</td>
       <td class="hint mono-12">${escHtml(r.fingerprint)}</td>
       <td class="ta-center">${hostsCell}</td>
       <td class="ta-right">
@@ -22162,8 +22178,9 @@ async function loadTaxonomy() {
   // Counts come from the device list this operator can already see, so they
   // inherit its scope/tenant filtering for free — a tag used only on devices
   // outside their scope correctly never appears here.
-  const data = await api('GET', '/devices');
+  const [data, inventory] = await Promise.all([api('GET', '/devices'), api('GET', '/taxonomy')]);
   if (Array.isArray(data)) _taxonomyDevices = data;
+  if (inventory && inventory.limits) _taxonomyLimits = inventory.limits;
   _renderTaxonomy();
 }
 
@@ -22212,14 +22229,23 @@ function showDevicesForGroup(group) {
 // so applying the same rule here is what makes the confirmation honest instead
 // of a guess about what will actually be stored.
 function _taxonomyCleanTag(raw) {
-  return String(raw || '').replace(/[^a-zA-Z0-9_\-/]/g, '').slice(0, 64);
+  return String(raw || '').replace(/[^a-zA-Z0-9_\-/]/g, '');
 }
 
-// v6.4.2: mirrors the server's _clean_group (alphanumeric + - _ /, capped at
-// MAX_GROUP_LEN = 64) so the client rejects the same input rather than posting
-// something the server will silently sanitise into a different group name.
+// v6.4.2: mirrors the server's _clean_group (alphanumeric + - _ /) so the client
+// rejects the same input rather than posting something the server will silently
+// sanitise into a different group name.
 function _taxonomyCleanGroup(raw) {
-  return String(raw || '').replace(/[^a-zA-Z0-9_\-/]/g, '').slice(0, 64);
+  return String(raw || '').replace(/[^a-zA-Z0-9_\-/]/g, '');
+}
+
+// 8.0.2: the limits are the server's (MAX_TAG_LEN, MAX_GROUP_LEN: GET /api/taxonomy). The page cut a tag at 64 and the server kept 32: refuse a longer name instead.
+let _taxonomyLimits = {};
+function _taxonomyTooLong(name, kind) {
+  const max = _taxonomyLimits[kind];
+  if (!max || name.length <= max) return false;
+  toast(kind === 'tag' ? `A tag can have at most ${max} characters` : `A group name can have at most ${max} characters`, 'error');
+  return true;
 }
 
 function _taxonomyDeviceIdsWithTag(tag) {
@@ -22254,6 +22280,7 @@ async function renameTag(tag) {
   const next = _taxonomyCleanTag(answer);
   if (!next) { toast('A tag needs at least one letter, digit, _, - or /', 'error'); return; }
   if (next === from) return;
+  if (_taxonomyTooLong(next, 'tag')) return;
   const ids = _taxonomyDeviceIdsWithTag(from);
   if (_taxonomyTagNames().includes(next)) {
     // Renaming onto an existing name IS a merge — say so before doing it.
@@ -22281,6 +22308,7 @@ async function mergeTag(tag) {
   if (answer === null) return;
   const next = _taxonomyCleanTag(answer);
   if (!next || next === from) return;
+  if (_taxonomyTooLong(next, 'tag')) return;
   const ids = _taxonomyDeviceIdsWithTag(from);
   const ok = await uiConfirm({
     title: 'Merge tags',
@@ -22350,6 +22378,7 @@ async function renameGroup(group) {
   const next = _taxonomyCleanGroup(answer);
   if (!next) { toast('A group needs at least one letter, digit, _, - or /', 'error'); return; }
   if (next === from) return;
+  if (_taxonomyTooLong(next, 'group')) return;
   if (_taxonomyGroupNames().includes(next)) {
     // Renaming onto an existing name IS a merge — say so before doing it.
     const ok = await uiConfirm({
@@ -22378,6 +22407,7 @@ async function mergeGroup(group) {
   if (answer === null) return;
   const next = _taxonomyCleanGroup(answer);
   if (!next || next === from) return;
+  if (_taxonomyTooLong(next, 'group')) return;
   const ok = await uiConfirm({
     title: 'Merge groups',
     message: `Move every host in "${from}" onto "${next}"? "${from}" will no longer exist.`

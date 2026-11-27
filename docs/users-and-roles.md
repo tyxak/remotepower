@@ -58,10 +58,11 @@ list holds admin, auditor, finance, viewer and each custom role.
 
 ### Change a role
 
-**Edit role** switches an account between **admin** and **viewer**. It asks you to
-confirm, and promoting to admin also asks for your password or a one-time code. You
-cannot demote the last admin. To give an account another role, such as auditor,
-finance or a custom role, send `PATCH /api/users/{name}` with `{"role": "..."}`.
+**Edit role** opens a dialog with every role the account can hold: **admin**, **auditor**,
+**finance**, **viewer** and your custom roles, with the account's own role selected. Choose another
+one and **Save**. Changing an account to admin also asks for your password or a one-time code.
+You cannot demote the last admin. The same change is
+`PATCH /api/users/{name}` with `{"role": "..."}`.
 
 ### Change a password
 

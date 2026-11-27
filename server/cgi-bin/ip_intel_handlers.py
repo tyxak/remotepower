@@ -1165,6 +1165,7 @@ def run_ip_intel_if_due():
     edge_fanout = 0      # host blocks queued this sweep for edge-found addresses
     online_ttl = A.get_online_ttl()
     commands = []        # (dev_id or None, command or None, audit action, detail)
+    auto_blocks = {}     # (dev_id, command) -> ip of the blocks this sweep wrote into the table and queues now, to take back the ones the queue refuses
     expired = []         # (dev_id, ip) of the blocks whose time ran out this sweep
     newly_reported = []  # (address, services told) for the ip_reported event
 
@@ -1480,6 +1481,7 @@ def run_ip_intel_if_due():
                                 'score': score, 'by': 'auto', 'kind': 'edge', **note}
                             commands.append((hid, 'exec:' + ip_intel.block_command(ip), 'ip_intel_block',
                                              f"device={hid} ip={ip} score={score} auto edge{tail}"))
+                            auto_blocks[(hid, commands[-1][1])] = ip
                             edge_fanout += 1
                             reached += 1
                         fanned = True
@@ -1507,6 +1509,7 @@ def run_ip_intel_if_due():
                     'score': score, 'by': 'auto', 'kind': p['kind'], **note}
                 commands.append((dev_id, 'exec:' + ip_intel.block_command(ip), 'ip_intel_block',
                                  f"device={dev_id} ip={ip} score={score} auto{tail}"))
+                auto_blocks[(dev_id, commands[-1][1])] = ip
             elif pol['block_enabled'] and not (fanned and not why):
                 seen[dev_id]['not_blocked'] = why
         _forget_stale(atts, now, pol)
@@ -1533,6 +1536,7 @@ def run_ip_intel_if_due():
                       'ip_intel_unblock', f'device={dev_id} ip={ip} reason=expired'))
     commands[:0] = lifts
 
+    refused = []         # (dev_id, ip) of the automatic blocks the queue did not take
     for dev_id, cmd, action, detail in commands:
         if cmd:
             try:
@@ -1541,9 +1545,39 @@ def run_ip_intel_if_due():
                 res = {'ok': False, 'error': type(exc).__name__}
             if not res.get('ok'):
                 detail += f" refused={res.get('error') or 'unknown'}"
+                if (dev_id, cmd) in auto_blocks:
+                    refused.append((dev_id, auto_blocks[(dev_id, cmd)]))
             elif res.get('approval_required'):
                 detail += ' awaiting-approval'
         A.audit_log('ip-intel', action, detail[:500])
+    if refused:
+        _take_back_blocks(refused, now)
+
+
+BLOCK_REFUSED_WHY = 'the block was refused on this host (maintenance mode, a quarantined or read-only host, or a full queue)'
+
+
+def _take_back_blocks(refused, now):
+    """8.0.2: take out of the table the automatic blocks of this sweep (`now` is their time) that the command queue refused (maintenance mode, a quarantined or
+    audit-mode host, a full queue). The record goes in before the command is queued, as the manual ban does, and the manual ban takes it out again when the command
+    is refused; the sweep did not, so the page said "blocked" for an address nothing blocked and the next sweeps answered "already blocked" until the entry expired.
+    Only the entry this sweep wrote is taken: a block set by hand on the same address in the meantime stays."""
+    try:
+        with A._LockedUpdate(A.IPINTEL_FILE) as st:
+            blocks = st.get('blocks') if isinstance(st.get('blocks'), dict) else {}
+            attackers = st.get('attackers') if isinstance(st.get('attackers'), dict) else {}
+            for dev_id, ip in refused:
+                per = blocks.get(dev_id)
+                rec = per.get(ip) if isinstance(per, dict) else None
+                if isinstance(rec, dict) and rec.get('by') == 'auto' and int(rec.get('at') or 0) == now:
+                    per.pop(ip, None)
+                    if not per:
+                        blocks.pop(dev_id, None)
+                seen = ((attackers.get(ip) or {}).get('devices') or {}).get(dev_id)
+                if isinstance(seen, dict):
+                    seen['not_blocked'] = BLOCK_REFUSED_WHY
+    except Exception:  # nosec B110
+        pass           # a table that cannot be written keeps the record, which the expiry lifts, as it always did
 
 
 EDGE_AUTOBAN_PER_HOUR = 50     # automatic edge bans per hour: a cap on a runaway

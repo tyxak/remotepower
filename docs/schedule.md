@@ -83,15 +83,17 @@ windows are left out. A repeating job with a
 fixed time of day, such as **Daily**, **Weekly**, **Monthly** or a custom cron
 with a set minute and hour, carries a repeat rule. **Every hour** and **Every N
 hours** jobs are left out of the feed, as is any cron it cannot turn into a
-repeat rule. `GET /api/devices/<id>/schedule.ics` is the same feed for one host.
+repeat rule. `GET /api/devices/<id>/schedule.ics` is the same feed for one host: its
+jobs, and every window that covers it, whether the window names the host, its group, one of
+its tags, its site or the whole fleet.
 
 Sign in with a session or an API key to get the jobs of the hosts you can see,
-and the windows that name one of those hosts. Windows for a group, a tag, a site or
-the whole fleet are left out of a signed-in feed. Calendar apps that cannot send a
+and the windows the **Maintenance** page shows you: the ones that name one of your hosts and
+those for a group, a tag, a site, a smart group or the whole fleet. A tenant sees the windows of
+its own tenant and the instance's. Calendar apps that cannot send a
 header can use `/api/schedule.ics?token=<status token>` instead. That token is the
 one under **Settings → Integrations → Status endpoint** (see
-[Status board](status-board.md)), and its feed shows the whole instance, including
-the windows for groups, tags, sites and the whole fleet.
+[Status board](status-board.md)), and its feed shows the whole instance.
 
 ## Related scheduling surfaces
 

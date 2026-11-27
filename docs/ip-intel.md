@@ -215,10 +215,11 @@ An address is reported when **any** of these is true:
 - fail2ban banned it;
 - one of CrowdSec's own scenarios raised a ban on this host (a community
   blocklist entry or a decision someone made by hand does not count);
-- the WAF on a host logged a rule match for its requests as many times as
-  **Report after WAF refusals** says (1 by default). The agent counts each
-  request on which a rule matched, whether or not the WAF refused it, so a WAF
-  that only logs counts too. A request CrowdSec's nginx bouncer refused on
+- the WAF on a host refused its requests as many times as
+  **Report after WAF refusals** says (1 by default). Only a request that was
+  refused counts. A rule that matched and let the request through does not, so a
+  rule that only warns, or a WAF in detection mode, reports nothing on this route
+  (the other routes still apply). A request CrowdSec's nginx bouncer refused on
   AppSec's verdict counts as one;
 - Cloudflare refused its requests as many times as **Report after Cloudflare
   refusals** says (1 by default, see [Edge sources](#edge-sources));
@@ -583,7 +584,7 @@ sit under its name). The last three are in the **Providers** card.
 | **Reuse a lookup for (hours)** | 24 | How long an answer is kept before the same address is asked about again. |
 | **Report after attempts** | 10 | How many failed attempts or hostile requests an address needs before it is reported (from 1). |
 | **Report listed addresses after blocks** | 3 | How many times a firewall must block an address that is on a reputation list (Spamhaus, Dshield, CINS) before it is reported as port scanning. 0 keeps those hits as context only. See [Firewall sources](firewall-sources.md). |
-| **Report after WAF refusals** | 1 | How many requests the WAF on a host must have logged a rule match for before an address is reported. A WAF that only logs counts too. Raise it if a single match is too little for you. |
+| **Report after WAF refusals** | 1 | How many requests the WAF on a host must have refused before an address is reported. A rule that matched and let the request through does not count, so a WAF in detection mode reports nothing on this route. Raise it if a single refusal is too little for you. |
 
 The defaults stay under AbuseIPDB's free plan of 1,000 a day. Days run in UTC.
 When the report limit is reached, RemotePower stops reporting until the next day

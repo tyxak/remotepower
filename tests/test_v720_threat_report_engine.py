@@ -213,23 +213,23 @@ class TestWhenAnAddressIsReported(_Engine):
         sat unreported with a reputation score of 51 and seven reports from
         others."""
         self.assertEqual(ip_intel.DEFAULTS['report_waf_after'], 1)
-        self.feed(raw_event(src={'waf': 1}, tok={'waf': {'crs:942100': 1}}))
+        self.feed(raw_event(src={'waf': 1}, blk=1, tok={'waf': {'crs:942100': 1}}))
         self.sweep()
         self.assertTrue(self.reported())
 
     def test_the_waf_threshold_is_the_operators_to_raise(self):
         self.policy(report_waf_after=3)
-        self.feed(raw_event(src={'waf': 2}, tok={'waf': {'crs:942100': 2}}))
+        self.feed(raw_event(src={'waf': 2}, blk=2, tok={'waf': {'crs:942100': 2}}))
         self.sweep()
         self.assertFalse(self.reported())
         self.assertEqual(self.att()['errors']['abuseipdb'], 'not reported: 2 of 3 WAF refusals so far')
-        self.feed(raw_event(src={'waf': 1}, tok={'waf': {'crs:942100': 1}}))
+        self.feed(raw_event(src={'waf': 1}, blk=1, tok={'waf': {'crs:942100': 1}}))
         self.sweep()
         self.assertTrue(self.reported(), 'the ledger added the two sweeps')
 
     def test_lowering_the_waf_threshold_reports_what_the_day_already_held(self):
         self.policy(report_waf_after=3)
-        self.feed(raw_event(src={'waf': 1}, tok={'waf': {'crs:942100': 1}}))
+        self.feed(raw_event(src={'waf': 1}, blk=1, tok={'waf': {'crs:942100': 1}}))
         self.sweep()
         self.assertFalse(self.reported())
         self.policy(report_waf_after=1)

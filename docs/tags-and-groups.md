@@ -32,9 +32,11 @@ A row has these buttons:
 
 Rename, merge and delete are for administrators. Other roles see the tables and the eye.
 
-A name is letters, digits, `_`, `-` and `/`. Anything else is removed. A group name has up
-to 64 characters. If you rename onto a name that already exists, the dialog says so and
-the rename becomes a merge.
+A name is letters, digits, `_`, `-` and `/`. Anything else is removed. A tag has up to 32
+characters and a host keeps up to 10 tags. A group name has up to 64 characters. A name that is
+too long is refused in the dialog, with the limit, and not cut. If you rename onto a name that
+already exists, the dialog says so and the rename becomes a merge. `GET /api/taxonomy` carries
+the limits as `limits`.
 
 ## Groups are one atomic change
 

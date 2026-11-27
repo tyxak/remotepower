@@ -419,7 +419,11 @@ class TestEagerJsPayload(unittest.TestCase):
         # 8.0.2 the step-up prompt on the calls that add a sign-in factor (`withStepUp` on the authenticator, passkey and administrator key calls, so a stolen session cannot make itself one),
         # the Data Explorer's CSV button and the hints for its new entities, and the Fleet Query facet for operating system support: 2_835_000. The payload is 2_832_105 now, 3,184 bytes more
         # than at the start of this round, 3,162 in app.js and 22 in app-self.js. The translations are in i18n.js, which is not eager. The budget is 2_835_000, 2,895 over what is measured.
-        self.assertLess(total, 2_835_000,
+        # 8.0.2 the Change role dialog and the tag limit of the Tags & Groups page: 2_838_000. The payload was 2_834_034 and is 2_835_777 now: 1,743 bytes more, all in app.js. The role
+        # dialog is 1,010: `_fillRoleSelect` (the list of roles that the Add user dialog built on its own, now one function for both dialogs), `_chooseUserRole`, `saveUserRole` and the new
+        # `editUserRole`. The tag limit is 730: `_taxonomyTooLong` with its four calls and the limits read from GET /api/taxonomy, where the page cut a tag at a number of its own. The
+        # dialog's markup is in index.html, which this sum does not count, and its sentences are in i18n.js, which is not eager. The budget is 2_838_000, 2,223 over what is measured.
+        self.assertLess(total, 2_838_000,
                         'the eager JS payload regressed past its budget')
 
 

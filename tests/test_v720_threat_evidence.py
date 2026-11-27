@@ -258,10 +258,10 @@ class TestEvidenceMath(unittest.TestCase):
         ok, why = te.qualifies(ev(dec=1, tok={'cs': {'cs:crowdsecurity/ssh-bf': 6}}), 10)
         self.assertEqual((ok, why), (True, 'confirmed by CrowdSec'))
         # the WAF refusing it three times is enough
-        ok, why = te.qualifies(ev(src={'waf': 3}, tok={'waf': {'crs:942100': 3}}), 10)
+        ok, why = te.qualifies(ev(src={'waf': 3}, blk=3, tok={'waf': {'crs:942100': 3}}), 10)
         self.assertTrue(ok)
         self.assertIn('WAF 3 times', why)
-        ok, why = te.qualifies(ev(src={'waf': 2}, tok={'waf': {'crs:942100': 2}}), 10)
+        ok, why = te.qualifies(ev(src={'waf': 2}, blk=2, tok={'waf': {'crs:942100': 2}}), 10)
         self.assertFalse(ok)
         # otherwise the operator's own threshold
         ok, _ = te.qualifies(ev(src={'web': 10}, tok={'web': {'req:probe': 10}}), 10)

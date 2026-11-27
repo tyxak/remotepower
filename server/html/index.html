@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <!-- The translation dictionary, loaded on demand by app.js (_ensureI18n). Its URL
      lives here so the cache-bust tools stamp it like every other asset. -->
-<meta name="rp-i18n" content="static/js/i18n.js?v=8.0.2-91">
+<meta name="rp-i18n" content="static/js/i18n.js?v=8.0.2-92">
 <!-- v2.0: real favicon. v2.4.4: favicon.ico restored — browsers
      auto-request /favicon.ico, so it must exist as a real file. -->
 <link rel="icon" type="image/x-icon" href="favicon.ico">
@@ -28,7 +28,7 @@
 <!-- (v6.0.0: the self-hosted Inter/JetBrains/IBM Plex/Space Grotesk sheets are
      no longer loaded — the design uses the system font stacks. The vendored
      files stay on disk until the final industrial cleanup.) -->
-<link rel="stylesheet" href="static/css/styles.css?v=8.0.2-91">
+<link rel="stylesheet" href="static/css/styles.css?v=8.0.2-92">
 
 </head>
 <body>
@@ -8047,7 +8047,7 @@ curl -X PATCH -H "X-Token: $T" -H "Content-Type: application/json" \
 
         <div class="dash-card mb-16">
           <div class="section-title">Tags</div>
-          <p class="hint">A host carries any number of tags. Renaming onto a name that already exists merges the two; deleting a tag removes it from every host but keeps the hosts. Counts cover the hosts you can see, so a tag used only outside your scope is not listed here.</p>
+          <p class="hint">A host carries up to 10 tags, each up to 32 characters (letters, digits, _, - and /). Renaming onto a name that already exists merges the two; deleting a tag removes it from every host but keeps the hosts. Counts cover the hosts you can see, so a tag used only outside your scope is not listed here.</p>
           <input type="text" id="taxonomy-tags-filter" class="form-input page-filter mb-8" placeholder="Filter tags…" aria-label="Filter tags">
           <div class="scrollable-table-wrap audit-scroll">
             <table class="data-table w-full">
@@ -11083,6 +11083,7 @@ nextcloud mem=95 sustain=6</pre>
 <div class="modal-overlay" role="dialog" aria-modal="true" aria-labelledby="monitor-add-modal-title" id="monitor-add-modal" data-wiz-steps><div class="modal"><div class="modal-title" id="monitor-add-modal-title">Add monitor target</div>
     <label class="wiz-switch"><input type="checkbox" data-change="wizFormToggle" data-change-arg="monitor-add-modal"> <span>Step by step</span></label><div class="form-group"><label class="form-label">Label</label><input type="text" id="mon-label" class="form-input" placeholder="My Router" aria-label="Label"></div><div class="form-group"><label class="form-label">Type</label><select id="mon-type" class="form-input" data-change="monTypeChanged" aria-label="Type"><option value="ping">Ping (up/down)</option><option value="icmp">ICMP (latency + packet loss)</option><option value="tcp">TCP port</option><option value="http">HTTP / HTTPS</option><option value="http_flow">HTTP flow (multi-step)</option><option value="dns">DNS resolution</option><option value="path">Network path (traceroute)</option><option value="db">Database liveness</option><option value="smtp">SMTP handshake (no mail sent)</option><option value="imap">IMAP handshake (no login)</option><option value="ssh">SSH banner (no login)</option><option value="ntp">NTP clock offset</option></select></div><div class="form-group hidden" id="mon-flow-grp"><label class="form-label" for="mon-flow-steps">Flow steps (one JSON object per line)</label><textarea id="mon-flow-steps" class="form-input ff-mono" rows="4" placeholder='{"method":"POST","url":"https://app/login","body":"user=x&pass=y","expect_status":302,"extract":{"name":"csrf","regex":"token=([a-f0-9]+)"}}&#10;{"method":"GET","url":"https://app/dashboard?t=${csrf}","expect_contains":"Welcome"}' aria-label="Flow steps"></textarea><span class="hint">Up to 5 ordered steps sharing a cookie jar. Each: <code>{method,url,body?,expect_status?,expect_contains?,extract?:{name,regex}}</code>. Use <code>${name}</code> to reuse an earlier extract. SSRF-guarded, no redirects.</span></div><div class="form-group hidden" id="mon-dbkind-grp"><label class="form-label">Database</label><select id="mon-dbkind" class="form-input" aria-label="Database"><option value="postgres">PostgreSQL</option><option value="mysql">MySQL / MariaDB</option><option value="redis">Redis / Valkey</option></select><span class="hint">Credential-less protocol liveness — confirms the server answers, no password stored. Target is host:port.</span></div><div class="form-group hidden" id="mon-mailtls-grp"><label class="form-label" for="mon-mail-tls">Connection security</label><select id="mon-mail-tls" class="form-input" aria-label="Connection security"><option value="none">None (plain connection)</option><option value="starttls">STARTTLS</option><option value="tls">TLS from the start (port 465 or 993)</option></select><span class="hint">Checks that the server answers and, with STARTTLS or TLS, that the encrypted session works. No mail is sent and no password is used. The port is 25 for SMTP and 143 for IMAP when you leave it out.</span></div><div class="form-group hidden" id="mon-ntp-grp"><label class="form-label" for="mon-ntp-offset">Largest allowed clock offset (ms)</label><input type="number" id="mon-ntp-offset" class="form-input" min="1" max="3600000" step="1" placeholder="no limit" aria-label="Largest allowed clock offset"><span class="hint">An NTP server that answers and is synchronised is up. Set a limit to turn a clock that is further from this server's own than that into a failure. The port is 123 when you leave it out.</span></div><div class="form-group" id="mon-kind-grp"><label class="form-label">Target kind</label><select id="mon-kind" class="form-input" data-change="monTypeChanged" aria-label="Target kind"><option value="host">Single host</option><option value="tag">Every host with tag</option><option value="group">Every host in group</option></select><span class="hint">Tag/group expands to one check per matching host (ping/ICMP/TCP only).</span></div><div class="form-group"><label class="form-label">Target</label><input type="text" id="mon-target" class="form-input" placeholder="192.168.1.1  /  host:22  /  https://…" aria-label="Target"></div><div class="form-group hidden" id="mon-port-grp"><label class="form-label">Port</label><input type="number" id="mon-port" class="form-input" min="1" max="65535" placeholder="22" aria-label="Port"><span class="hint">Port to test on every host in the tag/group.</span></div><div class="form-group hidden" id="mon-expect-grp"><label class="form-label">Expected address (optional)</label><input type="text" id="mon-expect" class="form-input" placeholder="93.184.216.34" maxlength="128" aria-label="Expected address (optional)"><span class="hint">DNS only: mark DOWN unless the name resolves to (or contains) this address.</span></div><div class="form-group hidden" id="mon-status-grp"><label class="form-label">Expected HTTP status (optional)</label><input type="number" id="mon-status" class="form-input" min="100" max="599" placeholder="200" aria-label="Expected HTTP status (optional)"><span class="hint">Leave this empty and any answer below 400 counts as up. Enter a code and only that code counts, so an app behind a login can be watched for 401.</span></div><div class="form-group hidden" id="mon-method-grp"><label class="form-label" for="mon-method">Method</label><select id="mon-method" class="form-input" aria-label="Method"><option value="">Auto</option><option value="head">HEAD</option><option value="get">GET</option></select><span class="hint">Auto sends HEAD, and tries GET once when HEAD is answered with 404, 405 or 501. A body or JSON check always sends GET.</span></div><div class="form-group hidden" id="mon-tls-grp"><label class="form-label"><input type="checkbox" id="mon-verify-tls" checked> Verify TLS (uncheck for self-signed)</label></div><div class="form-group hidden" id="mon-latency-grp"><label class="form-label">Max latency ms (optional)</label><input type="number" id="mon-latency" class="form-input" min="1" max="600000" placeholder="500" aria-label="Max latency ms (optional)"><span class="hint">Mark DOWN if the response is slower than this SLA.</span></div><div class="form-group hidden" id="mon-loss-grp"><label class="form-label">Max packet loss % (optional)</label><input type="number" id="mon-loss" class="form-input" min="0" max="100" placeholder="50" aria-label="Max packet loss % (optional)"></div><div class="form-group"><label class="form-label">Alert after consecutive failures</label><input type="number" id="mon-failures-before-alert" class="form-input" min="1" max="10" value="1" placeholder="1" aria-label="Alert after consecutive failures"><span class="hint">Flap dampening: only raise a <em>monitor down</em> alert after this many consecutive failed checks. 1 = alert on the first failure (default).</span></div><div class="form-group"><label class="form-label" for="mon-satellite">Probe from</label><select id="mon-satellite" class="form-input" aria-label="Probe from"><option value="">Server (this RemotePower host)</option></select><span class="hint">Run this probe from a relay satellite instead of the server — reaches segmented/private networks the server can't. Leave as "Server" for public targets.</span><span class="hint">Or run it from a Linux host's agent: the host probes tcp, http and ping targets from where it is, its own loopback included.</span><span class="hint">From a host, an HTTP check can use a status code, a text it must contain, the method and Verify TLS. A regex, a JSON field and latency or loss limits are only available from the server.</span></div><div class="form-group hidden" id="mon-slo-grp"><label class="form-label">SLA / SLO objects</label><div id="mon-slo-list" class="scroll-cap-sm"></div><span class="hint">Tick each SLA/SLO object this probe's checks should count toward. Compliance is tracked on the Monitoring page under SLA / SLO objects.</span></div><div class="form-group hidden" id="mon-body-grp"><label class="form-label">HTTP body check (optional)</label><div class="sb-controls"><select id="mon-body-mode" class="form-input" aria-label="HTTP body check (optional)"><option value="">No body check</option><option value="contains">Body must contain</option><option value="not_contains">Body must NOT contain</option><option value="regex">Body must match regex</option></select><input type="text" id="mon-body-value" class="form-input" placeholder="text to look for (HTTP only)" maxlength="200" aria-label="text to look for (HTTP only)"></div><span class="hint">For HTTP monitors only: marks the check DOWN if the response body doesn't match — catches a 200 OK that's actually an error page.</span></div><div class="form-group hidden" id="mon-json-grp"><label class="form-label">JSON field check (optional)</label><div class="sb-controls"><input type="text" id="mon-json-path" class="form-input" placeholder="status.healthy  /  items.0.state" maxlength="128" aria-label="JSON field path (optional)"><input type="text" id="mon-json-value" class="form-input" placeholder="expected value (blank = must exist)" maxlength="200" aria-label="Expected JSON value (optional)"></div><span class="hint">HTTP only: parse the response as JSON and walk this dot-path (list indexes are numbers, e.g. <code>items.0.state</code>). DOWN if the field is missing — or, when an expected value is set, differs.</span></div><div class="modal-actions"><button class="btn-secondary" data-action="closeModal" data-arg="monitor-add-modal" >Cancel</button><button class="btn-primary" data-action="addMonitor" >Add</button></div></div></div>
 <div class="modal-overlay" role="dialog" aria-modal="true" aria-labelledby="user-add-modal-title" id="user-add-modal"><form class="modal" id="user-add-form" autocomplete="on"><div class="modal-title" id="user-add-modal-title">Add admin user</div><div class="form-group"><label class="form-label" for="new-username">Username</label><input type="text" id="new-username" name="username" class="form-input" autocomplete="username"></div><div class="form-group"><label class="form-label" for="new-password">Password</label><input type="password" id="new-password" name="new_password" class="form-input" autocomplete="new-password"></div><div class="form-group"><label class="form-label" for="new-role">Role</label><select id="new-role" class="form-input"><option value="admin">Admin (full access)</option><option value="viewer">Viewer (read-only dashboard)</option></select></div><div class="modal-actions"><button type="button" class="btn-secondary" data-action="closeModal" data-arg="user-add-modal" >Cancel</button><button type="submit" class="btn-primary" data-action="createUser" >Create</button></div></form></div>
+<div class="modal-overlay" role="dialog" aria-modal="true" aria-labelledby="user-role-modal-title" id="user-role-modal"><div class="modal"><div class="modal-title" id="user-role-modal-title">Change role</div><div class="modal-subtitle" id="user-role-for"></div><div class="form-group"><label class="form-label" for="user-role-select">Role</label><select id="user-role-select" class="form-input"></select></div><div class="modal-actions"><button type="button" class="btn-secondary" data-action="closeModal" data-arg="user-role-modal" >Cancel</button><button type="button" class="btn-primary" data-action="saveUserRole" >Save</button></div></div></div>
 
 <div class="modal-overlay" role="dialog" aria-modal="true" aria-labelledby="role-modal-title" id="role-add-modal"><div class="modal"><div class="modal-title" id="role-modal-title">Add custom role</div>
   <div class="form-group"><label class="form-label" for="role-name">Name</label><input type="text" id="role-name" class="form-input" placeholder="ops-staging" maxlength="32"><div class="page-subtitle mt-4">Lowercase letters, digits, <code>_</code> or <code>-</code>. Not renamable once created.</div></div>
@@ -13855,39 +13856,39 @@ nextcloud mem=95 sustain=6</pre>
      /api/me reports one, and when the Settings language picker is opened.
      Every RPi18n call site in app.js is already `window.RPi18n && ...`-guarded,
      so its absence degrades to English rather than breaking. -->
-<script defer src="static/js/app.js?v=8.0.2-91"></script>
+<script defer src="static/js/app.js?v=8.0.2-92"></script>
 <!-- v3.4.0: feature modules split out of app.js (plain classic scripts, shared
      global scope, loaded after app.js; page init is DOMContentLoaded-deferred). -->
-<script defer src="static/js/app-calendar.js?v=8.0.2-91"></script>
-<script defer src="static/js/app-cmdb.js?v=8.0.2-91"></script>
-<script defer src="static/js/app-containers.js?v=8.0.2-91"></script>
-<script defer src="static/js/app-network.js?v=8.0.2-91"></script>
+<script defer src="static/js/app-calendar.js?v=8.0.2-92"></script>
+<script defer src="static/js/app-cmdb.js?v=8.0.2-92"></script>
+<script defer src="static/js/app-containers.js?v=8.0.2-92"></script>
+<script defer src="static/js/app-network.js?v=8.0.2-92"></script>
 <!-- v3.13.0: further app.js split (classic scripts, shared global scope, after app.js) -->
-<script defer src="static/js/app-hostconfig.js?v=8.0.2-91"></script>
-<script defer src="static/js/app-compliance.js?v=8.0.2-91"></script>
+<script defer src="static/js/app-hostconfig.js?v=8.0.2-92"></script>
+<script defer src="static/js/app-compliance.js?v=8.0.2-92"></script>
 <!-- v5.1.0: page modules split out of app.js (classic scripts, shared global
      scope, loaded after app.js; renderers are called at runtime via showPage /
      the data-action dispatcher, so declaration order among these is irrelevant). -->
-<script defer src="static/js/app-ai.js?v=8.0.2-91"></script>
-<script defer src="static/js/app-dns.js?v=8.0.2-91"></script>
-<script defer src="static/js/app-drift.js?v=8.0.2-91"></script>
-<script defer src="static/js/app-cve.js?v=8.0.2-91"></script>
-<script defer src="static/js/app-firewall.js?v=8.0.2-91"></script>
-<script defer src="static/js/app-backups.js?v=8.0.2-91"></script>
-<script defer src="static/js/app-iac.js?v=8.0.2-91"></script>
-<script defer src="static/js/app-proxmox.js?v=8.0.2-91"></script>
-<script defer src="static/js/app-virt.js?v=8.0.2-91"></script>
+<script defer src="static/js/app-ai.js?v=8.0.2-92"></script>
+<script defer src="static/js/app-dns.js?v=8.0.2-92"></script>
+<script defer src="static/js/app-drift.js?v=8.0.2-92"></script>
+<script defer src="static/js/app-cve.js?v=8.0.2-92"></script>
+<script defer src="static/js/app-firewall.js?v=8.0.2-92"></script>
+<script defer src="static/js/app-backups.js?v=8.0.2-92"></script>
+<script defer src="static/js/app-iac.js?v=8.0.2-92"></script>
+<script defer src="static/js/app-proxmox.js?v=8.0.2-92"></script>
+<script defer src="static/js/app-virt.js?v=8.0.2-92"></script>
 <!-- v5.6.0: further page modules split out of app.js (same pattern) -->
-<script defer src="static/js/app-logs.js?v=8.0.2-91"></script>
-<script defer src="static/js/app-remote.js?v=8.0.2-91"></script>
-<script defer src="static/js/app-tickets.js?v=8.0.2-91"></script>
+<script defer src="static/js/app-logs.js?v=8.0.2-92"></script>
+<script defer src="static/js/app-remote.js?v=8.0.2-92"></script>
+<script defer src="static/js/app-tickets.js?v=8.0.2-92"></script>
 <!-- v6.4.1: app.js split. app-self.js is EAGER on purpose — app-backups.js
      calls loadSelfStatus()/_selfFmtBytes() from the Backups page, so it cannot
      be keyed on navigating to `self`. The other extracted modules are lazy. -->
-<script defer src="static/js/app-self.js?v=8.0.2-91"></script>
+<script defer src="static/js/app-self.js?v=8.0.2-92"></script>
 <!-- v7.4.0: the shared tooltip. Eager because it listens at the document from the
      first hover; it has no page and no entry in the lazy map. -->
-<script defer src="static/js/app-tooltip.js?v=8.0.2-91"></script>
+<script defer src="static/js/app-tooltip.js?v=8.0.2-92"></script>
 <!-- v6.2.2: LAZY page modules — not loaded at boot. app.js's
      _LAZY_PAGE_MODULES map injects each on first navigation to its page (the
      data-action dispatcher has a load-and-replay fallback for stray cross-page
@@ -13897,6 +13898,6 @@ nextcloud mem=95 sustain=6</pre>
      with this comment; a module BOTH here and there loads twice. -->
 
 
-<script defer src="static/js/sw-register.js?v=8.0.2-91"></script>
+<script defer src="static/js/sw-register.js?v=8.0.2-92"></script>
 </body>
 </html>

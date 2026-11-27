@@ -534,7 +534,7 @@ class TestTaxonomyWrites(_V8):
     """Tag rename / merge / delete ride the ONE shipped bulk endpoint, so the
     rewrite is a single server-side locked read-modify-write."""
 
-    NAMES = ["_taxonomyCleanTag", "_taxonomyDeviceIdsWithTag", "_taxonomyTagNames",
+    NAMES = ["_taxonomyCleanTag", "_taxonomyTooLong", "_taxonomyDeviceIdsWithTag", "_taxonomyTagNames",
              "_taxonomyBulkTags", "renameTag", "mergeTag", "deleteTag",
              "_renderTaxonomy", "loadTaxonomy"]
 
@@ -548,6 +548,7 @@ class TestTaxonomyWrites(_V8):
         c.eval("__el('taxonomy-tags-tbody'); __el('taxonomy-groups-tbody');")
         c.eval("__el('taxonomy-summary');")
         c.eval("var _taxonomyDevices = " + json.dumps(self.DEVS) + ";")
+        c.eval("var _taxonomyLimits = {tag: 32, group: 64};")       # what GET /api/taxonomy sends: the page holds no number of its own
         c.eval("__promptReply = " + json.dumps(prompt_reply) + ";")
         c.eval("__apiReply = {ok: true, updated: 2};")
         return c
@@ -580,6 +581,19 @@ class TestTaxonomyWrites(_V8):
         calls = json.loads(c.eval("JSON.stringify(__calls.api)"))
         self.assertEqual([x for x in calls if x[1] == "/devices/bulk-tags"], [])
         self.assertTrue(json.loads(c.eval("JSON.stringify(__calls.toast)")))
+
+    def test_a_name_over_the_servers_limit_is_refused_with_the_limit_and_not_cut(self):
+        """8.0.2: the page cut a tag at 64 characters and the server kept 32, so a tag of 40 was confirmed as typed and stored as its first 32."""
+        c = self._ready("a" * 40)
+        c.eval("renameTag('web')")
+        calls = json.loads(c.eval("JSON.stringify(__calls.api)"))
+        self.assertEqual([x for x in calls if x[1] == "/devices/bulk-tags"], [], "a name over the limit was sent")
+        toasts = json.dumps(json.loads(c.eval("JSON.stringify(__calls.toast)")))
+        self.assertIn("A tag can have at most 32 characters", toasts)
+        c2 = self._ready("a" * 32)
+        c2.eval("renameTag('web')")
+        _, _, body = self._bulk_call(c2)
+        self.assertEqual(body["add"], ["a" * 32], "a name at the limit is sent whole")
 
     def test_cancelling_the_prompt_sends_nothing(self):
         c = self._ready(None)
