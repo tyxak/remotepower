@@ -6,7 +6,8 @@ Four small facts, each from one probe of the Windows agent (client/remotepower-a
   (`is_definition_update`), and the outcome of the search is a state of its own (`clean_search_state`):
   when it ran, whether it worked and, when it did not, one word for why. What the search found is told in more
   than a count (`clean_wu_detail`): the KB numbers, the severity, the categories and the size of each pending
-  update, and the history Windows Update keeps.
+  update, and the history Windows Update keeps. How many of the pending updates are security fixes is worked out
+  from the same detail (`security_count`, `apply_security_count`), because the agent sends no such count.
 * The build: the build number, the revision, the display version, the edition, the product name and the
   installation type that the registry keeps (`clean_win_build`, `os_label`).
 * The file shares the host exports (`clean_shares`).
@@ -624,3 +625,150 @@ def detail_counts(detail: object) -> dict[str, int] | None:
         key = sev if isinstance(sev, str) and sev in SEVERITIES else "unspecified"
         out[key] = out.get(key, 0) + 1
     return out
+
+
+# ── how many of them are security fixes ───────────────────────────────────────────────────────────────────────────
+
+SECURITY_CATEGORY = "security updates"  # the name Windows Update gives the category of a security fix
+RATED = ("critical", "important", "moderate", "low")  # a severity Microsoft rates a security bulletin with; an update that has one is a security fix
+
+
+def security_count(detail: object) -> int | None:
+    """How many of the pending updates a host's stored Windows Update detail lists are security fixes: those in the category Windows Update
+    calls Security Updates, and those Microsoft gives a severity (only a security bulletin has one). None when the host sent no detail.
+
+    A Linux host's count is the number its package manager flags (apt's security pocket, dnf --security, arch-audit) and a Windows host never sent one,
+    so every reader of `packages.security_updates` (the risk score, the patch control of the compliance report, the Patches page, the Data Explorer,
+    the reports) took a Windows host for one that did not say. The detail lists at most MAX_UPDATES updates, so a host with more pending ones is
+    counted over the first of them. A row that is not a map is not an update."""
+    rows = detail.get("updates") if isinstance(detail, dict) else None
+    if not isinstance(rows, list):
+        return None
+    found = 0
+    for row in rows:
+        if not isinstance(row, dict):
+            continue
+        cats = row.get("categories")
+        named = isinstance(cats, list) and any(isinstance(c, str) and c.strip().lower() == SECURITY_CATEGORY for c in cats)
+        if named or row.get("severity") in RATED:
+            found += 1
+    return found
+
+
+def apply_security_count(safe_si: dict[str, Any]) -> bool:
+    """Put the number of security updates a Windows Update report lists into its `packages` entry, in place, when the report holds none.
+
+    A number the agent sent stands (a later agent may know it better); so does one an earlier beat derived. Only a Windows Update report (`manager`
+    is windows-update) with a detail gets one, and never more than the host's own count of pending updates. True when a number was put."""
+    pk = safe_si.get("packages")
+    if not isinstance(pk, dict) or pk.get("manager") != "windows-update":
+        return False
+    if _count(pk.get("security_updates")) is not None:
+        return False
+    found = security_count(safe_si.get("wu_detail"))
+    if found is None:
+        return False
+    pending = _count(pk.get("upgradable"))
+    pk["security_updates"] = min(found, pending) if pending is not None else found
+    return True
+
+
+# ── how long Microsoft supports the release ──────────────────────────────────────────────────────────
+#
+# The end-of-life table of the server held Linux distributions only, so a Windows host never had an end-of-life
+# verdict: not in the risk score, the Needs-attention digest, the compliance report or the advisory, which all
+# read that one verdict. The build the agent sends (`win_build`) says which release a host runs. The dates are
+# the end of servicing in Microsoft's lifecycle policy (the end of standard support; a paid extended security
+# update changes nothing here, as for the Linux table). A client release has one date for the Home and Pro
+# editions (24 months from its release) and a later one for Enterprise, Education and IoT Enterprise (36 months);
+# a Long-Term Servicing edition has its own. A build that is not in the table has no verdict.
+
+# build -> (family, release, Home/Pro-class end, Enterprise/Education-class end, Enterprise LTSC end or "")
+_CLIENT_LIFECYCLE: dict[int, tuple[str, str, str, str, str]] = {
+    7600: ("Windows 7", "", "2020-01-14", "2020-01-14", ""),
+    7601: ("Windows 7", "", "2020-01-14", "2020-01-14", ""),
+    9200: ("Windows 8", "", "2016-01-12", "2016-01-12", ""),
+    9600: ("Windows 8.1", "", "2023-01-10", "2023-01-10", ""),
+    10240: ("Windows 10", "1507", "2017-05-09", "2017-05-09", ""),
+    10586: ("Windows 10", "1511", "2017-10-10", "2017-10-10", ""),
+    14393: ("Windows 10", "1607", "2018-04-10", "2019-04-09", "2026-10-13"),
+    15063: ("Windows 10", "1703", "2018-10-09", "2019-10-08", ""),
+    16299: ("Windows 10", "1709", "2019-04-09", "2020-10-13", ""),
+    17134: ("Windows 10", "1803", "2019-11-12", "2021-05-11", ""),
+    17763: ("Windows 10", "1809", "2020-11-10", "2021-05-11", "2029-01-09"),
+    18362: ("Windows 10", "1903", "2020-12-08", "2020-12-08", ""),
+    18363: ("Windows 10", "1909", "2021-05-11", "2022-05-10", ""),
+    19041: ("Windows 10", "2004", "2021-12-14", "2021-12-14", ""),
+    19042: ("Windows 10", "20H2", "2022-05-10", "2023-05-09", ""),
+    19043: ("Windows 10", "21H1", "2022-12-13", "2022-12-13", ""),
+    19044: ("Windows 10", "21H2", "2023-06-13", "2024-06-11", "2027-01-12"),
+    19045: ("Windows 10", "22H2", "2025-10-14", "2025-10-14", ""),
+    22000: ("Windows 11", "21H2", "2023-10-10", "2024-10-08", ""),
+    22621: ("Windows 11", "22H2", "2024-10-08", "2025-10-14", ""),
+    22631: ("Windows 11", "23H2", "2025-11-11", "2026-11-10", ""),
+    26100: ("Windows 11", "24H2", "2026-10-13", "2027-10-12", "2029-10-09"),
+    26200: ("Windows 11", "25H2", "2027-10-12", "2028-10-10", ""),
+}
+# build -> (name, end of support). A server has one date for a release, whatever its edition.
+_SERVER_LIFECYCLE: dict[int, tuple[str, str]] = {
+    6001: ("Windows Server 2008", "2020-01-14"),
+    6002: ("Windows Server 2008", "2020-01-14"),
+    6003: ("Windows Server 2008", "2020-01-14"),
+    7600: ("Windows Server 2008 R2", "2020-01-14"),
+    7601: ("Windows Server 2008 R2", "2020-01-14"),
+    9200: ("Windows Server 2012", "2023-10-10"),
+    9600: ("Windows Server 2012 R2", "2023-10-10"),
+    14393: ("Windows Server 2016", "2027-01-12"),
+    16299: ("Windows Server, version 1709", "2019-04-09"),
+    17134: ("Windows Server, version 1803", "2019-11-12"),
+    17763: ("Windows Server 2019", "2029-01-09"),
+    18362: ("Windows Server, version 1903", "2020-12-08"),
+    18363: ("Windows Server, version 1909", "2021-05-11"),
+    19041: ("Windows Server, version 2004", "2021-12-14"),
+    19042: ("Windows Server, version 20H2", "2022-08-09"),
+    20348: ("Windows Server 2022", "2031-10-14"),
+    26100: ("Windows Server 2025", "2034-10-10"),
+}
+# The editions with the shorter date of a client release (EditionID). Every other client edition, and a host that did not say, has the later one: a host is not
+# called unsupported on a date that may not be its own.
+_SHORT_EDITIONS = frozenset(
+    {
+        "core", "coren", "coresinglelanguage", "corecountryspecific", "professional", "professionaln",
+        "professionalworkstation", "professionalworkstationn", "professionaleducation", "professionaleducationn",
+    }
+)
+_OS_BUILD = re.compile(r"\(\s*build\s+([0-9]{4,6})\b", re.IGNORECASE)  # "Windows 11 (Build 22631)": what an agent that sends no build record reports as the OS
+
+
+def lifecycle(win_build: object, os_text: object = "") -> dict[str, str] | None:
+    """When Microsoft ends the support of the Windows release a host runs: {family, release, label, eol_date}, or None when the build is not one in the table.
+
+    `win_build` is the record the host stored (cleaned here as ingest cleans it). A host whose agent sends none (before 8.0.2) is read from the build number in
+    the OS text it always sent ("Windows 10 (Build 19045)"), as a server when that text says Server and as a client otherwise, and with no edition."""
+    wb = clean_win_build(win_build) or {}
+    build = wb.get("build")
+    server = _is_server(wb) if wb else False
+    if not build:
+        text = os_text if isinstance(os_text, str) else ""
+        found = _OS_BUILD.search(text)
+        if not found:
+            return None
+        build = found.group(1)
+        server = "server" in text.lower()
+    number = int(build)
+    if server:
+        row = _SERVER_LIFECYCLE.get(number)
+        return {"family": row[0], "release": "", "label": row[0], "eol_date": row[1]} if row else None
+    entry = _CLIENT_LIFECYCLE.get(number)
+    if entry is None:
+        return None
+    family, release, short_end, long_end, ltsc_end = entry
+    edition = str(wb.get("edition", "")).lower()
+    if edition.startswith("enterprises"):
+        if not ltsc_end:
+            return None
+        return {"family": family, "release": release, "label": f"{family} {release} LTSC", "eol_date": ltsc_end}
+    if edition.startswith("iotenterprises"):
+        return None
+    end = short_end if edition in _SHORT_EDITIONS else long_end
+    return {"family": family, "release": release, "label": f"{family} {release}".strip(), "eol_date": end}

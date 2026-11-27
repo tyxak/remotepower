@@ -7,7 +7,7 @@ It is **read-only**, and it is scoped to what you can already see: a query
 cannot return a host your role or tenant would hide from you elsewhere.
 
 Not to be confused with **[Fleet Query](fleet-query.md)** (**Fleet → Query**), which is the quick
-host filter made of ready-made boxes. Data Explorer works on fifteen kinds of rows, not only hosts,
+host filter made of ready-made boxes. Data Explorer works on twenty kinds of rows, not only hosts,
 and its API accepts nested AND/OR/NOT conditions.
 
 ## Using the page
@@ -25,7 +25,7 @@ and its API accepts nested AND/OR/NOT conditions.
 The page builds a flat AND list because that covers most questions. For OR and NOT, call the API
 (see [API](#api)); the same engine runs both.
 
-## The fifteen entities
+## The twenty entities
 
 The page lists them by these names.
 
@@ -46,6 +46,11 @@ The page lists them by these names.
 | `detections` | (host, finding of the last Detections sweep) | "which hosts have a critical finding, and which rule found it" |
 | `hardware` | host | "which hosts have this CPU", "which hosts are this make and model", "which hosts have a disk of this model" |
 | `sql_servers` | (Windows host, SQL Server instance) | "which hosts run a SQL Server that Microsoft no longer patches", "which instances never got an update" |
+| `browser_extensions` | (host, browser extension) | "which hosts have an extension that can read every site and its cookies" |
+| `windows_updates` | (Windows host, pending update) | "which hosts wait for a critical update, and which update it is" |
+| `service_restarts` | (host, service that runs replaced code) | "which services still run code an update replaced, and on which hosts" |
+| `interfaces` | (host, network interface) | "which host has this address or MAC", "which interfaces drop packets" |
+| `volumes` | (host, mounted volume) | "which volumes are nearly full, read-only or stalled" |
 
 ## Conditions
 
@@ -116,6 +121,29 @@ sortable, which is why nothing could rank hosts by uptime before.
 Both are empty when the host has not reported a package scan, so a host that was never checked is not read as
 "nothing waiting". `{"field": "security_updates", "op": "gt", "value": 0}` finds the hosts that reported a fix
 waiting.
+
+### Operating system support
+
+| Field | Notes |
+|---|---|
+| `os_support` | `supported`, `soon` (the support ends within the warning period you set under Alert parameters, 90 days by default), `ended`, or `unknown` for a release RemotePower has no end date for |
+| `os_eol_date` | the last day of security updates, as `YYYY-MM-DD`; empty when `os_support` is `unknown` |
+| `os_eol_days` | the days left until then; negative once the support has ended |
+
+It is the verdict the Needs-attention digest, the compliance report, the risk score and the advisory use, for Linux and Windows hosts. `{"field": "os_support", "op": "eq", "value": "ended"}` lists
+the hosts that no longer get security updates from their vendor, and `{"field": "os_support", "op": "eq", "value": "unknown"}` the hosts whose release is not in the table, which is the list to
+check when a new release comes out. A date moves with the clock, so `os_eol_days` is the field to sort and compare by.
+
+### Lists a host reported
+
+| Field | Notes |
+|---|---|
+| `extensions`, `extensions_risky` | the browser extensions on the host and how many of them deserve a look (see `browser_extensions` below for the rows) |
+| `restart_services` | the services that still run code an update replaced (see `service_restarts`) |
+| `sql_instances`, `sql_unsupported` | the SQL Server instances on a Windows host and how many run a release Microsoft no longer patches (see `sql_servers`) |
+
+A host that never sent the list has an empty cell, and a host that sent an empty list has a 0, so `{"field": "restart_services", "op": "gt", "value": 0}` finds the hosts with something to restart and
+leaves out the ones that were never asked.
 
 ### Windows hosts
 
@@ -356,6 +384,47 @@ the release it belongs to (`SQL Server 2022`; empty for a release the server doe
 been installed. `newest_build` is the newest build of the same release on the hosts you can see, and `behind` is true when this instance runs an older one; nothing outside the hosts you
 can see is compared. Examples: `{"field": "support", "op": "eq", "value": "ended"}` finds the instances nobody patches any more, and
 `{"and": [{"field": "behind", "op": "eq", "value": true}, {"field": "product", "op": "eq", "value": "SQL Server 2019"}]}` the 2019 instances that are behind another host's.
+
+### `browser_extensions`
+
+`device_id`, `device_name`, `group`, `site`, `os`, `monitored`, `browser`, `account`, `profile`, `extension_id`, `name`, `version`, `enabled`, `risky`, `flags`, `permissions_count`,
+`all_sites`.
+
+One row for each extension the agents found in the browsers of a host you can see (Chrome, Edge, Brave, Chromium, Vivaldi and Firefox), for each account and profile that has it. `flags` lists what its
+permissions allow (`all_sites`, `cookies`, `native_messaging`, `request_control`, `debugger`, `management`, `history`), `all_sites` is true when it can read every site, and `risky` is the
+verdict the host's page and the search across the fleet give. The agent lists at most 300 extensions of a host, and a host with no browser has no row.
+`{"and": [{"field": "all_sites", "op": "eq", "value": true}, {"field": "flags", "op": "contains", "value": "cookies"}]}` finds the extensions that read every site together with its cookies.
+
+### `windows_updates`
+
+`device_id`, `device_name`, `group`, `site`, `os`, `monitored`, `title`, `kb`, `severity`, `security`, `categories`, `size_mb`, `downloaded`.
+
+One row for each update the last Windows Update search of a Windows host listed as waiting (a Defender definition update is not one). `severity` is Microsoft's word for it (`critical`, `important`,
+`moderate`, `low`) or `unspecified`, `security` is true for an update in the category Security Updates or one that has a severity, and `downloaded` says whether it is already on the host. A host lists at
+most its first fifty updates, so its count in `devices` can be higher. `{"field": "severity", "op": "eq", "value": "critical"}` finds the hosts that wait for a critical update.
+
+### `service_restarts`
+
+`device_id`, `device_name`, `group`, `site`, `os`, `monitored`, `unit`, `services_listed`, `services_total`.
+
+One row for each service that still runs code an update replaced, from the last answer of `needrestart` on a Linux host that has it installed. `services_total` is how many the agent saw and
+`services_listed` how many of them are in the list, so a list that was cut says so. A host that reports none has no row.
+
+### `interfaces`
+
+`device_id`, `device_name`, `group`, `site`, `os`, `monitored`, `iface`, `ip`, `mac`, `rx_bps`, `tx_bps`, `rx_errors`, `tx_errors`, `rx_drops`, `tx_drops`, `errors_delta`, `drops_delta`.
+
+One row for each network interface a host lists, with its address and MAC and, when the agent sends counters for it, what it moves (`rx_bps`, `tx_bps`, bytes a second over the last interval) and what it
+has dropped since the host booted. `errors_delta` and `drops_delta` are what accrued since the report before, the numbers the NIC alert is judged on. An interface with no counters has empty cells
+there. `{"field": "mac", "op": "contains", "value": "52:54:00"}` finds the hosts with a network card of that maker.
+
+### `volumes`
+
+`device_id`, `device_name`, `group`, `site`, `os`, `monitored`, `path`, `fstype`, `used_gb`, `total_gb`, `free_gb`, `percent`, `inode_percent`, `read_only`, `network`, `server`, `stalled`.
+
+One row for each volume a host lists as mounted. `percent` is the share of the space used and `inode_percent` of the inodes, `free_gb` what is left, and `read_only`, `network` (a share another host
+serves, with its `server`) and `stalled` (a share that does not answer) are what the agent says. A stalled share has no figures. `{"field": "percent", "op": "gt", "value": 90}` finds the volumes
+that are nearly full, whatever the host.
 
 ## Saved queries
 

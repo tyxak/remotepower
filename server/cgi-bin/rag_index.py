@@ -1217,21 +1217,37 @@ def build_live_state_corpus(devices, facets=None, now=0, drift_by_dev=None):
             if not isinstance(c, dict):
                 continue
             sev = str(c.get('severity', '')).lower()
-            if sev in ('critical', 'high'):
+            # `kev` and `epss` are stamped by the caller (the store carries neither). A finding CISA lists as exploited in the wild outranks severity, as in the risk
+            # score and the advisory, and it is counted whatever its severity: a KEV-listed medium is more urgent than a critical nobody has weaponised.
+            kev = c.get('kev') is True
+            epss = c.get('epss') if isinstance(c.get('epss'), (int, float)) and not isinstance(c.get('epss'), bool) else None
+            if sev in ('critical', 'high') or kev:
                 # 8.0.1: a finding is stored under `vuln_id`. `id` and `cve_id` are in no scan
                 # result, so every line of this summary read "?".
                 worst.append((sev, dev_id,
                               c.get('vuln_id') or c.get('id') or c.get('cve_id') or '?',
-                              c.get('package') or c.get('pkg') or ''))
+                              c.get('package') or c.get('pkg') or '', kev, epss))
     if worst:
         rank = {'critical': 0, 'high': 1}
-        worst.sort(key=lambda x: (rank.get(x[0], 9), x[1]))
+        worst.sort(key=lambda x: (not x[4], rank.get(x[0], 9), -(x[5] or 0), x[1]))
         n_crit = sum(1 for w in worst if w[0] == 'critical')
-        lines = [f"- {dev}: {cid} ({sev}{' in ' + pkg if pkg else ''})"
-                 for sev, dev, cid, pkg in worst[:80]]
+        n_high = sum(1 for w in worst if w[0] == 'high')
+        n_kev = sum(1 for w in worst if w[4])
+
+        def _line(sev, dev, cid, pkg, kev, epss):
+            tags = [sev or 'unrated']
+            if kev:
+                tags.append('on the CISA KEV list: exploited in the wild')
+            if epss:
+                tags.append(f'EPSS {epss:.2f}')
+            return f"- {dev}: {cid} ({', '.join(tags)}{' in ' + pkg if pkg else ''})"
+
+        lines = [_line(*w) for w in worst[:80]]
         text = ("Fleet CVE summary — the worst (critical and high severity) "
                 f"vulnerabilities / CVEs across the whole fleet "
-                f"({n_crit} critical, {len(worst) - n_crit} high):\n"
+                f"({n_crit} critical, {n_high} high"
+                + (f", {n_kev} on the CISA Known Exploited Vulnerabilities (KEV) list, listed first" if n_kev else '')
+                + "); accepted findings are left out:\n"
                 + '\n'.join(lines))
         docs.append(make_doc(
             "live/_fleet#cves", 'live_state', 'fleet_cves', text,

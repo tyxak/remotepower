@@ -175,6 +175,41 @@ def _described(stored: object, now: int | None) -> list[dict[str, Any]] | None:
     ]
 
 
+def counts(stored: object, now: int | None = None) -> tuple[int, int] | None:
+    """(instances, instances whose release no longer gets security updates) of a stored report, or None when `stored` is not a report (a host that never sent one)."""
+    rows = _described(stored, now)
+    if rows is None:
+        return None
+    return len(rows), sum(1 for r in rows if r["support"] == "ended")
+
+
+def lifecycle(stored: object, now: int | None = None) -> list[dict[str, Any]]:
+    """The releases the instances of a stored report run whose security updates ended or end soon, each once: {product, support ("ended" or "soon"), support_end, days, instances}.
+
+    `days` is the days from today to the last day of security updates (negative once it has passed). Only a release the table knows is listed, and one that is still supported says
+    nothing. Release names and dates only: an instance name is the host's own text. The ended ones come first. [] when `stored` is not a report.
+    """
+    now = now or int(time.time())
+    rows = _described(stored, now) or []
+    out: dict[str, dict[str, Any]] = {}
+    for r in rows:
+        if r["support"] not in ("ended", "soon") or not r["product"] or not r["support_end"]:
+            continue
+        days = (calendar.timegm(time.strptime(r["support_end"], "%Y-%m-%d")) - now) // 86400
+        g = out.setdefault(
+            r["product"],
+            {
+                "product": r["product"],
+                "support": r["support"],
+                "support_end": r["support_end"],
+                "days": days,
+                "instances": 0,
+            },
+        )
+        g["instances"] += 1
+    return sorted(out.values(), key=lambda g: (g["support"] != "ended", g["support_end"]))
+
+
 def row(si: object, now: int | None = None) -> tuple[str, str] | None:
     """(status, text) for the Checks page, or None when the host sent no report. Red when an instance runs a release Microsoft no longer patches, amber when that ends soon or an
     instance has never been updated, ok otherwise."""

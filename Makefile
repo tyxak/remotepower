@@ -61,7 +61,7 @@ LINT_SRC := server/cgi-bin/safe_opener.py \
             server/cgi-bin/detections.py \
             server/cgi-bin/news_watch.py \
             server/cgi-bin/winapp_cve.py \
-            server/cgi-bin/report_formats.py server/cgi-bin/browser_extensions.py server/cgi-bin/service_restarts.py server/cgi-bin/sql_server.py server/cgi-bin/bios_info.py server/cgi-bin/console_cwd.py server/cgi-bin/installer_file.py \
+            server/cgi-bin/report_formats.py server/cgi-bin/browser_extensions.py server/cgi-bin/service_restarts.py server/cgi-bin/sql_server.py server/cgi-bin/bios_info.py server/cgi-bin/console_cwd.py server/cgi-bin/installer_file.py server/cgi-bin/explorer_rows.py \
             server/cgi-bin/win_events.py \
             server/cgi-bin/persistence.py \
             server/cgi-bin/host_purge.py \
@@ -119,7 +119,7 @@ TYPECHECK_SRC := server/cgi-bin/safe_opener.py \
                  server/cgi-bin/detections.py \
                  server/cgi-bin/news_watch.py \
                  server/cgi-bin/winapp_cve.py \
-                 server/cgi-bin/report_formats.py server/cgi-bin/browser_extensions.py server/cgi-bin/service_restarts.py server/cgi-bin/sql_server.py server/cgi-bin/bios_info.py server/cgi-bin/console_cwd.py server/cgi-bin/installer_file.py \
+                 server/cgi-bin/report_formats.py server/cgi-bin/browser_extensions.py server/cgi-bin/service_restarts.py server/cgi-bin/sql_server.py server/cgi-bin/bios_info.py server/cgi-bin/console_cwd.py server/cgi-bin/installer_file.py server/cgi-bin/explorer_rows.py \
                  server/cgi-bin/win_events.py \
                  server/cgi-bin/persistence.py \
                  server/cgi-bin/host_purge.py \

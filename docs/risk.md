@@ -43,6 +43,8 @@ custom checks, and whether the host is being attacked right now.
   abusive (score 75 or more in [IP intel](ip-intel.md)) and that is not blocked
   on the host adds more. Both are capped. The sources are the ones the
   brute-force alert and the Security Advisory name, so the three agree.
+- **A SQL Server release that Microsoft no longer patches counts.** Each release the host's instances run, once the last day of security updates has passed, adds points (12, capped at 24;
+  the weight is yours to change). The Checks row, the Needs-attention digest and the advisory say the same *(8.0.2)*.
 - **Security updates count on their own.** The part of the pending count your
   distribution calls a security fix scores again, per update and capped, on top
   of the pending updates themselves, because a security fix that is waiting is

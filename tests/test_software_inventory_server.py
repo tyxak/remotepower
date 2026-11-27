@@ -427,10 +427,13 @@ class TestWhatTheServerKeeps(_Fleet):
         self.assertEqual((entry['ecosystem'], entry['os_id'], entry['version_id']), ('', '', ''))
         self.assertNotIn('ubuntu_codename', entry)
         dev = api.load(api.DEVICES_FILE)[WIN_A]
-        self.assertIsNone(api._device_os_eol(dev, entry))
+        # 8.0.2: a Windows host has a verdict of its own, from its build; what must not happen is a release of a Linux distribution named for it
+        verdict = api._device_os_eol(dev, entry)
+        self.assertTrue(verdict is None or verdict['distro'] == 'windows', verdict)
         # the control: the same hint on a list of a Linux host does name the release, which is past its end of life
+        linux_host = dict(dev, os='Ubuntu 16.04')
         linux = dict(entry, os_id='ubuntu', version_id='16.04')
-        self.assertEqual(api._device_os_eol(dev, linux)['status'], 'eol')
+        self.assertEqual(api._device_os_eol(linux_host, linux)['status'], 'eol')
 
     def test_a_manager_is_read_by_its_word_whatever_the_case(self):
         self.send(WIN_A, ' Windows ', WINDOWS[:2])

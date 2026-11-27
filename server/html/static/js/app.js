@@ -10698,6 +10698,7 @@ const _RISK_KIND_LABEL = {
   risky_accounts: 'Account with no password',
   cert_file_expired: 'Expired certificate file',
   detections: 'Detections',   // 8.0.0
+  sql_eol: 'SQL Server out of support',   // 8.0.2
 };
 function _riskLevel(s) {
   const c = _RISK_CUTS;
@@ -11258,6 +11259,11 @@ let _qeLastRows = [];
 const _QE_ENTITY_HINTS = {
   sql_servers: "One row for each SQL Server instance on a Windows host: its release, edition and build, whether Microsoft still issues security updates for the release, and whether another host you can see runs a newer build of it. The agent reads the registry, so a host that has no SQL Server has no row.",
   hardware: "One row for each host: its maker, model and serial number, its processor, memory modules, disks and graphics cards. A host that has not reported its hardware has empty cells. Serial numbers are shown to the people who see them on the host's Hardware tab.",
+  browser_extensions: "One row for each extension in the browsers of a host, for each account and profile that has it. Its flags say what its permissions allow, and risky marks the ones that deserve a look. A host with no browser has no row.",
+  windows_updates: "One row for each update that the last Windows Update search of a Windows host listed as waiting. A host that is up to date, or has not reported yet, has no row.",
+  service_restarts: "One row for each service that still runs code an update replaced, from the last answer of needrestart on a Linux host. A host that reports none has no row.",
+  interfaces: "One row for each network interface of a host: its address and MAC, and, when the agent sends counters for it, what it moves and what it has dropped.",
+  volumes: "One row for each volume a host has mounted: how full it is, whether it is read-only and, for a network share, whether it still answers.",
 };
 
 async function loadQueryPage() {
@@ -11362,6 +11368,25 @@ function _qeRenderResults(r) {
   tbody.innerHTML = rows.map(row =>
     '<tr>' + cols.map(c => `<td>${escHtml(String(row[c] ?? ''))}</td>`).join('') + '</tr>'
   ).join('');
+}
+
+// The rows the table shows, as a CSV file. _csvCell quotes a cell that starts with = + - or @, so a spreadsheet does not run text a host sent as a formula.
+function qeExportCsv() {
+  const rows = _qeLastRows || [];
+  if (!rows.length) { toast('Nothing to export', 'info'); return; }
+  const cols = Object.keys(rows[0]);
+  const lines = [cols.map(_csvCell).join(',')];
+  for (const r of rows) lines.push(cols.map(c => _csvCell(r[c])).join(','));
+  const entity = (document.getElementById('qe-entity')?.value || 'query').replace(/[^a-z0-9_-]/gi, '');
+  const blob = new Blob([lines.join('\n') + '\n'], { type: 'text/csv' });
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = `remotepower-${entity}.csv`;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+  toast(`Exported ${plural(rows.length, 'row', 'rows')}`, 'success');
 }
 
 async function qeSaveTemplate() {
@@ -24761,7 +24786,7 @@ const _SCORE_WEIGHT_DEFAULTS = [
     timer_failed: 3, custom_check_failed: 5,
     brute_force: 4, known_attacker: 8,
     security_updates: 3, mac_protection_off: 6, win_protection_off: 5,
-    container_crashloop: 4, risky_accounts: 12, cert_file_expired: 10, detections: 8,
+    container_crashloop: 4, risky_accounts: 12, cert_file_expired: 10, detections: 8, sql_eol: 12,
   }],
   ['ap-lw-', 'reliability_weight_', {
     smart_failing: 40, realloc_growing: 25, pending_sectors: 20, wear_high: 15,
@@ -30035,6 +30060,8 @@ const _FQ_FIELDS = {
   encryption_off: 'fq-encoff', security_gt: 'fq-security',
   // 8.0.0: an app the agent found on the host, and something the host talks to
   app: 'fq-app', talks: 'fq-talks', detected: 'fq-detected',
+  // 8.0.2: the operating system loses its vendor's security updates within so many days
+  os_eol_within: 'fq-oseol',
 };
 function _fqFields() {
   const out = {};

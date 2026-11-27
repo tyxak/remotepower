@@ -89,8 +89,8 @@ class TestTheTwoHalvesAgree(unittest.TestCase):
         self.assertGreater(len(row), 25, f'posture returned {len(row)} fields')
 
     def test_every_exposed_field_exists_in_a_row(self):
-        # _qe_devices_rows builds a row from the base fields, the sysinfo projection and (7.5.0) the hardware flags
-        rows = [dict(api._qe_device_posture(_FULL_SI), **api._qe_hardware_flags(None),
+        # _qe_devices_rows builds a row from the base fields, the sysinfo projection, (7.5.0) the hardware flags and (8.0.2) the verdict on the operating system
+        rows = [dict(api._qe_device_posture(_FULL_SI), **api._qe_hardware_flags(None), **api._qe_os_support({}, None),
                      device_id='d1', name='web01', group='', site='', os='linux',
                      agent_version='7.0.0', monitored=True, agentless=False,
                      reboot_required=True, cpu_pct=1, mem_pct=1, disk_pct=1,

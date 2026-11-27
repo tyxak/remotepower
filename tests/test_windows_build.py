@@ -464,10 +464,13 @@ class TestTheQueries(_Fleet):
 
 class TestNoCheckReadsTheVersionOfWindows(unittest.TestCase):
     def test_the_end_of_life_table_holds_linux_distributions_only(self):
-        """The brief asked for the build to be used where a check reads the version of Windows, and for nothing to be added if none does."""
+        """The build was added to the host with no check reading the version of Windows. The Linux table still holds Linux distributions only; a Windows host
+        is judged by its build, in windows_host's own table (tests/test_v802_os_lifecycle.py holds that), and never by a package list's os-release hint."""
         self.assertFalse([d for d in api._OS_EOL if "win" in d.lower()])
-        self.assertEqual(api._device_os_eol({"os": "Windows 11 (Build 22631)"}, {}), None)
-        self.assertEqual(api._device_os_eol({"os": "Windows 10 (Build 19045)"}, {}), None)
+        verdict = api._device_os_eol({"os": "Windows 10 (Build 19045)"}, {"os_id": "ubuntu", "version_id": "16.04"})
+        self.assertEqual((verdict["distro"], verdict["eol_date"]), ("windows", "2025-10-14"))
+        self.assertIsNone(api._device_os_eol({"os": "Windows 11 (Build 99999)"}, {"os_id": "ubuntu", "version_id": "16.04"}),
+                          "a build that is not in the table has no verdict, and the hint of another system is not read for it")
 
     def test_no_check_names_the_build(self):
         src = (_CGI / "checks.py").read_text(encoding="utf-8")

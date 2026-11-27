@@ -20,7 +20,7 @@ it is cheap to run on demand at any scope and never scans or contacts anything.
 
 | Layer | Sources |
 |---|---|
-| **Application** | Findings from the pentest scanners (Security → Pentest) with severity critical, high or medium: a vulnerable CMS plugin, an exposed admin panel. Informational findings are left out. |
+| **Application** | Findings from the pentest scanners (Security → Pentest) with severity critical, high or medium: a vulnerable CMS plugin, an exposed admin panel. Informational findings are left out. Also a SQL Server instance on a release Microsoft no longer issues security updates for (high), and browser extensions that can read every site, control the browser or talk to a program on the host (low, one finding for the host) *(8.0.2)*. |
 | **Exposure** | World-reachable listening ports (ports you muted on the Exposure page are skipped), host firewall posture, TLS certificates from the TLS monitor that are expired or expire within 14 days, and the certificate files a host reports for its own services that have expired or expire inside your window *(7.5.0)* |
 | **OS** | Package CVEs rated critical or high (the ignore list is applied, KEV-listed ones come first), pending updates and whether the host auto-patches, pending reboot (including a newer kernel installed and not running *(7.5.0)*), end-of-life releases, failing OpenSCAP benchmark rules, and Secure Boot when the Secure Boot check is switched on |
 | **Identity** | sshd settings (root login, password login, empty passwords), brute-force pressure, authorized SSH keys on deprecated algorithms, local accounts with an empty password or one older than a year, and on Windows Defender tamper protection, UAC and Secure Boot |

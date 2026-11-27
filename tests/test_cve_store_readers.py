@@ -71,7 +71,6 @@ READERS = {
 # shrink: a reader that starts applying the list must come off it, and a new reader that counts by severity must
 # apply the list or be added here with a reason.
 COUNTS_ACCEPTED_RISKS = {
-    "api.py:_rag_build_corpus": "the assistant's corpus",
     "api.py:_compute_compliance": "compliance evidence",
     "api.py:_cve_scan_worker": "the scanner; the alert path applies the list",
 }

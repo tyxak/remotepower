@@ -344,6 +344,10 @@ amber in the 180 days before that and for an instance that still runs the build 
 Microsoft's lifecycle pages and are part of the server; a release the server does not know is listed with its build and no date. The server has no list of the newest cumulative update,
 so "behind" in the [Data Explorer](data-explorer.md#sql_servers) means that another host you can see runs a newer build of the same release.
 
+An instance on a release whose updates have ended is also an item of the Needs-attention digest (the same kind as an operating system past its end of life, with the release and its
+last day in the sentence), a high finding of the [Security Advisory](security-advisory.md), and a factor of the host's [risk score](risk.md) (12 points for each release, up to 24;
+you can change the weight under Settings → Alert parameters → Risk score weights). A release that is only ending soon is an informational item of the digest and nothing more.
+
 ### Persistence inventory
 
 A person who has got into a Windows host usually leaves something that starts again by itself. The agent lists those places at most every 15 minutes, and RemotePower tells you when a new entry appears. The list is on the **Persistence** section of the host's page (open the host, on the first tab).

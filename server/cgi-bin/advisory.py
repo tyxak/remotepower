@@ -28,8 +28,10 @@ unit-testable and out of the circular-import trap).
 
 import time
 
+import browser_extensions
 import checks
 import posture_signals
+import sql_server
 from textfmt import agree, plural
 
 # Order is the product: everything sorts by this, then by how many hosts are
@@ -385,6 +387,47 @@ def _image_cve_findings(dev_id, name, img_rec):
         'os.imagecve', 'os', 'medium', f'{plural(high, "high CVE", "high CVEs")} in container images', why, fix,
         device_id=dev_id, device=name, evidence=evidence, source='container image scan', doc='docs/cve.md',
         ai_title='High CVEs in container images')]
+
+
+def _sql_server_findings(dev_id, name, dev, now):
+    """A SQL Server instance on a release Microsoft no longer patches (8.0.2).
+
+    The Checks row said it in red and the Needs-attention digest says it, and the advisory, which is what someone reads to learn what to do, said nothing. The title names no host
+    and no instance: the release and its last day of security updates are the evidence. A release whose support only ends soon is not a finding yet, as an operating system
+    that only ends soon is not."""
+    si = dev.get('sysinfo') if isinstance(dev.get('sysinfo'), dict) else {}
+    ended = [r for r in sql_server.lifecycle(si.get('sql_server'), now) if r['support'] == 'ended']
+    if not ended:
+        return []
+    evidence = ['%s: %s (security updates ended %s)' % (name, r['product'], r['support_end']) for r in ended][:4]
+    return [_finding(
+        'app.sqleol', 'application', 'high',
+        'SQL Server runs a release that Microsoft no longer patches',
+        'A database holds the data that matters, and every flaw found in a release after its last day of security updates stays open for good, '
+        'on a service that is reachable from the other hosts that use it.',
+        'Plan the move to a supported release (the Checks page of the host names the instance). Until then, keep the instance off every network that does not need it, '
+        'turn off the protocols nobody uses and limit who can connect.',
+        device_id=dev_id, device=name, evidence=evidence, source='SQL Server release', doc='docs/windows-client.md',
+        ai_title='SQL Server runs a release that Microsoft no longer patches')]
+
+
+def _browser_extension_findings(dev_id, name, dev):
+    """Browser extensions that deserve a look (8.0.2): they read every site together with its cookies or its history, talk to a program on the host, control the traffic of the
+    browser, debug pages or manage other extensions. Low, because most of them were installed on purpose and the rule is a question to ask, not a verdict; one finding for the host."""
+    si = dev.get('sysinfo') if isinstance(dev.get('sysinfo'), dict) else {}
+    counts = browser_extensions.counts(si.get('browser_extensions'))
+    if not counts or not counts[1]:
+        return []
+    total, risky = counts
+    return [_finding(
+        'app.browserext', 'application', 'low',
+        'Browser extensions that can read every site or control the browser',
+        'An extension runs inside the browser of a person who is signed in to everything. One that can read every site together with its cookies, talk to a program on the host, '
+        'control the traffic of the browser, debug other pages or manage other extensions is a way into an account that no firewall sees.',
+        'Open the Patches page, search the browser extensions and review the ones it marks as deserving a look. Remove any that nobody can explain, and prefer extensions that ask for '
+        'the permissions of one site.',
+        device_id=dev_id, device=name, evidence=['%s: %s of %s deserve a look' % (name, risky, plural(total, 'extension', 'extensions'))],
+        source='browser extensions', doc='docs/patches.md', ai_title='Browser extensions that can read every site or control the browser')]
 
 
 def _identity_findings(dev_id, name, dev, bf_sources=None,
@@ -961,6 +1004,8 @@ def build(devices, *, cve_by_dev=None, eol_by_dev=None, scans_by_dev=None,
         findings += _cert_file_findings(dev_id, name, hw_by_dev.get(dev_id), now, cert_file_days)
         findings += _image_cve_findings(dev_id, name, img_by_dev.get(dev_id))
         findings += _application_findings(dev_id, name, scans_by_dev.get(dev_id))
+        findings += _sql_server_findings(dev_id, name, dev, now)
+        findings += _browser_extension_findings(dev_id, name, dev)
     # Fleet-level: the TLS monitor probes targets, not devices.
     findings += _tls_findings(tls_expiring)
 

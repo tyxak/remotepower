@@ -177,11 +177,37 @@ def flags(row: dict[str, Any]) -> list[str]:
     return [f for f in FLAGS if f in got]
 
 
+def is_extension_id(text: object) -> bool:
+    """True when `text` looks like an extension id: what `clean_row` lets through, so that a reader of the stored list applies the same rule again."""
+    return isinstance(text, str) and bool(_EXT_ID.fullmatch(text))
+
+
+def row_flags(row: dict[str, Any]) -> list[str]:
+    """The words of FLAGS of a stored row: the ones `clean_row` worked out over the whole manifest and kept with the row.
+
+    The lists a row keeps (40 permissions, 20 host patterns) are shorter than what was looked at (200 words each), so working the words out again from the row misses a flag whose
+    permission stood further down the manifest: a manifest that pads its list with unknown names would hide `debugger` from every reader that did. A row that carries no words, or
+    words that are not FLAGS (a list edited by hand), gets them worked out from what it holds."""
+    kept = row.get("flags")
+    if isinstance(kept, list) and all(isinstance(f, str) and f in FLAGS for f in kept):
+        return [f for f in FLAGS if f in kept]
+    return flags(row)
+
+
 def is_risky(flag_words: list[str]) -> bool:
     """True for an extension that can control the traffic of the browser, talk to a program on the host, debug other pages or manage other extensions, or that can read every
     site together with its cookies or the history."""
     f = set(flag_words)
     return bool(f & _ALWAYS) or {"all_sites", "cookies"} <= f or {"all_sites", "history"} <= f
+
+
+def counts(stored: object) -> tuple[int, int] | None:
+    """(extensions, extensions that deserve a look) of the list a host stored, or None when `stored` is not a list report (a host that never sent one)."""
+    rows = stored.get("items") if isinstance(stored, dict) else None
+    if not isinstance(rows, list):
+        return None
+    mine = [r for r in rows if isinstance(r, dict) and is_extension_id(r.get("id"))]
+    return len(mine), sum(1 for r in mine if is_risky(row_flags(r)))
 
 
 def fleet_view(
@@ -227,7 +253,7 @@ def fleet_view(
             g["browsers"].add(r.get("browser") if r.get("browser") in BROWSERS else "other")
             if r.get("version"):
                 g["versions"].add(str(r["version"]))
-            g["flags"].update(flags(r))
+            g["flags"].update(row_flags(r))
             for p in _list(r.get("permissions")):
                 if isinstance(p, str) and p not in g["permissions"] and len(g["permissions"]) < 12:
                     g["permissions"].append(p)
