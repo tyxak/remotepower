@@ -58,8 +58,11 @@ visually even on a large fleet where a table wouldn't.
 
 - `GET /api/fleet/health` — returns `{score, grade, devices, counts, total_devices, grades}`.
   Each entry in `devices` is `{device_id, device_name, score, critical, warning, info}`,
-  worst host first. `grades` holds your good, fair and poor cutoffs. Scoped roles see only
-  their in-scope hosts, with the headline score recomputed over those.
+  worst host first. `grades` holds your good, fair and poor cutoffs. A role, a key or a
+  tenant that is limited to some hosts sees only those hosts, and the score, the grade,
+  `total_devices` and `counts` are worked out over them. The health block of the Home page and
+  the fleet score and open-item lines of a scrape of `/api/metrics` with a session follow the
+  same rule.
 - `GET /api/fleet/health/history` — one score a day for the fleet, kept for
   about six months (180 days). Add `?device=<id>` for one host's series.
 - A `health_degraded` event fires for a host the first time its own score drops

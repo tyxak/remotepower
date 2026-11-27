@@ -288,7 +288,9 @@ class TestFleetAggregateTenantIsolationFix(unittest.TestCase):
         self.assertIn("_tgate", b)  # ETag varies by tenant
 
     def test_fleet_health_tenant_filtered(self):
-        self.assertIn("_scope_filter_devices", self._body("def handle_fleet_health"))
+        # 8.0.2: the handler asks the one helper that cuts the roll-up down for the caller, and that helper holds the tenant-aware filter
+        self.assertIn("_fleet_health_for_caller", self._body("def handle_fleet_health"))
+        self.assertIn("_scope_filter_devices", self._body("def _fleet_health_for_caller"))
 
     def test_no_regressed_bare_device_load_in_scans(self):
         # scans-list/clear must not fall back to the un-filtered device set.

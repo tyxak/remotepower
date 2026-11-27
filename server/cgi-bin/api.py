@@ -20787,6 +20787,17 @@ def _tenant_filter_devices(devices):
             if isinstance(v, dict) and _device_tenant(v) == gate}
 
 
+def _caller_reads_operators_own_data():
+    """8.0.2: True when the caller belongs to the organisation that runs the installation (tenancy is off, or the default tenant) and nothing limits
+    them to part of the fleet (no role scope, no key scope).
+
+    For what that organisation keeps and that names no host to cut it down by: the TLS watchlist and its results, which the Advisory and the
+    compliance report read. A tenant's users do not read it (`_attention_for_caller` already drops the host-less items of the digest for them), and
+    neither does a role or a key limited to some hosts: the names of the operator's own monitored services are not in their scope. Work the
+    server starts by itself has no signed-in user and reads it, as `_caller_in_operator_org` reads it."""
+    return _caller_in_operator_org() and _caller_scope() is None
+
+
 def _caller_reads_whole_installation():
     """8.0.2: True when nothing narrows what the caller reads of the installation as a whole: no role scope, no key scope and no tenant
     isolation (the organisation that runs the installation, and every caller of a single-tenant install that has no scope).
@@ -51729,8 +51740,13 @@ def _compliance_facts(devices=None):
     SYSTEM path (RAG corpus builder) which is whole-fleet by design; every
     device-keyed store read below is gated on membership in ``devices``, and the
     fleet-event-derived facts are filtered to that device set."""
+    _system_path = devices is None
     if devices is None:
         devices = load(DEVICES_FILE) or {}
+    # 8.0.2: the monitors of things that are not hosts (the TLS watchlist, the DMARC domains) belong to the operator organisation and name no host to
+    # cut them down by. The system path and the operator organisation's unscoped callers read them; a tenant's user and a caller limited to some
+    # hosts do not (`_caller_reads_operators_own_data`).
+    _org_ok = _system_path or _caller_reads_operators_own_data()
     _visible_ids = set(devices.keys())
     _visible_names = {(d.get('name') or did) for did, d in devices.items()}
     cfg = load(CONFIG_FILE) or {}
@@ -51999,8 +52015,12 @@ def _compliance_facts(devices=None):
 
     # TLS expiry from the TLS monitor results (≤21 days remaining = expiring).
     try:
-        tls_targets = load(TLS_TARGETS_FILE) or {}
-        tls_results = load(TLS_RESULTS_FILE) or {}
+        # 8.0.2: the TLS watchlist is the operator organisation's and names no host to cut it down by, so a tenant's report, and the report of a caller
+        # limited to some hosts, hold none of it: the control is Not assessed there unless a host reports a certificate file (below). The system path
+        # (the assistant's index, the scrape) and the operator organisation's own callers read it as before. The DMARC domains below follow the
+        # same rule (`_org_ok`).
+        tls_targets = (load(TLS_TARGETS_FILE) or {}) if _org_ok else {}
+        tls_results = (load(TLS_RESULTS_FILE) or {}) if _org_ok else {}
         expiring = []
         for tid, t in tls_targets.items():
             r = tls_results.get(tid) or {}
@@ -52123,13 +52143,14 @@ def _compliance_facts(devices=None):
         facts['pii_scanned_devices'] = 0
 
     # Email authentication. Fleet-level like the TLS facts -- a domain is not a
-    # device -- so it is not gated on _visible_ids. 'fail' is the grader's word
+    # device -- so it is not cut down by _visible_ids, and `_org_ok` decides who reads it (8.0.2: it named the operator's mail domains in a
+    # tenant's report). 'fail' is the grader's word
     # for "not enforcing, so this domain is spoofable"; 'weak' is enforcing with
     # gaps and is reported separately rather than folded in, because the two
     # need different work.
     try:
-        dm_targets = (load(DMARC_TARGETS_FILE) or {}) if backend_exists(DMARC_TARGETS_FILE) else {}
-        dm_results = (load(DMARC_RESULTS_FILE) or {}) if backend_exists(DMARC_RESULTS_FILE) else {}
+        dm_targets = (load(DMARC_TARGETS_FILE) or {}) if (_org_ok and backend_exists(DMARC_TARGETS_FILE)) else {}
+        dm_results = (load(DMARC_RESULTS_FILE) or {}) if (_org_ok and backend_exists(DMARC_RESULTS_FILE)) else {}
         dm_fail, dm_weak = [], []
         for tid, t in dm_targets.items():
             r = dm_results.get(tid) or {}
@@ -52204,7 +52225,9 @@ def _compliance_facts(devices=None):
     # detection actually running. (The CC7.1 control passes on capability, not
     # on the raw count of changes.)
     try:
-        facts['ports_monitored'] = len(load(PORT_BASELINE_FILE) or {}) \
+        # 8.0.2: the hosts of this view that have a baseline. It counted every row of the store, so a tenant with no baseline of its own read
+        # "change detection is active" from the operator's hosts.
+        facts['ports_monitored'] = sum(1 for _pb in (load(PORT_BASELINE_FILE) or {}) if _pb in _visible_ids) \
             if backend_exists(PORT_BASELINE_FILE) else 0
     except Exception:
         facts['ports_monitored'] = 0
@@ -59217,37 +59240,37 @@ def handle_fleet_health():
     Built on the Needs Attention digest, so it's cheap (shares the 10s NA cache)
     and always consistent with the NA list. Auth: require_auth."""
     require_auth()
-    h = _fleet_health()
-    # v3.5.0 RBAC v2: filter per-device rows to the caller's scope and recompute
-    # the headline score/total over just those devices.
-    scope = _caller_scope()
-    if scope is not None or _tenant_gate() is not None:
-        # _scope_filter_devices folds in tenant isolation (a tenant admin has
-        # scope=None but must not see other tenants' per-device health).
-        devs = _scope_filter_devices(_load_ro(DEVICES_FILE) or {})
-        rows = [d for d in (h.get('devices') or [])
-                if d.get('device_id') in devs]
-        scores = [d['score'] for d in rows if isinstance(d.get('score'), (int, float))]
-        h = {**h, 'devices': rows, 'total_devices': len(rows),
-             'score': round(sum(scores) / len(scores)) if scores else None}
-    respond(200, h)
+    respond(200, _fleet_health_for_caller())
+
+
+def _health_for_hosts(h, ids, counts):
+    """8.0.2: a fleet health roll-up (`_fleet_health()`) cut down to the hosts `ids`: their rows, and the whole headline worked out again over those rows
+    (the mean of their scores, the grade of that mean, how many there are) with `counts` as the severity counts.
+
+    The headline was cut down in three places and each kept something of the whole installation: the score was recomputed and the grade and the
+    severity counts were not, so a tenant whose own hosts scored 100 read the grade of the operator's fleet and the operator's number of open items,
+    in `/api/fleet/health`, the Home page and a scrape of `/api/metrics`. `counts` is the caller's own count of the digest (`_attention_for_caller`),
+    the numbers `/api/attention` gives the same caller."""
+    rows = [d for d in (h.get('devices') or []) if d.get('device_id') in ids]
+    scores = [d['score'] for d in rows if isinstance(d.get('score'), (int, float))]
+    score = round(sum(scores) / len(scores)) if scores else None
+    return {**h, 'devices': rows, 'total_devices': len(rows), 'score': score,
+            'grade': _health_grade(score) if score is not None else None,
+            'counts': dict(counts or {})}
 
 
 def _fleet_health_for_caller():
     """v6.2.2 (SECURITY): _fleet_health() filtered to the caller's visible
-    devices, with the headline score/total recomputed over just those rows.
-    Mirrors handle_fleet_health's own scope/tenant filter so the /api/home
-    embed can't leak other scopes'/tenants' per-device health. NO-OP for a
-    single-org admin (scope None, tenant None)."""
+    devices, with the headline recomputed over just those rows
+    (`_health_for_hosts`). One answer for /api/fleet/health, the /api/home
+    embed and the scrape, so none of them can leak other scopes'/tenants'
+    health. NO-OP for a single-org admin (scope None, tenant None)."""
     h = _fleet_health()
     scope = _caller_scope()
     if scope is None and _tenant_gate() is None:
         return h
-    devs = _scope_filter_devices(load(DEVICES_FILE) or {}, scope)
-    rows = [d for d in (h.get('devices') or []) if d.get('device_id') in devs]
-    scores = [d['score'] for d in rows if isinstance(d.get('score'), (int, float))]
-    return {**h, 'devices': rows, 'total_devices': len(rows),
-            'score': round(sum(scores) / len(scores)) if scores else None}
+    devs = _scope_filter_devices(_load_ro(DEVICES_FILE) or {}, scope)
+    return _health_for_hosts(h, devs, _attention_for_caller().get('counts'))
 
 
 _HEALTH_HIST_MAX = 180   # keep ~6 months of daily samples per series
@@ -75642,6 +75665,10 @@ def _metrics_scope_ctx(ctx, visible):
         ctx['monitors'], ctx['monitor_state'], ctx['backup_monitors'] = [], {}, []
         for key in ('slo', 'control_uptime', 'webhook_log'):
             ctx[key] = None
+    # 8.0.2: the health roll-up's rows are cut down below, and its headline (the fleet score, its grade and the count of open items) was the whole
+    # installation's. A caller limited to some hosts or to a tenant gets it worked out over its own hosts, as /api/fleet/health gives it.
+    if isinstance(ctx.get('health'), dict) and (_caller_scope() is not None or _tenant_gate() is not None):
+        ctx['health'] = _health_for_hosts(ctx['health'], vis, _attention_for_caller().get('counts'))
 
     def _by_key(d):
         return {k: v for k, v in (d or {}).items() if k in vis}
@@ -75804,8 +75831,9 @@ def _build_metrics_ctx(visible=None):
         'device_uptime':        _metrics_device_uptime(now, _mdu_devices=_mctx_devs),
         'device_uptime_window': '30d',
         # _compliance_facts(None) is the documented SYSTEM whole-fleet path
-        # (its docstring names the RAG corpus builder as the precedent).
-        'framework_compliance': _metrics_framework_compliance(),
+        # (its docstring names the RAG corpus builder as the precedent). A scrape that carries a session (`visible` is set) is a caller with a view,
+        # so its scores are those of the hosts of that view (8.0.2: they were the whole installation's for a tenant).
+        'framework_compliance': _metrics_framework_compliance(_mctx_devs if visible is not None else None),
         # v7.1.0: attack pressure per host and SSH-gateway use. Both drove a
         # page, an alert or the advisory and reached no dashboard.
         'attack':            _metrics_attack(_mctx_devs, now),
@@ -75869,10 +75897,11 @@ def _metrics_device_uptime(now, days=30, _mdu_devices=None):
         return []
 
 
-def _metrics_framework_compliance():
-    """Framework compliance (CIS/NIST/…) scores for the exporter."""
+def _metrics_framework_compliance(devices=None):
+    """Framework compliance (CIS/NIST/…) scores for the exporter: over `devices` (the caller's view of a session scrape), or the whole fleet
+    when it is None (the status-token scrape and the metrics push, which have no caller)."""
     try:
-        return compliance.build_report(_compliance_facts(None))
+        return compliance.build_report(_compliance_facts(devices))
     except Exception as e:
         sys.stderr.write(f'[remotepower] metrics compliance block failed: {e}\n')
         return {}

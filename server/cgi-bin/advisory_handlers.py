@@ -175,7 +175,13 @@ def _advisory_backup_checks(ids):
 
 def _advisory_tls_expiring():
     """[{label, days_left}] for monitored TLS targets at or past their warning
-    window — fleet-level, since the TLS monitor probes targets, not devices."""
+    window — fleet-level, since the TLS monitor probes targets, not devices.
+
+    8.0.2: the watchlist is the operator organisation's. It was read for every caller, so a tenant's administrator and viewer, and a key limited to one
+    group, read the names of the operator's monitored services in the advisory and in the brief that Ask AI sends. Only a caller who belongs to that
+    organisation and is not limited to part of the fleet gets the findings (`_caller_reads_operators_own_data`)."""
+    if not A._caller_reads_operators_own_data():
+        return []
     try:
         targets = A._load_ro(A.TLS_TARGETS_FILE) or {}
         results = A._load_ro(A.TLS_RESULTS_FILE) or {}

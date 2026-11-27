@@ -654,6 +654,10 @@ class TestV342RBACv2(unittest.TestCase):
         for fn in ('handle_fleet_health', 'handle_fleet_events', 'handle_alerts_list',
                    'handle_compliance_baseline'):
             body = py_function(self.API, fn)
+            if fn == 'handle_fleet_health':
+                # 8.0.2: the handler hands the roll-up to the one helper that cuts it down for the caller (score, grade, counts), and the helper holds the scope filter
+                self.assertIn('_fleet_health_for_caller', body, fn)
+                body = py_function(self.API, '_fleet_health_for_caller')
             # v6.1.1: handle_alerts_list delegates scope+tenant filtering to the
             # shared _filter_alerts_for_caller() helper (which calls _caller_scope).
             self.assertTrue('_caller_scope' in body or '_scope_filter_devices' in body

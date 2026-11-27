@@ -224,7 +224,9 @@ certificate file that has expired or expires inside the report's window (**Compl
 expiring (days)**, 21 by default), as `host:path`, and a host that reported a file counts
 as assessed. With neither a monitored endpoint nor a reporting host the control reads
 **Not assessed**. The **Certificate file expiry** setting (**Settings → Security**) turns
-the files out of the report together with the alert.
+the files out of the report together with the alert. The monitored endpoints belong to the
+organisation that runs the installation: the report of a tenant's user, and of a role or key
+limited to some hosts, leaves them out and judges the certificate files of its own hosts.
 
 **Clock synchronisation** *(v7.5.0, PCI DSS 10.6.1)*. The Linux agent reports whether the
 clock is synchronised and how far it is off. The control reads the same verdict as the
@@ -242,6 +244,12 @@ and doas use is being **recorded**, which is what an audit-trail requirement ask
 It is not a judgement about whether a given command was appropriate, and a host that ran
 no sudo command is not a finding. And a domain you have added but never checked reads
 **Not assessed**, not Pass: typing a domain into the DMARC page is not evidence about it.
+
+The monitored domains follow the same rule as the monitored TLS endpoints. They belong to the
+organisation that runs the installation, so the report of a tenant's user, and of a role or key
+limited to some hosts, does not list them, and the DMARC control reads **Not assessed** there. The
+listening-port control counts the hosts you can see that have a port baseline, not every host of
+the installation.
 
 Every control lands on one of four verdicts:
 

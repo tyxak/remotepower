@@ -59,7 +59,7 @@ behind the findings are always cut down to what your role and tenant can see.
 Asking for a host you cannot see returns "not found", not "forbidden", so the
 advisory never reveals that a host exists.
 
-TLS certificate findings from the TLS monitor do not belong to a host, so they appear at every scope. Certificate-file findings belong to the host and follow the host's scope.
+TLS certificate findings from the TLS monitor do not belong to a host, so they appear at every scope, for the users of the organisation that runs the installation. A tenant's users, and a role or key that is limited to some hosts, do not get them: the names of the monitored services are not theirs to read. Certificate-file findings belong to the host and follow the host's scope.
 
 ## Reading the list
 

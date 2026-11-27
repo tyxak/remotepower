@@ -521,9 +521,12 @@ def generate_metrics(ctx: dict) -> str:
     # ── v3.4.1: fleet health score ──────────────────────────────────────────────
     health = ctx.get('health') or {}
     if health:
-        lines.append('# HELP remotepower_fleet_health_score Fleet health score (0-100).')
-        lines.append('# TYPE remotepower_fleet_health_score gauge')
-        lines.append(f"remotepower_fleet_health_score {health.get('score', 100)}")
+        # 8.0.2: a caller with no host of its own (a new tenant) has no fleet score, and a line that says `None` would make the whole scrape unreadable
+        _fleet_score = health.get('score', 100)
+        if isinstance(_fleet_score, (int, float)) and not isinstance(_fleet_score, bool):
+            lines.append('# HELP remotepower_fleet_health_score Fleet health score (0-100).')
+            lines.append('# TYPE remotepower_fleet_health_score gauge')
+            lines.append(f"remotepower_fleet_health_score {_fleet_score}")
         lines.append('# HELP remotepower_device_health_score Per-device health score (0-100).')
         lines.append('# TYPE remotepower_device_health_score gauge')
         for d in health.get('devices', []):

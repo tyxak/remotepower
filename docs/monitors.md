@@ -334,8 +334,9 @@ scrape_configs:
       - targets: ['remote.example.com']
 ```
 
-A session caller sees only the hosts their role and tenant allow. A scrape with
-the status token sees the whole instance.
+A session caller sees only the hosts their role and tenant allow, and the fleet health
+score, the open-item counts and the framework compliance scores are worked out over those
+hosts. A scrape with the status token sees the whole instance.
 [`prometheus-metrics-sample.txt`](prometheus-metrics-sample.txt) is real output
 from a small seeded fleet; ready-made dashboards live in
 [`contrib/grafana/`](../contrib/grafana/).
