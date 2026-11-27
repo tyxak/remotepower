@@ -5765,10 +5765,10 @@ async function assignUserTenant() {
   const u = document.getElementById('tenant-assign-user');
   const t = document.getElementById('tenant-assign-tenant');
   if (!u || !t || !u.value || !t.value) { toast('Pick a user and a tenant', 'error', {transient: true}); return; }
-  const r = await api('POST', '/tenants/' + encodeURIComponent(t.value) + '/users',
-                      {username: u.value});
+  const r = await withStepUp(() => api('POST', '/tenants/' + encodeURIComponent(t.value) + '/users',
+                      {username: u.value}));
   if (r && r.ok) { toast('User assigned', 'success'); _loadTenants(); }
-  else { toast('Assign failed: ' + ((r && r.error) || ''), 'error'); }
+  else if (r?.code !== 'step_up_required') { toast('Assign failed: ' + ((r && r.error) || ''), 'error'); }
 }
 
 
@@ -30625,10 +30625,10 @@ async function applyDeclarativeImport() {
 
 async function rotateExportKey() {
   if (!await uiConfirm('Rotate the export-signing key? New exports will use the new key; exports already issued keep their original signature.')) return;
-  const r = await api('POST', '/security/rotate-export-key');
+  const r = await withStepUp(() => api('POST', '/security/rotate-export-key'));
   const el = document.getElementById('export-key-result');
   if (r?.ok) { toast('Export-signing key rotated', 'success'); if (el) el.textContent = r.message || 'Rotated.'; }
-  else { failToast(r); if (el) el.textContent = failText(r); }
+  else if (r?.code !== 'step_up_required') { failToast(r); if (el) el.textContent = failText(r); }
 }
 
 function _sbomDeviceBtn(btn) {

@@ -108,7 +108,10 @@ under **Settings → Security → Audit log forwarding** put a copy somewhere el
   or put it on a write-once mount to get a copy that survives a break-in.
 - **Enable forwarding** sends each entry to a SIEM as a JSON `POST` (with an optional bearer
   token) or to a syslog collector in RFC 5424 format over UDP or TCP. **Send test entry**
-  checks the destination.
+  checks the destination. A syslog line is `actor=… action=… ip=… detail=…` on one line: a
+  line break in a name or a note becomes a space, and the actor, the action and the address
+  have no spaces, so a name typed at a failed sign-in cannot start a record of its own or add
+  a second `action=` to the line. The detail is free text and comes last.
 
 Forwarding never blocks the action it records. An entry that cannot be delivered is kept in
 a spool of up to 1,000 entries and tried again, and the **Audit/events forwarded to a SIEM**

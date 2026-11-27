@@ -2211,7 +2211,7 @@ import sbom as sbom_mod
 # Pure input-sanitisation leaf helpers (extracted from this file). Imported back
 # by name so existing call sites are unchanged; sanitize.py has no api deps.
 from sanitize import (  # noqa: F401  (A.gunzip_bounded in scap_handlers; api.MAX_HOSTNAME_LEN in test_sanitize)
-    _sanitize_str, _sanitize_hostname, _sanitize_ip, _sanitize_mac,
+    one_line, _sanitize_str, _sanitize_hostname, _sanitize_ip, _sanitize_mac,
     _sanitize_version, _canary_path_ok, canary_path_safe, gunzip_bounded,
     as_list, MAX_HOSTNAME_LEN, _MAC_RE,
 )
@@ -9454,13 +9454,15 @@ def audit_log(actor, action, detail='', source_ip=None,
                            source_ip or _get_client_ip(),
                            ai_host, ai_prompt)
         return
+    # 8.0.2: one line each. The actor of a failed sign-in is the name that was typed, and a name or a note in a detail can come from a host or an account with less
+    # power than the one that was audited: a line break in either started a record of its own in the syslog forward (and in anything else that reads the log line by line).
     entry = {
         'ts':        int(time.time()),
-        'actor':     _sanitize_str(actor, 64),
-        'action':    _sanitize_str(action, 128),
-        'detail':    _sanitize_str(detail, 512),
+        'actor':     one_line(_sanitize_str(actor, 64)).strip(),
+        'action':    one_line(_sanitize_str(action, 128)).strip(),
+        'detail':    one_line(_sanitize_str(detail, 512)).strip(),
         'source_ip': _sanitize_ip(source_ip or _get_client_ip()),
-        'user_agent': _sanitize_str(_env('HTTP_USER_AGENT', ''), 256),
+        'user_agent': one_line(_sanitize_str(_env('HTTP_USER_AGENT', ''), 256)).strip(),
     }
     # Only attach AI fields when present — keeps the entry compact for
     # the human-initiated path and makes MCP-initiated entries visually
@@ -9845,8 +9847,13 @@ def _forward_audit(entry, cfg):
         # RFC 5424: <PRI>VERSION TIMESTAMP HOST APP PROCID MSGID STRUCTURED MSG
         # PRI = facility(13=audit/log_audit→ use 13*8) + severity(5=notice)=109
         ts = time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime(entry.get('ts', int(time.time()))))
-        msg = (f"actor={entry.get('actor','')} action={entry.get('action','')} "
-               f"ip={entry.get('source_ip','')} detail={entry.get('detail','')}")
+        # 8.0.2: one line, and one value to a key. A line break started a second record at the collector, and a space in the actor (the name typed at a failed
+        # sign-in) put a second `action=` or `ip=` in front of the real one. The detail is free text and last, so it keeps its spaces and loses its line breaks.
+        def _kv(v, tail=False):
+            t = one_line(v).strip()
+            return t if tail else re.sub(r'\s+', '_', t)
+        msg = (f"actor={_kv(entry.get('actor',''))} action={_kv(entry.get('action',''))} "
+               f"ip={_kv(entry.get('source_ip',''))} detail={_kv(entry.get('detail',''), tail=True)}")
         line = f"<109>1 {ts} remotepower audit - - - {msg}"
         payload = line.encode('utf-8', 'replace')[:2048]
         if use_tcp:
@@ -21015,6 +21022,9 @@ def handle_tenant_assign_user(tid):
         respond(405, {'error': 'Method not allowed'})
     if tid not in _load_tenants():
         respond(404, {'error': 'tenant not found'})
+    # 8.0.2: moving an account keeps its role, so an administrator account moved into another tenant is an administrator of that tenant's hosts, and the
+    # operator's session reaches every tenant already. It asks for the step-up as creating an administrator does; an API key cannot, and answers 403.
+    require_step_up()
     username = _sanitize_str((get_json_obj()).get('username', ''), 64)
     with _LockedUpdate(USERS_FILE) as users:
         if username not in users:
@@ -28128,7 +28138,7 @@ def handle_process_kill(dev_id):
     body = _read_valid(request_models.ProcessKillRequest)
     pid = str(body.get('pid', '')).strip()
     sig = str(body.get('signal', 'TERM')).strip().upper()
-    if not re.fullmatch(r'\\d{1,7}', pid) or int(pid) <= 1:
+    if not re.fullmatch(r'[0-9]{1,7}', pid) or int(pid) <= 1:
         respond(400, {'error': 'invalid pid'})
     if sig not in ('TERM', 'KILL', 'HUP', 'INT'):
         respond(400, {'error': 'signal must be TERM, KILL, HUP or INT'})
@@ -35613,6 +35623,8 @@ def handle_config_save():
         if v == '__clear__':
             cfg['scim_token'] = ''
         elif v.strip():
+            if len(v.strip()) < SCIM_TOKEN_MIN_LENGTH:
+                respond(400, {'error': 'scim_token must be at least 24 characters (leave it blank to get a generated one)'})
             cfg['scim_token'] = _sanitize_str(v.strip(), 256)
     if cfg.get('scim_enabled') and not cfg.get('scim_token'):
         cfg['scim_token'] = secrets.token_urlsafe(32)
@@ -37634,16 +37646,41 @@ def _scim_error(status, detail):
                            'detail': detail, 'status': str(status)})
 
 
+SCIM_TOKEN_MIN_LENGTH = 24        # a token an administrator types; the one the server makes is 43 characters
+SCIM_MISSES_PER_WINDOW = 20       # wrong tokens one address may try ...
+SCIM_MISS_WINDOW = 300            # ... in this many seconds before every request from it waits, the right token included
+
+
+def _ip_over_limit(scope, ip, max_per_window, window=60):
+    """True when `ip` already has `max_per_window` hits in `scope` inside the window. It only reads: `_ip_ratelimit` is the call that
+    records a hit, so a caller that counts misses reads here first and records after the miss."""
+    if max_per_window <= 0 or not ip or ip == '0.0.0.0':
+        return False
+    now = int(time.time())
+    try:
+        entry = (load(RATELIMIT_FILE) or {}).get(f'iprl:{scope}:{ip}') or {}
+        hits = [t for t in as_list(entry.get('hits')) if isinstance(t, (int, float)) and now - t < window]
+    except Exception:
+        return False
+    return len(hits) >= max_per_window
+
+
 def _scim_auth():
     """Bearer-token gate for SCIM. 404 when disabled (don't reveal the surface),
-    401 on a bad/missing token (constant-time compare)."""
+    401 on a bad/missing token (constant-time compare), 429 once one address has
+    tried too many wrong ones: the token can be one an administrator typed, and
+    this route is reachable without a session."""
     cfg = load(CONFIG_FILE) or {}
     if not cfg.get('scim_enabled'):
         _scim_error(404, 'SCIM provisioning is not enabled')
+    ip = _get_client_ip()
+    if _ip_over_limit('scim_miss', ip, SCIM_MISSES_PER_WINDOW, SCIM_MISS_WINDOW):
+        _scim_error(429, 'too many wrong SCIM tokens from this address, try again in a few minutes')
     tok = cfg.get('scim_token') or ''
     auth = _env('HTTP_AUTHORIZATION', '')
     presented = auth[7:].strip() if auth[:7].lower() == 'bearer ' else ''
     if not tok or not _ct_token_eq(presented, tok):
+        _ip_ratelimit('scim_miss', ip, SCIM_MISSES_PER_WINDOW, SCIM_MISS_WINDOW)
         _scim_error(401, 'invalid or missing SCIM bearer token')
 
 
@@ -37707,7 +37744,9 @@ def handle_scim_users_collection():
                             'itemsPerPage': len(items), 'Resources': items})
     if m == 'POST':
         body = _read_valid(request_models.ScimUsersCollectionRequest)
-        username = _sanitize_str(str(body.get('userName', '')), 32).strip()
+        # userName is text. A number or a null used to be written out as "12345" and "None" and became an account of that name.
+        raw_name = body.get('userName', '')
+        username = _sanitize_str(raw_name, 32).strip() if isinstance(raw_name, str) else ''
         if not username or not re.match(r'^[a-zA-Z0-9_.\-@]{2,64}$', username):
             _scim_error(400, 'invalid userName')
         # local part of an email-style userName becomes the login name
@@ -37718,8 +37757,8 @@ def handle_scim_users_collection():
         if login in users:
             _scim_error(409, 'user already exists')
         email = ''
-        if isinstance(body.get('emails'), list) and body['emails']:
-            email = _sanitize_str(str(body['emails'][0].get('value', '')), 128)
+        if isinstance(body.get('emails'), list) and body['emails'] and isinstance(body['emails'][0], dict):
+            email = _sanitize_str(str(body['emails'][0].get('value', '')), 128)   # a list of strings, not objects, is no address: left out, not a 500
         name = ''
         if isinstance(body.get('name'), dict):
             name = _sanitize_str(str(body['name'].get('formatted', '')), 128)
@@ -37758,7 +37797,7 @@ def handle_scim_user(username):
             desired_active = bool(body.get('active', True))
         else:  # PATCH PatchOp — handle the common "replace active" operation
             for op in as_list(body.get('Operations')):
-                if str(op.get('op') or '').lower() != 'replace':
+                if not isinstance(op, dict) or str(op.get('op') or '').lower() != 'replace':
                     continue
                 val = op.get('value')
                 path = str(op.get('path') or '').lower()
@@ -37865,6 +37904,8 @@ def handle_scim_group(role):
             replace = _member_ids(body.get('members'))
         else:
             for op in as_list(body.get('Operations')):
+                if not isinstance(op, dict):
+                    continue
                 verb = str(op.get('op') or '').lower()
                 path = str(op.get('path') or '').lower()
                 if path and not path.startswith('members'):
@@ -66517,6 +66558,9 @@ def handle_rotate_export_key():
     actor = require_admin_auth()
     if method() != 'POST':
         respond(405, {'error': 'Method not allowed'})
+    # 8.0.2: rotating it makes every earlier signature, and the one-click links in mails already sent, stop verifying, which is also what a person who altered an export would
+    # want. It asks for the step-up, as the restores and the key server do; an API key cannot, and answers 403.
+    require_step_up()
     kf = DATA_DIR / 'export_sign.key'
     try:
         if kf.exists():
@@ -66648,7 +66692,7 @@ def handle_webauthn_register_complete():
             respond(409, {'error': 'credential already registered'})
         creds.append({'id': res['credential_id'], 'public_key': res['public_key'],
                       'sign_count': res['sign_count'], 'name': name,
-                      'created': int(time.time())})
+                      'created': int(time.time()), 'uv': bool(res.get('uv'))})
         u['webauthn_credentials'] = creds
         users[user] = u
     audit_log(user, 'webauthn_register', f'name={name}')
@@ -66724,10 +66768,18 @@ def handle_webauthn_login_complete():
     if not match:
         respond(400, {'error': 'unknown credential'})
     rp_id, origin = _webauthn_rp()
+    # 8.0.2: a passkey that has once answered with user verification (a PIN or a biometric) has to again. One registered
+    # before that, which never did, keeps signing in on presence alone until it does once: a key that cannot verify
+    # a person would otherwise lock its owner out, and the password step then asks for this very assertion.
     try:
         res = wa.authentication_verify(cred, challenge, origin, rp_id,
-                                       match['public_key'], match.get('sign_count', 0))
+                                       match['public_key'], match.get('sign_count', 0),
+                                       require_uv=bool(match.get('uv')))
     except Exception as e:
+        if 'sign count' in str(e).lower():       # the library refuses a count that did not grow before the check below can
+            audit_log(username, 'webauthn_signcount_regression', 'possible cloned authenticator')
+        elif 'user verification' in str(e).lower() and match.get('uv'):
+            audit_log(username, 'webauthn_login_refused', 'the passkey answered without user verification')
         respond(400, {'error': f'authentication failed: {str(e)[:140]}'})
     # sign-count regression → a cloned authenticator; refuse the login.
     prev = int(match.get('sign_count', 0) or 0)
@@ -66739,6 +66791,8 @@ def handle_webauthn_login_complete():
         for c in uu.get('webauthn_credentials') or []:
             if c.get('id') == cred_id:
                 c['sign_count'] = res['new_sign_count']
+                if res.get('user_verified'):
+                    c['uv'] = True
         users[username] = uu
     # v4.2.0 sweep: honour remember-me like password login does — the UI was
     # storing "remembered" passkey sessions that still expired on the short TTL.

@@ -572,7 +572,7 @@ class TestAPasskeySignInOfAnAccountThatIsFlagged(_Policy):
     def passkey_sign_in(self, name):
         class WA:
             @staticmethod
-            def authentication_verify(cred, challenge, origin, rp_id, public_key, sign_count):
+            def authentication_verify(cred, challenge, origin, rp_id, public_key, sign_count, require_uv=False):
                 return {'new_sign_count': sign_count + 1}
 
         names = ('_webauthn_guard', '_webauthn_take_challenge', '_webauthn_rp')

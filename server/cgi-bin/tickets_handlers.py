@@ -276,7 +276,7 @@ def handle_tickets():
         affected.insert(0, device_id)
     # parent (master) ticket by #RP number
     parent_id = ''
-    _pn = re.sub(r'\\D', '', str(body.get('parent_number', '')))
+    _pn = re.sub(r'[^0-9]', '', str(body.get('parent_number', '')))
     if _pn:
         try:
             _pnum = int(_pn)
@@ -724,7 +724,7 @@ def handle_ticket_update(tid):
                     t['device_id'] = ''
                     t['device_name'] = ''
             if 'parent_number' in body:
-                _pn = re.sub(r'\\D', '', str(body.get('parent_number', '')))
+                _pn = re.sub(r'[^0-9]', '', str(body.get('parent_number', '')))
                 if not _pn:
                     t['parent'] = ''
                 else:

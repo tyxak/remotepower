@@ -39,6 +39,17 @@ def strip_hidden(text):
     return _HIDDEN_FROM_THE_READER.sub('', text)
 
 
+# Characters that end a line or a field in a log, a feed or a header: the C0 controls (CR, LF, tab, NUL, escape), DEL and NEL. `_sanitize_str` leaves them inside a
+# string; a text that is written to a log as one line (the audit log, the syslog forward) takes them out with `one_line`, so a name that holds a line break cannot start a
+# record of its own at the other end.
+_LINE_BREAKS = re.compile('[\x00-\x1f\x7f\x85]+')
+
+
+def one_line(value):
+    """`value` as text on one line: every run of control characters (line breaks, tabs, NUL, escape, DEL, NEL) becomes one space."""
+    return _LINE_BREAKS.sub(' ', '' if value is None else str(value))
+
+
 def _sanitize_str(value, max_len, allow_empty=True):
     """Truncate and strip a string field. Characters that reorder or hide text are taken out (8.0.2, see `strip_hidden`)."""
     if value is None:

@@ -258,8 +258,11 @@ defences in place (kept current):
   an authenticator, and adding a passkey, ask for the step-up, so a stolen session cannot enrol a second factor of its own.
 - **Passkeys (WebAuthn, v4.2)** offer phishing-resistant, passwordless sign-in
   via the vetted `py_webauthn` library; a cloned-authenticator sign-count
-  regression is refused, only the public key is stored, and a passkey satisfies
-  the MFA-required policy.
+  regression is refused (and audited), only the public key is stored, and a passkey satisfies
+  the MFA-required policy. A passkey has to verify the person (a PIN or a biometric): the
+  server checks the flag in the answer and does not take the client's word for it. A key that
+  cannot is not registered, and one registered before 8.0.2 that never verified a person keeps
+  signing in on presence until it does once; remove and add it again to close that sooner.
 - **SAML 2.0 SSO (v4.2)** delegates signature / audience / validity checks to
   `pysaml2` + `xmlsec1` and adds `InResponseTo` + one-time-use replay protection;
   the SP holds no private key.

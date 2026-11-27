@@ -47,23 +47,28 @@ def registration_options(rp_id, rp_name, user_id, user_name, exclude_ids=None):
         exclude_credentials=excl,
         authenticator_selection=AuthenticatorSelectionCriteria(
             resident_key=ResidentKeyRequirement.PREFERRED,
-            user_verification=UserVerificationRequirement.PREFERRED),
+            user_verification=UserVerificationRequirement.REQUIRED),
     )
     return _wa.options_to_json(opts), _b64u(opts.challenge)
 
 
 def registration_verify(credential, challenge_b64u, origin, rp_id):
     """Verify a registration response. Returns {credential_id, public_key,
-    sign_count} (all storable), or raises on failure."""
+    sign_count, uv} (all storable), or raises on failure. 8.0.2: the
+    authenticator has to have verified the person (a PIN or a biometric), because a
+    passkey signs in without the password and the sign-in takes it as the second
+    factor too; a key that cannot do that is not registered."""
     v = _wa.verify_registration_response(
         credential=credential,
         expected_challenge=_from_b64u(challenge_b64u),
         expected_origin=origin,
         expected_rp_id=rp_id,
+        require_user_verification=True,
     )
     return {'credential_id': _b64u(v.credential_id),
             'public_key': _b64u(v.credential_public_key),
-            'sign_count': int(v.sign_count)}
+            'sign_count': int(v.sign_count),
+            'uv': bool(v.user_verified)}
 
 
 def authentication_options(rp_id, allow_ids=None):
@@ -75,9 +80,12 @@ def authentication_options(rp_id, allow_ids=None):
 
 
 def authentication_verify(credential, challenge_b64u, origin, rp_id,
-                          public_key_b64u, sign_count):
+                          public_key_b64u, sign_count, require_uv=False):
     """Verify an authentication assertion against a stored credential. Returns
-    {credential_id, new_sign_count}, or raises on failure."""
+    {credential_id, new_sign_count, user_verified}, or raises on failure.
+    `require_uv` refuses an assertion in which the authenticator did not verify
+    the person: the options only ASK for verification, and a client that is not
+    ours can ask the key for presence alone."""
     v = _wa.verify_authentication_response(
         credential=credential,
         expected_challenge=_from_b64u(challenge_b64u),
@@ -85,6 +93,8 @@ def authentication_verify(credential, challenge_b64u, origin, rp_id,
         expected_rp_id=rp_id,
         credential_public_key=_from_b64u(public_key_b64u),
         credential_current_sign_count=int(sign_count),
+        require_user_verification=bool(require_uv),
     )
     return {'credential_id': _b64u(v.credential_id),
-            'new_sign_count': int(v.new_sign_count)}
+            'new_sign_count': int(v.new_sign_count),
+            'user_verified': bool(v.user_verified)}

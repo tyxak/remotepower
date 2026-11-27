@@ -126,7 +126,7 @@ of items, and the fleet view worked out again on every call). The two matrices a
 ## The penetration test
 
 The last test drove the product as someone who holds an administrator's session and not their password, which is the person the fresh sign-in (the step-up) exists to stop. It ran
-against a seeded copy of the product, behind the nginx files that ship with it, on one machine. Nothing else was touched. It found two High issues, seven Medium and five Low so far. All
+against a seeded copy of the product, behind the nginx files that ship with it, on one machine. Nothing else was touched. It found two High issues, nine Medium and ten Low so far. All
 are fixed, and each has a test that fails on the code without the fix.
 
 The places that make a credential are found by reading the source, and a test holds the list. A handler that draws 16 or more random bytes, or calls a function that does, either asks for
@@ -195,6 +195,18 @@ their own, held the same way.
   start routes are public and each call kept a record for ten minutes: 300 calls kept 300 records, and each call rewrote the whole store, so a flood slowed every sign-in. A start has the
   limit of 30 a minute from one address that the response already had, and the store holds at most 1,000 unfinished sign-ins whatever the number of addresses (the oldest go first). In 8.0.0.
 
+- **The token that lets an identity provider set roles could be guessed, and could be as short as the administrator typed it.** The SCIM routes have no session: the provider sends a bearer
+  token, and the token can put any account in the administrator group. An administrator may type the token, and any text was taken (`abc` was). Wrong tokens had no cost: 120 from one
+  address were all answered with 401 and the right token worked after them, so a short token could be guessed from anywhere the route is reachable. A token you type has to be 24
+  characters now (the one the server makes has 43), and an address that has sent 20 wrong tokens in five minutes is answered 429 for every request, the right token included, until the
+  five minutes are over. A token typed before 8.0.2 that is shorter keeps working, with the limit slowing the guessing: replace it. In 8.0.0.
+
+- **A stolen security key signed in as its owner, with no PIN or fingerprint.** A passkey signs in without the password, and the sign-in takes it as the second factor too, so a passkey
+  satisfies a rule that requires MFA. The sign-in asked the browser to verify the person (`userVerification: preferred`) and never checked the answer: a client that is not ours asks the key
+  for presence alone, and the server accepted it. The test did that against the real library with a software authenticator. A passkey has to verify the person when it is registered now, and
+  one that has answered with verification has to every time after. A passkey registered before 8.0.2 that never verified a person still signs in on presence until it does once (a key that
+  cannot verify would otherwise lock its owner out, and the password step asks for this very assertion); remove it and add it again to close that at once. In 8.0.0.
+
 ### Low
 
 - **A one-time code worked for 90 seconds, and more than once.** A code that was read over a shoulder or kept in a log could be used again by anyone until its window closed. The
@@ -223,6 +235,31 @@ their own, held the same way.
   saved, so what ran was a different pattern from what was typed (an alternation lost its last words, an anchor went). A pattern over the limit is refused at all ten places, and nothing is cut.
   In 8.0.0.
 
+- **A body of the wrong shape answered 500 on the SCIM routes, and a user name that was not text made an account.** `emails` as a list of strings, and `Operations` as a list of strings
+  (on a user and on a group), answered 500. A `userName` of `12345` or of `null` made an account called `12345` or `None`. A list that holds something that is not an object is read
+  without it now, and a name that is not text is refused with 400. A role sent in a User resource still changes nothing: only a Group call sets a role. In 8.0.0.
+
+- **A count that did not grow was refused but not recorded.** The sign count of a passkey is the sign of a cloned key. The library refuses a count that did not grow before the check
+  of the product could, so the audit entry for it was never written. It is written now, with one for a passkey that answered without the verification it had given before. In 8.0.0.
+
+- **Two operator actions that make no credential asked for no fresh sign-in.** Moving an account into another tenant keeps its role, so an administrator account moved into a tenant is an
+  administrator of that tenant's hosts, which a stolen operator session with no password could use on an administrator account it controls (creating an administrator asks, and this did
+  not). Rotating the export-signing key makes every earlier signature, and the one-click links in mails already sent, stop verifying, which is also what a person who altered an export
+  would want. Both ask for the fresh sign-in now, and an API key answers 403. In 8.0.0.
+
+- **A name typed at the sign-in page could write a record of its own into the syslog copy of the audit log.** The forward to a syslog collector wrote `actor=… action=… ip=… detail=…` with the
+  values as they were. The actor of a failed sign-in is the name that was typed, and the audit log kept a line break inside it. The test sent `mallory`, a line break and a complete
+  forged record (`actor=admin action=user_delete`) from an address with no account: the collector received two records, and the second looked as if the server had written it. A space in the
+  name did the same inside one line: a second `action=` and `ip=` in front of the real ones. The same went for a note that a host or an account with less power than the audited one had
+  written into a detail. The audit entry is one line now (a control character becomes a space), the forward puts one value after each key, and the detail, which is free text and comes last,
+  keeps its words. The metrics page escaped the backslash, the quote and the line feed in a label as the format asks, and let a carriage return and other control characters through; they
+  become a space. The schedule feed, the calendar, the mail and chat builders were driven with the same text and held. In 8.0.0.
+
+- **Three patterns were written with a doubled backslash, so they matched a backslash and a letter and not a class.** `\\d{1,7}` in a raw string is a backslash and up to seven letters d. The
+  route that sends a signal to a process on a host refused every request as "invalid pid", and the two places that read the number of a parent ticket from `#RP-12` stripped nothing, so
+  only a bare number found its parent. Nothing was let through that should not have been; a check that never matches is one that was never tested with a good value. A test reads the
+  pattern of every regular-expression call in the product (1,353 of them) and fails on that shape, and the two behaviours are driven. In 8.0.0.
+
 ## Open
 
 Nothing that is an attack. The remainders are in the next sections.
@@ -246,9 +283,14 @@ Nothing that is an attack. The remainders are in the next sections.
 - **With `saml_allow_unsolicited` on, the server keeps nothing that stops a response being shown twice.** A response that the provider starts has no request id of ours to spend, and the code
   around the library keeps no list of the ids of assertions it has taken, so the library's own window of validity is the only limit. That was read in the code and not driven: the xmlsec1
   binary that the library needs is not on the test machine, so the library's checks of signature, audience and window were not run either. Advice: leave it off; it is off by default.
-- **Two administrator actions that make no credential ask for no fresh sign-in.** Moving an account into another tenant (platform operator only) keeps its role, and the operator's
-  session reaches every tenant already. Rotating the key that signs exports shows nobody the new key; it makes earlier signatures, and the one-click links in mails already sent, stop
-  verifying. Both are in the audit log. Advice: none.
+- **The SCIM token acts for the whole list of accounts.** A Group call sets the role of any account by its name, the local ones and those of tenants included, and `DELETE` or
+  `active: false` switches any account off but the last enabled administrator. The check that keeps the last administrator counts an administrator of a tenant as one, as the user routes
+  do, so a provider that is told to demote the others can leave an installation with no platform administrator. That is what the token is for, and a User resource cannot carry a role.
+  Advice: keep the token in the provider and nowhere else, replace it when the people who could read it change, and keep one local platform administrator that your provider does not
+  list.
+- **The first step of a passkey sign-in tells an outsider which names hold a passkey.** The answer lists the credential ids of the account (the browser needs them to find the key), and a name
+  with none, or that does not exist, gets an empty list. The list gives no way to sign in, and the second step refuses every other way of answering (another site, another key, a spent
+  or foreign challenge, a count that did not grow; all driven). Advice: none; the step is limited to 20 a minute from one address.
 - **Ten wrong passwords lock an account for a while, so someone who knows a name can keep its owner out.** The lock grows from ten seconds to two hours as it repeats, it is the same for a
   name that does not exist (so it says nothing about which names do), and it is what stops a second factor being guessed past the lockout. Advice: an IP allow-list, or single sign-on, for
   the accounts that matter; `remotepower-passwd` on the server resets a password.
@@ -285,6 +327,12 @@ Nothing that is an attack. The remainders are in the next sections.
 - **Windows hosts: what starts by itself is the host's own word.** The persistence inventory reports what the host says; nothing in it is run by the server.
 
 ## Not found
+
+The secret that the key server's daemon presents to the API, the master key that wraps the stored keys and the material of a key that a client registers were each searched for in the settings
+(as the operator, a viewer and a tenant's administrator), the key server's own pages, the support bundle, every page of the audit log, the list of configuration revisions, the GitOps page,
+the declarative document, the export and the error stream. Only the install snippet carries the daemon secret, and it asks for the fresh sign-in. The recovery bundle is encrypted under
+the caller's passphrase and holds neither the master key nor the passphrase in the clear; the export of the settings and the generic backup have neither. A test plants a leak to show the search
+can see one.
 
 No SQL injection, command injection or path traversal was found in the routes added in this release. No new outbound connection was added without the address rule. The
 agents' new readers were fed hostile registry values, task XML, event text, plists and folder layouts; the findings above are all they produced.

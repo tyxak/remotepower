@@ -80,6 +80,7 @@ Uptime tracking, user counts, and api key counts can be added later if needed.
 """
 
 import math
+import re
 
 import browser_extensions   # 8.0.2: the extensions of a host and the ones that deserve a look
 import checks   # v7.0.3: the shared accepted-risk predicate
@@ -94,7 +95,7 @@ def _escape_label(value: str) -> str:
     """Escape \\, \", \\n inside label values."""
     if value is None:
         return ''
-    s = str(value)
+    s = re.sub(r'[\x00-\x09\x0b-\x1f\x7f\x85]+', ' ', str(value))     # 8.0.2: a carriage return or another control character is no part of a name, and a reader that splits on it would see a second line
     return s.replace('\\', '\\\\').replace('"', '\\"').replace('\n', '\\n')
 
 
