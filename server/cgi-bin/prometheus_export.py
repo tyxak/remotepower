@@ -60,6 +60,17 @@ a trimmed context still produces a valid exposition:
     remotepower_device_compliance_pass_ratio{device,name,group}
     remotepower_compliance_check_devices{check,severity,result}
 
+8.0.2 added the families below, for what the newest agents report and no scrape carried. A series is emitted only for a host that reported the thing (a missing series is
+"never said", not zero); the rules are the ones of the Checks rows, the digest and the Data Explorer (`counts` of each module, `_device_os_eol`):
+
+    remotepower_device_security_updates{device,name,group,manager}
+    remotepower_device_os_eol_days{device,name,group}
+    remotepower_device_services_to_restart{device,name,group}
+    remotepower_device_browser_extensions{device,name,group}
+    remotepower_device_browser_extensions_risky{device,name,group}
+    remotepower_device_sql_server_instances{device,name,group}
+    remotepower_device_sql_server_unsupported_instances{device,name,group}
+
 Percentages the stores keep as 0-100 (SMART wear, UPS charge, compliance) are
 exported as 0-1 ratios and hour counts as seconds, per Prometheus base-unit
 convention. The pre-v6.4.2 *_percent families keep their names for
@@ -70,8 +81,11 @@ Uptime tracking, user counts, and api key counts can be added later if needed.
 
 import math
 
+import browser_extensions   # 8.0.2: the extensions of a host and the ones that deserve a look
 import checks   # v7.0.3: the shared accepted-risk predicate
 import nagios_result   # 7.4.9: the state of a stored script result
+import service_restarts   # 8.0.2: the services that still run code an update replaced
+import sql_server   # 8.0.2: the SQL Server instances of a Windows host
 
 
 # ── Label escaping (per Prometheus spec) ──────────────────────────────────────
@@ -295,7 +309,7 @@ def generate_metrics(ctx: dict) -> str:
     for dev_id, d in devices.items():
         pkg = (d.get('sysinfo') or {}).get('packages') or {}
         upg = pkg.get('upgradable')
-        if upg is None:
+        if not _is_number(upg):
             continue
         lines.append(_metric(
             'remotepower_device_upgradable_packages',
@@ -307,6 +321,59 @@ def generate_metrics(ctx: dict) -> str:
             },
             upg,
         ))
+
+    # ── 8.0.2: what the newest agents report ───────────────────────────────────
+    def _dl(dev_id, d):
+        return {'device': dev_id, 'name': d.get('name', dev_id), 'group': d.get('group', '')}
+
+    def _whole(v):
+        return v if isinstance(v, int) and not isinstance(v, bool) and v >= 0 else None
+
+    lines.append('# HELP remotepower_device_security_updates Pending updates the platform calls security fixes (apt, dnf, Windows Update).')
+    lines.append('# TYPE remotepower_device_security_updates gauge')
+    for dev_id, d in devices.items():
+        pkg = (d.get('sysinfo') or {}).get('packages') or {}
+        sec = _whole(pkg.get('security_updates'))
+        if sec is not None:
+            lines.append(_metric('remotepower_device_security_updates', dict(_dl(dev_id, d), manager=pkg.get('manager', 'unknown')), sec))
+
+    lines.append('# HELP remotepower_device_os_eol_days Days until the vendor stops issuing security updates for the operating system (negative once it has).')
+    lines.append('# TYPE remotepower_device_os_eol_days gauge')
+    for dev_id, days in sorted((ctx.get('os_eol_days') or {}).items()):
+        d = devices.get(dev_id)
+        if isinstance(d, dict) and isinstance(days, int) and not isinstance(days, bool):
+            lines.append(_metric('remotepower_device_os_eol_days', _dl(dev_id, d), days))
+
+    lines.append('# HELP remotepower_device_services_to_restart Services that still run code an update replaced (needrestart).')
+    lines.append('# TYPE remotepower_device_services_to_restart gauge')
+    for dev_id, d in devices.items():
+        n = service_restarts.count((d.get('sysinfo') or {}).get('restart_services'))
+        if n is not None:
+            lines.append(_metric('remotepower_device_services_to_restart', _dl(dev_id, d), n))
+
+    lines.append('# HELP remotepower_device_browser_extensions Browser extensions on the host.')
+    lines.append('# TYPE remotepower_device_browser_extensions gauge')
+    lines.append('# HELP remotepower_device_browser_extensions_risky Browser extensions that deserve a look (every site with cookies or history, native messaging, request control, debugger, management).')
+    lines.append('# TYPE remotepower_device_browser_extensions_risky gauge')
+    ext_rows = []
+    for dev_id, d in devices.items():
+        c = browser_extensions.counts((d.get('sysinfo') or {}).get('browser_extensions'))
+        if c:
+            lines.append(_metric('remotepower_device_browser_extensions', _dl(dev_id, d), c[0]))
+            ext_rows.append(_metric('remotepower_device_browser_extensions_risky', _dl(dev_id, d), c[1]))
+    lines.extend(ext_rows)
+
+    lines.append('# HELP remotepower_device_sql_server_instances SQL Server instances on the host.')
+    lines.append('# TYPE remotepower_device_sql_server_instances gauge')
+    lines.append('# HELP remotepower_device_sql_server_unsupported_instances SQL Server instances on a release Microsoft no longer issues security updates for.')
+    lines.append('# TYPE remotepower_device_sql_server_unsupported_instances gauge')
+    sql_rows = []
+    for dev_id, d in devices.items():
+        c = sql_server.counts((d.get('sysinfo') or {}).get('sql_server'), now)
+        if c:
+            lines.append(_metric('remotepower_device_sql_server_instances', _dl(dev_id, d), c[0]))
+            sql_rows.append(_metric('remotepower_device_sql_server_unsupported_instances', _dl(dev_id, d), c[1]))
+    lines.extend(sql_rows)
 
     # ── CVE findings per severity ──────────────────────────────────────────────
     lines.append('# HELP remotepower_device_cve_findings CVE findings by severity (excludes ignored).')
@@ -1202,13 +1269,19 @@ def _emit_compliance(lines, devices, report):
                                       'result': result}, int(n)))
 
 
+def _is_number(v):
+    """A value a sample line may carry: a finite number (a bool is not one). Prometheus drops the WHOLE scrape on one line it cannot parse, so a record that holds text where a number
+    belongs (a damaged store, a hand-edited file) must cost its own series and never the exposition."""
+    return isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v)
+
+
 def _emit_metric_family(lines, devices, metric_name, help_text, extractor):
     """Helper to emit a gauge per device when the extractor returns a value."""
     lines.append(f'# HELP {metric_name} {help_text}')
     lines.append(f'# TYPE {metric_name} gauge')
     for dev_id, d in devices.items():
         val = extractor(d)
-        if val is None:
+        if not _is_number(val):
             continue
         lines.append(_metric(
             metric_name,

@@ -519,3 +519,33 @@ def count(findings: list[dict[str, Any]]) -> dict[str, int]:
 def worst(findings: list[dict[str, Any]]) -> str:
     c = count(findings)
     return next((s for s in SEVERITIES if c[s]), "")
+
+
+def summary(rec: Any) -> str | None:
+    """A host's package repositories as one text for fleet knowledge (the corpus the assistant answers from): how many are defined, how many are not the distribution's, and the
+    findings with how many repositories each concerns, worst first. Never a URL, a path or the name of a mirror: the address of a private mirror is the organisation's own, and the
+    corpus may go to a cloud provider. None when the host sent no repository files."""
+    if not isinstance(rec, dict) or not isinstance(rec.get("files"), dict):
+        return None
+    rows = parse(clean_files(rec["files"]))
+    found = evaluate(rows)
+    enabled = [r for r in rows if r.get("enabled", True)]
+    third = sum(1 for r in enabled if is_third_party(str(r.get("host") or "")))
+    head = "Package repositories: %d defined (%d enabled, %d not the distribution's)" % (
+        len(rows),
+        len(enabled),
+        third,
+    )
+    per_rule: dict[str, list[int]] = {}
+    for fs in found:
+        for f in fs:
+            entry = per_rule.setdefault(f["rule"], [RANK[f["severity"]], 0])
+            entry[0] = min(entry[0], RANK[f["severity"]])
+            entry[1] += 1
+    if not per_rule:
+        return head + ", no finding."
+    parts = [
+        "%s (%s) on %d" % (RULES[rule][1], SEVERITIES[rank], n)
+        for rule, (rank, n) in sorted(per_rule.items(), key=lambda kv: (kv[1][0], kv[0]))
+    ]
+    return head + "; findings: " + "; ".join(parts) + "."

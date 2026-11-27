@@ -489,6 +489,38 @@ def tool_search_fleet(args):
     }
 
 
+def tool_query_fleet(args):
+    """The Data Explorer for an AI client: rows of one entity that match a condition, for the hosts the key may see; with no entity, the list of entities and their fields.
+
+    Read-only. The server applies the key's host scope and tenant, validates the condition against the fields of the entity and answers a 400 with the reason, which the
+    model reads and corrects. A small page (default 25 rows, at most 100) so that the answer fits what a model can take in one result."""
+    a = args or {}
+    entity = a.get('entity')
+    if entity is None or entity == '':
+        data = _api("GET", "/api/query/fields") or {}
+        return {"entities": data.get("entities") or {}}
+    if not isinstance(entity, str):
+        raise RuntimeError("'entity' must be text")
+    body = {"entity": entity[:60]}
+    where = a.get('where')
+    if where is not None:
+        if not isinstance(where, dict):
+            raise RuntimeError("'where' must be an object")
+        body["where"] = where
+    sort = a.get('sort')
+    if isinstance(sort, str) and sort:
+        body["sort"] = sort[:60]
+        body["sort_desc"] = a.get('sort_desc') is True
+    limit = a.get('limit')
+    n = limit if isinstance(limit, int) and not isinstance(limit, bool) else 25
+    body["limit"] = max(1, min(n, 100))
+    data = _api("POST", "/api/query", body) or {}
+    rows = data.get("rows") or []
+    meta = data.get("meta") or {}
+    return {"entity": data.get("entity") or entity, "total": meta.get("total", len(rows)), "shown": len(rows),
+            "truncated": bool(meta.get("truncated")), "rows": rows}
+
+
 # ── Write tools (v3.2.0 Stage 4) ──────────────────────────────────────────
 # Server-side gates:
 #   * Token must hold the 'mcp' role.
@@ -910,6 +942,26 @@ TOOLS = {
             "required": ["query"],
         },
         "handler": tool_search_fleet,
+    },
+    "query_fleet": {
+        "description":
+            "Ask the fleet a structured question (the Data Explorer): pick an entity and a condition and get the matching rows, for the hosts the key may see. Call it with no arguments first to get the entities (hosts, CVE findings, packages, listening ports, services, containers, alerts, hardware, browser extensions, Windows updates, services to restart, network interfaces, volumes, SQL Server instances and more) and the fields of each. A condition is {field, op, value} (ops: eq, ne, gt, gte, lt, lte, contains, in, exists), or {and: [conditions]}, {or: [conditions]} or {not: condition}. Prefer this for listing and counting across hosts ('which hosts run an operating system past its end of life', 'volumes more than 90% full', 'extensions that can read every site'); use search_fleet for free-text questions and the get_* tools for one host's full record.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "entity": {"type": "string",
+                                 "description": "Entity to list rows of; omit it to get the entities and their fields"},
+                "where": {"type": "object",
+                                 "description": "Condition: {field, op, value}, or {and: [...]}, {or: [...]}, {not: {...}}"},
+                "sort": {"type": "string",
+                                 "description": "Field to sort by"},
+                "sort_desc": {"type": "boolean",
+                                 "description": "Sort descending"},
+                "limit": {"type": "integer",
+                                 "description": "Max rows, default 25, cap 100"},
+            },
+        },
+        "handler": tool_query_fleet,
     },
     # ── v3.2.0 Stage 4: write tools ──────────────────────────────────────
     "reboot_device": {

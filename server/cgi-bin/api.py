@@ -948,6 +948,9 @@ import browser_extensions as browser_extensions_mod   # the browser extensions o
 import service_restarts as service_restarts_mod   # the services that still run code an update replaced: what a host's report may hold (pure)
 import sql_server as sql_server_mod   # the SQL Server instances of a Windows host: release, edition, build and whether Microsoft still patches it (pure)
 import explorer_rows as explorer_rows_mod   # the rows of the Data Explorer that are lists a host stores with its system information (pure)
+import persistence as persistence_mod   # the autostart inventory of a Windows host and what changed in it (pure)
+import repo_inventory as repo_inventory_mod   # the package repositories of a Linux host and what is wrong with them (pure)
+import winapp_cve as winapp_cve_mod   # the CVEs of the programs a Windows host lists, matched against the NVD (pure)
 import bios_info as bios_info_mod   # the BIOS of a host: vendor, version, release date and how old it is (pure)
 import console_cwd as console_cwd_mod   # the working directory of the Agent console: what it may be and how a command is put in it (pure)
 import importers
@@ -36394,7 +36397,6 @@ def _qe_devices_rows():
     ttl = get_online_ttl()
     now = int(time.time())
     hw_all = (_load_ro(HARDWARE_FILE) or {}) if backend_exists(HARDWARE_FILE) else {}      # read once, for the whole fleet
-    pkg_all = (_load_ro(PACKAGES_FILE) or {}) if backend_exists(PACKAGES_FILE) else {}     # the os-release hint of a package scan decides the release of a Linux host
     out = []
     for dev_id, d in devices.items():
         si = d.get('sysinfo') or {}
@@ -36419,7 +36421,7 @@ def _qe_devices_rows():
         }
         row.update(_qe_device_posture(si))
         row.update(_qe_hardware_flags(hw_all.get(dev_id) if isinstance(hw_all, dict) else None))
-        row.update(_qe_os_support(d, pkg_all.get(dev_id) if isinstance(pkg_all, dict) else None))
+        row.update(_qe_os_support(d, None))        # the release of a Linux host is on its record (`os_release`), so the package store is not read
         out.append(row)
     return out
 
@@ -49283,7 +49285,9 @@ def _rag_source_files(sources):
                   # drift + watched-unit state are their own stores, not the
                   # device record — without these a new drift or a failed unit
                   # never triggers a rebuild.
-                  DRIFT_STATE_FILE, SERVICES_FILE]
+                  DRIFT_STATE_FILE, SERVICES_FILE,
+                  # 8.0.2: the Windows application CVEs, the autostart inventory and the findings of the Detections sweep are facets of a host's own chunks
+                  WINAPP_CVES_FILE, PERSISTENCE_FILE, DETECTIONS_FILE, REPO_INVENTORY_FILE]
     if sources.get('cmdb'):
         files.append(CMDB_FILE)
     if sources.get('history'):
@@ -49500,6 +49504,16 @@ def _rag_build_corpus(cfg):
             # the record hid it).
             _cve_ignore = load(CVE_IGNORE_FILE) or {}
             _kev, _epss = _kev_epss()
+            # 8.0.2: three stores that had no place in fleet knowledge, each filed under the host's key. The CVEs of the Windows programs (information only, as on the page), what
+            # starts by itself on a Windows host and what is new in it, and what the Detections rules found at their last sweep (only while the module is on; titles and severities,
+            # never an address, a port or a program), and the package repositories of a Linux host with what is wrong with them (counts and rule titles, never a URL).
+            _wa_doc = (load(WINAPP_CVES_FILE) or {}) if backend_exists(WINAPP_CVES_FILE) else {}
+            _wa_hosts = _wa_doc.get('hosts') if isinstance(_wa_doc, dict) and isinstance(_wa_doc.get('hosts'), dict) else {}
+            _ps_all = (load(PERSISTENCE_FILE) or {}) if backend_exists(PERSISTENCE_FILE) else {}
+            _rp_all = (load(REPO_INVENTORY_FILE) or {}) if backend_exists(REPO_INVENTORY_FILE) else {}
+            _det_text = {}
+            if isinstance(raw, dict) and _module_on('detections') and backend_exists(DETECTIONS_FILE):
+                _det_text = detections_handlers_mod.facets(raw, load(DETECTIONS_FILE) or {})
             for skey, d in (raw.items() if isinstance(raw, dict) else [(None, x) for x in (raw or [])]):
                 if not isinstance(d, dict):
                     continue
@@ -49532,6 +49546,17 @@ def _rag_build_corpus(cfg):
                     f['open_alerts'] = open_alerts_by_dev[skey]
                 if _eol_line.get(dev_id):
                     f['os_lifecycle'] = _eol_line[dev_id]
+                _wa_line = winapp_cve_mod.summary(_wa_hosts.get(skey))
+                if _wa_line:
+                    f['windows_app_cves'] = _wa_line
+                _ps_line = persistence_mod.facet(_ps_all.get(skey) if isinstance(_ps_all, dict) else None, now)
+                _rp_line = repo_inventory_mod.summary(_rp_all.get(skey) if isinstance(_rp_all, dict) else None)
+                if _rp_line:
+                    f['package_repositories'] = _rp_line
+                if _ps_line:
+                    f['autostart'] = _ps_line
+                if _det_text.get(skey):
+                    f['detections'] = _det_text[skey]
                 # Watched-service up/down. The corpus used to index this
                 # "inline" from dev['services_watched_state'] — a key with no
                 # writer, falling back to the CONFIGURED unit-name list, so the
@@ -51777,6 +51802,18 @@ def _compliance_facts(devices=None):
         facts['eol_os'] = eol_hosts
     except Exception:
         facts['eol_os'] = []
+    # 8.0.2: a SQL Server instance on a release that Microsoft no longer patches is software past its end of life; the control of PCI DSS that is titled "software" counts it.
+    try:
+        _eol_sql = []
+        for _did, _d in devices.items():
+            if not isinstance(_d, dict) or _d.get('monitored') is False:
+                continue
+            _ended = [r['product'] for r in sql_server_mod.lifecycle((_d.get('sysinfo') or {}).get('sql_server'), int(time.time())) if r['support'] == 'ended']
+            if _ended:
+                _eol_sql.append(f"{_d.get('name', _did)} ({', '.join(_ended)})")
+        facts['eol_sql'] = _eol_sql
+    except Exception:
+        facts['eol_sql'] = []
 
     # Console posture.
     facts['mfa_enabled'] = bool(cfg.get('oidc_enabled') and cfg.get('oidc_issuer')) or _any_user_has_totp()
@@ -55028,7 +55065,8 @@ _ATTN_RANK = {'critical': 3, 'warning': 2, 'info': 1}
 # a nudge, not an SLA. Unknown distro/version → no signal (fail-quiet).
 # 8.0.2: refreshed from endoflife.date on 2026-11-26 (the table stopped at Ubuntu 24.04, Debian 12, RHEL 9, Fedora 41 and Rocky/Alma 9, so a host on any later release got no verdict
 # at all), with Amazon Linux and Oracle Linux added. Debian dates are the end of LTS, the other distributions' the end of standard support. CentOS Stream 9 and 10 share the key
-# `centos` (os-release calls them `centos` too). A distribution or release that is not listed gives no verdict: SLES and Alpine are not listed (openSUSE Leap is, from 15.5), which is a decision of its own (see CHANGELOG).
+# `centos` (os-release calls them `centos` too). openSUSE Leap is listed (its dates are endoflife.date's, 2026-11-27). A distribution or release that is not listed gives no verdict: SLES and Alpine
+# are a decision of their own (see CHANGELOG).
 _OS_EOL = {
     'ubuntu':         {'16.04': '2021-04-02', '16.10': '2017-07-20', '17.04': '2018-01-13', '17.10': '2018-07-19', '18.04': '2023-05-31', '18.10': '2019-07-18',
                        '19.04': '2020-01-23', '19.10': '2020-07-06', '20.04': '2025-05-31', '20.10': '2021-07-22', '21.04': '2022-01-20', '21.10': '2022-07-14',
@@ -55043,7 +55081,7 @@ _OS_EOL = {
     'almalinux':      {'8': '2029-05-31', '9': '2032-05-31', '10': '2035-05-31'},
     'amzn':           {'2': '2026-06-30', '2018.03': '2023-12-31', '2023': '2029-06-30'},
     'ol':             {'7': '2024-12-31', '8': '2029-07-31', '9': '2032-06-30', '10': '2035-06-30'},
-    'opensuse-leap':  {'15.5': '2024-12-31', '15.6': '2026-04-30'},
+    'opensuse-leap':  {'15.3': '2022-12-31', '15.4': '2023-12-07', '15.5': '2024-12-31', '15.6': '2026-04-30', '16.0': '2027-10-31'},
 }
 
 # How a verdict names the distribution (the keys are os-release IDs).
@@ -55057,7 +55095,7 @@ _OS_EOL_NAME_HINTS = (
     ('ubuntu', 'ubuntu'), ('debian', 'debian'), ('centos', 'centos'),
     ('red hat', 'rhel'), ('rhel', 'rhel'), ('rocky', 'rocky'),
     ('almalinux', 'almalinux'), ('alma', 'almalinux'), ('fedora', 'fedora'),
-    ('amazon linux', 'amzn'), ('oracle linux', 'ol'),
+    ('amazon linux', 'amzn'), ('oracle linux', 'ol'), ('opensuse leap', 'opensuse-leap'),
 )
 
 
@@ -55067,6 +55105,11 @@ def _device_distro_version(dev, pkg_entry):
     PRETTY_NAME string in dev['os']. Returns ('', '') when undeterminable."""
     oid = (pkg_entry or {}).get('os_id') or ''
     ver = (pkg_entry or {}).get('version_id') or ''
+    if not (oid and ver):
+        # 8.0.2: the release kept with the host when its last package list came in, for the callers that do not hold the package store (a query, a report, a scrape)
+        rel = dev.get('os_release') if isinstance(dev, dict) else None
+        if isinstance(rel, dict) and isinstance(rel.get('id'), str) and isinstance(rel.get('version_id'), str):
+            oid, ver = rel['id'], rel['version_id']
     if oid and ver:
         return oid.strip().lower(), ver.strip()
     pretty = str(dev.get('os') or '').lower()
@@ -55080,9 +55123,9 @@ def _device_distro_version(dev, pkg_entry):
     if not distro:
         return '', ''
     import re as _re
-    if distro == 'ubuntu':
+    if distro in ('ubuntu', 'opensuse-leap'):          # a release named by two numbers (22.04, 15.6)
         m = _re.search(r'(\d+\.\d+)', pretty)
-        return ('ubuntu', m.group(1)) if m else ('ubuntu', '')
+        return (distro, m.group(1)) if m else (distro, '')
     m = _re.search(r'(\d+)', pretty)
     return (distro, m.group(1)) if m else (distro, '')
 
@@ -63834,7 +63877,6 @@ def handle_fleet_query():
                       if detected_q and _module_on('detections') else set())
     canonical = _get_agent_sha256() if integ else None
     pkg_store = (load(PACKAGES_FILE) or {}) if has_pkg else {}
-    eol_pkgs = (_load_ro(PACKAGES_FILE) or {}) if eol_within is not None and backend_exists(PACKAGES_FILE) else {}     # the os-release hint of a package scan decides a Linux host's release
     cve = None
     if cve_min is not None:
         # The count an operator reads on the other pages: accepted risks are left out and, with the count option on,
@@ -63887,8 +63929,7 @@ def handle_fleet_query():
         if winbuild_q and winbuild_q not in windows_host_mod.os_label(si.get('win_build')).lower():
             continue
         if eol_within is not None:
-            _eol_pk = eol_pkgs.get(did) if isinstance(eol_pkgs, dict) else None
-            _eol_v = _device_os_eol(d, _eol_pk if isinstance(_eol_pk, dict) else {})
+            _eol_v = _device_os_eol(d, None)
             if not (_eol_v and _eol_v['days'] <= eol_within):
                 continue
         if shares_gt is not None:
@@ -72597,6 +72638,22 @@ def handle_packages_submit():
     except Exception as e:
         sys.stderr.write(f"[remotepower] package account of host {_log_field(dev_id, 64)} not kept: {_log_text(repr(e), 200)}\n")
 
+    # 8.0.2: the release the host runs, as its os-release says, kept with the host as well. The verdict on a host's operating system needs it, and the package store it comes with is the
+    # largest the server keeps (1.3 seconds to parse for 200 hosts of 2,000 packages): a query, a report, a scrape or a page that asks for the verdict read the whole store for two
+    # words per host. The record of a host is read by every one of them anyway. A host that has not sent a list since this release has none, and is judged by the text of its OS.
+    try:
+        _rel = {'id': safe_hint['ID'], 'version_id': safe_hint['VERSION_ID']} if safe_hint['ID'] and safe_hint['VERSION_ID'] else None
+        if dev.get('os_release') != _rel:
+            with _DeviceUpdate(dev_id) as _devs:
+                _row = _devs.get(dev_id)
+                if isinstance(_row, dict):
+                    if _rel is None:
+                        _row.pop('os_release', None)
+                    else:
+                        _row['os_release'] = _rel
+    except Exception as e:
+        sys.stderr.write(f"[remotepower] release of host {_log_field(dev_id, 64)} not kept: {_log_text(repr(e), 200)}\n")
+
     changed = existing.get('hash') != new_hash
     respond(200, {
         'ok':              True,
@@ -74977,7 +75034,7 @@ def _metrics_scope_ctx(ctx, visible):
 
     for key in ('devices', 'pending_cmds', 'cve_findings', 'cve_ignore',
                 'services', 'hardware', 'backup_state', 'disk_fill_eta',
-                'device_uptime', 'compliance', 'attack'):
+                'device_uptime', 'compliance', 'attack', 'os_eol_days'):
         if isinstance(ctx.get(key), dict):
             ctx[key] = _by_key(ctx[key])
     for key in ('schedule', 'fleet_events', 'slo', 'risk', 'reliability',
@@ -75127,6 +75184,8 @@ def _build_metrics_ctx(visible=None):
         # page, an alert or the advisory and reached no dashboard.
         'attack':            _metrics_attack(_mctx_devs, now),
         'sshgw':             _metrics_sshgw(_mctx_devs, now),
+        # 8.0.2: days until the vendor stops issuing security updates for each host's operating system (negative once it has), for the hosts whose release is known
+        'os_eol_days':       _metrics_os_eol_days(_mctx_devs),
     }
     # v7.3.0: the edge feeds and the Cloudflare list belong to the instance, so
     # they ride only a machine scrape (visible is None) or the platform operator.
@@ -75136,6 +75195,19 @@ def _build_metrics_ctx(visible=None):
     except Exception as e:     # a scrape must never 500 because one block failed
         sys.stderr.write(f'[remotepower] metrics threat-intel block failed: {e}\n')
     return ctx if visible is None else _metrics_scope_ctx(ctx, visible)
+
+
+def _metrics_os_eol_days(devices):
+    """{device id: days until the vendor stops issuing security updates for the operating system}, from the verdict the digest, the compliance report and the Data Explorer read, for the
+    hosts of `devices` (the caller's own) whose release the table knows. The release of a Linux host is on its record, so the package store is not read."""
+    out = {}
+    for did, d in (devices or {}).items():
+        if not isinstance(d, dict):
+            continue
+        v = _device_os_eol(d, None)
+        if v:
+            out[did] = v['days']
+    return out
 
 
 def _metrics_device_uptime(now, days=30, _mdu_devices=None):

@@ -128,6 +128,17 @@ def _eol_control(facts):
     return PASS, "No hosts are running an end-of-life OS version."
 
 
+def _eol_software_control(facts):
+    """PCI DSS 6.3.3b, "vendor-supported software": the operating systems of `_eol_control` and, since 8.0.2, the SQL Server instances on a release that Microsoft no longer patches
+    (`eol_sql`, a host with the release). The other frameworks' end-of-life controls name operating systems, and keep reading the operating systems alone."""
+    status, text = _eol_control(facts)
+    sql = facts.get('eol_sql') or []
+    if not sql:
+        return status, text
+    part = f"{plural(len(sql), 'host', 'hosts')} with SQL Server on a release that is no longer patched: " + ", ".join(sql[:10]) + ("…" if len(sql) > 10 else "")
+    return FAIL, (text + "; " + part) if status == FAIL else part
+
+
 def _tls_control(facts):
     """Certificates are valid: the endpoints the TLS monitor probes and, since 7.5.0, the certificate files hosts report for their
     own services (`host:path`, marked when already expired). Either source assesses the control; with neither it is Not assessed."""
@@ -518,8 +529,8 @@ _CONTROLS = [
      'Apply pending updates on the listed hosts.'),
     ('pci', '6.3.1',  'Identify and rank known vulnerabilities',    _cve_control,
      'Remediate outstanding critical/high CVEs.'),
-    ('pci', '6.3.3b', 'Run vendor-supported (non-EOL) software',    _eol_control,
-     'Upgrade or replace hosts on end-of-life OS versions.'),
+    ('pci', '6.3.3b', 'Run vendor-supported (non-EOL) software',    _eol_software_control,
+     'Upgrade or replace hosts on end-of-life OS versions and SQL Server instances on releases that are no longer patched.'),
     ('pci', '4.2.1',  'Strong cryptography for transmission (TLS)', _tls_control,
      'Renew expiring certificates.'),
     ('pci', '1.2.1',  'Restrict inbound/outbound traffic',          _traffic_restrict_control,

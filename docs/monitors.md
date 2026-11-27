@@ -323,6 +323,8 @@ dashboard can slice by host or by group without a join.
 | `remotepower_device_custom_metric` | The operator-defined metrics an agent reports |
 | `remotepower_scrape_error` | 1 when the last scrape hit an internal error and returned a reduced exposition, otherwise 0 |
 | `remotepower_device_upgradable_packages`, `remotepower_device_cve_findings`, `remotepower_cve_fixable_total` | Patch backlog and vulnerability findings (by `severity`) |
+| `remotepower_device_security_updates`, `remotepower_device_os_eol_days`, `remotepower_device_services_to_restart` | The pending updates that are security fixes, the days until the vendor stops issuing security updates for the operating system (negative once it has), and the services that still run code an update replaced *(8.0.2)* |
+| `remotepower_device_browser_extensions`, `remotepower_device_browser_extensions_risky`, `remotepower_device_sql_server_instances`, `remotepower_device_sql_server_unsupported_instances` | Browser extensions on a host and how many deserve a look; SQL Server instances and how many run a release Microsoft no longer patches *(8.0.2)*. A series exists only for a host that reported the thing, and a host that reported an empty list has a 0 |
 | `remotepower_monitor_up`, `remotepower_monitor_last_check_timestamp_seconds`, `remotepower_monitor_availability_percent` | The remote checks above |
 | `remotepower_slo_target_percent`, `remotepower_monitor_slo_budget_remaining_percent`, `remotepower_monitor_slo_burn_rate`, `remotepower_slo_object_*` | SLO targets, error budgets and burn rate |
 | `remotepower_service_active`, `remotepower_services_down_total` | Watched systemd units |

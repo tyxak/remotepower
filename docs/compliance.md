@@ -146,7 +146,7 @@ owns this" is not useful guidance on its own:
 
 The **Compliance** page scores a live control checklist from data the fleet already
 reports. It covers **PCI DSS v4.0, HIPAA, SOC 2, ACSC Essential Eight and
-SMB1001:2026**: 65 controls built from 27 checks, so one check can back a control in
+SMB1001:2026**: 65 controls built from 28 checks, so one check can back a control in
 several frameworks (PCI DSS 16, HIPAA 9, SOC 2 14, Essential Eight 12, SMB1001:2026 14).
 
 On the **Frameworks** tab, pick the frameworks with the checkboxes (SMB1001:2026 stays
@@ -181,6 +181,8 @@ The checklist assesses these host facts:
   (PCI 5.2.1, HIPAA 164.308(a)(5)(ii)(B)).
 - **Encryption at rest** on managed hosts: BitLocker, FileVault or LUKS (PCI 3.5.1,
   HIPAA 164.312(a)(2)(iv)).
+- **Vendor-supported software** (PCI 6.3.3b). It fails for a host whose operating system has reached its end of life and, since 8.0.2, for a host that runs a SQL Server instance on a
+  release that Microsoft no longer patches. The failing controls of the other frameworks that ask about end of life are about operating systems only.
 
 Four more collected sources are evidence *(v7.0.3)*:
 

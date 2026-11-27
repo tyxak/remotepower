@@ -273,6 +273,21 @@ def explorer_rows(devices, store):
     return out
 
 
+def facets(devices, store):
+    """{host id: one text} for fleet knowledge (the corpus the assistant answers from, which may go to a cloud provider): the rules that found something at the last sweep of each host
+    and how severe, worst first. The rule titles are the product's own; the address, the port, the program and the sentence of a finding stay out. `devices` are the hosts to
+    read (the caller of an index is the system, not a person)."""
+    by = {}
+    for r in explorer_rows(devices, store):
+        by.setdefault(r["device_id"], []).append(r)
+    out = {}
+    for dev_id, rows in by.items():
+        shown = ["%s (%s)" % (r["rule_title"], r["severity"] or "unrated") for r in rows[:8]]
+        more = len(rows) - len(shown)
+        out[dev_id] = "Detections of the last sweep: %d finding%s: %s%s." % (len(rows), "" if len(rows) == 1 else "s", "; ".join(shown), (" (and %d more)" % more) if more > 0 else "")
+    return out
+
+
 def hosts_detected(devices, store, needle):
     """Ids of the hosts of `devices` that have a finding whose rule id or title, sentence, address or program contains `needle`, in any case: the Fleet Query `detected`
     criterion (8.0.0). Empty for an empty needle."""

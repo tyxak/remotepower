@@ -23,6 +23,7 @@ test suite. Part of the Makefile LINT + TYPECHECK baseline.
 import re
 import time
 
+import browser_extensions
 import posture_signals
 import service_restarts
 import sql_server
@@ -630,6 +631,31 @@ def _host_checks(
     sql = sql_server.row(si, now)
     if sql is not None:
         add("sql_server", "SQL Server", "patch", sql[0], sql[1])
+    # 8.0.2: the browser extensions of the host's accounts, and how many deserve a look (they read every site together with its cookies or history, talk to a program on the host, control
+    # the traffic of the browser, debug pages or manage other extensions). A warning is a prompt to look, as it is for the services to restart; a host that sent no list has no row.
+    ext = browser_extensions.counts(si.get("browser_extensions"))
+    if ext is not None:
+        total, risky = ext
+        if risky:
+            add(
+                "browser_extensions",
+                "Browser extensions",
+                "posture",
+                "warning",
+                f"{risky} of {plural(total, 'extension', 'extensions')} deserve a look",
+            )
+        else:
+            add(
+                "browser_extensions",
+                "Browser extensions",
+                "posture",
+                "ok",
+                (
+                    f"{plural(total, 'extension', 'extensions')}, none that deserve a look"
+                    if total
+                    else "none"
+                ),
+            )
     # v6.2.2: kernel-module visibility — FORCED ( ignores the
     # per-host disable list). An agent context that can't see /lib/modules
     # builds module-less, unbootable initrds on the next package upgrade;

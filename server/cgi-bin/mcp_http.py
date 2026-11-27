@@ -39,6 +39,7 @@ _SAFE_ID = re.compile(r"^[A-Za-z0-9_.:-]{1,128}$")
 _SECRETISH = re.compile(r"(token|secret|password|passphrase|community|api_?key)", re.I)
 READ_POSTS = (
     "/api/ai/rag/search",
+    "/api/query",
 )  # the paths a tool may POST to: each only reads, and the host enforces this list, not the tool
 
 # What goes to a model is free text from the fleet (journal lines, command output). Passwords and tokens that are written as name=value, as
@@ -229,6 +230,25 @@ SPECS = {
                 "top_n": {"type": "integer", "description": "Max chunks to return (default 6)"},
             },
             "required": ["query"],
+        },
+    },
+    "query_fleet": {
+        "description": "Ask the fleet a structured question (the Data Explorer): pick an entity and a condition and get the matching rows, for the hosts the key may see. Call it with no arguments first to get the entities (hosts, CVE findings, packages, listening ports, services, containers, alerts, hardware, browser extensions, Windows updates, services to restart, network interfaces, volumes, SQL Server instances and more) and the fields of each. A condition is {field, op, value} (ops: eq, ne, gt, gte, lt, lte, contains, in, exists), or {and: [conditions]}, {or: [conditions]} or {not: condition}. Prefer this for listing and counting across hosts ('which hosts run an operating system past its end of life', 'volumes more than 90% full', 'extensions that can read every site'); use search_fleet for free-text questions and the get_* tools for one host's full record.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "entity": {
+                    "type": "string",
+                    "description": "Entity to list rows of; omit it to get the entities and their fields",
+                },
+                "where": {
+                    "type": "object",
+                    "description": "Condition: {field, op, value}, or {and: [...]}, {or: [...]}, {not: {...}}",
+                },
+                "sort": {"type": "string", "description": "Field to sort by"},
+                "sort_desc": {"type": "boolean", "description": "Sort descending"},
+                "limit": {"type": "integer", "description": "Max rows, default 25, cap 100"},
+            },
         },
     },
 }
@@ -616,6 +636,38 @@ def tool_search_fleet(args, fetch):
     }
 
 
+def tool_query_fleet(args, fetch):
+    entity = args.get("entity")
+    if entity is None or entity == "":
+        data = fetch("/api/query/fields") or {}
+        return {"entities": data.get("entities") or {}}
+    if not isinstance(entity, str):
+        raise ToolError("'entity' must be text")
+    body = {"entity": entity[:60]}
+    where = args.get("where")
+    if where is not None:
+        if not isinstance(where, dict):
+            raise ToolError("'where' must be an object")
+        body["where"] = where
+    sort = args.get("sort")
+    if isinstance(sort, str) and sort:
+        body["sort"] = sort[:60]
+        body["sort_desc"] = args.get("sort_desc") is True
+    limit = args.get("limit")
+    n = limit if isinstance(limit, int) and not isinstance(limit, bool) else 25
+    body["limit"] = max(1, min(n, 100))
+    data = fetch("/api/query", "POST", body) or {}
+    rows = data.get("rows") or []
+    meta = data.get("meta") or {}
+    return {
+        "entity": data.get("entity") or entity,
+        "total": meta.get("total", len(rows)),
+        "shown": len(rows),
+        "truncated": bool(meta.get("truncated")),
+        "rows": rows,
+    }
+
+
 TOOLS = {
     n: dict(SPECS[n], run=f)
     for n, f in (
@@ -635,6 +687,7 @@ TOOLS = {
         ("get_snmp_data", tool_get_snmp_data),
         ("search_devices", tool_search_devices),
         ("search_fleet", tool_search_fleet),
+        ("query_fleet", tool_query_fleet),
     )
 }
 

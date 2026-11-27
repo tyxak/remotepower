@@ -143,16 +143,17 @@ message counts against the key's rate limit, and a tool that reads a host's page
 A host that only offers a sign-in screen for connectors (the connector lists of Claude.ai and of Claude Desktop expect OAuth) cannot use it, because the
 endpoint takes a key and offers no OAuth. Use the local bridge there.
 
-**What it offers.** Sixteen tools: every read tool of the bridge, with the same names, descriptions and arguments. `list_alerts`, `get_attention`,
+**What it offers.** Seventeen tools: every read tool of the bridge, with the same names, descriptions and arguments. `list_alerts`, `get_attention`,
 `list_devices`, `get_device`, `get_services`, `get_containers`, `get_cves` and `get_patches` answer the questions about the fleet; `get_journal`,
 `get_drift`, `get_recent_commands`, `get_runbook`, `get_tls` and `get_snmp_data` read one host's page or a list; `search_devices` filters the host
-list; `search_fleet` asks the knowledge index. The five write tools are not offered over HTTP: they act on the fleet, and the confirmation and
+list; `search_fleet` asks the knowledge index; `query_fleet` asks the Data Explorer. The five write tools are not offered over HTTP: they act on the fleet, and the confirmation and
 attribution they carry belong to the local bridge.
 
-`search_fleet` is the one tool that makes a POST, because the knowledge-index search takes its question in a body. It only reads, the endpoint allows
-that one path and no other, and it is the caller's own request through the same checks as every other read. The index is not split by host or tenant,
-so it answers only a caller with full access (not a tenant's user, and not a key confined to some hosts) and only while the index is switched on under
-**Settings → AI assistant**; anyone else gets the search's own refusal as the tool's answer.
+`search_fleet` and `query_fleet` are the two tools that make a POST, because the knowledge-index search and the Data Explorer take their question in a body. Both only read,
+the endpoint allows those two paths and no other, and each is the caller's own request through the same checks as every other read. The index is not split by host or tenant,
+so `search_fleet` answers only a caller with full access (not a tenant's user, and not a key confined to some hosts) and only while the index is switched on under
+**Settings → AI assistant**; anyone else gets the search's own refusal as the tool's answer. `query_fleet` has no such limit: the Data Explorer reads the hosts the key may see,
+and a tenant's key or a key confined to a group gets the rows of its own hosts.
 
 Journal lines and command output go to a model, so a password or a token written as `name=value`, as an option (`--token abc`) or as a bearer header is
 masked as `***` before it leaves. This is best effort: free text can still hold other private data. A tool answer is
@@ -163,7 +164,7 @@ no session, streams nothing and sends nothing on its own, so `GET /api/mcp` and 
 `2025-06-18`, `2025-03-26` and `2024-11-05`. A request that comes from another web page (it carries an `Origin` that is not this server's) is refused
 by the same check that guards every other POST.
 
-**What it was checked with.** The official Python client (the `mcp` package, 1.23.3) against the demo data: it negotiates `2025-06-18`, lists the sixteen tools and
+**What it was checked with.** The official Python client (the `mcp` package, 1.23.3) against the demo data: it negotiates `2025-06-18`, lists the tools (sixteen then, seventeen now) and
 reads hosts, with the whole fleet and with a key confined to a group. No other AI host was connected. While the module is off the address answers 404, and that client
 reports it as `Session terminated`.
 
@@ -174,7 +175,7 @@ user. The key itself is not written anywhere.
 
 ## Available tools
 
-**21 tools — 16 read, 5 guarded write.** Each takes a small JSON arguments
+**22 tools — 17 read, 5 guarded write.** Each takes a small JSON arguments
 object; the AI host generates these from your natural-language question. The
 read tools are always available; the five write tools work only for a key
 with role `mcp` (see *Guarded write tools* below).
@@ -197,6 +198,7 @@ with role `mcp` (see *Guarded write tools* below).
 | `get_snmp_data` | SNMP data collected from a network appliance / host |
 | `search_devices` | Free-text search by name / OS / group / tags / notes |
 | `search_fleet` | RAG retrieval across all fleet state, CMDB, runbooks, history, and docs. One call for broad or cross-host questions ("worst CVEs in the fleet", "which hosts need a reboot"). Returns ranked, cited chunks including fleet-wide rollups. |
+| `query_fleet` | The Data Explorer for an AI client: rows of one entity that match a condition, for the hosts the key may see. Called with no arguments it lists the entities (hosts, CVE findings, packages, listening ports, services, containers, alerts, hardware, browser extensions, Windows updates, services to restart, interfaces, volumes, SQL Server instances and more) and their fields. A condition is `{field, op, value}`, `{and: [...]}`, `{or: [...]}` or `{not: ...}`; a page is 25 rows by default and at most 100. The right call for listing and counting across hosts ("volumes more than 90% full", "which hosts run an operating system past its end of life"). Read-only. |
 
 > `search_fleet` is the bridge between MCP and the RAG knowledge index: where
 > the granular `get_*` tools each fetch one host's structured record,

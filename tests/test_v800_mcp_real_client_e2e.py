@@ -5,7 +5,7 @@ tests/test_v800_mcp_http_e2e.py speaks JSON-RPC with a plain HTTP client, so it 
 runs what an AI host runs: the package's streamable-HTTP client and session. It negotiates the protocol version, parses every answer into its own typed models and raises on
 a message that does not fit them, so a field the specification requires and the endpoint leaves out fails here and nowhere else.
 
-What it holds: the session is negotiated and the 16 read tools are listed with the schemas the bridge declares; a tool answers with the same hosts the dashboard shows the same
+What it holds: the session is negotiated and the 17 read tools are listed with the schemas the bridge declares; a tool answers with the same hosts the dashboard shows the same
 key, for the whole fleet and for a key confined to a group; a host that is not there, a missing argument and a tool that does not exist are answered in the protocol's own
 ways (a tool result with isError, and a protocol error); a wrong key and a switched-off module fail at the first message instead of hanging.
 
@@ -127,7 +127,7 @@ class TestTheOfficialClientAgainstTheHostedEndpoint(unittest.TestCase):
         self.assertEqual(status, 200, body)
         return sorted(d["name"] for d in (body if isinstance(body, list) else body.get("devices", [])))
 
-    def test_the_client_negotiates_a_session_and_lists_the_sixteen_read_tools_with_the_bridges_schemas(self):
+    def test_the_client_negotiates_a_session_and_lists_the_seventeen_read_tools_with_the_bridges_schemas(self):
         sys.path.insert(0, str(_ROOT / "server" / "cgi-bin"))
         import mcp_http
 
@@ -139,7 +139,7 @@ class TestTheOfficialClientAgainstTheHostedEndpoint(unittest.TestCase):
         self.assertIsNotNone(init.capabilities.tools)
         self.assertIn("Read-only access", init.instructions or "")
         tools = {t.name: t for t in listed.tools}
-        self.assertEqual(sorted(tools), sorted(mcp_http.TOOLS), "the same sixteen as the bridge, and no write tool")
+        self.assertEqual(sorted(tools), sorted(mcp_http.TOOLS), "the same seventeen as the bridge, and no write tool")
         for name, spec in mcp_http.TOOLS.items():
             schema = tools[name].inputSchema
             self.assertEqual(sorted(schema.get("properties") or {}), sorted(spec["inputSchema"].get("properties") or {}), name)
@@ -163,6 +163,37 @@ class TestTheOfficialClientAgainstTheHostedEndpoint(unittest.TestCase):
         self.assertEqual(self.dashboard_names(confined), inside)
         self.assertEqual(self.session(confined, hosts), inside, "through the client too")
         self.assertGreater(len(self.session(everything, hosts)), len(inside))
+
+    def test_query_fleet_is_the_data_explorer_for_the_same_key_the_whole_fleet_and_a_group(self):
+        """8.0.2: the official client asks the Data Explorer. The rows are the ones `POST /api/query` answers the same key, and a key confined to a group reads that group only."""
+        async def volumes(session, _init):
+            res = await session.call_tool("query_fleet", {"entity": "volumes", "limit": 100})
+            self.assertFalse(res.isError, res)
+            return json.loads(res.content[0].text)
+
+        async def catalogue(session, _init):
+            res = await session.call_tool("query_fleet", {})
+            self.assertFalse(res.isError, res)
+            return json.loads(res.content[0].text)
+        everything = self.key()
+        got = self.session(everything, volumes)
+        status, direct = http_call("POST", "/api/query", {"entity": "volumes", "limit": 100}, token=everything)
+        self.assertEqual(status, 200, direct)
+        self.assertEqual(got["rows"], direct["rows"], "the rows of the Data Explorer, as that key reads them")
+        self.assertEqual((got["total"], got["shown"]), (direct["meta"]["total"], len(direct["rows"])))
+        self.assertGreater(got["shown"], 3, "the seeded fleet has volumes")
+        entities = self.session(everything, catalogue)["entities"]
+        for name in ("devices", "volumes", "interfaces", "browser_extensions", "windows_updates", "service_restarts", "sql_servers"):
+            self.assertIn(name, entities)
+        _status, body = http_call("GET", "/api/devices", token=self.token)
+        rows = body if isinstance(body, list) else body.get("devices", [])
+        group = sorted({d.get("group") for d in rows if d.get("group")})[0]
+        inside = {d["name"] for d in rows if d.get("group") == group}
+        confined = self.key(scope={"type": "groups", "values": [group]})
+        narrow = self.session(confined, volumes)
+        self.assertTrue(narrow["rows"])
+        self.assertLessEqual({r["device_name"] for r in narrow["rows"]}, inside, "a key confined to a group reads that group's volumes only")
+        self.assertLess(narrow["total"], got["total"])
 
     def test_a_missing_host_and_a_missing_argument_are_tool_errors_and_an_unknown_tool_is_a_protocol_error(self):
         from mcp.shared.exceptions import McpError

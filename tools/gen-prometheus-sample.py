@@ -40,10 +40,16 @@ HEADER = (
 def main():
     now = int(time.time())
     api.save(api.DEVICES_FILE, {
-        'abc123': {'name': 'web-1', 'ip': '10.0.0.11', 'group': 'prod',
+        'abc123': {'name': 'web-1', 'ip': '10.0.0.11', 'group': 'prod', 'os': 'Debian GNU/Linux 12 (bookworm)',
                    'last_seen': now, 'token': 't',
                    'sysinfo': {'os': 'Debian 12', 'cpu_percent': 12,
-                               'mem_percent': 43, 'disk_percent': 61},
+                               'mem_percent': 43, 'disk_percent': 61,
+                               # 8.0.2: what the newest agents report
+                               'packages': {'manager': 'apt', 'upgradable': 7, 'security_updates': 3},
+                               'restart_services': api.service_restarts_mod.clean({'services': ['nginx.service', 'ssh.service'], 'count': 2}),
+                               'browser_extensions': api.browser_extensions_mod.clean({'items': [
+                                   {'browser': 'chrome', 'user': 'alice', 'profile': 'Default', 'id': 'a' * 32, 'name': 'Proxy tool',
+                                    'permissions': ['proxy', 'cookies'], 'hosts': ['<all_urls>']}]})},
                    # 7.4.9: a plugin-mode script and a pass-or-fail one, so the script families fire
                    'custom_script_results': {
                        'cs_plugin': {'ok': False, 'state': 'warning', 'mode': 'nagios', 'rc': 1, 'output': '',
@@ -51,6 +57,12 @@ def main():
                                      'perf': [{'label': '/', 'value': 17988.0, 'uom': 'MB', 'warn': '19000',
                                                'crit': '20000', 'min': 0.0, 'max': 22000.0}]},
                        'cs_plain': {'ok': True, 'state': 'ok', 'rc': 0, 'output': 'fine'}}},
+        'ghi789': {'name': 'db-1', 'ip': '10.0.0.13', 'group': 'prod', 'os': 'Windows Server 2022',
+                   'last_seen': now, 'token': 't',
+                   'sysinfo': {'cpu_percent': 20, 'mem_percent': 55, 'disk_percent': 40,
+                               'sql_server': api.sql_server_mod.clean({'instances': [
+                                   {'name': 'MSSQLSERVER', 'edition': 'Standard', 'build': '12.0.2000.8'},
+                                   {'name': 'REPORTING', 'edition': 'Express', 'build': '16.0.4125.3'}]})}},
         'def456': {'name': 'nas-1', 'ip': '10.0.0.12', 'group': 'lab',
                    'last_seen': now - 7200, 'token': 't',
                    'sysinfo': {'os': 'TrueNAS', 'cpu_percent': 3,

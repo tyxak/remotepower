@@ -855,6 +855,41 @@ def view_result(rec: Any, with_apps: bool = True) -> dict[str, Any] | None:
 MAX_HOST_ROWS = 1000  # hosts the list of all hosts holds
 
 
+def summary(rec: Any) -> str | None:
+    """The result of a host as one text for fleet knowledge (the corpus the assistant answers from): how many of its programs were checked against the NVD and the CVEs found, worst
+    first, as information only (no alert, no score). The names are those the host listed for its programs and CVE ids; nothing of a path or an account. None when the host has no result.
+    """
+    r = view_result(rec, with_apps=False)
+    if r is None:
+        return None
+    head = (
+        "%d of %d programs checked against the NVD (information only: no alert and no score come from it)"
+        % (r["checked"], r["listed"])
+    )
+    found = sorted(r["findings"], key=lambda f: (_severity_rank(f["sev"]), f["id"]))
+    if not found:
+        return head + ", no CVE found."
+    shown = [
+        "%s (%s) in %s%s%s"
+        % (
+            f["id"],
+            f["sev"],
+            f["app"] or "a program",
+            (" " + f["version"]) if f["version"] else "",
+            (", fixed in " + f["fixed_in"]) if f["fixed_in"] else "",
+        )
+        for f in found[:8]
+    ]
+    more = len(found) - len(shown)
+    return "%s, %d CVE%s found: %s%s." % (
+        head,
+        len(found),
+        "" if len(found) == 1 else "s",
+        "; ".join(shown),
+        (" (and %d more)" % more) if more > 0 else "",
+    )
+
+
 def fleet_view(devices: Mapping[str, Any], results: Mapping[str, Any], cap: int) -> dict[str, Any]:
     """The list of all hosts a caller can see, from the results stored for them: `devices` is the set the caller may see (already confined by role scope and tenant, and
     without the decommissioned), `results` the stored results by host. A host with no result is not in the list. `hosts` has one row for each (the most serious first, at

@@ -812,6 +812,8 @@ def _demo_enrich_sysinfo(dev, rng, si):
         'tx_bps':   _tx,
         'rx_total': _rx * rng.randint(50_000, 500_000),
         'tx_total': _tx * rng.randint(50_000, 500_000),
+        # what the agent sends with each interface (errors and drops since the host booted) and the increase since the report before, which the server works out
+        'rx_err': 0, 'tx_err': 0, 'rx_drop': 0, 'tx_drop': 0, 'err_delta': 0, 'errors_delta': 0, 'drops_delta': 0,
     }]
     if dev.get('id') in _DEMO_DISK_IO:
         si['disk_io'] = _demo_disk_io(dev['id'])
@@ -1579,6 +1581,8 @@ def build_devices() -> dict:
             # Compute used_gb from percent × total_gb so the numbers are self-consistent
             for m in mounts:
                 m['used_gb'] = round(m['total_gb'] * m['percent'] / 100, 1)
+                if 'windows' not in str(dev.get('os') or '').lower() and 'mac' not in str(dev.get('os') or '').lower():
+                    m.setdefault('fstype', 'ext4')       # what the Linux agent reports for a local volume (the Windows laptop's volumes are drawn the Linux way, a gap that is not this one's)
 
             _disk_total = round(sum(m['total_gb'] for m in mounts
                                     if not m.get('network')), 1)
@@ -1754,6 +1758,12 @@ def build_devices() -> dict:
                 {'iface': 'em1', 'ip': '10.0.0.254',   'mac': '52:54:00:11:00:ff'},
                 {'iface': 'em2', 'ip': '10.0.99.1',    'mac': '52:54:00:11:00:fd'},
             ]
+
+        # The counters of a host with more than one interface are those of its first one (the agent names each by its interface; the sample had one called eth0 for every host).
+        _io = (rec.get('sysinfo') or {}).get('network_io')
+        _nics = (rec.get('sysinfo') or {}).get('network')
+        if isinstance(_io, list) and _io and isinstance(_nics, list) and _nics:
+            _io[0]['iface'] = _nics[0]['iface']
 
         # v7.0.2: per-device log rules. /api/logs/rules is built purely from
         # each DEVICE record's `log_watch` list, so with none seeded the Logs
@@ -2975,7 +2985,10 @@ def _demo_browser_extensions(dev_id, rec):
 
 # The SQL Server instances of the demo's Windows laptop (sysinfo.sql_server, get_sql_server in the Windows agent, cleaned by sql_server.clean): a developer's Express instance that was
 # installed from the original release and never updated, which the Checks page shows as "no update installed".
-_DEMO_SQL_SERVER = {'wks01': [{'name': 'SQLEXPRESS', 'build': '15.0.2000.5', 'edition': 'Express Edition (64-bit)', 'wow64': False}]}
+# It also has an Express 2014 instance that a legacy accounting program still talks to: Microsoft stopped issuing security updates for that release in July 2024, which is what the
+# Needs-attention digest, the advisory and the risk score show (8.0.2).
+_DEMO_SQL_SERVER = {'wks01': [{'name': 'SQLEXPRESS', 'build': '15.0.2000.5', 'edition': 'Express Edition (64-bit)', 'wow64': False},
+                              {'name': 'ACCOUNTING', 'build': '12.0.4100.1', 'edition': 'Express Edition (32-bit)', 'wow64': True}]}
 
 
 def _demo_sql_server(dev_id, rec):

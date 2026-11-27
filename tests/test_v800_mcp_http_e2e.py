@@ -185,7 +185,7 @@ class TestTheHostedEndpointOverHttp(unittest.TestCase):
         status, _, body = self.ask(rpc("tools/list", msg_id=2))
         self.assertEqual(body["id"], 2)
         names = sorted(t["name"] for t in body["result"]["tools"])
-        self.assertEqual(len(names), 16)
+        self.assertEqual(len(names), 17)
         for write in ("reboot_device", "run_saved_script", "force_package_scan", "force_acme_rescan", "acknowledge_alert"):
             self.assertNotIn(write, names)
             body = self.ask(rpc("tools/call", {"name": write, "arguments": {"name": "x", "alert_id": "x"}}))[2]

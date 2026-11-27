@@ -18,8 +18,10 @@ Constants stay in api.py and are read here through A. Pure logic goes in a
 sibling module (imported directly, like dmarc_monitor / tls_monitor).
 """
 
+import browser_extensions
 import posture_signals
 import report_formats
+import sql_server
 
 
 class _ApiNamespace:
@@ -253,13 +255,23 @@ def _build_fleet_report(site_id=None):
 
     with_patches = 0
     total_pending = 0
+    # 8.0.2: the part of the pending count that the platform calls security fixes (apt's security pocket, dnf --security, and for a Windows host the updates in the category Security
+    # Updates or with a severity). The summary asked for `security_pending` since 7.5.0 and nothing built it.
+    security_pending = 0
+    security_devices = 0
     for d in devices.values():
-        up = ((d.get('sysinfo') or {}).get('packages') or {}).get('upgradable')
+        _pkg = (d.get('sysinfo') or {}).get('packages') or {}
+        up = _pkg.get('upgradable')
         if isinstance(up, int) and up > 0:
             with_patches += 1
             total_pending += up
+        _sec = _pkg.get('security_updates')
+        if isinstance(_sec, int) and not isinstance(_sec, bool) and _sec > 0:
+            security_devices += 1
+            security_pending += _sec
 
-    cve = {'critical': 0, 'high': 0, 'medium': 0, 'low': 0, 'devices_affected': 0}
+    cve = {'critical': 0, 'high': 0, 'medium': 0, 'low': 0, 'devices_affected': 0, 'kev_count': 0, 'kev_hosts': 0}
+    _kev_ids = A._kev_epss()[0]      # CISA's list of CVEs seen exploited; empty until the feed has been fetched (8.0.2: the summary asked for `kev_count` and nothing built it)
     # v3.4.2: apply the per-device CVE ignore list exactly like the live CVE
     # page (handle_cve_findings) so the posture report can't over-count by the
     # ignored set. Iterate items() to keep the device id apply_ignore_list needs.
@@ -269,16 +281,23 @@ def _build_fleet_report(site_id=None):
         if site_ids is not None and did not in site_ids:
             continue
         affected = False
+        exploited = False
         findings = (rec or {}).get('findings') or []
         for f in A.cve_scanner.apply_ignore_list(findings, cve_ignore, did, A._device_tenant(_all_hosts.get(did))):
             if f.get('ignored'):
                 continue
             sev = str(f.get('severity', '')).lower()
-            if sev in cve:
+            if sev in ('critical', 'high', 'medium', 'low'):
                 cve[sev] += 1
                 affected = True
+            # a finding that was accepted is left out above, as everywhere a count is shown; whatever its severity, one CISA lists as exploited is counted
+            if A.cve_fixes.finding_is_kev(f, _kev_ids):
+                cve['kev_count'] += 1
+                exploited = True
         if affected:
             cve['devices_affected'] += 1
+        if exploited:
+            cve['kev_hosts'] += 1
 
     # 7.5.0: the CVEs in the images of running containers (opt-in trivy scan), a second source beside the host findings. Counts
     # only. `devices` is already the caller's view and the site, so a host outside it is not added up.
@@ -332,7 +351,12 @@ def _build_fleet_report(site_id=None):
     pos = {'firewall_off': [], 'ssh_weak': [], 'autoupdate_off': [],
            'encryption_off': [],
            'firewall_reporting': 0, 'ssh_reporting': 0,
-           'autoupdate_reporting': 0, 'encryption_reporting': 0}
+           'autoupdate_reporting': 0, 'encryption_reporting': 0,
+           # 8.0.2: an operating system whose vendor has stopped issuing security updates (the verdict of the digest, the compliance report and the risk score; the denominator is the
+           # hosts whose release the table knows), a SQL Server on a release Microsoft no longer patches (the hosts that sent a SQL Server report) and browser extensions that deserve a
+           # look (the hosts that sent an extension list)
+           'os_eol': [], 'sql_eol': [], 'ext_risky': [],
+           'os_eol_reporting': 0, 'sql_reporting': 0, 'ext_reporting': 0}
     for did, d in devices.items():
         if not isinstance(d, dict) or d.get('monitored') is False:
             continue
@@ -349,6 +373,21 @@ def _build_fleet_report(site_id=None):
             pos['firewall_reporting'] += 1
             if _pf.get('firewall_active') is False:
                 pos['firewall_off'].append(nm)
+        _ev = A._device_os_eol(d, None)
+        if _ev:
+            pos['os_eol_reporting'] += 1
+            if _ev['status'] == 'eol':
+                pos['os_eol'].append(nm)
+        _sq = si.get('sql_server')
+        if isinstance(_sq, dict) and isinstance(_sq.get('instances'), list):
+            pos['sql_reporting'] += 1
+            if any(r['support'] == 'ended' for r in sql_server.lifecycle(_sq, now)):
+                pos['sql_eol'].append(nm)
+        _bx = browser_extensions.counts(si.get('browser_extensions'))
+        if _bx:
+            pos['ext_reporting'] += 1
+            if _bx[1]:
+                pos['ext_risky'].append(nm)
         sc = si.get('ssh_config')
         if isinstance(sc, dict) and sc:
             pos['ssh_reporting'] += 1
@@ -382,7 +421,7 @@ def _build_fleet_report(site_id=None):
                        for v in bl):
                     pos['encryption_off'].append(nm)
     # keep the offender lists bounded like the health `worst` list
-    for _k in ('firewall_off', 'ssh_weak', 'autoupdate_off', 'encryption_off'):
+    for _k in ('firewall_off', 'ssh_weak', 'autoupdate_off', 'encryption_off', 'os_eol', 'sql_eol', 'ext_risky'):
         pos[_k + '_count'] = len(pos[_k])
         pos[_k] = pos[_k][:10]
 
@@ -463,6 +502,8 @@ def _build_fleet_report(site_id=None):
         'sla':            {'days': 30, 'fleet_uptime_pct': fleet_uptime},
         'patches':        {'devices_with_patches': with_patches,
                            'total_pending': total_pending,
+                           'security_devices': security_devices,
+                           'security_pending': security_pending,
                            # W1-33: hosts currently past a patch-SLA deadline
                            'sla_violations': len(A._eval_patch_sla(
                                devices, A._config_ro(), A._patch_age_stamps(),
@@ -524,14 +565,15 @@ def _report_summary_context(report):
         'devices':    _pick('devices', 'total', 'online', 'offline', 'monitored'),
         'attention':  _pick('attention', 'critical', 'warning', 'info'),
         'patches':    _pick('patches', 'devices_with_patches', 'total_pending',
-                            'security_pending'),
+                            'security_pending', 'security_devices'),
         'cve':        _pick('cve', 'critical', 'high', 'medium', 'devices_affected',
-                            'kev_count', 'images'),
+                            'kev_count', 'kev_hosts', 'images'),
         'sla':        _pick('sla', 'days', 'fleet_uptime_pct'),
         'compliance': _pick('compliance', 'score', 'passing', 'failing'),
         # v7.5.0: counts only. The lists beside them carry host names, which stay out.
         'posture':    _pick('posture', 'firewall_off_count', 'ssh_weak_count',
-                            'autoupdate_off_count', 'encryption_off_count'),
+                            'autoupdate_off_count', 'encryption_off_count',
+                            'os_eol_count', 'sql_eol_count', 'ext_risky_count'),
         'hardware':   _pick('hardware', 'smart_failed_count', 'temp_high_count',
                             'ups_on_battery_count', 'storage_degraded_count'),
         'exposure':   _pick('exposure', 'world_hosts_count', 'world_sockets'),
@@ -659,10 +701,16 @@ def _fleet_report_rows(report):
     if p:
         row(['Patches', 'Hosts with patches', p.get('devices_with_patches', 0)])
         row(['Patches', 'Total pending', p.get('total_pending', 0)])
+        if p.get('security_pending') is not None:
+            row(['Patches', 'Hosts with security updates', p.get('security_devices', 0)])
+            row(['Patches', 'Security updates pending', p.get('security_pending', 0)])
     if c:
         for sev in ('critical', 'high', 'medium', 'low'):
             row(['CVE', sev.capitalize(), c.get(sev, 0)])
         row(['CVE', 'Hosts affected', c.get('devices_affected', 0)])
+        if c.get('kev_count') is not None:
+            row(['CVE', 'Known exploited (CISA KEV)', c.get('kev_count', 0)])
+            row(['CVE', 'Hosts with a known exploited CVE', c.get('kev_hosts', 0)])
         im = c.get('images') or {}
         if im:
             row(['CVE', 'Container image critical', im.get('critical', 0)])
@@ -691,7 +739,10 @@ def _fleet_report_rows(report):
             ('firewall_off', 'Host firewall inactive', 'firewall_reporting'),
             ('ssh_weak', 'Weak SSH configuration', 'ssh_reporting'),
             ('autoupdate_off', 'Automatic updates off', 'autoupdate_reporting'),
-            ('encryption_off', 'Disk encryption off', 'encryption_reporting')):
+            ('encryption_off', 'Disk encryption off', 'encryption_reporting'),
+            ('os_eol', 'Operating system past its end of life', 'os_eol_reporting'),
+            ('sql_eol', 'SQL Server on a release that is no longer patched', 'sql_reporting'),
+            ('ext_risky', 'Browser extensions that deserve a look', 'ext_reporting')):
         if pos.get(den):
             row(['Posture', label, pos.get(key + '_count', 0)])
             row(['Posture', label + ' (hosts reporting)', pos.get(den, 0)])
@@ -1134,6 +1185,9 @@ def _render_report_email(report):
     if p:
         lines.append(f"Patches            : {A.plural(p.get('devices_with_patches',0), 'host', 'hosts')} pending, "
                      f"{A.plural(p.get('total_pending',0), 'update', 'updates')} total")
+        if p.get('security_pending'):
+            lines.append(f"Security updates   : {A.plural(p.get('security_pending', 0), 'update', 'updates')} "
+                         f"on {A.plural(p.get('security_devices', 0), 'host', 'hosts')}")
     if c:
         lines.append(f"CVEs               : {c.get('critical',0)} critical, {c.get('high',0)} high, "
                      f"{c.get('medium',0)} medium ({A.plural(c.get('devices_affected',0), 'host', 'hosts')} affected)")
@@ -1141,6 +1195,9 @@ def _render_report_email(report):
         if im.get('critical') or im.get('high'):
             lines.append(f"Container images   : {im.get('critical',0)} critical, {im.get('high',0)} high "
                          f"({A.plural(im.get('hosts',0), 'host', 'hosts')} running them)")
+        if c.get('kev_count'):
+            lines.append(f"Known exploited    : {A.plural(c.get('kev_count', 0), 'CVE finding', 'CVE findings')} listed by CISA "
+                         f"on {A.plural(c.get('kev_hosts', 0), 'host', 'hosts')}")
     per = report.get('period') or {}
     if per:
         def _dur(sec):
@@ -1172,7 +1229,10 @@ def _render_report_email(report):
         ('firewall_off', 'Firewall inactive', 'firewall_reporting'),
         ('ssh_weak', 'Weak SSH config', 'ssh_reporting'),
         ('autoupdate_off', 'Auto-updates off', 'autoupdate_reporting'),
-        ('encryption_off', 'Disk encryption off', 'encryption_reporting'))
+        ('encryption_off', 'Disk encryption off', 'encryption_reporting'),
+        ('os_eol', 'OS past end of life', 'os_eol_reporting'),
+        ('sql_eol', 'SQL Server unpatched', 'sql_reporting'),
+        ('ext_risky', 'Risky extensions', 'ext_reporting'))
         if pos.get(den)]
     if _pos_rows:
         lines.append('')

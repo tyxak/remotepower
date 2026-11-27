@@ -52,7 +52,7 @@ class TestEveryListedReleaseIsFound(unittest.TestCase):
     def test_the_table_is_not_empty_and_its_dates_are_dates(self):
         self.assertGreaterEqual(len(api._OS_EOL), 9)
         for distro, rows in api._OS_EOL.items():
-            self.assertGreaterEqual(len(rows), 2, distro)   # openSUSE Leap lists the two releases still in the field; every other family has three or more
+            self.assertGreaterEqual(len(rows), 3, distro)
             for version, day in rows.items():
                 with self.subTest(distro=distro, version=version):
                     datetime.date.fromisoformat(day)
@@ -126,7 +126,7 @@ class TestTheNameAloneStillWorks(unittest.TestCase):
                                       ("AlmaLinux 9.3 (Shamrock Pampas Cat)", "almalinux", "9"), ("CentOS Linux 7 (Core)", "centos", "7"),
                                       ("Ubuntu 22.04.4 LTS", "ubuntu", "22.04"), ("Debian GNU/Linux 13 (trixie)", "debian", "13"),
                                       ("Fedora Linux 42 (Server Edition)", "fedora", "42"), ("Amazon Linux 2023", "amzn", "2023"), ("Amazon Linux 2", "amzn", "2"),
-                                      ("Oracle Linux Server 9.4", "ol", "9")):
+                                      ("Oracle Linux Server 9.4", "ol", "9"), ("openSUSE Leap 15.6", "opensuse-leap", "15.6")):
             with self.subTest(os=text):
                 v = api._device_os_eol({"os": text}, {})
                 self.assertIsNotNone(v)
@@ -136,19 +136,22 @@ class TestTheNameAloneStillWorks(unittest.TestCase):
 class TestWhatTheTableDoesNotListGivesNoVerdict(unittest.TestCase):
     def test_no_verdict_where_there_is_nothing_to_say(self):
         for distro, version in (("ubuntu", "99.04"), ("ubuntu", "22"), ("ubuntu", "22.4"), ("debian", "99"), ("fedora", "9"), ("rhel", "99.1"), ("arch", "2026.11.01"), ("kali", "2025.4"),
-                                ("alpine", "3.20.3"), ("sles", "15.5"), ("opensuse-leap", "16.0"), ("", "12"), ("debian", "")):
+                                ("alpine", "3.20.3"), ("sles", "15.5"), ("opensuse-leap", "99.9"), ("", "12"), ("debian", "")):
             with self.subTest(distro=distro, version=version):
                 self.assertIsNone(_verdict(distro, version))
 
     def test_the_table_holds_linux_distributions_only(self):
         """Windows has its own lifecycle table (windows_host.py, held by test_v802_os_lifecycle) and is judged by its build, never by this one; macOS has none."""
         self.assertFalse([d for d in api._OS_EOL if "win" in d.lower() or "mac" in d.lower() or "darwin" in d.lower()])
-        # a Windows host is judged by its build (windows_host.lifecycle), never by this table; macOS has no verdict at all
-        windows = api._device_os_eol({"os": "Windows 11 (Build 22631)"}, {})
-        self.assertEqual(windows["distro"], "windows")
         self.assertIsNone(api._device_os_eol({"os": "macOS 15.1"}, {}))
         # a package scan that says a Windows host is "ubuntu 22.04" does not make it one
         self.assertNotEqual((api._device_os_eol({"os": "Windows 11 (Build 22631)"}, {"os_id": "ubuntu", "version_id": "22.04"}) or {}).get("distro"), "ubuntu")
+
+    def test_a_windows_host_is_judged_by_its_build_and_never_by_this_table(self):
+        """windows_host.lifecycle reads the build (tests/test_v802_os_lifecycle.py holds it); a package scan's os-release hint is not what decides a Windows host."""
+        v = api._device_os_eol({"os": "Windows 11 (Build 22631)"}, {"os_id": "ubuntu", "version_id": "20.04"})
+        self.assertEqual(v["distro"], "windows")
+        self.assertEqual(v["label"], "Windows 11 23H2")
 
 
 if __name__ == "__main__":

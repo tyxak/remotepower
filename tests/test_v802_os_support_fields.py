@@ -77,6 +77,11 @@ class _Fleet(RequestCase):
         self.assertEqual(st, 200, out)
         return out['rows']
 
+    def ask_fleet_query(self, query):
+        st, out = self.request('/api/fleet/query', query=query)
+        self.assertEqual(st, 200, out)
+        return out
+
     def by_name(self):
         return {r['name']: r for r in self.rows()}
 
@@ -125,18 +130,71 @@ class TestTheVerdictOfTheOperatingSystem(_Fleet):
             (row,) = self.rows()
         self.assertEqual((row['os_support'], row['os_eol_date'], row['os_eol_days']), ('soon', end, 30))
 
-    def test_the_hint_of_a_package_scan_decides_the_release_of_a_linux_host(self):
-        self.put({'pk': host('pk', 'Some Linux')})
-        self.api.save(self.api.PACKAGES_FILE, {'pk': {'os_id': 'ubuntu', 'version_id': '25.04', 'packages': []}})
+    def submit(self, dev_id, hint):
+        """The agent's package report through the real handler, as the producer sends it (the hint is its os-release)."""
+        body = {'device_id': dev_id, 'token': 'tok-' + dev_id, 'pkg_manager': 'apt', 'packages': [{'name': 'bash', 'version': '5.2'}], 'ecosystem_hint': hint}
+        st, out = self.call(self.api.handle_packages_submit, body=body, method='POST')
+        self.assertEqual(st, 200, out)
+
+    def test_the_release_of_a_package_report_is_kept_on_the_host_and_decides_its_verdict(self):
+        rec = host('pk', 'Some Linux')
+        rec['token'] = 'tok-pk'
+        self.put({'pk': rec})
+        self.assertEqual(self.rows()[0]['os_support'], 'unknown', 'control: the text of the host names no release')
+        self.submit('pk', {'ID': 'ubuntu', 'VERSION_ID': '25.04', 'ID_LIKE': 'debian'})
         self.api._LOAD_CACHE.clear()
+        self.assertEqual(self.api.load(self.api.DEVICES_FILE)['pk']['os_release'], {'id': 'ubuntu', 'version_id': '25.04'})
         (row,) = self.rows()
         self.assertEqual((row['os_support'], row['os_eol_date']), ('ended', '2026-01-17'))
 
-    def test_a_package_store_of_the_wrong_kind_changes_nothing(self):
-        self.api.save(self.api.PACKAGES_FILE, {'u2410': 5, 'w10': ['x'], 'deb11': None})
+    def test_a_report_without_a_release_takes_it_off_the_record(self):
+        rec = host('pk', 'Ubuntu 24.04')
+        rec['token'] = 'tok-pk'
+        rec['os_release'] = {'id': 'ubuntu', 'version_id': '25.04'}
+        self.put({'pk': rec})
+        self.submit('pk', {})
         self.api._LOAD_CACHE.clear()
-        rows = self.by_name()
-        self.assertEqual((rows['u2410']['os_support'], rows['deb11']['os_support']), ('ended', 'ended'))
+        self.assertNotIn('os_release', self.api.load(self.api.DEVICES_FILE)['pk'])
+        self.assertEqual(self.rows()[0]['os_support'], 'supported', 'the text of the host decides again')
+
+    def test_the_package_store_entry_still_wins_for_the_callers_that_hold_it(self):
+        rec = host('pk', 'Ubuntu 24.04')
+        rec['os_release'] = {'id': 'ubuntu', 'version_id': '25.04'}
+        self.assertEqual(self.api._device_os_eol(rec, {'os_id': 'ubuntu', 'version_id': '24.04'})['version'], '24.04')
+        self.assertEqual(self.api._device_os_eol(rec, None)['version'], '25.04')
+        self.assertEqual(self.api._device_os_eol(rec, {})['version'], '25.04')
+
+    def test_a_record_hint_of_the_wrong_kind_is_not_read(self):
+        for bad in (5, 'x', ['ubuntu'], {'id': 5, 'version_id': '25.04'}, {'id': 'ubuntu', 'version_id': None}, {'id': 'ubuntu'}, {}):
+            with self.subTest(bad=bad):
+                rec = host('pk', 'Ubuntu 24.04')
+                rec['os_release'] = bad
+                self.assertEqual(self.api._device_os_eol(rec, None)['version'], '24.04', 'the text of the host decides')
+
+    def test_the_data_explorer_the_facet_and_the_scrape_do_not_read_the_package_store(self):
+        """Called as functions: a request through main() also runs the maintenance sweeps, and one of them reads the store for its own reasons."""
+        self.api.save(self.api.PACKAGES_FILE, {'u2404': {'os_id': 'ubuntu', 'version_id': '24.04', 'packages': [{'name': 'bash', 'version': '5.2'}]}})   # a store that exists, or a read has nothing to see
+        self.api._LOAD_CACHE.clear()
+        self.assertTrue(self.api.backend_exists(self.api.PACKAGES_FILE), 'control: there is a store to read')
+        reads = []
+        real_load, real_ro = self.api.load, self.api._load_ro
+
+        def spy(real):
+            def inner(path, *a, **k):
+                if path == self.api.PACKAGES_FILE:
+                    reads.append(1)
+                return real(path, *a, **k)
+            return inner
+        self.api.load, self.api._load_ro = spy(real_load), spy(real_ro)
+        self.addCleanup(setattr, self.api, 'load', real_load)
+        self.addCleanup(setattr, self.api, '_load_ro', real_ro)
+        rows = self.api._qe_devices_rows()
+        self.assertEqual(len(rows), len(DEVICES), 'control: the rows were built')
+        st, out = self.call(self.api.handle_fleet_query, query='os_eol_within=0')
+        self.assertEqual(st, 200, out)
+        self.assertTrue(out['devices'], 'control: the facet matched hosts')
+        self.assertTrue(self.api._metrics_os_eol_days(DEVICES), 'control: the scrape has days')
+        self.assertEqual(reads, [], 'two words a host would have cost the parse of the largest store the server keeps (1.3 s for 200 hosts of 2,000 packages)')
 
 
 class TestTheCounts(_Fleet):

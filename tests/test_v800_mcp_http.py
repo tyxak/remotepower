@@ -119,10 +119,11 @@ class TestTheProtocol(unittest.TestCase):
         self.assertEqual((status, answer["error"]["code"]), (200, M.METHOD_NOT_FOUND))
         self.assertEqual(answer["id"], 1)
 
-    def test_tools_list_offers_sixteen_read_tools_each_marked_read_only(self):
+    def test_tools_list_offers_seventeen_read_tools_each_marked_read_only(self):
         tools = M.handle(rpc("tools/list"), None, "x")[1]["result"]["tools"]
         self.assertEqual(sorted(t["name"] for t in tools), sorted(["list_alerts", "get_attention", "list_devices", "get_device", "get_services", "get_containers", "get_cves", "get_patches",
-                                                                   "get_journal", "get_drift", "get_recent_commands", "get_runbook", "get_tls", "get_snmp_data", "search_devices", "search_fleet"]))
+                                                                   "get_journal", "get_drift", "get_recent_commands", "get_runbook", "get_tls", "get_snmp_data", "search_devices", "search_fleet",
+                                                                   "query_fleet"]))
         for t in tools:
             self.assertTrue(t["annotations"]["readOnlyHint"], t["name"])
             self.assertFalse(t["annotations"]["destructiveHint"], t["name"])
@@ -153,16 +154,16 @@ class TestTheToolsAreTheBridgesTools(unittest.TestCase):
             src = ast.get_source_segment(BRIDGE.read_text(), next(n for n in ast.walk(ast.parse(BRIDGE.read_text())) if isinstance(n, ast.FunctionDef) and n.name == tool["handler"].__name__))
             if '"POST"' in src or "'POST'" in src or '"PUT"' in src or '"DELETE"' in src or '"PATCH"' in src:
                 writes.add(name)
-        # search_fleet POSTs a question to the knowledge index and changes nothing: it is the one POST that is offered, through the host's own list
-        # of POST paths that read (mcp_http.READ_POSTS), which the tests of the host module hold to that one path
-        self.assertEqual(writes, {"reboot_device", "run_saved_script", "force_package_scan", "force_acme_rescan", "acknowledge_alert", "search_fleet"},
+        # search_fleet POSTs a question to the knowledge index and query_fleet POSTs a condition to the Data Explorer, and neither changes anything: they are the POSTs that are
+        # offered, through the host's own list of POST paths that read (mcp_http.READ_POSTS), which the tests of the host module hold to those two paths
+        self.assertEqual(writes, {"reboot_device", "run_saved_script", "force_package_scan", "force_acme_rescan", "acknowledge_alert", "search_fleet", "query_fleet"},
                          "the population of tools that use a method other than GET was derived from the bridge")
-        self.assertEqual(writes & set(M.TOOLS), {"search_fleet"})
+        self.assertEqual(writes & set(M.TOOLS), {"search_fleet", "query_fleet"})
 
     def test_the_bridge_tools_not_offered_here_are_exactly_the_five_that_change_something(self):
         left = set(self.bridge.TOOLS) - set(M.TOOLS)
         self.assertEqual(left, {"reboot_device", "run_saved_script", "force_package_scan", "force_acme_rescan", "acknowledge_alert"})
-        self.assertEqual(len(M.TOOLS), 16)
+        self.assertEqual(len(M.TOOLS), 17)
 
 
 class TestTheTools(unittest.TestCase):
@@ -425,12 +426,12 @@ class TestTheEightMoreTools(unittest.TestCase):
         answer, _ = self.run_tool("search_fleet", {"query": "q"}, {"POST /api/ai/rag/search": M.FetchError(403, "RAG search is limited to full-access roles")})
         self.assertEqual((answer["result"]["isError"], text_of(answer)), (True, "HTTP 403: RAG search is limited to full-access roles"))
 
-    def test_the_only_post_any_tool_makes_is_the_one_on_the_list(self):
-        fetch = _Fetch({"/api/devices": DEVS, "POST /api/ai/rag/search": {"results": []}})
+    def test_the_only_posts_any_tool_makes_are_the_ones_on_the_list(self):
+        fetch = _Fetch({"/api/devices": DEVS, "POST /api/ai/rag/search": {"results": []}, "POST /api/query": {"rows": [], "meta": {}}})
         for name in M.TOOLS:
-            M.handle(call_tool(name, {"name": "web01", "query": "x"}), fetch, "x")
+            M.handle(call_tool(name, {"name": "web01", "query": "x", "entity": "devices"}), fetch, "x")
         self.assertEqual({path for path, _ in fetch.posts}, set(M.READ_POSTS))
-        self.assertEqual(M.READ_POSTS, ("/api/ai/rag/search",))
+        self.assertEqual(M.READ_POSTS, ("/api/ai/rag/search", "/api/query"))
 
 
 # ── the server part ────────────────────────────────────────────────────────────────────────────────────────────────────────
@@ -572,6 +573,95 @@ class TestWhoMayAsk(_Served):
         for user in ("tviewer", "tadmin", "alice"):
             status, body, _ = self.serve(rpc("ping"), user=user)
             self.assertEqual((status, body["result"]), (200, {}), user)
+
+
+class TestQueryFleetIsWhatTheCallerMayRead(_Served):
+    """8.0.2: `query_fleet` is the Data Explorer, read in the caller's own request: the same hosts the dashboard's query page would show that caller."""
+
+    MOUNTS = {"hostA": [{"path": "/", "used_gb": 95, "total_gb": 100, "fstype": "ext4", "percent": 95.0}],
+              "hostB": [{"path": "/data", "used_gb": 99, "total_gb": 100, "fstype": "xfs", "percent": 99.0}]}
+
+    def setUp(self):
+        super().setUp()
+        devices = api.load(api.DEVICES_FILE)
+        for hid, mounts in self.MOUNTS.items():
+            devices[hid]["sysinfo"] = {"mounts": mounts}
+            devices[hid]["os"] = "Ubuntu 24.10" if hid == "hostA" else "Ubuntu 24.04"
+        api.save(api.DEVICES_FILE, devices)
+        users = api.load(api.USERS_FILE)
+        users["bot"] = {"role": "mcp", "tenant_id": "tenantA", "password_hash": "x", "created": 1}
+        api.save(api.USERS_FILE, users)
+        api._LOAD_CACHE.clear()
+
+    def ask(self, arguments, user="alice"):
+        body = self.tool("query_fleet", arguments, user=user)
+        result = body["result"]
+        text = text_of(body)
+        return result["isError"], (text if result["isError"] else json.loads(text))
+
+    def test_the_platform_operator_reads_every_host(self):
+        err, got = self.ask({"entity": "volumes", "where": {"field": "percent", "op": "gt", "value": 90}, "sort": "percent", "sort_desc": True})
+        self.assertFalse(err)
+        self.assertEqual([(r["device_name"], r["path"]) for r in got["rows"]], [("bravo01", "/data"), ("alpha01", "/")])
+        self.assertEqual((got["total"], got["shown"], got["truncated"]), (2, 2, False))
+
+    def test_a_tenants_key_reads_its_own_hosts_only_and_so_does_a_viewer(self):
+        for user in ("tadmin", "tviewer"):
+            err, got = self.ask({"entity": "volumes"}, user=user)
+            self.assertFalse(err, user)
+            self.assertEqual([r["device_name"] for r in got["rows"]], ["alpha01"], user)
+            self.assertNotIn("bravo01", json.dumps(got), user)
+
+    def test_a_key_of_the_read_only_mcp_role_of_a_tenant_may_ask_and_reads_its_tenants_hosts(self):
+        err, got = self.ask({"entity": "devices", "where": {"field": "os_support", "op": "eq", "value": "ended"}}, user="bot")
+        self.assertFalse(err)
+        self.assertEqual([r["name"] for r in got["rows"]], ["alpha01"], "Ubuntu 24.10 is past its end of life")
+        err, got = self.ask({"entity": "devices"}, user="bot")
+        self.assertEqual([r["name"] for r in got["rows"]], ["alpha01"], "bravo01 is the other tenant's")
+
+    def test_it_is_the_dashboards_own_answer_for_the_same_caller(self):
+        """The rows are the rows `POST /api/query` returns: the tool adds a page size and nothing else."""
+        err, got = self.ask({"entity": "volumes"}, user="tadmin")
+        self.assertFalse(err)
+        direct = api._query_run_one  # the function the route calls
+        names = ("verify_token", "get_token_from_request")
+        saved = {n: getattr(api, n) for n in names}
+        api.verify_token = lambda t: ("tadmin", "admin")
+        api.get_token_from_request = lambda: "good"
+        try:
+            status, payload = direct({"entity": "volumes", "limit": 25})
+        finally:
+            for n, v in saved.items():
+                setattr(api, n, v)
+        self.assertEqual(status, 200)
+        self.assertEqual(got["rows"], payload["rows"])
+
+    def test_without_an_entity_the_catalogue_lists_the_entities_with_their_fields(self):
+        err, got = self.ask({}, user="tadmin")
+        self.assertFalse(err)
+        for name in ("devices", "volumes", "interfaces", "browser_extensions", "windows_updates", "service_restarts", "sql_servers"):
+            self.assertIn(name, got["entities"])
+        self.assertIn("os_support", got["entities"]["devices"])
+
+    def test_a_condition_the_server_refuses_is_the_tools_answer_with_the_reason(self):
+        err, text = self.ask({"entity": "volumes", "where": {"field": "no_such_field", "op": "eq", "value": 1}})
+        self.assertTrue(err)
+        self.assertIn("HTTP 400", text)
+        self.assertIn("no_such_field", text)
+        err, text = self.ask({"entity": "no_such_entity"})
+        self.assertTrue(err)
+        self.assertIn("unknown entity", text)
+
+    def test_a_caller_with_no_session_is_not_answered(self):
+        status, body, _ = self.serve(call_tool("query_fleet", {"entity": "volumes"}), token="wrong")
+        self.assertEqual(status, 401)
+
+    def test_the_audit_line_of_the_call_names_the_tool_and_its_arguments(self):
+        self.ask({"entity": "volumes", "limit": 3})
+        lines = [a for a in self.audit if len(a) > 2 and a[1] == "mcp_http_call"]
+        self.assertTrue(lines)
+        self.assertIn("query_fleet", lines[-1][2])
+        self.assertIn("volumes", lines[-1][2])
 
 
 class TestWhatIsReadIsWhatTheCallerMayRead(_Served):

@@ -4,32 +4,37 @@
 # the exporter is server/cgi-bin/prometheus_export.py.
 # HELP remotepower_info Server build information.
 # TYPE remotepower_info gauge
-remotepower_info{version="7.4.9"} 1
+remotepower_info{version="8.0.2"} 1
 # HELP remotepower_devices_total Total enrolled devices.
 # TYPE remotepower_devices_total gauge
-remotepower_devices_total 2
+remotepower_devices_total 3
 # HELP remotepower_devices_online Currently online devices.
 # TYPE remotepower_devices_online gauge
-remotepower_devices_online 1
+remotepower_devices_online 2
 # HELP remotepower_device_online Whether device is currently online (1/0).
 # TYPE remotepower_device_online gauge
-remotepower_device_online{device="abc123",name="web-1",group="prod"} 1
+remotepower_device_online{device="abc123",name="web-1",group="prod",os="Debian GNU/Linux 12 (bookworm)"} 1
+remotepower_device_online{device="ghi789",name="db-1",group="prod",os="Windows Server 2022"} 1
 remotepower_device_online{device="def456",name="nas-1",group="lab"} 0
 # HELP remotepower_device_last_seen_timestamp_seconds Last heartbeat time.
 # TYPE remotepower_device_last_seen_timestamp_seconds gauge
-remotepower_device_last_seen_timestamp_seconds{device="abc123",name="web-1",group="prod"} 1793708006
-remotepower_device_last_seen_timestamp_seconds{device="def456",name="nas-1",group="lab"} 1793700806
+remotepower_device_last_seen_timestamp_seconds{device="abc123",name="web-1",group="prod"} 1795743037
+remotepower_device_last_seen_timestamp_seconds{device="ghi789",name="db-1",group="prod"} 1795743037
+remotepower_device_last_seen_timestamp_seconds{device="def456",name="nas-1",group="lab"} 1795735837
 # HELP remotepower_device_cpu_percent CPU utilization percentage.
 # TYPE remotepower_device_cpu_percent gauge
 remotepower_device_cpu_percent{device="abc123",name="web-1",group="prod"} 12
+remotepower_device_cpu_percent{device="ghi789",name="db-1",group="prod"} 20
 remotepower_device_cpu_percent{device="def456",name="nas-1",group="lab"} 3
 # HELP remotepower_device_mem_percent Memory utilization percentage.
 # TYPE remotepower_device_mem_percent gauge
 remotepower_device_mem_percent{device="abc123",name="web-1",group="prod"} 43
+remotepower_device_mem_percent{device="ghi789",name="db-1",group="prod"} 55
 remotepower_device_mem_percent{device="def456",name="nas-1",group="lab"} 70
 # HELP remotepower_device_disk_percent Root filesystem usage percentage.
 # TYPE remotepower_device_disk_percent gauge
 remotepower_device_disk_percent{device="abc123",name="web-1",group="prod"} 61
+remotepower_device_disk_percent{device="ghi789",name="db-1",group="prod"} 40
 remotepower_device_disk_percent{device="def456",name="nas-1",group="lab"} 82
 # HELP remotepower_device_swap_percent Swap utilization percentage.
 # TYPE remotepower_device_swap_percent gauge
@@ -57,6 +62,28 @@ remotepower_device_disk_percent{device="def456",name="nas-1",group="lab"} 82
 # TYPE remotepower_device_custom_metric gauge
 # HELP remotepower_device_upgradable_packages Pending package upgrades.
 # TYPE remotepower_device_upgradable_packages gauge
+remotepower_device_upgradable_packages{device="abc123",name="web-1",group="prod",manager="apt"} 7
+# HELP remotepower_device_security_updates Pending updates the platform calls security fixes (apt, dnf, Windows Update).
+# TYPE remotepower_device_security_updates gauge
+remotepower_device_security_updates{device="abc123",name="web-1",group="prod",manager="apt"} 3
+# HELP remotepower_device_os_eol_days Days until the vendor stops issuing security updates for the operating system (negative once it has).
+# TYPE remotepower_device_os_eol_days gauge
+remotepower_device_os_eol_days{device="abc123",name="web-1",group="prod"} 581
+# HELP remotepower_device_services_to_restart Services that still run code an update replaced (needrestart).
+# TYPE remotepower_device_services_to_restart gauge
+remotepower_device_services_to_restart{device="abc123",name="web-1",group="prod"} 2
+# HELP remotepower_device_browser_extensions Browser extensions on the host.
+# TYPE remotepower_device_browser_extensions gauge
+# HELP remotepower_device_browser_extensions_risky Browser extensions that deserve a look (every site with cookies or history, native messaging, request control, debugger, management).
+# TYPE remotepower_device_browser_extensions_risky gauge
+remotepower_device_browser_extensions{device="abc123",name="web-1",group="prod"} 1
+remotepower_device_browser_extensions_risky{device="abc123",name="web-1",group="prod"} 1
+# HELP remotepower_device_sql_server_instances SQL Server instances on the host.
+# TYPE remotepower_device_sql_server_instances gauge
+# HELP remotepower_device_sql_server_unsupported_instances SQL Server instances on a release Microsoft no longer issues security updates for.
+# TYPE remotepower_device_sql_server_unsupported_instances gauge
+remotepower_device_sql_server_instances{device="ghi789",name="db-1",group="prod"} 2
+remotepower_device_sql_server_unsupported_instances{device="ghi789",name="db-1",group="prod"} 1
 # HELP remotepower_device_cve_findings CVE findings by severity (excludes ignored).
 # TYPE remotepower_device_cve_findings gauge
 remotepower_device_cve_findings{device="abc123",name="web-1",group="prod",severity="critical"} 0
@@ -64,6 +91,11 @@ remotepower_device_cve_findings{device="abc123",name="web-1",group="prod",severi
 remotepower_device_cve_findings{device="abc123",name="web-1",group="prod",severity="medium"} 0
 remotepower_device_cve_findings{device="abc123",name="web-1",group="prod",severity="low"} 0
 remotepower_device_cve_findings{device="abc123",name="web-1",group="prod",severity="unknown"} 0
+remotepower_device_cve_findings{device="ghi789",name="db-1",group="prod",severity="critical"} 0
+remotepower_device_cve_findings{device="ghi789",name="db-1",group="prod",severity="high"} 0
+remotepower_device_cve_findings{device="ghi789",name="db-1",group="prod",severity="medium"} 0
+remotepower_device_cve_findings{device="ghi789",name="db-1",group="prod",severity="low"} 0
+remotepower_device_cve_findings{device="ghi789",name="db-1",group="prod",severity="unknown"} 0
 remotepower_device_cve_findings{device="def456",name="nas-1",group="lab",severity="critical"} 0
 remotepower_device_cve_findings{device="def456",name="nas-1",group="lab",severity="high"} 0
 remotepower_device_cve_findings{device="def456",name="nas-1",group="lab",severity="medium"} 0
@@ -74,7 +106,7 @@ remotepower_device_cve_findings{device="def456",name="nas-1",group="lab",severit
 remotepower_monitor_up{label="website",type="http",target="https://example.com/"} 1
 # HELP remotepower_monitor_last_check_timestamp_seconds Last check ts per monitor.
 # TYPE remotepower_monitor_last_check_timestamp_seconds gauge
-remotepower_monitor_last_check_timestamp_seconds{label="website",type="http",target="https://example.com/"} 1793108306
+remotepower_monitor_last_check_timestamp_seconds{label="website",type="http",target="https://example.com/"} 1795143337
 # HELP remotepower_service_active Whether a watched systemd unit is active (1/0).
 # TYPE remotepower_service_active gauge
 # HELP remotepower_services_down_total Number of watched services currently not active per device.
@@ -98,16 +130,17 @@ remotepower_webhook_deliveries_total{status="other"} 0
 remotepower_webhook_log_size 0
 # HELP remotepower_fleet_health_score Fleet health score (0-100).
 # TYPE remotepower_fleet_health_score gauge
-remotepower_fleet_health_score 84
+remotepower_fleet_health_score 86
 # HELP remotepower_device_health_score Per-device health score (0-100).
 # TYPE remotepower_device_health_score gauge
 remotepower_device_health_score{device="def456",name="nas-1"} 75
-remotepower_device_health_score{device="abc123",name="web-1"} 92
+remotepower_device_health_score{device="abc123",name="web-1"} 90
+remotepower_device_health_score{device="ghi789",name="db-1"} 92
 # HELP remotepower_attention_items Needs-attention items by severity.
 # TYPE remotepower_attention_items gauge
 remotepower_attention_items{severity="critical"} 1
-remotepower_attention_items{severity="warning"} 1
-remotepower_attention_items{severity="info"} 0
+remotepower_attention_items{severity="warning"} 2
+remotepower_attention_items{severity="info"} 1
 # HELP remotepower_cve_fixable_total Critical/high CVEs a pending patch would fix.
 # TYPE remotepower_cve_fixable_total gauge
 remotepower_cve_fixable_total 0
@@ -142,56 +175,59 @@ remotepower_script_perf_value{device="abc123",name="web-1",group="prod",script="
 # HELP remotepower_device_risk_score Per-host security-posture risk score (0-100, higher is worse).
 # TYPE remotepower_device_risk_score gauge
 remotepower_device_risk_score{device="def456",name="nas-1",group="lab"} 25.0
-remotepower_device_risk_score{device="abc123",name="web-1",group="prod"} 0.0
+remotepower_device_risk_score{device="abc123",name="web-1",group="prod"} 16.0
+remotepower_device_risk_score{device="ghi789",name="db-1",group="prod"} 12.0
 # HELP remotepower_risk_devices Hosts per risk level.
 # TYPE remotepower_risk_devices gauge
 remotepower_risk_devices{level="critical"} 0
 remotepower_risk_devices{level="high"} 0
-remotepower_risk_devices{level="low"} 1
+remotepower_risk_devices{level="low"} 2
 remotepower_risk_devices{level="medium"} 1
 # HELP remotepower_device_reliability_score Per-host predicted failure likelihood (0-100, higher is worse).
 # TYPE remotepower_device_reliability_score gauge
 remotepower_device_reliability_score{device="abc123",name="web-1",group="prod"} 0.0
+remotepower_device_reliability_score{device="ghi789",name="db-1",group="prod"} 0.0
 remotepower_device_reliability_score{device="def456",name="nas-1",group="lab"} 0.0
 # HELP remotepower_reliability_devices Hosts per failure-likelihood level.
 # TYPE remotepower_reliability_devices gauge
 remotepower_reliability_devices{level="critical"} 0
 remotepower_reliability_devices{level="high"} 0
-remotepower_reliability_devices{level="low"} 2
+remotepower_reliability_devices{level="low"} 3
 remotepower_reliability_devices{level="medium"} 0
 # HELP remotepower_compliance_pass_ratio Severity-weighted share of baseline checks passing fleet-wide (0-1).
 # TYPE remotepower_compliance_pass_ratio gauge
-remotepower_compliance_pass_ratio 1.0
+remotepower_compliance_pass_ratio 0.75
 # HELP remotepower_compliance_devices_evaluated Devices with enough telemetry for the baseline to be evaluated.
 # TYPE remotepower_compliance_devices_evaluated gauge
-remotepower_compliance_devices_evaluated 2
+remotepower_compliance_devices_evaluated 3
 # HELP remotepower_device_compliance_pass_ratio Share of applicable baseline checks this host passes (0-1).
 # TYPE remotepower_device_compliance_pass_ratio gauge
-remotepower_device_compliance_pass_ratio{device="abc123",name="web-1",group="prod"} 1.0
+remotepower_device_compliance_pass_ratio{device="abc123",name="web-1",group="prod"} 0.5
+remotepower_device_compliance_pass_ratio{device="ghi789",name="db-1",group="prod"} 1.0
 remotepower_device_compliance_pass_ratio{device="def456",name="nas-1",group="lab"} 1.0
 # HELP remotepower_compliance_check_devices Devices per outcome for one baseline check (result: pass, fail or na).
 # TYPE remotepower_compliance_check_devices gauge
 remotepower_compliance_check_devices{check="cis-patches",severity="high",result="pass"} 0
-remotepower_compliance_check_devices{check="cis-patches",severity="high",result="fail"} 0
+remotepower_compliance_check_devices{check="cis-patches",severity="high",result="fail"} 1
 remotepower_compliance_check_devices{check="cis-patches",severity="high",result="na"} 2
 remotepower_compliance_check_devices{check="cis-reboot",severity="medium",result="pass"} 0
 remotepower_compliance_check_devices{check="cis-reboot",severity="medium",result="fail"} 0
-remotepower_compliance_check_devices{check="cis-reboot",severity="medium",result="na"} 2
+remotepower_compliance_check_devices{check="cis-reboot",severity="medium",result="na"} 3
 remotepower_compliance_check_devices{check="cis-failed",severity="medium",result="pass"} 0
 remotepower_compliance_check_devices{check="cis-failed",severity="medium",result="fail"} 0
-remotepower_compliance_check_devices{check="cis-failed",severity="medium",result="na"} 2
-remotepower_compliance_check_devices{check="cis-disk",severity="high",result="pass"} 2
+remotepower_compliance_check_devices{check="cis-failed",severity="medium",result="na"} 3
+remotepower_compliance_check_devices{check="cis-disk",severity="high",result="pass"} 3
 remotepower_compliance_check_devices{check="cis-disk",severity="high",result="fail"} 0
 remotepower_compliance_check_devices{check="cis-disk",severity="high",result="na"} 0
 remotepower_compliance_check_devices{check="cis-swap",severity="low",result="pass"} 0
 remotepower_compliance_check_devices{check="cis-swap",severity="low",result="fail"} 0
-remotepower_compliance_check_devices{check="cis-swap",severity="low",result="na"} 2
+remotepower_compliance_check_devices{check="cis-swap",severity="low",result="na"} 3
 remotepower_compliance_check_devices{check="cis-cve",severity="high",result="pass"} 0
 remotepower_compliance_check_devices{check="cis-cve",severity="high",result="fail"} 0
-remotepower_compliance_check_devices{check="cis-cve",severity="high",result="na"} 2
+remotepower_compliance_check_devices{check="cis-cve",severity="high",result="na"} 3
 remotepower_compliance_check_devices{check="cis-integrity",severity="medium",result="pass"} 0
 remotepower_compliance_check_devices{check="cis-integrity",severity="medium",result="fail"} 0
-remotepower_compliance_check_devices{check="cis-integrity",severity="medium",result="na"} 2
+remotepower_compliance_check_devices{check="cis-integrity",severity="medium",result="na"} 3
 # HELP remotepower_edge_feed_up 1 when the edge feed's last read worked.
 # TYPE remotepower_edge_feed_up gauge
 remotepower_edge_feed_up{feed="cloudflare"} 1
@@ -220,25 +256,25 @@ remotepower_edge_blocklist_sync_age_seconds 900
 remotepower_ip_intel_attackers_24h 1
 # HELP remotepower_compliance_framework_score Compliance score for one framework (0-100).
 # TYPE remotepower_compliance_framework_score gauge
-remotepower_compliance_framework_score{framework="pci"} 66.7
-remotepower_compliance_framework_score{framework="hipaa"} 66.7
+remotepower_compliance_framework_score{framework="pci"} 80.0
+remotepower_compliance_framework_score{framework="hipaa"} 75.0
 remotepower_compliance_framework_score{framework="soc2"} 100.0
-remotepower_compliance_framework_score{framework="e8"} 50.0
-remotepower_compliance_framework_score{framework="smb1001"} 66.7
+remotepower_compliance_framework_score{framework="e8"} 75.0
+remotepower_compliance_framework_score{framework="smb1001"} 80.0
 # HELP remotepower_compliance_framework_controls Controls per outcome for one framework (status: pass, fail or na).
 # TYPE remotepower_compliance_framework_controls gauge
-remotepower_compliance_framework_controls{framework="pci",status="pass"} 2
+remotepower_compliance_framework_controls{framework="pci",status="pass"} 4
 remotepower_compliance_framework_controls{framework="pci",status="fail"} 1
 remotepower_compliance_framework_controls{framework="pci",status="na"} 2
-remotepower_compliance_framework_controls{framework="hipaa",status="pass"} 2
+remotepower_compliance_framework_controls{framework="hipaa",status="pass"} 3
 remotepower_compliance_framework_controls{framework="hipaa",status="fail"} 1
 remotepower_compliance_framework_controls{framework="hipaa",status="na"} 0
-remotepower_compliance_framework_controls{framework="soc2",status="pass"} 4
+remotepower_compliance_framework_controls{framework="soc2",status="pass"} 6
 remotepower_compliance_framework_controls{framework="soc2",status="fail"} 0
 remotepower_compliance_framework_controls{framework="soc2",status="na"} 1
-remotepower_compliance_framework_controls{framework="e8",status="pass"} 1
+remotepower_compliance_framework_controls{framework="e8",status="pass"} 3
 remotepower_compliance_framework_controls{framework="e8",status="fail"} 1
 remotepower_compliance_framework_controls{framework="e8",status="na"} 4
-remotepower_compliance_framework_controls{framework="smb1001",status="pass"} 2
+remotepower_compliance_framework_controls{framework="smb1001",status="pass"} 4
 remotepower_compliance_framework_controls{framework="smb1001",status="fail"} 1
 remotepower_compliance_framework_controls{framework="smb1001",status="na"} 2

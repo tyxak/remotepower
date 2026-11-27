@@ -130,7 +130,7 @@ waiting.
 | `os_eol_date` | the last day of security updates, as `YYYY-MM-DD`; empty when `os_support` is `unknown` |
 | `os_eol_days` | the days left until then; negative once the support has ended |
 
-It is the verdict the Needs-attention digest, the compliance report, the risk score and the advisory use, for Linux and Windows hosts. `{"field": "os_support", "op": "eq", "value": "ended"}` lists
+It is the verdict the Needs-attention digest, the compliance report, the risk score and the advisory use, for Linux and Windows hosts. A Linux host's release is the one its last package list reported (the os-release of the host, kept with the host); a host that has not sent a package list since 8.0.2 is judged by the text of its operating system until it does. `{"field": "os_support", "op": "eq", "value": "ended"}` lists
 the hosts that no longer get security updates from their vendor, and `{"field": "os_support", "op": "eq", "value": "unknown"}` the hosts whose release is not in the table, which is the list to
 check when a new release comes out. A date moves with the clock, so `os_eol_days` is the field to sort and compare by.
 

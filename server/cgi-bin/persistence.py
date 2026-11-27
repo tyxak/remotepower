@@ -440,6 +440,45 @@ def unread_payload(due):
     return {"count": n, "detail": detail, "sample": sample}
 
 
+def facet(rec, now, days=7):
+    """The host's autostart inventory as one text for fleet knowledge (the corpus the assistant answers from): how many entries each place holds and what is new in the last
+    `days` days (the name and the place, never the command, which can hold a path or an account). None when the host has no inventory. A change before the baseline does not exist
+    (the first inventory of a place is its baseline), so an entry listed as new arrived after it."""
+    v = view(rec)
+    if v is None:
+        return None
+    parts = []
+    total = 0
+    for cat in CATEGORIES:
+        n = len(v["inventory"][cat]["items"])
+        total += n
+        if n:
+            parts.append("%s %d" % (PLACES.get(cat, cat), n))
+    head = "Windows autostart: %d entr%s (%s)" % (
+        total,
+        "y" if total == 1 else "ies",
+        ", ".join(parts) or "none",
+    )
+    cut = (now or 0) - days * 86400
+    added = [c for c in v["changes"] if c["op"] == "added" and c["ts"] >= cut]
+    removed = [c for c in v["changes"] if c["op"] == "removed" and c["ts"] >= cut]
+    if not added and not removed:
+        return head + ", no change in the last %d days." % days
+    out = head + ", in the last %d days" % days
+    if added:
+        names = [
+            "%s (%s)" % (c["name"][:60] or "?", LABELS.get(c["cat"], c["cat"])) for c in added[:8]
+        ]
+        out += ": %d new: %s%s" % (
+            len(added),
+            "; ".join(names),
+            (" (and %d more)" % (len(added) - len(names))) if len(added) > len(names) else "",
+        )
+    if removed:
+        out += "%s %d gone" % ("," if added else ":", len(removed))
+    return out + "."
+
+
 def view(rec):
     """What the host's page is given: the inventory by place (entries as maps), the changes newest first, and the times. A record that is not one gives None."""
     if not isinstance(rec, dict) or not isinstance(rec.get("inv"), dict):

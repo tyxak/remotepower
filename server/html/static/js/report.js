@@ -65,11 +65,13 @@
     el('pr-cards').innerHTML =
         card('Health', (h.score != null ? h.score : '—') + '/100', h.grade || '')
       + card('Hosts', (d.online || 0) + '/' + (d.total || 0), 'online')
-      + card('Patches', p.total_pending || 0, (p.devices_with_patches || 0) + ' host(s)')
+      + card('Patches', p.total_pending || 0, (p.devices_with_patches || 0) + ' host(s)'
+             + (p.security_pending ? ' · ' + p.security_pending + ' security' : ''))
       + card('CVEs', (c.critical || 0) + (c.high || 0),
              (c.critical || 0) + ' crit · ' + (c.high || 0) + ' high'
              + ((c.images && (c.images.critical || c.images.high))
-                ? ' · ' + (c.images.critical || 0) + ' crit / ' + (c.images.high || 0) + ' high in images' : ''));
+                ? ' · ' + (c.images.critical || 0) + ' crit / ' + (c.images.high || 0) + ' high in images' : '')
+             + (c.kev_count ? ' · ' + c.kev_count + ' known exploited' : ''));
 
     let html = '';
 
@@ -163,6 +165,9 @@
       ['Weak SSH configuration', pos.ssh_weak, pos.ssh_weak_count, pos.ssh_reporting],
       ['Automatic updates off', pos.autoupdate_off, pos.autoupdate_off_count, pos.autoupdate_reporting],
       ['Disk encryption off', pos.encryption_off, pos.encryption_off_count, pos.encryption_reporting],
+      ['Operating system past its end of life', pos.os_eol, pos.os_eol_count, pos.os_eol_reporting],
+      ['SQL Server on a release that is no longer patched', pos.sql_eol, pos.sql_eol_count, pos.sql_reporting],
+      ['Browser extensions that deserve a look', pos.ext_risky, pos.ext_risky_count, pos.ext_reporting],
     ]);
     const hw = rep.hardware || {};
     html += findingsTable('Hardware health', [
