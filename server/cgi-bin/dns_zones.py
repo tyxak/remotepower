@@ -324,6 +324,14 @@ class Hetzner(DNSProvider):
         return {'Auth-API-Token': tok}
 
     def _check(self, r, ctx):
+        # 8.0.2: dns.hetzner.com no longer serves the DNS API. It answers 200 with the web page of the Hetzner Console (and 301 for PUT and DELETE), so a create that got the page was
+        # counted as done: no record was made and nothing said so. Every answer of the API itself was JSON, so a page is refused with the reason.
+        ctype = ''
+        for k, v in (getattr(r, 'headers', None) or {}).items():
+            if str(k).lower() == 'content-type':
+                ctype = str(v).lower()
+        if 'text/html' in ctype or (getattr(r, 'text', '') or '').lstrip()[:1] == '<':
+            raise DNSError('Hetzner: the DNS API at dns.hetzner.com answered with a web page, which means Hetzner has retired it (DNS moved to the Hetzner Cloud API). Nothing was changed.')
         if not (200 <= r.status < 300):
             raise DNSError(f'Hetzner: HTTP {r.status} on {ctx}')
 
