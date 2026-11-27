@@ -439,7 +439,9 @@ class TestTheLogSearchKeepsTheNewestLines(_Case):
         import io
         raw = io.BytesIO()
         out = io.TextIOWrapper(raw, encoding='utf-8', write_through=True)
-        os.environ.update(REQUEST_METHOD='GET', PATH_INFO='/api/logs/export', QUERY_STRING=query, HTTP_AUTHORIZATION='Bearer k', REMOTE_ADDR='203.0.113.50')
+        # the request context is what api._env() reads first, so a context that an earlier module left would win over os.environ and the header would not arrive
+        self.api._RCTX.environ = dict(REQUEST_METHOD='GET', PATH_INFO='/api/logs/export', QUERY_STRING=query, HTTP_AUTHORIZATION='Bearer k', REMOTE_ADDR='203.0.113.50')
+        self.addCleanup(setattr, self.api._RCTX, 'environ', None)
         saved = sys.stdout
         sys.stdout = out
         try:

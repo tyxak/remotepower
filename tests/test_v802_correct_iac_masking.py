@@ -481,7 +481,9 @@ class TestTheServer(RequestCase):
     def export(self):
         """GET /api/host-config/export: the handler prints the file and exits, so read what it printed."""
         out = io.StringIO()
-        os.environ.update(REQUEST_METHOD='GET', PATH_INFO='/api/host-config/export', HTTP_AUTHORIZATION='Bearer k', REMOTE_ADDR='203.0.113.50')
+        # the request context is what api._env() reads first, so a context that an earlier module left would win over os.environ and the header would not arrive
+        self.api._RCTX.environ = dict(REQUEST_METHOD='GET', PATH_INFO='/api/host-config/export', HTTP_AUTHORIZATION='Bearer k', REMOTE_ADDR='203.0.113.50')
+        self.addCleanup(setattr, self.api._RCTX, 'environ', None)
         with contextlib.redirect_stdout(out), self.assertRaises(SystemExit):
             self.api.handle_host_config_export()
         head, _, text = out.getvalue().partition('\n\n')
@@ -525,7 +527,9 @@ class TestTheServer(RequestCase):
         self.store_raw()
         self.put_host_config()
         out = io.StringIO()
-        os.environ.update(REQUEST_METHOD='GET', PATH_INFO='/api/diagnostics', HTTP_AUTHORIZATION='Bearer k', REMOTE_ADDR='203.0.113.50')
+        # the request context is what api._env() reads first, so a context that an earlier module left would win over os.environ and the header would not arrive
+        self.api._RCTX.environ = dict(REQUEST_METHOD='GET', PATH_INFO='/api/diagnostics', HTTP_AUTHORIZATION='Bearer k', REMOTE_ADDR='203.0.113.50')
+        self.addCleanup(setattr, self.api._RCTX, 'environ', None)
         with contextlib.redirect_stdout(out):
             with contextlib.suppress(SystemExit):
                 self.api.handle_diagnostics_bundle()
@@ -536,7 +540,9 @@ class TestTheServer(RequestCase):
         self.store_raw()
         self.put_host_config()
         buf = io.BytesIO()
-        os.environ.update(REQUEST_METHOD='GET', PATH_INFO='/api/export', HTTP_AUTHORIZATION='Bearer k', REMOTE_ADDR='203.0.113.50')
+        # the request context is what api._env() reads first, so a context that an earlier module left would win over os.environ and the header would not arrive
+        self.api._RCTX.environ = dict(REQUEST_METHOD='GET', PATH_INFO='/api/export', HTTP_AUTHORIZATION='Bearer k', REMOTE_ADDR='203.0.113.50')
+        self.addCleanup(setattr, self.api._RCTX, 'environ', None)
         real_stdout = sys.stdout
 
         class _Out:
