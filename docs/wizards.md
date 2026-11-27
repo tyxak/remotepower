@@ -13,9 +13,11 @@ turn the switch on, and the dialogs they sit next to are still there.
 | Receive logs from a host | **Settings → Integrations → Inbound webhooks & syslog → Receive logs** | A wizard in four steps |
 | Receive network flows from a router | **Settings → Integrations → Inbound webhooks & syslog → Receive flows** | A wizard in four steps |
 | Add a relay satellite or a scan worker | **Settings → Integrations → Relay satellites → Guide me**, next to **New satellite** | A wizard in three steps |
+| Turn on the agent push channel | **Settings → Advanced → Agent push channel → Guide me** | A wizard in three steps |
+| Set up the SSH gateway | **Access → SSH Gateway → Connect tab → Guide me**, or **Settings → Advanced → Optional modules → SSH Gateway → Guide me** | A wizard in four steps |
 | Fill in a long form one part at a time | The **Step by step** switch at the top of a form | The same form, a few fields at a time |
 
-Only administrators can make install commands, PINs, notification destinations and integrations. Someone who cannot is shown the server's refusal.
+Only administrators can make install commands, PINs, notification destinations and integrations, switch the push channel on or set up the SSH gateway. Someone who cannot is shown the server's refusal.
 
 ## Add a host
 
@@ -169,6 +171,29 @@ A relay satellite carries agents in a separate network to this server; a scan wo
    a scan worker (`RP_SERVER_URL`). The token is shown once, so this step has no way back. A satellite connects to its server over https, and the step says so when the page you opened
    is not on https. It waits for the satellite to connect.
 3. **Done.** The address it connected from, and the kind.
+
+## Turn on the agent push channel
+
+The push channel is a small daemon on the server that nudges a Linux agent to poll the moment a command is waiting, so a command starts in seconds and not up to a minute later. The
+guide is [push.md](push.md).
+
+1. **Daemon.** The wizard asks the server whether the push daemon answers, which is the check behind **Test daemon connection**. If it does not, the step says that the daemon is installed
+   with the server unless `install-server.sh` ran with `--no-push` (or the Docker image ran with `RP_WITH_PUSH=0`) and lets you check again. **Next** is blocked until the daemon answers, and
+   then switches the channel on.
+2. **Agents.** A Linux agent starts using the channel at its next poll if `python3-websockets` is installed on that host (the step shows the command). Windows and macOS agents ignore it. The
+   step waits for the first agent to connect, which shows as a small bolt in the host list, and after five minutes says what to check.
+3. **Done.** How many hosts use the channel, or that none does yet.
+
+## Set up the SSH gateway
+
+The gateway lets you reach your servers with your own SSH client through one address. The guide is [sshgw.md](sshgw.md).
+
+1. **Address.** The public host name and port people put in their `~/.ssh/config` (2222 unless you changed it). **Next** switches the SSH Gateway module on and saves both.
+2. **Service.** Whether the gateway service is connected to this server. If it is not, the step gives the install line (`install-server.sh --with-sshgw`, or `RP_WITH_SSHGW=1` for the Docker
+   image) and lets you check again. **Next** is blocked until it is connected.
+3. **Access.** The Linux agent hosts, each with a box. The ones you tick are opted in when you press **Next**, and a host that is already in stays in (its box cannot be cleared here). It also
+   says how many keys your account has: a key is a standing credential, so it is added on the SSH Gateway page, which asks for your password.
+4. **Done.** The public address, how many hosts are opted in and how many keys you have, with the block to put in `~/.ssh/config`.
 
 The wizards were checked against the real receiver and the real satellite: the syslog test sends a real UDP line to `remotepower-syslogd` and reads the token's count rise, and the satellite
 test starts `remotepower-satellite.py` from the token the page showed. The flow receiver was not run (it needs NetFlow packets), so its test raises the token's count the way a

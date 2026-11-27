@@ -1,30 +1,49 @@
 # Script library
 
-Multi-line bash scripts, kept separate from the existing single-line
-Command Library. Lint with `bash -n` and a dangerous-command sweep before
-they leave the dashboard; run on a single host from the host
-dropdown, or on a multi-select batch from the action bar.
+**Where to find it:** **Automation → Scripts**. You run a saved script from the host
+drawer (**Run script**), from the batch bar of the **Hosts** page (**Run script**), from a
+[rollout](rollouts.md) or from a [scheduled job](schedule.md) (**Run script…** in its
+command picker). An AI host can run one through the MCP `run_saved_script` tool, see
+[mcp.md](mcp.md).
+
+Multi-line shell scripts, kept separate from the single-line
+[Command Library](command-library.md). Lint with `bash -n` and a dangerous-command sweep
+before they leave the dashboard; run on a single host from the host drawer, or on a
+multi-select batch from the action bar.
 
 ## Why a separate page
 
-The 2.0 Command Library is for one-liners you pick from the exec modal:
-`systemctl status nginx`, `apt-get clean`, `ip a`. Editing it in a
-textarea always felt wrong, and the data model (one snippet = one line)
-hard-coded the assumption.
+The Command Library is for one-liners you pick from the exec modal:
+`systemctl status nginx`, `apt-get clean`, `ip a`. Scripts have a different shape:
 
-Scripts have a different shape:
-
-- **Multi-line.** Up to 64 KB of body. Same execution path as `exec:` —
- the script body becomes `exec:<body>` when queued — so the agent
- doesn't need any new capability.
+- **Multi-line.** Up to 65,536 characters of body; a longer body is cut when you
+  save. Same execution path as `exec:` — the script body becomes `exec:<body>` when
+  queued — so the agent doesn't need any new capability.
 - **Validated.** `bash -n` syntax check + a regex sweep for dangerous
- patterns. Both run on save and on demand via the Dry-run button.
+  patterns. Both run on save and on demand via the Dry-run button.
 - **Audited differently.** Snippets are usually trivial; scripts are
- often runbooks. Every CRUD operation and every dispatch writes an
- audit log entry.
+  often runbooks. Every create, update, delete and dispatch writes an
+  audit log entry.
 - **Multi-select-friendly.** The batch action bar's "Run script" button
- fans the same script out to every selected host with a single click
- and a single audit-log entry.
+  fans the same script out to every selected host with a single click
+  and a single audit-log entry.
+
+## Where a script runs
+
+A run queues the body as an `exec:` command, so a script runs the way a command typed
+into **Run command** runs, with the same timeout and the same limits.
+
+- On a **Linux** or **macOS** host the agent hands the body to the host's `/bin/sh -c`,
+  as the user the agent runs as (root by default). The `#!` line is a comment, so the body
+  is not run by bash unless `/bin/sh` is bash. On Debian and Ubuntu `/bin/sh` is dash,
+  which has no arrays or `[[ ]]`. A script that needs bash can hand its body to bash itself
+  (`bash <<'EOF'` … `EOF`).
+- On a **Windows** host the agent runs an `exec:` body in PowerShell, so a bash script
+  does nothing useful there. Target Linux and macOS hosts. The run does not check the
+  operating system for you.
+- An **agentless** host is skipped.
+- The agent stops a command after 300 seconds and returns at most 32 KB of its output.
+  The batch status window shows the first 8 KiB of it.
 
 ## Storage
 
@@ -61,15 +80,16 @@ Limits (`api.py`):
 | | |
 |---|---|
 | Max scripts per server | 500 |
-| Max name length | 80 |
-| Max description length | 512 |
-| Max body length | 65 536 bytes (64 KB) |
+| Max name length | 80 characters (cut when longer) |
+| Max description length | 512 characters (cut when longer) |
+| Max body length | 65,536 characters (cut when longer) |
 | Max hosts in one run | 100 (a longer list is refused, not cut) |
 
 ## API
 
-All endpoints require an authenticated session or API key. Mutating
-endpoints require **admin** role.
+All endpoints require an authenticated session or API key. Creating, changing and
+deleting a script, and a dry run, need the **admin** role. Running a script needs the
+`command` permission on every target host.
 
 ### `GET /api/scripts`
 
@@ -86,7 +106,8 @@ long scripts.
  "updated": 1715100000,
  "created_by": "alice",
  "body_len": 412,
- "dangerous": false
+ "dangerous": false,
+ "unowned": false
  }
 ]
 ```
@@ -107,10 +128,11 @@ Create. Admin only.
 }
 ```
 
-Server returns `201 Created` with the new record + lint result.
-Validates: `name` non-empty + ≤ 80 chars; `body` non-empty (after
-stripping ASCII control chars except `\t` and `\n`) + ≤ 64 KB; total
-scripts ≤ 500.
+Server returns `201 Created` with `{"ok": true, "script": {…}, "lint": {…}}`: the new
+record and its lint result. The save is refused when `name` or `body` is empty (a body
+counts as empty after control characters other than `\t` and `\n` are removed) or when
+the library already holds 500 scripts. A longer `name`, `description` or `body` is cut
+to the limits above.
 
 ### `PUT /api/scripts/<id>`
 
@@ -141,9 +163,34 @@ Possible `syntax_error` values:
 
 - `null` — clean
 - A bash error message (truncated to 2000 chars)
+- `"bash -n timed out after 5s"`
 - `"__skipped__"` — bash isn't installed on the *server*. The dashboard
- shows a yellow "syntax check skipped" banner; the script will still
- run on the agent, which has its own bash.
+ shows an amber "syntax check skipped" banner; the script will still
+ run on the agent, which has its own shell.
+
+### `POST /api/exec/batch`
+
+Run a saved script. Needs the `command` permission on every target host.
+
+```json
+{
+ "script_id": "a1b2c3d4e5f6",
+ "device_ids": ["dev-abc123", "dev-def456"],
+ "confirm_dangerous": false
+}
+```
+
+Name the targets with `device_ids` (a list of up to 100), `tag` or `group`. Add
+`"confirm_dangerous": true` when the lint found dangerous patterns, and `reason` and
+`ticket_ref` for the approver when change approval parks the run. The answer is `202`
+with `job_id`, `queued`, `total`, `per_device` and, when hosts wait for approval,
+`approval_required` and `parked`. The call is refused with `400` for a script with a
+syntax error, a dangerous script without the flag, more than 100 targets or no valid
+target, and with `404` for an unknown script.
+
+`GET /api/exec/batch/<job_id>` returns the job with a status and the output for each
+host, and `GET /api/exec/batch` lists the recent jobs (they also show in the activity
+list of **Patching → Rollouts**).
 
 ## Dry run: what gets checked
 
@@ -158,8 +205,12 @@ The script body is piped into `bash -n` via stdin (5 s timeout). Catches:
 
 It does **not** catch runtime issues (undefined variables, missing
 binaries, permission errors, network failures). For that, set
-`set -euo pipefail` at the top of every script and let it fail loud on
-the agent.
+`set -euo pipefail` at the top of every script that runs under bash and let it fail loud
+on the agent.
+
+The check uses bash, and the agent runs the body with the host's `/bin/sh`. A script that
+passes `bash -n` can still fail on a host whose `/bin/sh` is not bash (see
+[Where a script runs](#where-a-script-runs)).
 
 ### Dangerous-command sweep
 
@@ -199,31 +250,38 @@ doing its job, the operator can override at dispatch time with
 
 ### Scripts page
 
-Sidebar → **Automation** → **Scripts**. Lists every saved script with a
-filter box, name, description, size, last-updated, and a ` DANGER`
-badge if any dangerous patterns were detected on last lint.
+**Automation → Scripts**. Lists every saved script with a
+filter box, name, description, size, last-updated, and a `DANGER`
+badge in the **Flags** column if any dangerous patterns were detected on last lint.
+Click a column heading to sort.
 
 Each row has:
 
 - **Edit** — opens the editor modal with the full body + last lint
  result.
+- **Duplicate** — opens the editor as a new script with this one's body, so saving
+ makes a copy and leaves the original alone.
 - **Dry run** — re-runs lint and toasts the result. Updates the row's
  badge.
-- **Delete** — confirms then removes.
+- **Delete** — hides the row and shows an **Undo** toast. The script is removed when
+ the toast closes.
 
 The header has a **New script** button which opens the editor with a
-shebang + `set -euo pipefail` skeleton pre-filled.
+shebang + `set -euo pipefail` skeleton pre-filled. The editor has **Dry run** and
+**Save**; **Dry run** on a script you have not saved yet saves it first. The editor keeps
+an unsaved draft in your browser and offers **Restore draft** when you open the script
+again.
 
 ### Run modal
 
 Two entry points:
 
-- Host dropdown → **Run script…**
+- Host drawer → **Run script**
 - Batch action bar → **Run script** (only visible when hosts are
  selected)
 
 Both open the same modal. Pick a script from the dropdown; if it has
-dangerous patterns the consent checkbox appears. Click Queue. A script with a
+dangerous patterns the consent checkbox appears. Click **Queue**. A script with a
 syntax error is refused at this point, so fix it or run **Dry run** again first.
 
 The modal closes immediately and a batch-job status modal opens that
@@ -236,12 +294,14 @@ One row per target host showing:
 
 - Name
 - Status pill (`pending`, `rc=0`, `rc=1`, or a reason if skipped:
- `not_found`, `agentless`)
+ `not_found`, `agentless`, `approval_required`, `quarantined`, `audit_mode`,
+ `queue_full` or `unsupported`)
 - For completed hosts: the script output (the first 8 KiB of it) and the
  finished-at timestamp
 
 Polling stops automatically once every queued host has returned
-output, or after 1 hour (the job's TTL). Close button stops polling.
+output. A job is kept for 1 hour; after that its status is gone. **Refresh** reads it now,
+and **Close** stops polling.
 
 ## Staged rollouts & one-click rollback
 
@@ -250,34 +310,46 @@ rollout. After it completes, a **Rollback** button appears on the rollout card;
 clicking it queues the rollback script on every host the original rollout
 reached, so a bad change can be reverted fleet-wide in one click. Rollouts can also
 be **health-gated** (opt-in): a canary batch that trips a health check auto-halts
-the rollout (`rollout_halted`) before it reaches the rest of the fleet.
+the rollout (`rollout_halted`) before it reaches the rest of the fleet. See
+[rollouts.md](rollouts.md).
 
-A queued script also honours a per-command timeout: the agent accepts an
-`exec:to=<seconds>:` prefix (1–3600s) so a long-running script isn't killed at the
-default 300s. See [agent-commands.md](agent-commands.md).
+A script run from the library has no timeout box. The agent stops it after 300 seconds,
+so start long work in the background and let the script return. The `exec:to=<seconds>:`
+prefix (1 to 3,600 seconds) that **Run command** can add is described in
+[agent-commands.md](agent-commands.md).
+
+A scheduled job can run a saved script too. If the script has been deleted by then, that
+run is skipped and the job stays. The lint's confirmation and its syntax refusal apply to a
+run from the page or from `POST /api/exec/batch`, not to a scheduled firing.
 
 ## Security
 
-- **Admin-only** for every change to the library and for dry-run. Listing and
- read are session-auth. **Running** a script needs the `command` permission on
- every target host (an admin always has it), within the role's host scope.
+- **Admin-only** for every change to the library and for dry-run. Any signed-in user can
+  list and read scripts, bodies included, so keep credentials out of a script body.
+  **Running** a script needs the `command` permission on every target host (an admin
+  always has it), within the role's host scope.
+- **Tenants.** With multi-tenancy on, a script belongs to the tenant of the admin who saved
+  it, and only that tenant sees it. A script saved by the platform operator, or one whose
+  author has gone, has no tenant: every tenant sees it, and the list marks it `unowned`.
+  **Duplicate** makes a copy that belongs to the tenant of the admin who duplicates it.
 - **Change approval parks a library run** when **Run command** is among the actions
- that require approval (**Settings → Security**). Each host the run was meant for
- waits for a second admin, the same as for a command typed into **Run command**,
- and the Confirmations page shows `run script "<name>"`. The run is also refused
- on a quarantined or audit-mode host and while the server is in maintenance mode.
+  that require approval (**Settings → Security**). Each host the run was meant for
+  waits for a second admin, the same as for a command typed into **Run command**,
+  and the Confirmations page shows `run script "<name>"`. The run is also refused
+  on a quarantined or audit-mode host and while the server is in maintenance mode.
 - **No shell interpolation** of the script body. It goes unchanged into
- the agent's `exec:` channel, which runs it through `subprocess.run(…,
- shell=True)` on the agent. That's the same execution surface the
- one-liner exec uses.
+  the agent's `exec:` channel, which runs it through `subprocess.run(…,
+  shell=True)` on the agent. That's the same execution surface the
+  one-liner exec uses.
 - **64 KB body cap** — keeps a queued script bounded so script content
- can't blow up the command queue.
+  can't blow up the command queue.
 - **Control characters stripped** from the body on save (everything
- below ASCII 0x20 except `\t` and `\n`). Defends against agents that
- log bodies to a terminal naïvely.
-- **Audit log entry** on every create / update / delete / batch dispatch.
+  below ASCII 0x20 except `\t` and `\n`, so a carriage return goes too). Defends against
+  agents that log bodies to a terminal naïvely.
+- **Audit log entry** on every create / update / delete / batch dispatch
+  (`script_create`, `script_update`, `script_delete`, `script_batch_exec`).
 
-There is currently **no per-host allowlist** for scripts. The
+A host's command allowlist does not apply to scripts. The
 existing exec allowlist matches exact one-liners; arbitrary script
 bodies wouldn't match. If you need a host that can't run scripts,
 keep the `command` permission, and the admin role, away from that host's scope.
@@ -361,11 +433,10 @@ line.
 
 This is **complementary to** the regex-based dangerous-pattern
 detector — the regex catches well-known patterns (rm -rf /, fork
-bomb, dd, curl|bash, etc.) deterministically and is the gating
-check before any script can be saved. The AI audit catches context-
-dependent risks the regex can't see (e.g. an `eval` taking input
+bomb, dd, curl|bash, etc.) deterministically and asks you to confirm before a run. The AI
+audit catches context-dependent risks the regex can't see (e.g. an `eval` taking input
 from a variable that's set from a URL parameter) but is advisory —
-findings don't block saving the script.
+findings don't block saving or running the script.
 
 The standard rule applies: AI-generated and AI-audited scripts go
 through the same dry-run + dangerous-pattern detection as any

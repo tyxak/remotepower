@@ -7,8 +7,10 @@ holds long-form docs that don't fit there.
 
 - **[install.md](install.md)** — Server install (Linux + Docker), client
  enrolment, optional webterm, demo vhost.
-- **[wizards.md](wizards.md)** — The Add a host and Add a notification
- destination wizards, and the Step by step switch of the long forms.
+- **[wizards.md](wizards.md)** — The ten wizards (add a host, a notification
+ destination, an integration, email, single sign-on, log and flow receivers, a
+ relay satellite, the push channel and the SSH gateway) and the Step by step
+ switch of the long forms.
 - **[requirements.md](requirements.md)** — Minimum/recommended server
  hardware (cores, RAM, disk) by fleet size, plus agent/client footprint.
 - **[admin-guide.md](admin-guide.md)** — Full install & operations guide:
@@ -56,7 +58,7 @@ holds long-form docs that don't fit there.
  packages, and what to verify afterwards.
 - **[fleet-management.md](fleet-management.md)** — operating the fleet from the
  dashboard: agent updates, release signing, the command queue, install/uninstall,
- reboot/WoL, quarantine, SLA targets, OpenSCAP, and AI Investigate.
+ removing the agent, reboot/WoL, quarantine, SLA targets, OpenSCAP, and AI Investigate.
 - **[windows-client.md](windows-client.md)** — Windows-specific notes,
  install path, service control.
 - **[https.md](https.md)** — TLS termination at nginx with acme.sh or
@@ -141,7 +143,8 @@ holds long-form docs that don't fit there.
 - **[docker-agent.md](docker-agent.md)** — run the agent as a container to
  monitor a Docker host (no host install; one-click compose from the UI).
 - **[containers.md](containers.md)** — Docker / Podman / Kubernetes pod
- listings.
+ listings, container alerts and muting, actions and logs, Docker disk use, the
+ hardening audit, image updates (also automatic) and compose stacks.
 - **[network-map.md](network-map.md)** — Manual topology graph from
  `connected_to` links, with a site/group/tag scope filter for big fleets.
 - **[network-metrics.md](network-metrics.md)** — Per-host RX/TX throughput,
@@ -271,7 +274,8 @@ holds long-form docs that don't fit there.
  Pi-hole, TrueNAS, Home Assistant, the *arr suite, download clients and more for
  health → Alerts (read-only, SSRF-guarded).
 - **[self-monitoring.md](self-monitoring.md)** — The server watching
- itself: status page, distributed-subsystem health, DB maintenance, CSP reports.
+ itself: the Server Status page and its four tabs, subsystem health, backups and
+ restore, and the alerts RemotePower raises about itself.
 - **[settings.md](settings.md)** — The complete Settings guide: every tab
  (Setup / Monitoring / Connections / System), the key knobs, and links to the
  deeper per-topic docs.

@@ -40,7 +40,7 @@ replace it with a token from **Hosts → Enroll host**
 (a token enrols one host unless you make it for more, see
 [One command for many hosts](install.md#one-command-for-many-hosts)) and the provisioned machine enrols itself.
 
-### Make the token with the render *(8.0.2)*
+### Make the token with the render
 
 Tick **Create an enrollment token for this render** in the dialog, choose how long it stays valid (an hour, a day or a week) and press **Render**. The server makes a token that enrols
 one host and then stops working, and puts it in `${rp_enroll_token}` and `${rp_agent_install}`, so the machine the text provisions enrols itself.

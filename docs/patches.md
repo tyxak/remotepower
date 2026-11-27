@@ -3,21 +3,42 @@
 **Patching → Patches** is the fleet-wide view of **pending system updates** —
 which hosts have updates waiting, and which packages are involved.
 
+**Where to find it:** the page has three tabs. **Pending** holds the counts, the filters, the
+exports and the host table. **Catalog and SLA** holds the **Patch catalog** and **Patch SLA**
+cards. **Software** holds **Software inventory search**, **Browser extensions**, **Package
+repositories** and **Install software**. To see every card on one page, set **Page sections**
+under **My Account → Appearance** to **One long page**.
+
 ## The report
 
-- Each online host with inventory data shows its count of pending updates,
-  security-flagged updates, and whether a reboot is required. The columns are
-  Host, Group, OS, Status, Pkg Manager, Pending, Patch Status and Recent Patch
-  Cmds.
-- Filter by text, group or host, and export the table as **CSV**, **XML** or
-  **PDF**.
-- The headline **percentage up-to-date counts only online hosts with data** —
-  hosts that haven't reported inventory are excluded rather than skewing it.
-- The **Mean time to patch** card under the counts shows how long patching takes
+- Every host you can see is listed. A row shows the count of pending updates with the
+  security-flagged ones beside it (*N sec*) and a **Reboot** mark when the host needs a reboot.
+  The columns are Host, Group, OS, Status, Pkg Manager, Pending, Patch Status and Recent Patch
+  Cmds (the last two commands). **Patch Status** reads *Patched*, *N pending* or *No data*
+  (*Offline — No data* for a host that is offline). Beside a host's name, *silent*
+  marks a host you do not monitor, **Extended** marks an apt host in
+  [Extended upgrade mode](#upgrade-mode), and *N CVEs fixable* counts the critical and high CVEs
+  that a pending patch would fix (click it to see them). **Detail** opens the host's patch
+  report, and a sparkles button asks the [AI assistant](ai.md) to rank the host's pending
+  updates.
+- After you queue an upgrade, **Patch Status** shows *verifying…* until the host reports a
+  lower count and then *verified*. If the count has not dropped an hour later it shows *didn't
+  take*, and **Re-check** forces a fresh scan.
+- Filter by text, group or host. **CSV** and **XML** download the report for the group or host
+  you picked (the search text does not narrow them). **PDF** opens the browser's print dialog
+  for the rows on screen, where you choose *Save as PDF*.
+- The cards above the table show Total, Fully Patched, With Patches, Total Pending, **Patch
+  Rate** and **Mean time to patch**. All but the last follow the filters; the mean time to patch
+  covers every host you can see. The **Patch Rate counts only online hosts with data** — hosts that haven't reported
+  inventory are excluded rather than skewing it.
+- The **Mean time to patch** card next to the counts shows how long patching takes
   (see [Mean time to patch](#mean-time-to-patch)).
-- **Software inventory search** finds a package (optionally an exact name/version) across
-  the fleet, and the **patch catalog** inverts the table: pending updates
-  aggregated *by package*, showing which update is waiting on how many hosts.
+- **Software inventory search** finds a package across the fleet by a part of its name or, with
+  **exact name**, by the whole name, and optionally by a version test (below, at most, equal, at
+  least or above). It lists at most 2,000 matches. The **patch catalog** inverts the table: pending
+  updates aggregated *by package*, showing which update is waiting on how many hosts. It also
+  lists the third-party updates (flatpak, snap, pip, npm) by manager, and says how many hosts
+  send a count only because their agent is old.
   See [Software inventory](#software-inventory) for what each system reports.
 - A Windows host's count leaves out the Defender definition updates, which Windows offers several times a day, and its
   patch report says when the last Windows Update search ran and whether it worked. A search that failed keeps the count the
@@ -95,7 +116,7 @@ the 64 KB a host's list may take. A run stops after 20 seconds, and one that wai
 loaded unpacked from a folder inside the account's own are listed, and a manifest may carry `//` and `/* */` comments, as the browsers allow. Whenever something was left out or could not
 be read (a link where a file should be, a file that is not JSON, a profile past the twentieth, an unpacked extension in a folder outside the account's own), the list says it is **cut**;
 a folder or a file that is not there does not. An account can still fill its 100 rows with extensions of its own and push a real one out: the list says it is cut when it does.
-The list is sent with the system information, about every 12 polls.
+The list is sent with the system information: every 10th check-in of a Linux host and every 12th of a Windows or macOS host.
 
 Each extension is listed with its id, name, version, the account and profile it belongs to, whether it is on, and the permissions its manifest names. The server says what the
 permissions let it do, in seven words: **Reads every site**, **Cookies**, **Talks to a program on the host**, **Controls traffic**, **Debugs pages**, **Manages extensions** and **History**.
@@ -103,7 +124,7 @@ An extension **deserves a look** when it can control the traffic of the browser,
 site together with the cookies or the history. Reading every site alone does not make one, since most content blockers do it.
 
 - **On a host.** The host drawer has a **Browser extensions** section: the extensions of the host, the ones that deserve a look first, with a count.
-- **Across the fleet.** The **Browser extensions** card on this page finds an extension by a part of its name or its id in the hosts you can see, and can list only the ones that
+- **Across the fleet.** The **Browser extensions** card on the **Software** tab finds an extension by a part of its name or its id in the hosts you can see, and can list only the ones that
   deserve a look. Each entry says how many hosts have it and names the first ten. `GET /api/browser-extensions` is the same answer (`q`, `risky=1`).
 - A host you cannot see (another tenant's, or outside the scope of your role) is not read, and a decommissioned host is left out.
 
@@ -202,7 +223,7 @@ no package manager the agent can refresh, not available in a container, and the 
 
 **Who and when.** Anyone who may patch the host (the **patch** permission, scoped to the host) can ask. The request is a queued
 command, so server maintenance mode, a quarantined host, an agent in [audit mode](agent-commands.md#read-only-audit-mode) and a maintenance window that holds
-commands apply to it. It can go through change approval: put the **Scan** kind under **Settings → Security → Change approval** and
+commands apply to it. It can go through [change approval](approvals.md): put the **Scan** kind under **Settings → Security → Change approval** and
 the refresh waits for a second admin. It is not available for Windows and macOS hosts, for hosts without an agent, or from the
 containerized agent, which would refresh its own image's lists and not the host's. The agent has to be version 8.0.2 or later. An older
 agent does not know the command and drops it without an answer, so the request is refused with a 409 and the sentence "the agent on this
@@ -217,7 +238,7 @@ change windows once for all the hosts it answers, so a window you save or delete
 the same as ever, on Arch too (see above).
 
 The **Package index updated recently** check template also counts a refresh the agent ran itself, so the check works on dnf, zypper
-and apk hosts. A check applied from the template before this was added keeps its two apt paths: edit its path to add
+and apk hosts. A check applied from an older version of the template keeps its two apt paths: edit its path to add
 `/var/lib/remotepower/pkg-refresh-ok`, or apply the template again. A refresh that failed does not make the lists look fresh.
 
 ## Upgrade mode
@@ -279,7 +300,7 @@ whether a request is still waiting (`?raw=1` adds the start of the host's answer
 
 ## Package repositories
 
-The **Package repositories** card on the Patches page lists the repositories the fleet's Linux hosts fetch their updates from.
+The **Package repositories** card on the **Software** tab lists the repositories the fleet's Linux hosts fetch their updates from.
 An update only comes from a repository the host trusts, so the list is part of a host's attack surface. The agent sends the
 repository definition files (apt's `sources.list`, `sources.list.d/*.list` and `*.sources`; dnf and yum's `*.repo` and main
 configuration; pacman's `pacman.conf`) with the comments taken out, when they change and every six hours. RemotePower reads
@@ -306,7 +327,7 @@ Windows or macOS host reports no repositories.
 
 ## Patch SLA
 
-The **Patch SLA** card flags hosts whose pending updates have gone unpatched for
+The **Patch SLA** card (**Catalog and SLA** tab) flags hosts whose pending updates have gone unpatched for
 too long. Add a rule with a scope (the whole fleet, a group or a tag), a
 **Security max days** and an **All max days** (1 to 3650 each, and at least one
 of them). The first rule that matches a host decides. The age of a pending update
@@ -314,7 +335,10 @@ counts from when the host first showed one and starts again when the host is
 clean. A breach raises `patch_sla_violation` and `patch_sla_ok` when it clears.
 The sweep runs hourly, and it runs whether or not you have a rule: without one
 nothing is in breach and nothing is raised. It only reports: nothing is
-installed for you. You can keep up to 100 rules.
+installed for you. You can keep up to 100 rules. Hosts without an agent and hosts
+you do not monitor are skipped. The card lists the hosts in breach with the reason, or says
+how many hosts are in scope and all within the SLA. Only an administrator can add or delete a
+rule.
 
 ## Mean time to patch
 
@@ -326,7 +350,8 @@ median and the 90th percentile, and how many completed patches they come from
 the default.
 
 - Only completed patches count. A host that never reaches zero pending updates
-  adds nothing, and so does a host that stops reporting its packages.
+  adds nothing, and so does a host that stops reporting its packages. Hosts without an agent
+  and hosts you do not monitor are not timed.
 - Updates your distribution flags as security fixes are counted on their own line,
   next to the figure for all updates, for hosts whose package manager reports them.
 - With fewer than five completed patches the card says so, shows n and shows no
@@ -375,7 +400,10 @@ and `state` (`approved` or `declined`) and an optional `note`, and `POST
 
 - Install, uninstall, or **hold / unhold** (pin) named packages on a target
   scope (all hosts, a group, a tag or one host id) from the **Install software**
-  card on this page — package names only, no shell.
+  card on the **Software** tab — package names only, no shell, up to 30 at a time. A Windows host
+  takes winget or Chocolatey ids (Hold and Unhold are for Linux hosts), and **Install MSI file**
+  sends an MSI file by its https address and SHA-256 to the Windows hosts of the target. See
+  [Fleet management](fleet-management.md#install--uninstall-software).
 - To apply updates **automatically** on a schedule, define an
   [Auto-patch](auto-patch.md) policy.
 - To roll an upgrade out **in stages** with verification between rings, use
@@ -385,13 +413,16 @@ and `state` (`approved` or `declined`) and an optional `note`, and `POST
 
 - Package **vulnerabilities** (CVEs) are tracked separately on the
   [CVE Findings](cve.md) page.
+- **Automation → Package Snapshots** freezes the package versions of the fleet into a named
+  record you can compare later; see [patch-snapshots.md](patch-snapshots.md).
 - Upgrades and package changes are commands, so server maintenance mode, host
-  quarantine and change approval apply to them. A
+  quarantine and [change approval](approvals.md) apply to them. A
   [maintenance window](maintenance.md) with **Gate command/upgrade execution** ticked
   holds them in the queue until the window opens.
 
 ## Permissions
 
-Starting an upgrade needs the **patch** permission on the target hosts, and
-installing, removing or holding packages needs the **packages** permission (admins
-have both). Every dispatch is audit-logged.
+Starting an upgrade needs the **patch** permission on the target hosts, and so do
+asking for a package-list refresh or a patch preview. Installing, removing or holding
+packages, and installing an MSI file, need the **packages** permission (admins have
+both). Every dispatch is audit-logged.

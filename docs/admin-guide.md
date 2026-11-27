@@ -396,9 +396,9 @@ optional guided self-update script.
 3. `sudo bash install.sh update` works out what the install needs, redeploys the code
    and restarts the app server. `rp deploy` does the code deploy too. Full detail:
    [upgrading.md](upgrading.md).
-4. Update agents. They update themselves about an hour after the server, and the host
-   menu has **Update agent** to do it at once. You can also run
-   `install-client.sh` again. Keep agent and server versions aligned, because a feature
+4. Update agents. Linux agents update themselves about an hour after the server, Windows and
+   macOS agents only when you tell them to, and the host menu has **Update agent** to do
+   it at once. You can also run `install-client.sh` again. Keep agent and server versions aligned, because a feature
    that spans both needs both updated.
 
 Releases are drop-in unless a release note says otherwise, and state files are

@@ -42,16 +42,16 @@ By the numbers:
 
 | Thing | Count |
 |---|---|
-| Server Python (`server/cgi-bin/`) | ~173,000 lines |
-| The main API module (`api.py`) | ~81,000 lines |
-| Focused sibling modules | ~170 |
-| HTTP routes (exact + templated) | ~540 exact, ~451 pattern |
-| Request handlers (`handle_*`) | ~900 |
-| Typed request-body models | ~280 |
+| Server Python (`server/cgi-bin/`) | ~183,000 lines |
+| The main API module (`api.py`) | ~85,000 lines |
+| Focused sibling modules | ~175 |
+| HTTP routes (exact + templated) | ~544 exact, ~429 pattern |
+| Request handlers (`handle_*`) | ~930 |
+| Typed request-body models | ~290 |
 | Homelab integration connectors | 53 (+ a generic HTTP probe) |
-| Background maintenance sweeps | ~81 |
+| Background maintenance sweeps | 81 |
 | Frontend JS files (no bundler) | ~75 |
-| Test methods across ~1,200 files | ~22,000 |
+| Test methods across ~1,475 files | ~28,000 |
 
 ---
 
@@ -64,18 +64,15 @@ layer. What happens next is the interesting part.
 
 The Flask route does almost nothing: it copies the WSGI environ into a
 thread-local request context (`_RCTX`) and calls `api.main()` — the same
-`main()` that has existed since the project's CGI days. The whole dispatch table,
-the auth and CSRF enforcement, the read-only-role gate, the ~80 maintenance
-sweeps: all unchanged. Only the shell around them changed.
+`main()` that the handlers were written against. The whole dispatch table,
+the auth and CSRF enforcement, the read-only-role gate and the 81 maintenance
+sweeps live behind it, and the handlers know nothing about the transport.
 
-That's not an accident. Earlier releases ran the server as CGI behind fcgiwrap (one
-process per request) and later an SCGI prefork worker. The cutover to gunicorn +
-Flask was designed as *"swap the entry point, keep the handlers,"* which was only
-cheap because the dispatcher had already been refactored from a giant `if/elif`
-chain into a **table-driven router**. Handlers write their response the old way —
+That is by design: the entry point can change without touching a handler, because the
+dispatcher is a **table-driven router**, not a chain of `if/elif`. Handlers write their response with
 `print()`, `respond()`, raw `sys.stdout.buffer.write()` for downloads — and
 `wsgi.py` captures that into a per-request buffer and wraps it in a real
-`flask.Response`. The ~20 streaming/export handlers needed *zero* changes.
+`flask.Response`. The streaming and export handlers work the same way.
 
 ### A request's journey
 
@@ -175,7 +172,7 @@ backends and 500s on the third is the bug we design against.
 
 ## The maintenance sweeps
 
-RemotePower has ~80 periodic jobs: poll integrations, check disk headroom, expire
+RemotePower has 81 periodic jobs: poll integrations, check disk headroom, expire
 confirmations, sample SMART/GPU history, run scheduled backups, re-scan for CVEs,
 and so on. There is no cron inside the app and no external job runner. Each sweep
 is a `run_<x>_if_due()` function with a cheap "is it time yet?" gate backed by a

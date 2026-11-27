@@ -4,7 +4,7 @@ Fire each event to as many endpoints as you like, with per-destination format ad
 
 ## Why multi-webhook
 
-Single-URL is fine when "alerts" means one channel. Once you have a notification policy ("Discord for everything; Pushover for critical-only; Teams for the on-call channel"), one URL stops scaling. v3.0.2 adds a `webhook_urls` array under `config.json`, each entry self-contained with its own format and filter.
+Single-URL is fine when "alerts" means one channel. Once you have a notification policy ("Discord for everything; Pushover for critical-only; Teams for the on-call channel"), one URL stops scaling. Destinations live in a `webhook_urls` array in the server configuration, each entry self-contained with its own format and filter.
 
 The legacy single `webhook_url` field is still honoured — operators with one Discord/ntfy receiver don't need to migrate. New setups should use the multi-webhook editor (Settings → Notifications → Webhook destinations).
 
@@ -21,7 +21,7 @@ The legacy single `webhook_url` field is still honoured — operators with one D
 | `apprise` | explicit | `POST /notify/<key>` on an Apprise API server with title, body, type and format. A normal alert goes out as `info`, a high one as `warning`, an urgent one as `failure` and a recovery as `success`; Apprise passes it on to whichever services you set up behind the key *(8.0.0)* |
 | `pushover` | `api.pushover.net` | Form-encoded with `token`, `user`, `title`, `message`, `priority` |
 | `teams` | `outlook.office.com`, `webhook.office.com` | MessageCard schema with theme colour |
-| `ntfy` | `ntfy.sh` | Plain-text body + `Title`/`Priority`/`Tags` headers. Normal, high and urgent alerts go out as ntfy priority 3, 4 and 5 *(before 7.4.9 every alert went out as 3)* |
+| `ntfy` | `ntfy.sh` | Plain-text body + `Title`/`Priority`/`Tags` headers. Normal, high and urgent alerts go out as ntfy priority 3, 4 and 5 |
 | `github` | `api.github.com` | Opens a GitHub issue (PAT in the destination's credential field) |
 | `pagerduty` | `events.pagerduty.com` | Events API v2 — triggers an incident; recover events auto-resolve it |
 | `opsgenie` | `opsgenie.com` | Alerts API v2 — P1–P4 by severity |
@@ -102,26 +102,21 @@ could follow, but the email path covers the common case with zero new code.)
 
 ## Pushover specifics
 
-The Pushover API needs an **app token** (from your app at pushover.net/apps) and a **user/group key** (under "Your User Key"). Both are stored encrypted in `config.json`, redacted from the GET response (the UI sees `pushover_token_set: true/false`), and redacted from the backup export tarball.
+The Pushover API needs an **app token** (from your app at pushover.net/apps) and a **user/group key** (under "Your User Key"). Both are stored in `config.json` (encrypted at rest when `RP_CONFIG_KEY` is set, see [environment-variables.md](environment-variables.md)), redacted from the GET response (the UI sees `pushover_token_set: true/false`), and redacted from the backup export tarball.
 
-Priority mapping (RemotePower internal → Pushover):
-
-| Internal | Pushover | Behaviour |
-|---|---|---|
-| 0 (info) | 0 (normal) | Standard notification |
-| 1 (warning) | 1 (high) | Bypasses user's quiet hours |
-| 2 (critical) | 1 (high) | NOT Pushover 2 (emergency tier) |
-
-We don't map internal critical to Pushover priority=2. Pushover's emergency tier requires `retry` and `expire` parameters and demands user acknowledgment; that's not behaviour you want to opt into accidentally because RemotePower decided a "critical" event happened. If you need it, set up your own Pushover integration outside RemotePower.
+Messages go to Pushover at its **normal priority** (0). RemotePower does not use Pushover's emergency tier (priority 2): that tier requires `retry` and `expire` parameters and demands user acknowledgment, which is not behaviour you want to opt into because RemotePower decided an event is critical. If you need it, set up your own Pushover integration outside RemotePower.
 
 ## Per-destination filters
 
 Each destination can narrow what fires there.
 
-**Minimum priority** — drop events below the threshold:
-- `0` (info+): everything fires
-- `1` (warning+): drops `device_online`, `command_executed`, etc.
-- `2` (critical only): only `device_offline`, `cve_found`, `monitor_down`, etc.
+**Minimum priority** — drop events below a level. Every event has a priority: 5 is urgent, 4 high, 3 normal and 2 low. The **Minimum priority** list on the destination offers:
+- **any** (the default): everything fires.
+- **normal and up** (`3`): drops the low-priority notices, such as `server_upgraded`.
+- **high and up** (`4`): drops routine events such as `agent_started` and `av_clean`, and keeps problems such as `device_offline`, `monitor_down` and `config_drift`.
+- **urgent only** (`5`): only the most serious events, such as `cve_found`, `metric_critical`, `wan_down`, `ups_critical`, `hostkey_changed` and `canary_accessed`.
+
+In the API `min_priority` takes 0 to 5, and a value below 3 behaves like **any**.
 
 **Event allowlist** — exact event names, one per line:
 ```
@@ -137,8 +132,8 @@ The two filters compose with AND: an event must pass both the priority floor and
 **Digest window** — set **Digest window (min)** on a destination to batch its
 non-critical notifications into a single summary message every N minutes
 (0 = send immediately, the default). Held events are flushed as one delivery
-titled "N notifications" listing each event. Critical / urgent events
-(priority ≥ 4) always bypass the digest and page immediately, so a digest never
+titled "N notifications" listing each event. High and urgent events
+(priority 4 and 5) always bypass the digest and page immediately, so a digest never
 delays a real emergency. Useful for a chatty Discord/Slack channel where you
 want a periodic roll-up instead of a stream.
 
@@ -296,16 +291,16 @@ Acknowledge / Resolve links to alert emails** (`alert_email_ack_links`, default
 off). Every alert email gains two links:
 
 ```
-Acknowledge: https://<server>/api/alerts/act?a=<id>&op=ack&s=<hmac>
-Resolve:     https://<server>/api/alerts/act?a=<id>&op=resolve&s=<hmac>
+Acknowledge: https://<server>/api/alerts/act?a=<id>&op=ack&e=<expiry>&s=<hmac>
+Resolve:     https://<server>/api/alerts/act?a=<id>&op=resolve&e=<expiry>&s=<hmac>
 ```
 
-The `s` parameter is an HMAC (per-install key) binding the alert id and the
-operation — it is the capability, so clicking acks or resolves the alert with
+The `s` parameter is an HMAC (per-install key) binding the alert id, the
+operation and the expiry `e` — it is the capability, so clicking acks or resolves the alert with
 **no login**, from any device or network (the endpoint is exempt from the IP
 allowlist). The action is idempotent (clicking a link for an
 already-resolved alert just reports its state) and audit-logged as actor
-`email-link`, and a link expires after a while, so an old email cannot act on
+`email-link`, and a link expires after 7 days, so an old email cannot act on
 an alert raised again later.
 
 The links are built from the public URL you set, never from the address a

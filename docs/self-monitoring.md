@@ -25,7 +25,11 @@ detection self-test need an admin.
 
 ## What the page shows
 
-Top to bottom:
+The toolbar above sits over four tabs. **Health** holds Control-plane readiness, Serving & runtime,
+Distributed subsystems and Site health. **Data and upkeep** holds Restart the stack, Hosts, Audit log, Backup and
+Recurring jobs. **Traffic** holds Webhook delivery, Inbound webhooks & syslog, Fleet events and Slow requests.
+**Diagnostics** holds Disk, Internal health, Client-side JS errors and Detection self-test. The cards are described in
+that order of importance, not tab by tab.
 
 **Control-plane readiness.** One row per part of RemotePower itself that can fail
 without paging anyone: storage, the request tier, the maintenance scheduler, the
@@ -118,8 +122,8 @@ the threshold.
 **Internal health — maintenance sweeps.** Every background sweep (offline
 detection, monitors, integrations, DMARC and ticket mailboxes, ticket SLA,
 backups, rollouts and more) with its last good run, error count and last error. The
-sweeps run behind a catch-all so one failing sweep cannot stop the rest, which
-used to make a sweep that quietly stopped invisible. A red **FAILING** row means
+sweeps run behind a catch-all so one failing sweep cannot stop the rest, and a sweep
+that stops shows here. A red **FAILING** row means
 its last run ended in an error. Recent internal errors are listed underneath.
 (`GET /api/self/observability`, admin only.)
 

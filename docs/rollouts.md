@@ -80,7 +80,7 @@ like any other (a reboot is confirmed as delivered).
 
 - **Rollouts** — a single change you want staged and verified across the fleet.
 - **[Auto-patch](auto-patch.md)** — recurring unattended upgrades on a schedule.
-- **[Scripts](custom-scripts.md)** — author and lint the script a rollout pushes.
+- **[Scripts](scripts.md)** — author and lint the script a rollout pushes.
 - **One-time install** — the button next to *New rollout* installs a package
   straight away through each target's package manager (apt, dnf, yum, zypper,
   pacman or apk), on one host or a whole tag, with no rings. See

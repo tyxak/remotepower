@@ -31,8 +31,10 @@ A monitor can be assigned to a satellite, and the satellite then probes it from 
 a service in a segment the server cannot reach. The satellite asks the server for its checks every **Monitor check interval** (60
 seconds at the least), runs them side by side and reports the results. It needs no setting on the satellite.
 
-- The check is `tcp`, `http` or `ping`, and it names one address. An HTTP check can use **Expected HTTP status**, **Body must
-  contain**, **Method** and **Verify TLS**. A regex, a *must not contain* text, a JSON field and a latency limit are only
+- The check is `tcp`, `http`, `ping` or one of the four handshake checks, `smtp`, `imap`, `ssh` and `ntp`, and it names one
+  address, not a tag or a group. An HTTP check can use **Expected HTTP status**, **Body must
+  contain**, **Method** and **Verify TLS**. A satellite that is older than 8.0.0, or that has not connected since you
+  updated it, does not say it runs the handshake checks: saving one with it tells you to update the satellite. A regex, a *must not contain* text, a JSON field and a latency limit are only
   available from the server; saving one with a satellite tells you which one to take out.
 - The satellite follows no redirect and never connects to a link-local or cloud metadata address. The loopback and the private
   ranges are allowed, since they are the point.
@@ -74,9 +76,9 @@ sudo RP_UPSTREAM=https://remote.example.com RP_SATELLITE_TOKEN='…' \
 ```
 
 The script keeps the relay's settings, key and certificate in `/etc/remotepower-satellite` (owned by root, readable by the
-relay's own account) and starts it as an unprivileged account under a restricted systemd unit. Earlier versions used
-`/etc/remotepower`, which that account could not enter, so a self-signed relay did not start *(7.5.0)*. To move an existing relay,
-run the script again with the same settings.
+relay's own account) and starts it as an unprivileged account under a restricted systemd unit. A relay set up by an older
+script kept its files in `/etc/remotepower`, which that account cannot enter. To move it, run the script again with the same
+settings.
 
 Manual run (no systemd) is just the env + the script:
 ```bash
@@ -138,15 +140,11 @@ that matters end to end; the satellite adds its `X-RP-Satellite` token to the
 upgrade exactly as it does to every relayed API call.
 
 Nothing to configure — turn `push_enabled` on and relayed agents pick it up on
-their next heartbeat. Before v6.1.2 the relay could not carry an `Upgrade`, so
-these agents silently never got a nudge (they just kept polling on their normal
-cadence, which is the channel's designed fallback — nothing broke, but push was
-effectively a direct-agents-only feature).
+their next heartbeat. An agent that cannot get a nudge keeps polling on its normal
+cadence, which is the channel's fallback.
 
 If the satellite listens over **plain HTTP**, note that the agent picks its
-WebSocket scheme from its server URL (`ws://` here, `wss://` for HTTPS). Agents
-older than v6.1.2 hard-coded `wss://` and cannot connect to a plaintext satellite
-at all.
+WebSocket scheme from its server URL (`ws://` here, `wss://` for HTTPS).
 
 See also: [scaling.md](scaling.md) (where satellites fit in a large fleet),
 [install.md](install.md), [agentless-devices.md](agentless-devices.md), and

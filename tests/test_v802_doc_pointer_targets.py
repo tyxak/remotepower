@@ -74,9 +74,7 @@ SECTION_POINTERS = {
 # (where, title, document) -> why a pointer whose document uses no word of the title is right anyway. `where` is `page` for a
 # subtitle pointer and `card` for a Settings card. A line whose pair no longer exists, or that now passes, fails the test.
 NO_BETTER_DOC = {
-    ('page', 'Host Control', 'fleet-management.md'): 'the Hosts page is named "Host Control" and the fleet guide is its guide; the title is a name, not a topic',
     ('card', 'Getting started', 'install.md'): 'the checklist links to the install steps; the guide has no section of that name',
-    ('card', 'Optional modules', 'autonomy.md'): 'one pointer per module, each to the guide of that module',
 }
 
 _STOP = set('the and for with from your this that all any are not can per new its into onto via off out one two use used using has have how what why when who '

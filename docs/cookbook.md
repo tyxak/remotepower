@@ -58,7 +58,7 @@ The rule: **3** copies, on **2** different media/targets, **1** off-site.
 1. **Tell RemotePower which paths to watch.** **Settings → Alerting → Backup file
    monitoring** → add each backup destination path + a max-age threshold. The agent
    reports each path's freshness every heartbeat.
-2. **Enable integrity verification** per monitor (v4.10.0) so a *present* backup
+2. **Enable integrity verification** per monitor so a *present* backup
    is also proven *restorable*, not just fresh.
 3. **Add an off-site leg** — a monitor whose target is a remote/PBS/S3/rsync
    destination. RemotePower infers the "off-site" leg from the target.

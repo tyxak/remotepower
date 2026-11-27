@@ -4,8 +4,13 @@ RemotePower gives you interactive, browser-based access to a host — a shell, i
 files, and its local accounts. Most of it rides the agent poll and the audited
 command pipeline, so the host needs no inbound port and the same permissions,
 quarantine and change-approval controls apply. The web terminal, the SFTP file
-browser and the remote desktop are the exception: they open an SSH connection from
-the server to the host (see [Permissions & safety](#permissions--safety)).
+browser, the remote desktop and the RDP tunnel are the exception: they open an SSH
+connection from the server to the host (see [Permissions & safety](#permissions--safety)).
+
+**Where to find it:** a host's drawer (**Actions & settings** tab) has **Web terminal**,
+**Agent console**, **Remote desktop**, **RDP (Windows)**, **Files**, **Users & keys**,
+**Firewall** and **Host config**. **Access → Files** is the File manager page, and
+**Settings → General → RDP remote access** switches the RDP tunnel on.
 
 ## Web terminal (SSH in the browser)
 
@@ -35,9 +40,10 @@ agent.)
 ### The host's SSH key is checked first
 
 Before your password is sent, RemotePower compares the SSH key the host presents
-against the key fingerprints it already has on file for that host. The agent
-reports them with every heartbeat, so on an enrolled host this needs no setup.
-The SFTP file browser and the remote desktop use the same check.
+against the key fingerprints it already has on file for that host. The Linux agent
+reports them with its system information (on its first poll and every 10th poll
+after that), so on an enrolled Linux host this needs no setup. The SFTP file
+browser, the remote desktop and the RDP tunnel use the same check.
 
 - **The key matches.** The session opens as usual.
 - **The key does not match.** The connection is refused during the handshake,
@@ -46,7 +52,8 @@ The SFTP file browser and the remote desktop use the same check.
   to report the new key, then reconnect. If nothing about the host changed,
   treat it as you would any other host-key warning.
 - **RemotePower has no keys for the host.** This is the case for an agentless
-  host, or an agent that has not reported since enrolling. The session opens and
+  host, a Windows or macOS host (those agents do not report SSH host keys), and
+  a Linux agent that has not reported since enrolling. The session opens and
   the audit entry records it as `host_key=unverified` with the fingerprint that
   was presented, so a later change is visible.
 
@@ -59,13 +66,15 @@ There are two ways to reach a host's files.
 
 | Where | How it connects | Needs |
 | --- | --- | --- |
-| **Access → Files** (the File manager page) | Through the agent. No SSH, no inbound port, no second credential. | The `command` permission on the host |
+| **Access → Files** (the File manager page) | Through the agent, on Linux hosts. No SSH, no inbound port, no second credential. | The `command` permission on the host |
 | Host drawer → **Files** | SFTP over the same SSH path as the web terminal. You enter the SSH host, port, user and password and your RemotePower password; nothing is stored. | An administrator account |
 
 ### The File manager page
 
 It browses, views, edits, deletes, uploads and downloads files on a host, and **New
-folder** creates a directory. There is no switch to turn it on.
+folder** creates a directory. There is no switch to turn it on. It works on Linux
+hosts: for a Windows or macOS host the server refuses file writes and the folder
+download, and says that the agent does not implement them.
 
 - Access is confined to an **allowlist of root paths**: `/etc`, `/var/log`,
   `/var/lib`, `/home`, `/opt`, `/srv`, `/tmp` and `/usr/local` by default, and
@@ -87,8 +96,10 @@ folder** creates a directory. There is no switch to turn it on.
   `mkdir`, `delete`, `upload`). Paths and contents are base64-wrapped end to
   end, so a filename can never inject a shell command. Every operation is audited
   as `file_manager`.
-- **Reads are allowed under quarantine / audit-mode; writes are blocked** — the
-  incident-response posture (look, don't touch).
+- **Listing and viewing a file are allowed under quarantine and audit mode; writes
+  are blocked** — the incident-response posture (look, don't touch). **Download as
+  .tar.gz** runs a command on the host, so a quarantined host, a host in audit mode
+  and a server in maintenance mode refuse it too.
 
 ### The SFTP browser in the drawer
 
@@ -101,10 +112,11 @@ to 32 MiB. The host-key check above applies.
 - **Remote desktop** (host drawer): a noVNC viewer in the browser. The server's
   daemon tunnels the host's loopback VNC port (5900 unless you change it in the
   dialog) over SSH, so the VNC port is never exposed to the network. You need a VNC
-  server listening on the host's loopback address. Tick **View only** to watch the screen
-  without being able to type or click: the viewer sends no keys and no pointer, and the
-  audit entry of the ticket says `intent=vnc_view`. It is a convenience and not a lock:
-  an administrator can open the session again without it.
+  server listening on the host's loopback address; RemotePower does not install one.
+  Tick **View only** to watch the screen without being able to type or click: the
+  viewer sends no keys and no pointer, and the audit entry of the ticket says
+  `intent=vnc_view`. It is a convenience and not a lock: an administrator can open
+  the session again without it.
 - **RDP (Windows)** (host drawer): off until you tick **Settings → General → RDP
   remote access**. The action issues a one-time session ticket for a tunnel to the
   host's loopback RDP port (3389) and shows a command for a bridge program that
@@ -125,8 +137,11 @@ From the drawer you can manage the host itself, not just monitor it:
 | Add / remove a **firewall** rule (ufw / firewalld) | drawer → **Firewall** (`POST …/firewall-action`) | `command` permission |
 | Save the desired **host config** (see [host-config.md](host-config.md)) | drawer → **Host config** (`GET/PUT …/host-config`) | an administrator to save it |
 
-Usernames are validated against `^[a-z_][a-z0-9_-]{0,31}$` and SSH keys against a
-strict public-key pattern before anything is queued.
+These run shell commands (`useradd`, `usermod`, `userdel`, `ufw`, `firewall-cmd`), so they
+are for Linux hosts. **Delete** removes the account and keeps its home directory. Usernames
+are validated against `^[a-z_][a-z0-9_-]{0,31}$` and SSH keys against a strict public-key
+pattern before anything is queued. To revoke a key that the SSH key audit found, see
+[ssh-keys.md](ssh-keys.md).
 
 ## Permissions & safety
 
@@ -138,36 +153,39 @@ strict public-key pattern before anything is queued.
 - The agent-based actions (the File manager page, Users & keys, Firewall, Agent
   console) are **queued as audited host commands**. They apply on the host's next
   check-in, are recorded in the audit log, and are **skipped on a quarantined
-  host** (writes) and refused by an **audit-mode** agent. Change approval
-  (**Settings → Security**) parks Users & keys and Firewall changes for a second
-  admin when **Run command** is among the actions that require approval, and parks
-  every Agent console command whenever change approval is on. File manager page
-  writes (write, create folder, delete, upload) are parked the same way when **Run
-  command** is among those actions, because a file written into a cron directory is
-  code that runs; the Confirmations page shows the path and size, for example
-  `write file /etc/hosts (212 bytes)`. Listing and reading are never held. Writes
-  that are not parked run as soon as the agent collects them, within the allowed roots.
+  host** (writes), refused by an **audit-mode** agent and paused while the server is in
+  maintenance mode. Change approval (**Settings → Security**) parks Users & keys and
+  Firewall changes for a second admin when **Run command** is among the actions that
+  require approval, and parks every Agent console command whenever change approval is
+  on. File manager page writes (write, create folder, delete, upload) are parked the
+  same way when **Run command** is among those actions, because a file written into a
+  cron directory is code that runs; the Confirmations page shows the path and size, for
+  example `write file /etc/hosts (212 bytes)`. Listing and reading are never held.
+  Writes that are not parked run as soon as the agent collects them, within the allowed
+  roots.
 - The agent always dials out to the server over HTTPS, so the agent-based actions
   need no inbound firewall rule on the host. The web terminal, the SFTP browser,
   the remote desktop and the RDP tunnel are different: the server's daemon opens an
   SSH connection to the host, so the host's SSH port has to be reachable from the
-  server.
+  server. The ticket for these four is refused for a quarantined host. They do not go
+  through the agent, so audit mode, the host's command allowlist and change approval do
+  not apply to them.
 
 ## Agent console
 
 The web terminal above opens an **SSH** session. On Windows that only works if
 OpenSSH Server was installed and exposed separately — which RemotePower's own
-Windows onboarding never does — so on most Windows fleets the terminal button
-used to present a login form that could only fail to connect.
+Windows onboarding never does — so on most Windows fleets the SSH terminal cannot
+connect.
 
 **Agent console** (host drawer → *Agent console*) runs commands through the
 agent's existing run-and-wait exec channel instead: **no SSH server, no inbound
 port, no second credential**. Pick PowerShell or `cmd.exe` on Windows, or the
 shell elsewhere, type a command, read the output, run the next one.
 
-Opening the web terminal on a Windows host now offers the console instead — and
-still lets you proceed with SSH, since some Windows fleets do run OpenSSH
-Server.
+Opening the web terminal on a Windows host offers the console first, and still
+lets you proceed with SSH (**Use SSH anyway**), since some Windows fleets do run
+OpenSSH Server.
 
 **It is not a PTY, and does not pretend to be.** Each command runs as its own
 process, so:
@@ -181,18 +199,24 @@ process, so:
   directory is not a way round either; an approver reads the command with its directory;
 - interactive programs (`vim`, a paging `more`, anything prompting for input)
   will hang until the timeout;
-- output arrives when the command finishes, not as it is produced.
+- output arrives when the command finishes, not as it is produced, and the console
+  waits 90 seconds for it. A command is at most 512 characters.
 
 For a full interactive desktop on Windows, use the **RDP (Windows)** action from
 the same drawer (see [Remote desktop and RDP](#remote-desktop-and-rdp)).
 
-Every command goes through the same path as the drawer's *Run command*:
-admin-only, per-host allowlist enforced, and audit-logged. With change approval on,
-the command is parked for a second admin and the console says so. The console is
-not a way around those controls.
+The console applies the same controls as the drawer's *Run command*: the host's
+command allowlist is enforced, every command is audit-logged (`exec`), and a
+quarantined host, a host in audit mode and a server in maintenance mode refuse it.
+It needs an administrator (*Run command* needs the `command` permission). With change
+approval on, the command is parked for a second admin and the console says so. The
+console is not a way around those controls.
 
 ## Related
 
 - [Agent commands](agent-commands.md) — the commands the agent runs for you.
 - [Host config](host-config.md) — declare a host's desired state.
+- [SSH gateway](sshgw.md) — reach hosts with your own SSH client, with no open port.
+- [SSH key audit](ssh-keys.md) — every `authorized_keys` entry of the fleet, with Revoke.
+- [Approvals](approvals.md) — change approval and the Confirmations page.
 - [Windows client](windows-client.md) — what the Windows agent supports.

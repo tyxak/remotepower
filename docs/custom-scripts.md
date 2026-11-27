@@ -39,7 +39,7 @@ By default a script is **pass or fail**:
 Keep these scripts simple: succeed or fail. If you want four states and
 performance data instead, read the script as a Nagios plugin (next section).
 
-### Read it as a Nagios plugin *(7.4.9)*
+### Read it as a Nagios plugin
 
 Under **How the result is read**, pick **Nagios plugin** and the exit code
 becomes one of four states, the way a Nagios, Icinga or Sensu check does it:
@@ -147,7 +147,7 @@ output concise.
 channel — this runs server-supplied script text as root, which is exactly what
 that mode exists to block.
 
-### Platform support *(v6.4.1)*
+### Platform support
 
 Scripts are assigned by **host**, not by OS, and until v6.4.1 only the Linux
 agent read them — so a script assigned to a Windows or Mac host silently did

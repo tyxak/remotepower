@@ -1,7 +1,7 @@
 # Update history
 
-The Patches page used to be a one-way street: push an upgrade and hope. Update
-history captures the output of every upgrade and lets you read it afterwards.
+Update history captures the output of every package upgrade on a host and lets you
+read it afterwards.
 
 ---
 
@@ -34,10 +34,8 @@ A few design decisions worth understanding:
 **Heartbeat-based, not streaming.** When you trigger an upgrade, the
 output isn't visible immediately. You wait until the next heartbeat
 (default 60 seconds after the run completes), then the dashboard has
-it. Live streaming via long-poll or SSE was discussed and rejected
-for this release: it's much more code, and the actual use case
-("what did `apt upgrade` install last night?") is post-hoc review,
-not live tailing. If you need live tailing for a specific run, hit
+it. There is no live streaming: it would be much more code, and the actual use case
+("what did `apt upgrade` install last night?") is looking back, not live tailing. If you need live tailing for a specific run, hit
 **Refresh** in the modal — it polls the same endpoint every time.
 
 **Larger output cap on the agent.** The agent keeps up to 32 KB of output for an

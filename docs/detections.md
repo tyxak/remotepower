@@ -59,7 +59,7 @@ All of them read only while the module is on, and only for the hosts you can see
 
 ## Alerts
 
-Each finding raises one **Detection** alert, in the severity the rule found, with the host, the rule, the address, the port and the program. It works like any other alert: acknowledge it, resolve it, mute it, route it to a channel or put the host in maintenance. Under **Settings > Notifications** the event is listed as a detection and sits under its own kind, **Detections**.
+Each finding raises one **Detection** alert, in the severity the rule found, with the host, the rule, the address, the port and the program. It works like any other alert: acknowledge it, resolve it, mute it, route it to a channel or put the host in maintenance. In **Settings → Alerting → Channel routing** the event sits under its own kind, **Detections**, and **Settings → Notifications → Per-event toggles** has a toggle for it.
 
 A finding is raised once, and again after a repeat interval while it is still true: six hours for a connection, a day for a new destination, a week for an address that turned bad later. A way back in or a login raises once. The same host, rule, address, port and program is one alert, not a new one each time. A host raises at most five alerts in one sweep and the whole fleet at most a hundred, the worst first; the rest follow with the next sweep, so one address that turns bad cannot flood your inbox.
 

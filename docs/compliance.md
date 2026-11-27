@@ -68,7 +68,7 @@ Many of these controls are **opt-in**. The guide for each feature, listed in the
 | Boundary protection — SSRF guards on all outbound, per-IP/login rate limits, IP allowlist, CSP | CC6.6 | A.8.20, A.8.23 |
 | Multi-tenant isolation — RBAC-scoped soft tenancy (group/tag/site); optional **hard multi-tenancy** (`tenancy_enforced`) with optional Postgres **row-level security** (`tenancy_rls`) **(operator)** | CC6.1 | A.5.15, A.8.2 |
 
-## Data-subject rights (GDPR Art. 15 / 17) *(v6.4.2)*
+## Data-subject rights (GDPR Art. 15 / 17)
 
 RemotePower holds personal data about **people**, not only about hosts:
 operator accounts and avatars, the Contacts directory (name / role / company /
@@ -142,7 +142,7 @@ owns this" is not useful guidance on its own:
 > Framework control IDs are indicative and current as of the 2022 ISO revision +
 > the SOC 2 2017 TSC; map to your auditor's current criteria.
 
-## In-app Compliance page — verdicts you can back up *(v6.4.0)*
+## In-app Compliance page — verdicts you can back up
 
 The **Compliance** page scores a live control checklist from data the fleet already
 reports. It covers **PCI DSS v4.0, HIPAA, SOC 2, ACSC Essential Eight and

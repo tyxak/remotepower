@@ -159,7 +159,7 @@ Deleting a host, one at a time or in bulk, removes what was kept for it and what
 
 ## Personal data and the right to erasure
 
-For GDPR Article 15 and 17 requests, use **Compliance → Data subject requests**.
+For GDPR Article 15 and 17 requests, use **Compliance → Compliance → Personal data → Data subject requests**.
 
 1. Type the person's username, display name or email and click **Run subject-access report**. Admins
    and auditors can run it. It lists every record on the instance that names them and marks each one

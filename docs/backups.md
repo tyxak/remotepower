@@ -71,7 +71,6 @@ the name:
 
 - **An error.** PBS answers an error text for a datastore it cannot look up (and an
   available size of -1). The status is critical and the Backups page shows PBS's own words.
-  Before 8.0.0 such a datastore read as one with nothing used in it.
 - **Not mounted.** A removable datastore that is not mounted turns the status to a
   warning: backups cannot land on it, but the server is not at fault.
 - **Bad chunks.** Chunks still marked bad after garbage collection mean a snapshot still
@@ -117,10 +116,9 @@ restore-drill result: open the drawer's **Audit** tab and expand **System → Ba
   target, so a monitor that names no target counts by its top-level folder.
 
 **Tool** *(8.0.0)*. The form's **Tool** says which program checks the backup: `restic`, `borg` or `tar`, or **Guess from the path name**. The guess finds a tool only when
-the name of the path says so (`restic` or `borg` in it, or a tar file name), so choose the tool when the name says nothing. Before 8.0.0 the form had no such field and every
-monitor it made was a guess.
+the name of the path says so (`restic` or `borg` in it, or a tar file name), so choose the tool when the name says nothing.
 
-A monitor with **Verify integrity** on and no tool it can find used to check nothing and say nothing. The form now warns you when you save one, and the host drawer's backup table
+A monitor with **Verify integrity** on and no tool it can find checks nothing. The form warns you when you save one, and the host drawer's backup table
 shows **no tool chosen** in amber, with the reason on hover, once the agent has looked. The agent reports it once per check interval. It is a setting to fix, so it raises no alert
 *(8.0.0)*.
 

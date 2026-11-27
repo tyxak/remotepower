@@ -65,8 +65,9 @@ To change the numbers that make an alert fire in the first place, use
 
 ### Container exclude list
 
-A container that matches an entry raises no stopped or restart alert, and it
-stays out of Needs Attention and the dashboard's stopped-containers widget.
+A container that matches an entry raises no stopped, restart, health or CPU and
+memory alert, and it stays out of Needs Attention and the dashboard's
+stopped-containers widget. Containers named `rp-scan-*` are always left out.
 Use it for containers that exit by design. One entry per line, up to 200
 entries of 128 characters:
 

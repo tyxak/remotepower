@@ -72,5 +72,5 @@ hot last Tuesday?" — by overlaying any hosts and any metrics on a single axis.
 - **Saved queries are stored on the server and can be shared.** They use the
   same store as Data Explorer and Fleet Query saved queries: private to your
   account by default, tenant-scoped, and shareable with your organisation when
-  you choose. Anything you had saved in a browser before v6.4.2 is migrated
-  automatically the first time you open the page.
+  you choose. Queries that an older version saved in your browser move to the
+  server the first time you open the page.

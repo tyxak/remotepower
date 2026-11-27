@@ -1,7 +1,7 @@
 # Advanced: scaling RemotePower to a heavy fleet (1000+ agents)
 
-> **ADVANCED — you do NOT need most of this for a normal install.** Since
-> v6.1.0, a single box already runs the full single-node stack by default —
+> **ADVANCED — you do NOT need most of this for a normal install.** A single
+> box already runs the full single-node stack by default —
 > PostgreSQL, gunicorn/Flask, the out-of-band scheduler and a co-located
 > scanner satellite, all provisioned automatically by
 > [`install-server.sh`](install.md) / `docker compose up` with no flags — and
@@ -33,14 +33,14 @@ agents ──HTTPS──> nginx ──proxy_pass──> gunicorn (threaded worke
 
 Two facts drive everything below:
 
-1. **The app is a persistent gunicorn/Flask server** (the only server since
-   v6.1.0 — CGI/fcgiwrap is retired). Request state (context, output buffer, DB
+1. **The app is a persistent gunicorn/Flask server** (the only server).
+   Request state (context, output buffer, DB
    connections) is thread-local, so a worker serves requests concurrently on
    threads with no per-request fork/startup cost — which is *great* for
    horizontal scaling (any node can serve any request) and means **throughput
    is bounded by `--workers` × `--threads`, not process spawn cost.**
 2. **All shared state lives in the storage backend.** **PostgreSQL is the
-   single-node default since v6.1.0.** With the flat-JSON backend
+   single-node default.** With the flat-JSON backend
    (`--no-postgres`) that's files guarded by per-file locks — fine at small
    scale, a contention point under concurrent writes. The backend is pluggable
    (`json` → `sqlite` → `postgres`); **Postgres is what makes concurrent writes
@@ -173,7 +173,7 @@ Rule of thumb: enough `workers × threads` that steady-state heartbeat req/s
 (Step 1 arithmetic) uses well under half the pool, leaving headroom for UI +
 bursts. See [wsgi.md](wsgi.md) for the full worker-model writeup.
 
-### The out-of-band maintenance scheduler (v5.5.0, default on)
+### The out-of-band maintenance scheduler (default on)
 
 RemotePower runs about 81 maintenance sweeps (the `run_*_if_due` family and its
 siblings). Left in-process they'd
@@ -431,12 +431,8 @@ provisioning stamps `sso_default_tenant` (see [sso.md](sso.md)).
 
 This matters because an account with no `tenant_id` falls back to `default`, and
 an account with `role=admin` in the `default` tenant *is* a platform superadmin.
-Before v7.0.0 nothing stamped one, so adding a customer's administrator through
-Admin → Users silently granted them full cross-tenant control — and a
-**tenant** admin creating an account produced one that outranked its own
-creator, which was a privilege-escalation path rather than merely a footgun.
-Both are closed: a superadmin's new accounts land in `default` as before, a
-tenant admin's land in that admin's tenant, and a tenant admin can no longer
+So a new account is stamped with a tenant: a superadmin's new accounts land in
+`default`, a tenant admin's land in that admin's tenant, and a tenant admin cannot
 read, promote or delete accounts outside it.
 
 You still need an explicit assignment to place an account in a tenant that is
@@ -569,12 +565,10 @@ summary is:
   a superadmin may change the group→role map. See [sso.md](sso.md).
 - **A tenant admin cannot promote itself.** `/api/tenants*` is gated on
   superadmin specifically so a tenant admin cannot
-  `POST /api/tenants/default/users {self}` its way to platform control. Until
-  v7.0.0 that gate had an open side door: account creation stamped no tenant, so
-  a tenant admin could create an admin account (which landed in `default`, and
-  was therefore a superadmin), log in as it, and use *that* to move itself. The
-  account-management endpoints are tenant-scoped now — a tenant admin sees,
-  creates, promotes and deletes only within its own tenant.
+  `POST /api/tenants/default/users {self}` its way to platform control. The
+  account-management endpoints are tenant-scoped: a tenant admin sees,
+  creates, promotes and deletes only within its own tenant, and an account it
+  creates lands in that tenant.
 - **API keys inherit their creator's tenant** and are filtered by it, so a
   tenant admin's key cannot read across tenants.
 

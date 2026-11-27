@@ -95,7 +95,6 @@ the host.
 | `the host IS enrolled but has no enabled syslog ingest token` | The host has no enabled token of the right kind | Create a *Syslog* token pinned to it, or enable the one you have |
 | `flow from unmapped exporter <ip> dropped` | The same, for NetFlow | Set the IP, and create a *NetFlow/IPFIX* token pinned to the host |
 | Amber text on the token: *No IP set: nothing can arrive* | The receiver cannot match any packet to it | Fill in the host's IP |
-| The token's Type reads *alert* but you made a NetFlow token | Versions before 7.4.0 showed NetFlow and ITSM tokens as *alert* | Nothing is wrong with the token; update |
 | Lines arrive but no alert fires | Receiving works; no `log_alert` rule matches | See [log-watch.md](log-watch.md) |
 
 The journal only complains about a source once every ten minutes, and it says

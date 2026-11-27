@@ -12,7 +12,7 @@ On this page: [Before you start](#before-you-start) · [How it works](#how-it-wo
 
 You need:
 
-- RemotePower 7.3.0 or later, and an administrator account. The card is hidden
+- An administrator account. The card is hidden
   from everyone else. With tenant isolation on, only the platform operator sees it.
 - A Cloudflare account that holds your domains, and the right to create API
   tokens in it.

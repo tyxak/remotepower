@@ -118,7 +118,10 @@ Flow details worth knowing:
 - `GET /api/auth/oidc/start` stores a state + nonce server-side (10-minute
   TTL) and 302s to the IdP; the callback validates state and nonce, exchanges
   the code over a back-channel POST authenticated with the client secret, and
-  checks the id_token's `exp` / `iss` / `aud` claims. The username comes from
+  checks the id_token's `exp` / `iss` / `aud` claims. It does not check the
+  id_token's signature: the token comes straight from the IdP's token endpoint
+  over HTTPS, in a request that only your client secret can make, which is what
+  OIDC accepts for the authorization-code flow. The username comes from
   `preferred_username`, then `email`, then `sub`; groups from the `groups`
   (or `roles`) claim.
 - The session token is delivered in the URL **hash** fragment, so it never
@@ -190,7 +193,7 @@ Settings → Integrations → LDAP / LDAPS authentication:
 | User search base | `ldap_user_base` | e.g. `ou=Users,dc=example,dc=com` |
 | User filter | `ldap_user_filter` | `{u}` = username. AD: `(sAMAccountName={u})`, OpenLDAP/FreeIPA: `(uid={u})`. A filter matching more than one entry is treated as an error — tighten it. |
 | Required group DN | `ldap_required_group` | Blank = anyone with valid creds may log in. |
-| Admin group DN | `ldap_admin_group` | Members get `admin`. Finer roles come from the shared group → role map (matrix keys = group DNs, case-insensitive; v6.2.3). |
+| Admin group DN | `ldap_admin_group` | Members get `admin`. Finer roles come from the shared group → role map (matrix keys = group DNs, case-insensitive). |
 
 Two test buttons: **Test connection** (`POST /api/ldap/test`) verifies the
 service-account bind — the body may override saved config for
@@ -264,9 +267,10 @@ you want, or to a tenant id for an admin scoped to it) and the mapped role
 applies. With multi-tenancy off it changes nothing: everyone already resolves
 to the default tenant.
 
-**`POST /api/users` and Admin → Users still do not stamp a tenant** — an
-admin creating an account by hand is a considered act, not a federated one, and
-the account resolves to `default` unless assigned. Assign it explicitly:
+**`POST /api/users` and Admin → Users stamp the creator's tenant**: an account a
+platform superadmin creates by hand lands in `default`, and one a tenant admin
+creates lands in that admin's tenant. To place an account in another tenant, assign it
+explicitly:
 
 
 ```bash
@@ -280,7 +284,7 @@ Practical consequences for a federated multi-tenant deployment:
 - **One IdP per instance.** `sso_group_roles` (the group→role map) is
   instance-wide, and only a platform superadmin may change it. There is no
   per-tenant IdP and no per-tenant group map.
-- **A group that maps to `admin` no longer mints superadmins by accident** —
+- **A group that maps to `admin` does not mint superadmins by accident** —
   see above. It still cannot express a PER-GROUP tenant: every JIT-provisioned
   user from this instance's IdP lands in the one tenant `sso_default_tenant`
   names. Federating several customers from one IdP still needs each account

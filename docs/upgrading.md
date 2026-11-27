@@ -163,11 +163,12 @@ described in the Docker item above.
 
 ## Agents
 
-Agents check for a new agent version every 60 polls, which is about an hour at the default
-60-second poll interval, and update themselves. You can also push it from the dashboard: open a
+The Linux agent checks for a new agent version every 60 polls, which is about an hour at the default
+60-second poll interval, and updates itself. The Windows and macOS agents do not check by themselves:
+they update when you tell them to. Push the update from the dashboard: open a
 host and choose **Update agent**, or select hosts on the **Hosts** page and use **Update agent** in
 the bar that appears. A read-only audit-mode agent refuses the self-update, and the containerized
-agent upgrades by pulling a new image tag.
+agent upgrades by pulling a new image tag. See [fleet-management.md](fleet-management.md#updating-agents-self-update).
 
 ---
 

@@ -3,12 +3,9 @@
 **Status: opt-in, off by default.** The daemon itself is *installed* by
 default (`install-server.sh`; pass `--no-push` to skip it), but the channel
 stays off until an admin flips the Settings toggle — nothing connects out
-of the box. This is a real, working
-implementation, but it has not been load-tested against a real fleet with
-hundreds of concurrently-connected agents (there has been no environment
-to spin that up in). Turn it on
-for a small/medium fleet you can watch, and report back before relying on
-it at real scale. Use the **Test daemon connection** button next to the
+of the box. It has not been load-tested with hundreds of agents connected at
+once, so turn it on for a small or medium fleet you can watch first. Use the
+**Test daemon connection** button next to the
 toggle (Settings → Advanced) for a quick reachability check, and see
 "Verifying it's actually working" below for the full end-to-end procedure.
 Only Linux agents use the channel; the Windows and macOS agents ignore it.
@@ -46,8 +43,8 @@ the daemon answers, switches the channel on, and waits for the first agent that 
 small bolt in the host list. If nothing connects after five minutes it says what to look at (the agent
 host needs `python3-websockets`). The steps below are the same thing by hand.
 
-**On a fresh install it's already installed — flip one switch.** As of v6.1.1
-both `install-server.sh` and the Docker image install and start the push daemon
+**On a fresh install it's already installed — flip one switch.**
+Both `install-server.sh` and the Docker image install and start the push daemon
 by default (opt out with `--no-push` / `RP_WITH_PUSH=0`), and nginx already
 routes `/api/push/connect` to it. The daemon sits idle until you turn the channel
 on, so enabling push is a single toggle:
@@ -70,8 +67,8 @@ the **Test daemon connection** button under Settings.
 
 ### Upgrading an existing install (or a hand-rolled vhost)
 
-If you installed before v6.1.1, or you maintain your own nginx vhost, add the
-three pieces `install-server.sh` now ships:
+If you maintain your own nginx vhost, or you installed with `--no-push`, add the
+three pieces `install-server.sh` ships:
 
 ```bash
 # 1. the daemon binary + service (runs as the web user; reads the storage backend)
@@ -122,7 +119,7 @@ steps:
    job — a successful connection alone only proves the WebSocket path
    works.
 
-### Which hosts are connected *(8.0.0)*
+### Which hosts are connected
 
 A small bolt beside a host's name, in the host table, on its card and in the header of its drawer, means its agent holds the push channel open right now. The agent says so
 on every heartbeat once its listener has started (`push_connected`), and the bolt shows while that word is fresh: three polls of the host's own interval, and never less
@@ -147,13 +144,8 @@ access-log line the way a query-string secret would.
 Agents behind a [relay satellite](satellites.md) get the push channel too.
 
 A satellite-relayed agent builds its push URL from the same base URL it uses
-for the API — which, behind a satellite, *is* the satellite. Until v6.1.2 the
-satellite relayed with `urllib`, which cannot carry an `Upgrade`, so the
-connect quietly failed and those agents simply never got a nudge. (Nothing
-broke — the channel is wake-only, so they just kept to their normal poll
-cadence — but push was in practice a direct-agents-only feature.)
-
-The satellite now **byte-tunnels** the WebSocket:
+for the API — which, behind a satellite, *is* the satellite. The satellite
+**byte-tunnels** the WebSocket:
 
     agent ──ws/wss──▶ satellite ──ws/wss──▶ push daemon (via nginx)
 
@@ -174,8 +166,7 @@ agents pick it up on their next heartbeat like any other agent.
 One thing to know if your satellite listens over **plain HTTP** (allowed on a
 trusted segment LAN): the agent derives the WebSocket scheme from its server
 URL, so it will use `ws://` there and `wss://` for an `https://` satellite or
-server. Older agents hard-coded `wss://` and could not connect to a
-plaintext satellite at all — upgrade the agent if you run that setup.
+server.
 
 ## Deployment: backend, nginx, and self-update
 

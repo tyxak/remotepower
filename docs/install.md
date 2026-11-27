@@ -119,7 +119,7 @@ can read it, make it for the number of hosts you expect, give it a short life, a
 `allowed_cidrs`. The server accepts 10 enrolment attempts a minute from one address. Hosts that start at once behind one
 NAT address get a 429 after the tenth, the installer stops, and the refused hosts have not used a use: run it again.
 
-### Hold new hosts for approval *(8.0.2)*
+### Hold new hosts for approval
 
 A token that enrols many hosts is the one most worth stealing. Tick **New hosts wait for my approval** in **Enroll host** (or send `require_approval: true` to
 `POST /api/enrollment-tokens`; anything but `true` or `false` is refused) and a host that enrols with the command is created and held:

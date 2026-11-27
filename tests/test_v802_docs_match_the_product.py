@@ -390,6 +390,9 @@ class TestNumbersTheDocsQuote(unittest.TestCase):
         self.assertGreater(n, 10)
         self.assertEqual(_quoted('docs/features.md', r'reaches \*\*(\d+) entities\*\* in all'), (n,))
         self.assertEqual(_quoted('docs/data-explorer.md', r'## The ([\w-]+) entities'), (n,))
+        # the field counts the features table quotes (the hosts entity and the hardware entity)
+        self.assertEqual(_quoted('docs/features.md', r'devices` entity exposes \*\*(\d+) fields\*\*'), (len(self.api._QE_ENTITIES['devices'][1]),))
+        self.assertEqual(_quoted('docs/features.md', r'with (\d+) fields from what the agents already report'), (len(self.api._QE_ENTITIES['hardware'][1]),))
 
     def test_the_domains_of_the_sidebar(self):
         groups = TestDocsNameSidebarPagesThatExist._groups_of_the_sidebar()

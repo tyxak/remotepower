@@ -2,9 +2,7 @@
 
 The RemotePower server runs entirely under **gunicorn**, serving the real
 `api.py` request path through a thin Flask app (`server/cgi-bin/wsgi.py`).
-This is the **only** server. The earlier CGI entry point
-(`api_cgi.py` behind nginx + fcgiwrap) and the SCGI prefork worker
-(`api_worker.py` / `remotepower-api.service`) have both been retired.
+This is the **only** server.
 `install-server.sh` installs and enables `remotepower-wsgi.service` by
 default; nginx's shipped `remotepower-locations.conf` already `proxy_pass`es
 `/api/` to it on `127.0.0.1:8090` — nothing to switch on.
@@ -15,8 +13,7 @@ default; nginx's shipped `remotepower-locations.conf` already `proxy_pass`es
 `wsgi:application` target, error handling, and Flask's own test client all
 work). Business logic is unchanged: every request still runs the exact same
 `api.main()` request path (dispatch table, auth, CSRF/read-only/IP-allowlist
-enforcement, the 81 maintenance sweeps) that has always served RemotePower —
-only the transport shell (CGI vs a persistent Flask/gunicorn process) changed.
+enforcement, the 81 maintenance sweeps).
 
 ## Concurrency: threads and/or processes
 
@@ -92,7 +89,7 @@ systemctl restart remotepower-wsgi
   each `_if_due`-gated, so the interval just controls how often "what's due"
   is checked.
 - **Why it matters:** on a networked Postgres backend the per-request cadence
-  costs one "is it due?" DB round-trip per sweep, and there are 77 sweeps. A
+  costs one "is it due?" DB round-trip per sweep, and there are 81 sweeps. A
   one-off staging observation put that at roughly **0.7 s/request on the
   request path versus ~0.03 s with the scheduler off-path**. Treat those as an
   order-of-magnitude illustration, not a benchmark: it was a single environment
@@ -134,7 +131,7 @@ is missing (`journalctl -u remotepower-wsgi -n 40` — check for a missing
 
 **502 from nginx** — the app server unit isn't running, or nginx's
 `remotepower-locations.conf` doesn't match the shipped snippet (a hand-edited
-vhost that still points at fcgiwrap is stale — reinstall
+vhost that still points at an old upstream is stale — reinstall
 `server/conf/remotepower-locations.conf` or re-run `install-server.sh`).
 
 **The cadence stopped running** — `RP_EXTERNAL_SCHEDULER=1` is set but the

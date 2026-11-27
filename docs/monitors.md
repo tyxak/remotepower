@@ -6,24 +6,32 @@ telemetry hosts push to it. The checks live on **Monitoring → Live Monitor**
 (the page is titled *Monitoring*), and every failure and recovery is an event you
 can notify on.
 
+**Where to find it:** **Monitoring → Live Monitor** has three tabs. **Checks** holds the
+**Remote checks** card (with its **Import / export monitors** box) and the **SLA / SLO
+objects** card. **Hosts** shows the live numbers your agents report: **Host metrics**,
+**SNMP hosts**, **Listening ports** and a top list of the busiest programs. **Setup** holds
+**Custom scripts** and **Monitoring profiles**. [The last section before Permissions](#the-hosts-and-setup-tabs)
+covers the **Hosts** and **Setup** tabs.
+
 ## Remote checks
 
 The **Remote checks** card on **Monitoring → Live Monitor** lists your synthetic
 checks (Label, Type, Target, Status, Detail and the time of the last check) with
-**Check now**, **Reset alerts**, **Mail round-trip** and **Add target**. The
-server runs them every `monitor_interval` seconds (default 300, between 60 and
-3600; **Settings → General → Monitor check interval**) and stores results in
-`monitor_history.json`. An install holds up to 50 targets. **Settings → Alert
-parameters → Reliability tuning → Monitor checks kept** sets how many results
-each check remembers (300 by default).
+**Check now**, **Reset alerts**, **Mail round-trip** and **Add target**. **Reset
+alerts** forgets which checks, and which offline hosts, have already alerted, so one that
+is still down can alert again. The server runs them every `monitor_interval` seconds (default 300, between 60 and
+3600; **Settings → General → Monitor check interval**) and keeps the results in the
+monitor history. An install holds up to 50 targets (a tag or group check counts as
+one). **Settings → Alert parameters → Reliability tuning → Monitor checks kept** sets
+how many results each check remembers (300 by default, 10 to 5,000).
 
 | Type | Target | Checks |
 | --- | --- | --- |
-| `ping` / `icmp` | host or IP | ICMP reachability (icmp adds loss/latency stats) |
+| `ping` / `icmp` | host or IP | ICMP reachability. `icmp` sends 5 echo requests and adds loss and latency; it is down above 50% loss unless you set **Max packet loss %** |
 | `tcp` | `host:port` | TCP connect |
 | `http` | full `http://` or `https://` URL | HTTP request + expected status/latency, body contains/regex, JSON dot-path assertions |
 | `http_flow` | first step's URL | multi-step HTTP transaction — up to 5 ordered steps sharing a cookie jar, per-step expect-status/contains and `extract` → `${var}` reuse |
-| `dns` | name (+ optional expected record) | resolves to an answer |
+| `dns` | name (+ optional **Expected address**) | resolves to an answer; with an expected address, the answer has to contain it |
 | `db` | `host:port` | database liveness (PostgreSQL / MySQL / Redis protocol probe, credential-less) |
 | `smtp` | `host` or `host:port` (25) | the mail server answers its greeting and `EHLO`; with STARTTLS or TLS, the encrypted session works. No mail is sent and no password is used *(8.0.0)* |
 | `imap` | `host` or `host:port` (143) | the `* OK` greeting and `CAPABILITY`; with STARTTLS or TLS, the encrypted session works. No login *(8.0.0)* |
@@ -31,11 +39,14 @@ each check remembers (300 by default).
 | `ntp` | `host` or `host:port` (123) | the server answers an SNTP request and is synchronised; an optional largest clock offset turns a drifting clock into a failure *(8.0.0)* |
 | `path` | host or IP | network path (traceroute) — fires `path_changed` when the route's hop set moves vs the baseline |
 
-The server validates every target. Addresses on your LAN are allowed. A loopback
-address is refused unless you tick **Settings → General → Allow monitoring of
-internal / loopback targets**, and link-local and cloud metadata addresses are
-always refused. The check runs again when the probe connects, so a name that later
-resolves to a refused address is stopped. Each check raises **`monitor_down`** when
+The server validates every target. For `tcp`, `http`, `http_flow`, `db`, `smtp`, `imap`,
+`ssh` and `ntp` checks, addresses on your LAN are allowed, a loopback address is refused
+unless you tick **Settings → General → Allow monitoring of internal / loopback
+targets**, and link-local and cloud metadata addresses are always refused. The check
+runs again when the probe connects, so a name that later resolves to a refused address
+is stopped. A `ping`, `icmp`, `dns` or `path` target is only checked to be a host name
+or an address, because those checks send nothing but echo requests, name lookups and
+trace probes. Each check raises **`monitor_down`** when
 it fails and **`monitor_up`** when it recovers. Two more options in the dialog help
 with noise: **Alert after consecutive failures** (1 to 10, where 1 alerts on the
 first failure) waits for several failed checks in a row before it alerts, and
@@ -50,7 +61,7 @@ per host. A tag or group `tcp` check needs a port.
 `GET /api/monitor?run=1` probes now. That is what **Check now** does. You must be
 signed in, and the call is limited to 30 a minute per user.
 
-### Mail, SSH and NTP checks *(8.0.0)*
+### Mail, SSH and NTP checks
 
 A `tcp` check says a port accepts a connection. These four say the service behind it answers the way it should, and none of them logs in
 or changes anything.
@@ -63,15 +74,17 @@ or changes anything.
 - **SSH** reads the identification line and nothing else. The server has to speak SSH 2 (`SSH-2.0` or `SSH-1.99`).
 - **NTP** sends one SNTP request. The server is up when it answers, says it is synchronised (stratum 1 to 15, not an alarm and not a
   kiss-of-death such as `RATE` or `DENY`) and its reply matches the request. The detail shows the stratum, the offset of its clock from
-  this server's and the round trip. **Largest allowed clock offset (ms)** turns a clock that is further away than that, ahead or behind, into a
-  failure. Leave it empty to check only that the server answers.
+  this server's and the round trip. **Largest allowed clock offset (ms)** (1 to 3,600,000) turns a clock that is further away than that, ahead or
+  behind, into a failure. Leave it empty to check only that the server answers.
 
 The target is `host` or `host:port`. Leave the port out and the protocol's own is used. With STARTTLS or TLS the certificate is checked
-(untick **Verify TLS certificate** for a self-signed one). The same address rules apply as for a `tcp` check. These checks run from the
+(untick **Verify TLS** for a self-signed one). The same address rules apply as for a `tcp` check. These checks run from the
 RemotePower server, or from a host's agent or a satellite that says it runs them (**Probe from**): they use the server's own handshake, so the
 answer is the same wherever it comes from. An agent or a satellite from before 8.0.0 does not run them and does not say so, and choosing it is
 refused with that reason: update it, and a satellite also has to connect once. The loopback is allowed from a host or a satellite, since it is
 their own; link-local and cloud metadata addresses are never probed, and nothing is connected to before that is checked.
+**Export** and **Import** (below) do not carry the **Connection security**, **Verify TLS** and clock offset settings of
+these four checks, so set them again on the imported row.
 
 ### HTTP checks
 
@@ -88,8 +101,9 @@ with HEAD.
 
 **Verify TLS.** Untick it for a service on a self-signed certificate. The connection
 is still encrypted and the address checks still apply; only the certificate is not
-checked. Both options travel with the monitor through **Export** and **Import**, and an
-Uptime Kuma import carries over *Ignore TLS/SSL errors* and the request method.
+checked. For an HTTP check both options travel with the monitor through **Export** and
+**Import**, and an Uptime Kuma import carries over *Ignore TLS/SSL errors* and the request
+method.
 
 An alert belongs to the check's name. Change the target of a check that is down and
 its alert closes the first time the new target passes. Delete or rename it and the
@@ -98,7 +112,8 @@ alert closes when you save, because nothing will probe the old name again.
 Everyday controls on each row: **Pause** stops probing a target without
 deleting it — config, history and uptime % survive, no alerts fire, and the
 row stays visible (badged *PAUSED*) until you Resume. **Clone** prefills the
-create form from an existing monitor. **Export** downloads the definitions as
+create form from an existing monitor. The row also has **History**, **Edit** and
+**Delete**. **Export** downloads the definitions as
 JSON the **Import** box accepts (which also takes Nagios/Icinga configs,
 Uptime Kuma backups and Zabbix XML exports). Import shows a preview first, skips a
 check whose type and target you already have, and is for admins. Export leaves out
@@ -106,9 +121,10 @@ the satellite or host a check probes from, since those ids only exist on your
 install. A monitor can be probed **from a
 relay satellite** instead of the server (`via_satellite` — reaches
 segmented/private space the server can't; the row shows a *via satellite*
-badge). The satellite takes `tcp`, `http` and `ping` checks, with the same limits as a
-check that runs from a host (see below); saving anything else with a satellite
-tells you which part to take out. See [satellites.md](satellites.md#checks-that-run-from-a-satellite).
+badge). The satellite takes the checks a host takes: `tcp`, `http`, `ping` and, once the
+satellite is on 8.0.0 or later, `smtp`, `imap`, `ssh` and `ntp`. The same limits
+apply as for a check that runs from a host (see below); saving anything else with a
+satellite tells you which part to take out. See [satellites.md](satellites.md#checks-that-run-from-a-satellite).
 Every probe is timed, so the History modal shows **response-time
 percentiles** (p50/p95/p99 over the window, successful checks only).
 
@@ -180,17 +196,19 @@ window can actually measure.
 `GET /api/slo` returns the objects alongside the per-monitor availability
 list, and the same numbers export as Prometheus gauges
 (`remotepower_slo_object_target_percent`, `…_availability_percent`,
-`…_budget_remaining_percent`) for Grafana SLO dashboards. The budget and
-burn-rate gauges are omitted while the window is too coarse to resolve the
+`…_budget_remaining_percent`) for Grafana SLO dashboards. The error-budget gauges
+(and the per-monitor burn rate) are omitted while the window is too coarse to resolve the
 target, so a Grafana panel never reads an unmeasurable budget as a real
-breach; `availability` is always exported.
+breach. Availability is exported for every object that has measured checks; an
+object with none is left out.
 
 ## Service monitoring
 
 Watch specific systemd units per host (`watched_services`) on **Monitoring →
 Services**. The agent reports each unit's state in its heartbeat; a stopped unit
-raises **`service_down`** and a recovered one **`service_up`**. Service baselines
-let you snapshot the expected running set and alert on deviation.
+raises **`service_down`** and a recovered one **`service_up`**. **Service
+baselines** add a default list of units to every host in a scope. See
+[Services](services.md).
 
 ## Mail round-trip
 
@@ -203,15 +221,16 @@ It deletes the probe message once it finds it.
 Fill in the probe address, the IMAP host, port, user, password and folder, and
 tick **Enabled**. **Use SSL/TLS** and **Verify TLS certificate** are on by default;
 untick the second for an internal IMAP server with a self-signed certificate.
-**Max round-trip latency** is how long a probe may take, 30 seconds or more and 300
-by default. RemotePower checks about every five minutes: one check sends a probe and
-the next looks for it in the mailbox, so a probe goes out about every ten minutes
-and the latency it records is the time up to the check that found the mail, never
-less than five minutes. A probe that is still missing at the first check after the
-limit raises **`mailflow_delayed`**. With the default of 300 seconds that is ten
-minutes after it was sent. **`mailflow_ok`** follows when a probe gets through
-again. The IMAP password is write-only and an empty field keeps the stored one.
-Only admins can change these settings.
+**Max round-trip latency** is how long RemotePower waits for a probe, 30 seconds or
+more and 300 by default. RemotePower checks about every five minutes: one check sends
+a probe and the next looks for it in the mailbox, so a probe goes out about every ten
+minutes and the latency it records is the time up to the check that found the mail,
+never less than five minutes. A probe that is still missing at a check made more than
+the limit after it was sent raises **`mailflow_delayed`**. With the default of 300
+seconds that is normally the next check, about five minutes after it was sent.
+**`mailflow_ok`** follows when a probe gets through again. The IMAP password is
+write-only and an empty field keeps the stored one. Only admins can change these
+settings.
 
 ## Log-tail alerts
 
@@ -229,9 +248,10 @@ Hosts and appliances can push to tokenised, admin-created endpoints (tokens
 start with `rpwi_`, managed as inbound webhooks):
 
 - **Syslog** — `POST /api/syslog/in/{token}` accepts `{lines:[…]}`, a bare JSON
-  array, or plain newline-separated text. A syslog token is pinned to one host.
-  Lines are parsed for severity and run through the log rules for the unit
-  `syslog` (fires `log_alert`).
+  array, or plain newline-separated text, up to 200 lines a request. A syslog token
+  has to be pinned to one host (**Pin to host** in the dialog), and a request on an
+  unpinned one is refused. Lines are parsed for severity and run through the log rules
+  for the unit `syslog` (fires `log_alert`).
 - **Alerts** — `POST /api/webhook/in/{token}` lands an external system's alert
   in the inbox. The sender's own payload shape is **adapted**: Prometheus
   Alertmanager, Grafana (legacy and unified), Authentik, or RemotePower's own
@@ -240,7 +260,8 @@ start with `rpwi_`, managed as inbound webhooks):
   firing updates that alert with a repeat count rather than adding a row — so
   a re-notifying source does not fill the inbox.
 - **SNMP traps** — `POST /api/snmp/trap/{token}` accepts `{traps:[{oid,value,…}]}`
-  or a single trap; a decoding trapd feeds it. New traps raise
+  or a single trap, up to 50 a request; a decoding trapd feeds it. Like a syslog token,
+  an SNMP trap token has to be pinned to one host. New traps raise
   **`snmp_trap_received`**. Well-known OIDs are resolved to their MIB name on
   ingest, so the alert reads `upsOnBattery` rather than a bare dotted string.
 
@@ -310,8 +331,9 @@ the status token sees the whole instance.
 from a small seeded fleet; ready-made dashboards live in
 [`contrib/grafana/`](../contrib/grafana/).
 
-Every per-host family carries `device`, `name` and `group` labels, so a
-dashboard can slice by host or by group without a join.
+Every per-host family carries `device`, `name` and `group` labels (`group` is left
+out for a host that has none), so a dashboard can slice by host or by group without a
+join.
 
 | Family | What it exposes |
 | --- | --- |
@@ -326,6 +348,7 @@ dashboard can slice by host or by group without a join.
 | `remotepower_device_security_updates`, `remotepower_device_os_eol_days`, `remotepower_device_services_to_restart` | The pending updates that are security fixes, the days until the vendor stops issuing security updates for the operating system (negative once it has), and the services that still run code an update replaced *(8.0.2)* |
 | `remotepower_device_browser_extensions`, `remotepower_device_browser_extensions_risky`, `remotepower_device_sql_server_instances`, `remotepower_device_sql_server_unsupported_instances` | Browser extensions on a host and how many deserve a look; SQL Server instances and how many run a release Microsoft no longer patches *(8.0.2)*. A series exists only for a host that reported the thing, and a host that reported an empty list has a 0 |
 | `remotepower_monitor_up`, `remotepower_monitor_last_check_timestamp_seconds`, `remotepower_monitor_availability_percent` | The remote checks above |
+| `remotepower_device_uptime_percent`, `remotepower_device_sla_met` | Per-host uptime over the last 30 days (label `window`) and whether the host met its SLA target (1 or 0). A host whose window is not fully covered is left out, so time before it was enrolled never reads as downtime. See [sla.md](sla.md) |
 | `remotepower_slo_target_percent`, `remotepower_monitor_slo_budget_remaining_percent`, `remotepower_monitor_slo_burn_rate`, `remotepower_slo_object_*` | SLO targets, error budgets and burn rate |
 | `remotepower_service_active`, `remotepower_services_down_total` | Watched systemd units |
 | `remotepower_fleet_health_score`, `remotepower_device_health_score`, `remotepower_attention_items` | Fleet health and the Needs-Attention digest behind it |
@@ -374,6 +397,38 @@ number: health is the Needs-Attention rollup, risk is security posture, and
 reliability is predicted hardware failure. Folding them together would lose the
 distinction the product makes everywhere else.
 
+## The Hosts and Setup tabs
+
+The other two tabs of **Monitoring → Live Monitor** hold what your agents report and the
+scripts they run.
+
+**Hosts**
+
+- **Host metrics** lists every agent host with its memory and swap use, its one-minute
+  load against its CPU count and each filesystem, coloured by the alert level the metric
+  has reached. The card's heading counts the critical and warning hosts. A host that is
+  not monitored carries a *silent* badge: its data is collected and nothing alerts. The
+  levels come from the host's own limits and from **Settings → Alert parameters**.
+- **SNMP hosts** lists the agentless hosts that have SNMP polling on: CPU, memory,
+  storage, temperature and uptime where the host's MIB offers them. See
+  [agentless-devices.md](agentless-devices.md).
+- **Listening ports** groups the ports each online agent host listens on, with the
+  program that owns each one. Filter by port, program or host.
+- The last card is a top list of the busiest programs on each online agent host: the
+  ten with the highest CPU use and the ten with the highest memory share, with PID,
+  CPU % and Mem %. It needs the `psutil` module on the agent, and CPU % reads 0 until the
+  second report.
+
+**Setup**
+
+- **Custom scripts** are your own checks that agents run. See
+  [custom-scripts.md](custom-scripts.md).
+- **Monitoring profiles** are named bundles of custom scripts, up to 50 scripts in a
+  bundle and 50 profiles. **New profile** names a bundle and picks its scripts.
+  **Apply** on a profile assigns all of its scripts to the hosts you choose (up to 500 at
+  a time). All three actions need an admin, and under multi-tenancy creating and
+  deleting a profile belongs to the platform operator.
+
 ## Permissions
 
 - Viewing check status needs normal authentication.
@@ -381,8 +436,9 @@ distinction the product makes everywhere else.
   **admin-only**; inbound receiver endpoints authenticate by their `rpwi_` token,
   not a session.
 - Pausing and resuming a check needs an admin or a role that can run actions.
-- All targets/URLs are SSRF-guarded (link-local and cloud-metadata addresses are
-  always refused, loopback unless you allow it).
+- `tcp`, `http`, `http_flow`, `db` and the four handshake checks are SSRF-guarded:
+  link-local and cloud-metadata addresses are always refused, loopback unless you allow
+  it. `ping`, `icmp`, `dns` and `path` accept any host name or address.
 
 ## With multi-tenancy
 

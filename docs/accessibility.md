@@ -169,9 +169,10 @@ These are real, current, and each one is a reason a criterion below is marked
 
 ### 1. Most form errors are not identified programmatically — WCAG 2.1 AA partial failure (SC 3.3.1)
 
-**Four forms** mark the offending field with `aria-invalid`, style it visibly
-and move focus to it: sign-in, the step-up prompt, adding a user, and
-Settings → Alert parameters.
+**A few forms** mark the offending field with `aria-invalid`, style it visibly
+and move focus to it: sign-in, the step-up prompt, adding a user, the **Hosts that can
+use it** box of the enrol dialog, Settings → Alert parameters, every wizard and the
+**Step by step** mode of a long form (see [wizards.md](wizards.md)).
 
 **Everywhere else — roughly 185 validation paths — does not.** A client-side
 validation failure like "Name is required", "Pick at least one host" or
@@ -292,7 +293,7 @@ do not read this as either a pass or a fail.
 | 3.2.2 On Input | A | Supports | Changing a control's value does not submit or navigate; explicit Save/Apply throughout. |
 | 3.2.3 Consistent Navigation | AA | Supports | One sidebar, one topbar, same order on every page. |
 | 3.2.4 Consistent Identification | AA | Supports | Actions with the same function use the same icon and label everywhere. |
-| **3.3.1 Error Identification** | **A** | **Partially supports** | Four forms (sign-in, step-up, add-user, Alert parameters) mark the offending field with `aria-invalid`, style it visibly and move focus to it. The remaining ~185 validation paths deliver an auto-dismissing toast with no `aria-invalid`, no `aria-describedby` and no association to the field (limitation 1). |
+| **3.3.1 Error Identification** | **A** | **Partially supports** | A few forms (sign-in, step-up, add-user, Alert parameters, the enrol dialog's host count, the wizards and the step-by-step mode) mark the offending field with `aria-invalid`, style it visibly and move focus to it. The remaining ~185 validation paths deliver an auto-dismissing toast with no `aria-invalid`, no `aria-describedby` and no association to the field (limitation 1). |
 | 3.3.2 Labels or Instructions | A | Supports | Every control in the static interface has an accessible name and most have hint text; the command palette input has its own `aria-label`. |
 | 3.3.3 Error Suggestion | AA | Partially supports | Message text usually says what to fix ("Pick at least one host"); it is not programmatically attached to the field. |
 | 3.3.4 Error Prevention (Legal, Financial, Data) | AA | Supports | Destructive fan-out operations require explicit — sometimes typed — confirmation; low-risk deletes are deferred with Undo; configuration history allows rollback. |

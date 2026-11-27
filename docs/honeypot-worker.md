@@ -13,7 +13,7 @@ You need:
 - A domain on Cloudflare, with the hostname proxied (the orange cloud). A Worker route only runs for traffic that goes through Cloudflare.
 - A Cloudflare account that can create Workers. The Free plan is enough.
 - The current LTS release of Node.js on the computer you deploy from. Wrangler, Cloudflare's command line tool, says so if yours is too old.
-- RemotePower 7.3.0 or later, with [Edge sources](edge-sources.md) set up. You can build the Worker first and connect RemotePower afterwards.
+- RemotePower with [Edge sources](edge-sources.md) set up. You can build the Worker first and connect RemotePower afterwards.
 
 Do not trap a path your site really serves. A WordPress site has a real `/wp-login.php`, and so does every visitor who logs in. [Change the decoys](#change-the-decoys) says how to drop one.
 
