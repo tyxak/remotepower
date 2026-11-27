@@ -32,6 +32,7 @@ function _kmipDate(ts) {
 // checkbox unticked. Every KMIP call goes through this instead.
 function _kmipOk(r, what) {
   if (!r) return false;                     // 401 — doLogout() already ran
+  if (r.code === 'step_up_required') return false;   // 8.0.2: the prompt was closed; asking for it was the answer, so nothing more to say
   if (r.error) {
     toast(`${what} failed: ${r.error}`, 'error', { duration: 10000 });
     return false;
@@ -272,7 +273,7 @@ async function kmipSaveConfig() {
 
 async function kmipShowInstall() {
   try {
-    const r = await api('GET', '/kmip/install');
+    const r = await withStepUp(() => api('GET', '/kmip/install'));        // 8.0.2: the snippet carries the sidecar's secret
     if (!_kmipOk(r, 'Loading the install snippet')) return;
     document.getElementById('kmip-install-snippet').textContent = r.snippet || '';
     const note = document.getElementById('kmip-install-note');
@@ -338,7 +339,7 @@ async function kmipWizardNext() {
     const address = document.getElementById('kmip-wiz-address').value.trim();
     if (!name) { toast('Enter a name for this appliance', 'error', { transient: true }); return; }
     try {
-      const r = await api('POST', '/kmip/clients', { name, kind, address });
+      const r = await withStepUp(() => api('POST', '/kmip/clients', { name, kind, address }));
       if (!_kmipOk(r, 'Issuing the certificate')) return;
       _kmipWizCreds = r;
       document.getElementById('kmip-wiz-fp').textContent =
@@ -508,8 +509,8 @@ async function kmipDeleteClient(btn) {
   });
   if (!ok) return;
   try {
-    const r = await api('DELETE',
-      `/kmip/clients/${encodeURIComponent(cid)}${keys ? '?purge=1' : ''}`);
+    const r = await withStepUp(() => api('DELETE',
+      `/kmip/clients/${encodeURIComponent(cid)}${keys ? '?purge=1' : ''}`));
     if (!_kmipOk(r, 'Deleting the client')) return;
     toast(r.keys_destroyed
       ? `${name} deleted — ${plural(r.keys_destroyed, 'key', 'keys')} destroyed`
@@ -529,7 +530,7 @@ async function kmipClearLog() {
   });
   if (!ok) return;
   try {
-    const r = await api('DELETE', '/kmip/log');
+    const r = await withStepUp(() => api('DELETE', '/kmip/log'));
     if (!_kmipOk(r, 'Clearing the log')) return;
     toast(`Cleared ${plural(r.cleared || 0, 'event', 'events')}`, 'success');
     kmipLoadLog();
@@ -548,7 +549,7 @@ async function kmipReissueClient(btn) {
   });
   if (!ok) return;
   try {
-    const r = await api('POST', `/kmip/clients/${encodeURIComponent(cid)}/reissue`);
+    const r = await withStepUp(() => api('POST', `/kmip/clients/${encodeURIComponent(cid)}/reissue`));
     if (!_kmipOk(r, 'Re-issuing the certificate')) return;
     // Carry the client's REAL type over — the reissue response has no `kind`,
     // so defaulting to generic showed generic prose to a Synology admin and
@@ -579,7 +580,7 @@ async function kmipDestroyKey(btn) {
   });
   if (!ok) return;
   try {
-    const r = await api('DELETE', `/kmip/keys/${encodeURIComponent(uid)}`);
+    const r = await withStepUp(() => api('DELETE', `/kmip/keys/${encodeURIComponent(uid)}`));
     if (!_kmipOk(r, 'Destroying the key')) return;
     toast(`Key ${name} destroyed`, 'success');
     loadKmip();
@@ -601,7 +602,7 @@ async function kmipPurgeKey(btn) {
   });
   if (!ok) return;
   try {
-    const r = await api('DELETE', `/kmip/keys/${encodeURIComponent(uid)}?purge=1`);
+    const r = await withStepUp(() => api('DELETE', `/kmip/keys/${encodeURIComponent(uid)}?purge=1`));
     if (!_kmipOk(r, 'Removing the record')) return;
     toast(`Removed ${name}`, 'info');
     loadKmip();
@@ -644,12 +645,22 @@ async function kmipDoExport() {
   if (p1.length < 12) { toast('Passphrase must be at least 12 characters', 'error', { transient: true }); return; }
   if (p1 !== p2) { toast('Passphrases do not match', 'error', { transient: true }); return; }
   try {
-    // Binary download — fetch directly so the browser gets the octet-stream.
-    const r = await fetch('/api/kmip/export', {
-      method: 'POST',
-      headers: { 'X-Token': getToken(), 'Content-Type': 'application/json' },
-      body: JSON.stringify({ passphrase: p1 }),
+    // Binary download — fetch directly so the browser gets the octet-stream. 8.0.2: it asks for the step-up (it carries every key and the master key), so a
+    // refusal that says so is read as JSON and handed to withStepUp, and the answer that is not one is the response to download.
+    const asked = await withStepUp(async () => {
+      const resp = await fetch('/api/kmip/export', {
+        method: 'POST',
+        headers: { 'X-Token': getToken(), 'Content-Type': 'application/json' },
+        body: JSON.stringify({ passphrase: p1 }),
+      });
+      if (resp.status === 403) {
+        const d = await resp.clone().json().catch(() => ({}));
+        if (d && d.code === 'step_up_required') return d;
+      }
+      return { _resp: resp };
     });
+    if (asked.code === 'step_up_required') return;
+    const r = asked._resp;
     if (!r.ok) {
       const err = await r.json().catch(() => ({}));
       toast(err.error || `Export failed (${r.status})`, 'error');
@@ -689,7 +700,7 @@ function kmipOpenReset() {
 async function kmipDoReset() {
   const confirm = document.getElementById('kmip-reset-confirm').value.trim();
   try {
-    const r = await api('POST', '/kmip/reset', { confirm });
+    const r = await withStepUp(() => api('POST', '/kmip/reset', { confirm }));
     if (!_kmipOk(r, 'Removing the KMIP server')) return;
     closeModal('kmip-reset-modal');
     // The sidecar lives outside the app, so finish-up is a root shell step.
@@ -736,16 +747,19 @@ async function kmipDoImport() {
     toast(`Could not read the file: ${String(e)}`, 'error');
     return;
   }
-  const send = async (confirm) => {
+  // 8.0.2: putting a bundle back replaces the keys, so it asks for the step-up; `code` is on the result so that withStepUp can see the refusal
+  const send = async (confirm) => withStepUp(async () => {
     const r = await fetch('/api/kmip/import', {
       method: 'POST',
       headers: { 'X-Token': getToken(), 'Content-Type': 'application/json' },
       body: JSON.stringify({ passphrase: pass, bundle_b64: b64, confirm }),
     });
-    return { status: r.status, body: await r.json().catch(() => ({})) };
-  };
+    const body = await r.json().catch(() => ({}));
+    return { status: r.status, body, code: body && body.code };
+  });
   try {
     let res = await send(false);
+    if (res.code === 'step_up_required') return;        // the prompt was closed
     if (res.status === 409 && res.body.needs_confirm) {
       const ok = await uiConfirm({
         title: 'Replace existing keys',
@@ -754,6 +768,7 @@ async function kmipDoImport() {
       });
       if (!ok) return;
       res = await send(true);
+      if (res.code === 'step_up_required') return;
     }
     if (res.status !== 200) {
       toast(res.body.error || `Restore failed (${res.status})`, 'error');

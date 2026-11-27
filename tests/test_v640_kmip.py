@@ -17,6 +17,7 @@ import json
 import os
 import re
 import tempfile
+import time
 import unittest
 from pathlib import Path
 
@@ -242,9 +243,15 @@ class _KmipHandlerCase(unittest.TestCase):
             'audit_log': api.audit_log,
             'env': api._env,
             'method': api.method,
+            'get_token_from_request': api.get_token_from_request,
         }
         self.headers = {}
         self.env_extra = {}
+        # The administrator of these tests has just stepped up (8.0.2): issuing a certificate, destroying a key, the export and the rest ask for it, and the gate reads the stamp
+        # from the session store. So the session is a real one in the store and the gate is the real gate; tests/test_v802_pentest_kmip_step_up.py holds the refusals.
+        _now = int(time.time())
+        api.save(api.TOKENS_FILE, {api._token_hash('kmip-test-session'): {'user': 'admin', 'created': _now, 'ttl': 86400, 'last_seen': _now, 'step_up_at': _now}})
+        api.get_token_from_request = lambda: 'kmip-test-session'
 
         def _resp(status, body=None):
             self.cap['s'], self.cap['b'] = status, body
@@ -273,6 +280,7 @@ class _KmipHandlerCase(unittest.TestCase):
         api.audit_log = self._real['audit_log']
         api._env = self._real['env']
         api.method = self._real['method']
+        api.get_token_from_request = self._real['get_token_from_request']
         os.environ.pop('RP_KMIP_SECRET', None)
 
     def call(self, fn, *a, method='POST', body=None, headers=None):
@@ -505,8 +513,8 @@ class TestDaemonSecretResolution(unittest.TestCase):
         """Re-opening the dialog must not mint a new secret — that would
         silently invalidate a working install the moment someone looked."""
         cap = {}
-        real_resp, real_vt, real_env, real_method = (
-            api.respond, api.verify_token, api._env, api.method)
+        real_resp, real_vt, real_env, real_method, real_gt = (
+            api.respond, api.verify_token, api._env, api.method, api.get_token_from_request)
 
         def _resp(s, b=None):
             cap['b'] = b
@@ -515,6 +523,10 @@ class TestDaemonSecretResolution(unittest.TestCase):
         api.verify_token = lambda *a, **k: ('admin', 'admin')
         api._env = lambda k, d='': d
         api.method = lambda: 'GET'
+        # the snippet carries the sidecar's secret, so it asks for a fresh step-up (8.0.2): a session that has just stepped up, in the store
+        _now = int(time.time())
+        api.save(api.TOKENS_FILE, {api._token_hash('kmip-snippet-session'): {'user': 'admin', 'created': _now, 'ttl': 86400, 'last_seen': _now, 'step_up_at': _now}})
+        api.get_token_from_request = lambda: 'kmip-snippet-session'
         try:
             def snippet():
                 cap.clear()
@@ -535,8 +547,8 @@ class TestDaemonSecretResolution(unittest.TestCase):
                              "never derive a group from api.env — it is "
                              "root:root and says nothing about the app user")
         finally:
-            (api.respond, api.verify_token, api._env, api.method) = (
-                real_resp, real_vt, real_env, real_method)
+            (api.respond, api.verify_token, api._env, api.method, api.get_token_from_request) = (
+                real_resp, real_vt, real_env, real_method, real_gt)
 
     def test_secret_is_redacted_from_config_reads(self):
         self._set_config_secret('top-secret-value')

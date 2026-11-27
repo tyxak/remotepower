@@ -21,6 +21,7 @@ backup export). Same pattern as RP_PROXMOX_TOKEN_SECRET (v2.3.1).
 """
 
 import os
+import re
 import smtplib
 import ssl
 import socket
@@ -55,6 +56,16 @@ def resolve_smtp_password(cfg: dict) -> tuple:
 
 class SmtpError(Exception):
     """Wraps any SMTP failure with a human-readable message."""
+
+
+# One plain address: a local part and a domain around a single "@", with no whitespace, no angle brackets, comma, semicolon, colon, quote, parenthesis, bracket or
+# backslash. What reaches `RCPT TO:<...>` and the `To:` header is exactly this text, so an address with those characters is more than one address or a command.
+_PLAIN_ADDRESS = re.compile(r'^[^\s<>,;:"()\[\]\\@\x00-\x1f\x7f]+@[^\s<>,;:"()\[\]\\@\x00-\x1f\x7f]+$')
+
+
+def is_plain_address(addr) -> bool:
+    """True when `addr` is one plain address (see _PLAIN_ADDRESS) of at most 254 characters."""
+    return isinstance(addr, str) and len(addr) <= 254 and bool(_PLAIN_ADDRESS.match(addr))
 
 
 _TLS_MODES = ('starttls', 'tls', 'plain')
@@ -149,7 +160,9 @@ def send_email(cfg: dict, recipients: list, subject: str, body: str, extra_heade
     # does not sanitize header values, so a newline in an operator-supplied
     # recipient or ticket subject could smuggle extra headers/body lines.
     recipients = [str(r).replace('\r', '').replace('\n', '').strip() for r in recipients]
-    recipients = [r for r in recipients if r]
+    # 8.0.2: an address that is not one plain address (`a@x>, <b@y`, a quoted part, a comma) is dropped, as a server drops one it refuses: it would otherwise reach the RCPT command
+    # and the To header as typed, and an account can set its own personal address to anything
+    recipients = [r for r in recipients if is_plain_address(r)]
     if not recipients:
         raise SmtpError('no recipients')
     subject = str(subject).replace('\r', ' ').replace('\n', ' ')

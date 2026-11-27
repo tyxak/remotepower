@@ -10320,14 +10320,19 @@ def _webpush_send_all(title, body_text, url_hint='', event=None, payload=None):
     # v4.8.0 (SSRF): connect-time peer-IP recheck + no redirects on every push,
     # so a rebinding/redirect can't defeat the subscribe-time endpoint preflight.
     _wp_opener = _ssrf_safe_opener(allow_loopback=False, no_redirect=True)
+    # 8.0.2: the account of a tenant is pushed to an address on the internet only (the same rule as at subscribe time, checked again at the connection)
+    _wp_opener_public = _ssrf_safe_opener(allow_loopback=False, no_redirect=True, allow_private=False)
     for user, slist in list(subs.items()):
+        _opener = _wp_opener_public if _private_destinations_refused_for(user) else _wp_opener
         for s in list(slist or []):
             try:
                 # defence-in-depth SSRF guard (also enforced at subscribe time)
                 if _url_targets_local_or_meta(
                         urllib.parse.urlparse(s.get('endpoint', '')), allow_loopback=False):
                     continue
-                code = _wp.send(s, payload, pem, subject, opener=_wp_opener)
+                if _subscription_refused(s, user):
+                    continue
+                code = _wp.send(s, payload, pem, subject, opener=_opener)
                 if code in (404, 410):
                     dead.append((user, s.get('endpoint')))
                 elif 200 <= code < 300:
@@ -10407,6 +10412,8 @@ def handle_push_subscribe():
     # resolves to a loopback / link-local / cloud-metadata address.
     if _url_targets_local_or_meta(urllib.parse.urlparse(endpoint), allow_loopback=False):
         respond(400, {'error': 'subscription endpoint not allowed'})
+    if _personal_destination_refusal(endpoint, user):
+        respond(400, {'error': 'subscription endpoint not allowed'})
     clean = {'endpoint': endpoint[:512],
              'keys': {'p256dh': _sanitize_str(str(keys['p256dh']), 200),
                       'auth': _sanitize_str(str(keys['auth']), 80)}}
@@ -10470,9 +10477,11 @@ def handle_push_test():
     import webpush as _wp
     payload = json.dumps({'title': 'RemotePower', 'body': 'Test notification — push is working.', 'url': ''})
     ok = 0
-    _wp_opener = _ssrf_safe_opener(allow_loopback=False, no_redirect=True)
+    _wp_opener = _ssrf_safe_opener(allow_loopback=False, no_redirect=True, allow_private=not _private_destinations_refused_for(user))
     for s in subs:
         try:
+            if _subscription_refused(s, user):      # 8.0.2: an address kept from before the rule is not called either
+                continue
             if 200 <= _wp.send(s, payload, pem, subject, opener=_wp_opener) < 300:
                 ok += 1
         except Exception:
@@ -15642,7 +15651,8 @@ def _deliver_user_notifications(event, payload, message, cfg):
         url = str(p.get('webhook_url') or '').strip()
         if url:
             dest = {'id': f'user:{username}', 'name': f'{username} (personal)',
-                    'url': url, 'format': _auto_detect_format(url), 'enabled': True}
+                    'url': url, 'format': _auto_detect_format(url), 'enabled': True,
+                    'personal': True, 'owner': username}
             try:
                 _dispatch_one_webhook(event, dest, dict(safe_payload), message,
                                       title, priority, allow_digest=False)
@@ -15826,6 +15836,7 @@ import http.client as _httpclient
 
 class _SSRFGuardHTTPConnection(_httpclient.HTTPConnection):
     _allow_loopback = True
+    _allow_private = True
     _enforce_ip = True
     def connect(self):
         super().connect()
@@ -15840,18 +15851,75 @@ class _SSRFGuardHTTPConnection(_httpclient.HTTPConnection):
         if _ip_class_blocked(peer, self._allow_loopback):
             self.close()
             raise OSError(f'SSRF guard: connection peer {peer} is a blocked address')
+        if not self._allow_private and _ip_is_private(peer):
+            self.close()
+            raise OSError(f'SSRF guard: connection peer {peer} is a private address')
 
 
 class _SSRFGuardHTTPSConnection(_httpclient.HTTPSConnection):
     _allow_loopback = True
+    _allow_private = True
     _enforce_ip = True
     def connect(self):
         super().connect()
         _SSRFGuardHTTPConnection._ssrf_check_peer(self)
 
 
+def _ip_is_private(ip_str):
+    """True for an address that is not on the public internet (loopback, RFC 1918, unique-local, shared 100.64/10, link-local, documentation ranges), after the IPv4 inside
+    an IPv6 wrapper is read as the IPv4 it is. An address that does not parse is not private (the caller's other checks decide)."""
+    try:
+        return not ssrf_ip.unwrap(ipaddress.ip_address(ip_str)).is_global
+    except ValueError:
+        return False
+
+
+def _url_resolves_private(parsed_url):
+    """True when any address the host of this URL resolves to is not on the public internet (see _ip_is_private). A host that does not resolve answers False: the
+    request fails later on its own."""
+    import socket
+    host = parsed_url.hostname or ''
+    if not host:
+        return False
+    try:
+        addrs = socket.getaddrinfo(host, None)
+    except (socket.gaierror, UnicodeError):
+        return False
+    return any(_ip_is_private(sockaddr[0]) for _f, _t, _p, _c, sockaddr in addrs)
+
+
+def _private_destinations_refused_for(username):
+    """True when what this account points the server at may not be on a private network: the account belongs to a tenant, so the platform's own network is not
+    its network. The accounts of the organisation that runs the installation (the default tenant) reach the LAN, which is what the product is for."""
+    try:
+        return bool(_tenancy_enforced()) and _user_tenant(username) != DEFAULT_TENANT
+    except Exception:
+        return True
+
+
+def _personal_destination_refusal(url, username):
+    """Why an address that one account chose for the server to call (a personal webhook, a browser's push endpoint) is refused, or '' when it may be used.
+
+    The destinations an administrator configures may be a sidecar on this host or a chat server on the LAN: `webhook_allow_loopback` and RFC 1918 are allowed for them on
+    purpose. An address typed in by ANY account (a viewer included) has no such standing: the server calls it with a path and query the account chose, so it is never the server
+    itself, a metadata or link-local address, and, for the account of a tenant, never an address on a private network."""
+    parsed = urllib.parse.urlparse(str(url or ''))
+    if parsed.scheme not in ('http', 'https') or not parsed.hostname:
+        return 'address must be http(s)://'
+    if _url_targets_local_or_meta(parsed, allow_loopback=False):
+        return 'address must not be this server, a link-local address or a cloud metadata address'
+    if _private_destinations_refused_for(username) and _url_resolves_private(parsed):
+        return 'address must be outside your own network'
+    return ''
+
+
+def _subscription_refused(sub, username):
+    """_personal_destination_refusal for the address of a stored browser push subscription (the reason, or '')."""
+    return _personal_destination_refusal((sub or {}).get('endpoint', ''), username)
+
+
 def _ssrf_safe_opener(allow_loopback=True, ssl_ctx=None, no_redirect=False,
-                      enforce_ip=True, cookiejar=None):
+                      enforce_ip=True, cookiejar=None, allow_private=True):
     """Build a urllib opener whose HTTP(S) connections re-validate the peer
     IP at connect time (anti-rebinding). Pass no_redirect=True to also refuse
     3xx redirects (a redirect to a blocked address would otherwise bypass the
@@ -15861,13 +15929,16 @@ def _ssrf_safe_opener(allow_loopback=True, ssl_ctx=None, no_redirect=False,
     decision rather than overriding it."""
     ip_block = bool(allow_loopback)
     do_enforce = bool(enforce_ip)
+    private_ok = bool(allow_private)
 
     class _HTTPConn(_SSRFGuardHTTPConnection):
         _allow_loopback = ip_block
+        _allow_private = private_ok
         _enforce_ip = do_enforce
 
     class _HTTPSConn(_SSRFGuardHTTPSConnection):
         _allow_loopback = ip_block
+        _allow_private = private_ok
         _enforce_ip = do_enforce
 
     class _HTTPHandler(urllib.request.HTTPHandler):
@@ -15967,6 +16038,14 @@ def _dispatch_one_webhook(event, dest, safe_payload, message, title, priority,
     if parsed.scheme not in ('http', 'https'):
         _log_webhook(event, url, 'error', 'invalid scheme (must be http or https)')
         return
+    # 8.0.2: the address of a personal destination was typed in by an account of any role, so it is held to the personal rule whatever the operator's own
+    # `webhook_allow_loopback` and `webhook_block_local` say about the operator's destinations (see _personal_destination_refusal).
+    personal_owner = dest.get('owner') if dest.get('personal') else None
+    if personal_owner is not None:
+        _why = _personal_destination_refusal(url, personal_owner)
+        if _why:
+            _log_webhook(event, url, 'error', 'blocked: ' + _why)
+            return
     # v3.0.2 + v3.3.0 C3: SSRF defense. Now ON by default so cloud
     # metadata services (169.254.169.254 on AWS/GCP/Azure) and other
     # link-local targets can't be reached even via misconfigured
@@ -15974,7 +16053,7 @@ def _dispatch_one_webhook(event, dest, safe_payload, message, title, priority,
     # default — flip `webhook_allow_loopback` to false in deployments
     # where sidecar notifiers on the same host should also be blocked.
     cfg = load(CONFIG_FILE)
-    if cfg.get('webhook_block_local', True):
+    if cfg.get('webhook_block_local', True) and personal_owner is None:
         allow_loopback = bool(cfg.get('webhook_allow_loopback', True))
         if _url_targets_local_or_meta(parsed, allow_loopback=allow_loopback):
             _log_webhook(event, url, 'error',
@@ -16162,8 +16241,13 @@ def _dispatch_one_webhook(event, dest, safe_payload, message, title, priority,
         # re-impose IP blocking here (but still refuse redirects).
         _block_local = bool(cfg.get('webhook_block_local', True))
         _allow_lb = bool(cfg.get('webhook_allow_loopback', True))
+        _private_ok = True
+        if personal_owner is not None:
+            # a personal destination is checked again at the connection, whatever the operator's settings for their own destinations
+            _block_local, _allow_lb = True, False
+            _private_ok = not _private_destinations_refused_for(personal_owner)
         opener = _ssrf_safe_opener(allow_loopback=_allow_lb, ssl_ctx=ctx,
-                                   no_redirect=True, enforce_ip=_block_local)
+                                   no_redirect=True, enforce_ip=_block_local, allow_private=_private_ok)
         resp = opener.open(req, timeout=10)
         # v5.0.0: for ITSM formats, parse the create-ticket response so the
         # caller can store the new ticket's id/url on the alert.
@@ -74304,10 +74388,16 @@ def handle_my_notify_prefs():
         if new_url:
             if not (new_url.startswith('http://') or new_url.startswith('https://')):
                 respond(400, {'error': 'webhook_url must be http(s)://'})
+            # 8.0.2: any account may set this address, and the server calls it with the path and query the account chose
+            _why = _personal_destination_refusal(new_url, user)
+            if _why:
+                respond(400, {'error': 'webhook_url: ' + _why})
             out['webhook_url'] = new_url[:512]
         elif existing.get('webhook_url'):
             out['webhook_url'] = existing['webhook_url']
     email = str(body.get('email') or '').strip()
+    if email and not smtp_notifier.is_plain_address(email):
+        respond(400, {'error': 'email must be a single address'})      # 8.0.2: it goes into the RCPT command and the To header as typed
     out['email'] = _sanitize_str(email, 200) if '@' in email else ''
     try:
         out['min_priority'] = max(0, min(5, int(body.get('min_priority', 0))))

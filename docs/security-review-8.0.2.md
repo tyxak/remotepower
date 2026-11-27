@@ -23,6 +23,8 @@ they are is at the end.
 | `POST /api/totp/setup`, `POST /api/totp/confirm`, `POST /api/webauthn/register/begin` | ask for a fresh sign-in | a person; an API key answers 403 |
 | `POST /api/apikeys`, `PATCH /api/apikeys/<id>`, `POST /api/apikeys/<id>/rotate` | ask for a fresh sign-in when the key has, or is given, the `admin` role | a person; an API key makes and rotates keys of the other roles |
 | `POST /api/login`, `POST /api/auth/step-up` | take each one-time code once | everyone with an authenticator |
+| `POST /api/kmip/export`, `/import`, `/reset`, `/clients`, `/clients/<id>/reissue`, `GET /api/kmip/install`, `DELETE /api/kmip/keys/<id>`, `DELETE /api/kmip/log` | ask for a fresh sign-in | a person; an API key answers 403 |
+| `POST /api/my/notify-prefs`, `POST /api/push/subscribe` | refuse the server itself, link-local and metadata addresses (and private ones for a tenant's account), and an address that is not one plain e-mail address | every signed-in account |
 | `POST /api/enrollment-tokens` | `max_uses` | an administrator |
 | `POST /api/devices/<id>/refresh-package-lists` | queues a refresh of the package lists on a Linux host | a role with the command permission, for hosts it may see |
 | `GET /api/ip-intel` and its clear and ban routes | the operator's view needs the whole fleet in scope | the platform operator without a host scope |
@@ -124,8 +126,8 @@ of items, and the fleet view worked out again on every call). The two matrices a
 ## The penetration test
 
 The last test drove the product as someone who holds an administrator's session and not their password, which is the person the fresh sign-in (the step-up) exists to stop. It ran
-against a seeded copy of the product, behind the nginx files that ship with it, on one machine. Nothing else was touched. It found two High issues, one Medium and one Low. All are
-fixed, and each has a test that fails on the code without the fix.
+against a seeded copy of the product, behind the nginx files that ship with it, on one machine. Nothing else was touched. It found two High issues, three Medium and two Low so far. All
+are fixed, and each has a test that fails on the code without the fix.
 
 ### High
 
@@ -143,11 +145,30 @@ fixed, and each has a test that fails on the code without the fix.
   key, whose answer carries the secret of the new one. All three ask now. An API key cannot answer, so it makes, edits and rotates keys of the other roles, and no administrator key.
   In 8.0.0.
 
+- **A read-only account could make the server call a service on the server itself.** Every signed-in account can set a personal webhook, and a browser push address. The personal
+  webhook was delivered by the code that delivers the destinations an administrator configures, and those may point at a sidecar on the server (`webhook_allow_loopback` is on by default)
+  or at a chat server on the LAN. So a viewer could make the server post each alert it may see to a path of its choosing on any local service (a container or monitoring API, an
+  actuator endpoint) and to any private address, and the account of a tenant could do that to the platform's own network. The push address was open to private addresses in the same
+  way. A personal address is never the server itself or a link-local or cloud metadata address now, and the account of a tenant may not point it at a private network either. The address
+  is checked when it is saved, when it is delivered (so one saved before the rule is not called) and at the connection, which catches a name that changes where it points. The
+  destinations an administrator configures are unchanged. In 8.0.0.
+
+- **A stolen administrator session could take every key out of the KMIP server, or destroy them.** The key server holds the encryption keys of storage appliances. Nothing on it asked
+  for a fresh sign-in, although everything that guards a sign-in or a restore elsewhere does. With a session and no password a caller could download the recovery bundle (every key and the
+  master key, under a passphrase of its own), issue a client certificate and its key, read the secret that opens the sidecar's routes, destroy a key (which cannot be undone), put a bundle of its
+  own back, reset the server or empty its activity log. Each of those asks for the step-up now, on the page as well, and an API key cannot do them. Showing the lists, revoking a client
+  and clearing the rows of keys that are already destroyed ask nothing: they give nothing out or only take access away. In 8.0.0.
+
 ### Low
 
 - **A one-time code worked for 90 seconds, and more than once.** A code that was read over a shoulder or kept in a log could be used again by anyone until its window closed. The
   sign-in and the step-up take a code once now, as RFC 6238 asks: the last step an account used is kept, and the same code or an earlier one is refused. The code that confirms an
   enrolment is spent too. In 8.0.0.
+
+- **An e-mail address typed by an account could be more than one address.** Every signed-in account sets its own address for personal notifications. The mail code took line breaks out of every
+  value that reaches a header or a command, and the test sent seven shapes of header and command injection to a recording mail server without one getting through. An address such as
+  `a@example.com>, <b@example.com` is one line, though, and went into the recipient command and the `To` header as typed, so a server that reads more than one address there would
+  have delivered the alert to the second. An address that is not one plain address is refused when it is saved and is left out when a message is sent. In 8.0.0.
 
 ## Open
 
@@ -155,6 +176,19 @@ Nothing that is an attack. The remainders are in the next sections.
 
 ## Known and unchanged
 
+- **The destinations an administrator configures may be the server itself or a private address.** Webhooks, the SIEM, OTLP and audit forwarding, GitOps, the integrations, the
+  single sign-on discovery and the scan-target check are there to reach the LAN, and a webhook may be a sidecar on this host (`webhook_allow_loopback`, on by default). The lab put 45
+  spellings of an address (decimal, hex, octal and short forms, IPv4-mapped IPv6, user name and backslash tricks, a redirect to a metadata address, and the `file`, `gopher`, `ftp` and
+  `dict` schemes) to each of them behind a listener on every address. No request reached a metadata or link-local address and no redirect was followed; GitOps and the scan-target check
+  open a connection to such an address at most, and close it before they send anything. The mail, mailbox and directory tests speak SMTP, IMAP and LDAP to the address typed, only the platform
+  operator may press them, and the SMTP and IMAP tests do not refuse a link-local address (the directory test does). Advice: with tenants, turn `webhook_allow_loopback` off, and give the
+  server's user an outbound filter for what it should not reach.
+- **Ten wrong passwords lock an account for a while, so someone who knows a name can keep its owner out.** The lock grows from ten seconds to two hours as it repeats, it is the same for a
+  name that does not exist (so it says nothing about which names do), and it is what stops a second factor being guessed past the lockout. Advice: an IP allow-list, or single sign-on, for
+  the accounts that matter; `remotepower-passwd` on the server resets a password.
+- **A person who signs in through the identity provider is the local account of the same name.** The provider decides who a name belongs to. A name that the provider gives to someone else, or
+  gives out again after a person leaves, reaches the local account, its role and its history. Advice: use names the provider never reuses, and turn on `sso_only` once the accounts that
+  should sign in through the provider do.
 - **An account that signs in only through an identity provider or a directory has nothing of its own to confirm.** Its password is a placeholder that nothing matches, so the step-up
   cannot ask for it, and the first authenticator such an account enrols is not asked for either (a role that must enrol one would otherwise be locked out of everything). A stolen session
   of that account can enrol an authenticator and use it. From then on the account holds a credential and every step-up asks for it. Advice: protect those accounts at the provider

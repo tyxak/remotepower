@@ -140,6 +140,12 @@ in-process with the `cryptography` library — no `openssl` binary required.
 - **Key material never leaves through the admin API.** The inventory shows
   metadata only; the raw bytes are returned solely to an authenticated KMIP
   client answering a Get.
+- **A session alone is not enough for the actions that matter most.** Exporting a recovery
+  bundle, putting one back, issuing or re-issuing a client certificate, reading the install
+  snippet (it carries the sidecar's secret), destroying a key, deleting a client together with
+  its keys, resetting the server and clearing the activity log ask for your password or a code
+  from your authenticator first (the step-up, valid for ten minutes). An API key cannot do them.
+  The page asks when you press the button.
 - **Everything is logged.** Connections, authentication failures, every KMIP
   operation, and every admin action (enable, issue, revoke, re-issue, destroy,
   export, import) land in the activity log on the page, with admin actions also

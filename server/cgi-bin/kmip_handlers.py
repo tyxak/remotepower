@@ -162,6 +162,15 @@ def _kmip_require_admin():
     return actor
 
 
+def _kmip_require_step_up():
+    """The admin gate plus a fresh step-up (8.0.2). What this asks for is what takes key material out of the box or puts a credential into it, or destroys it for good: the
+    recovery bundle (every key and the master key), a recovery bundle put back, a client certificate and its key, a key destroyed, the whole server reset, the activity log
+    emptied. A session alone is not enough for any of them. A tenant administrator is turned away first (404), as at the admin gate, so the question does not say what exists."""
+    actor = _kmip_require_admin()
+    A.require_step_up()
+    return actor
+
+
 def _kmip_require_viewer():
     """Read endpoints: global admin or auditor."""
     actor = A.require_admin_or_auditor_auth()
@@ -594,7 +603,7 @@ def handle_kmip_install_snippet():
         invalidate a working install the moment an operator looked twice.
     Admin-only, same trust model as the agent-install one-liner.
     """
-    _kmip_require_admin()
+    _kmip_require_step_up()          # 8.0.2: the snippet carries the sidecar's secret, which opens the daemon routes of the API
     A._require_platform_operator('The KMIP server')
     secret = _kmip_daemon_secret()
     if not secret:
@@ -659,7 +668,7 @@ def handle_kmip_client_create():
     optional — without one the SAN falls back to a label derived from the name,
     which at least keeps the certificate well-formed.
     """
-    actor = _kmip_require_admin()
+    actor = _kmip_require_step_up()
     if A.method() != 'POST':
         A.respond(405, {'error': 'Method not allowed'})
     body = A._read_valid(A.request_models.KmipClientCreateRequest)
@@ -748,6 +757,8 @@ def handle_kmip_client_delete(cid):
     if A.method() != 'DELETE':
         A.respond(405, {'error': 'Method not allowed'})
     purge = str(A._env('QUERY_STRING', '') or '').find('purge=1') >= 0
+    if purge:
+        A.require_step_up()         # 8.0.2: `purge` destroys the key material of the client, for good
     objs = (A.load(A.KMIP_OBJECTS_FILE) or {}).get('objects') or {}
     live = [uid for uid, o in objs.items()
             if o.get('client_id') == cid and o.get('state') != 'destroyed']
@@ -798,7 +809,7 @@ def handle_kmip_reset():
     It cannot remove the sidecar itself (systemd is outside the app), so the
     response carries the two root commands that finish the job.
     """
-    actor = _kmip_require_admin()
+    actor = _kmip_require_step_up()
     A._require_platform_operator('The KMIP server')
     if A.method() != 'POST':
         A.respond(405, {'error': 'Method not allowed'})
@@ -855,7 +866,7 @@ def handle_kmip_log_clear():
     written to the audit log and leaves one marker row behind, so the history
     can never appear to have simply started clean.
     """
-    actor = _kmip_require_admin()
+    actor = _kmip_require_step_up()
     if A.method() != 'DELETE':
         A.respond(405, {'error': 'Method not allowed'})
     n = len((A.load(A.KMIP_LOG_FILE) or {}).get('entries') or [])
@@ -871,7 +882,7 @@ def handle_kmip_client_reissue(cid):
     """POST /api/kmip/clients/<cid>/reissue — new cert + key, SAME client id,
     so the appliance keeps access to its objects (the cert-loss recovery
     path). Un-revokes: re-issuing is an explicit re-trust decision."""
-    actor = _kmip_require_admin()
+    actor = _kmip_require_step_up()
     if A.method() != 'POST':
         A.respond(405, {'error': 'Method not allowed'})
     key = _kmip_master_key()
@@ -938,7 +949,7 @@ def handle_kmip_key_destroy(uid):
     means the inventory fills with rows carrying no action — so purge deletes
     the record itself. The material is already gone by then either way.
     """
-    actor = _kmip_require_admin()
+    actor = _kmip_require_step_up()
     if A.method() != 'DELETE':
         A.respond(405, {'error': 'Method not allowed'})
     purge = 'purge=1' in (A._env('QUERY_STRING', '') or '')
@@ -1005,7 +1016,7 @@ def handle_kmip_export():
     """POST /api/kmip/export — passphrase-encrypted recovery bundle (CA,
     server cert, clients, all key objects, master key). The ONLY place the
     master key ever leaves the box — scheduled backups exclude it."""
-    actor = _kmip_require_admin()
+    actor = _kmip_require_step_up()
     if A.method() != 'POST':
         A.respond(405, {'error': 'Method not allowed'})
     import backup_crypto
@@ -1056,7 +1067,7 @@ def handle_kmip_import():
     """POST /api/kmip/import — restore from a recovery bundle. Refuses to
     overwrite a live store unless `confirm` is set (explicit decision, no
     silent clobber)."""
-    actor = _kmip_require_admin()
+    actor = _kmip_require_step_up()
     if A.method() != 'POST':
         A.respond(405, {'error': 'Method not allowed'})
     import backup_crypto
