@@ -25,6 +25,11 @@ if str(_HERE) not in sys.path:
     sys.path.insert(0, str(_HERE))
 
 import browser_required  # noqa: E402
+from e2e_harness import SKIP_REASON, browser_available  # noqa: E402
+
+# RP_BROWSER_REQUIRE turns "no browser here" from a silent pass into a failure, so it is part of the class condition
+# (tests/test_ci_green_parity.py holds the shape).
+_GATE = browser_available() or browser_required.required()
 import test_v802_number_templates_i18n as nt  # noqa: E402
 from i18n_engine import I18N_JS  # noqa: E402
 
@@ -95,6 +100,7 @@ def _fill(lang, key, *digits):
     return out
 
 
+@unittest.skipUnless(_GATE, SKIP_REASON)
 class TestNumberTemplatesInTheBrowser(unittest.TestCase):
 
     def test_control_the_dictionary_holds_what_these_tests_read(self):
@@ -168,6 +174,7 @@ class TestNumberTemplatesInTheBrowser(unittest.TestCase):
             page.close()
 
 
+@unittest.skipUnless(_GATE, SKIP_REASON)
 class TestLabelAndNameInTheBrowser(unittest.TestCase):
     """A dialog title is a fixed label and a name: the label is translated, the name is kept (PREFDICT)."""
 
@@ -218,6 +225,7 @@ class TestLabelAndNameInTheBrowser(unittest.TestCase):
             page.close()
 
 
+@unittest.skipUnless(_GATE, SKIP_REASON)
 class TestTheDetectorSeesTheOldEngine(unittest.TestCase):
     """The same page against a copy of the engine with the template lookup cut out keeps the English, or the tests above could never have failed."""
 

@@ -29,6 +29,11 @@ if str(_HERE) not in sys.path:
     sys.path.insert(0, str(_HERE))
 
 import browser_required  # noqa: E402
+from e2e_harness import SKIP_REASON, browser_available  # noqa: E402
+
+# RP_BROWSER_REQUIRE turns "no browser here" from a silent pass into a failure, so it is part of the class condition
+# (tests/test_ci_green_parity.py holds the shape).
+_GATE = browser_available() or browser_required.required()
 from i18n_engine import I18N_JS  # noqa: E402
 
 try:
@@ -92,6 +97,7 @@ def _t(page, text):
     return page.evaluate("s => RPi18n.t(s)", text)
 
 
+@unittest.skipUnless(_GATE, SKIP_REASON)
 class TestAttributesWrittenAfterThePageIsDrawn(unittest.TestCase):
 
     def setUp(self):
@@ -174,6 +180,7 @@ class TestAttributesWrittenAfterThePageIsDrawn(unittest.TestCase):
         self.assertLessEqual(first, 3)
 
 
+@unittest.skipUnless(_GATE, SKIP_REASON)
 class TestTheDetectorSeesTheOldEngine(unittest.TestCase):
     """The same scenario against a copy of the engine with the attribute watch cut out must keep the
     English, or the tests above could never have failed."""
