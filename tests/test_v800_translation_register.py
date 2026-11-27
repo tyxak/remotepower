@@ -40,7 +40,7 @@ function literal(name) {
   }
   return vm.runInNewContext('(' + src.slice(i, end + 1) + ')', {}, {timeout: 20000});
 }
-process.stdout.write(JSON.stringify({DICT: literal('DICT'), HTMLDICT: literal('HTMLDICT')}));
+process.stdout.write(JSON.stringify({DICT: literal('DICT'), HTMLDICT: literal('HTMLDICT'), NUMDICT: literal('NUMDICT'), PREFDICT: literal('PREFDICT')}));
 """
 
 INFORMAL = {
@@ -67,6 +67,7 @@ ES_TU_FIRST_WORD = {
     'Pick': 'Elige', 'Preview': 'Previsualiza', 'Push': 'Despliega', 'Queue': 'Encola', 'Reach': 'Accede', 'Reboot': 'Reinicia', 'Refresh': 'Actualiza', 'Reload': 'Recarga',
     'Resize': 'Redimensiona', 'Save': 'Guarda', 'See': 'Consulta', 'Share': 'Comparte', 'Tick': 'Marca', 'Turn': 'Convierte', 'Update': 'Actualiza', 'Verify': 'Verifica',
     'View': 'Visualiza', 'Define': 'Define', 'Group': 'Agrupa', 'Check': 'Comprueba|Revisa', 'Try': 'Prueba',
+    'Drag': 'Arrastra', 'Hover': 'Pasa', 'Publish': 'Publica',
 }
 _CLAUSE_EN = r'(?:^|[.!?:;—–]\s+|,\s*(?:and\s+|then\s+|or\s+)?|\b(?:and|then|or)\s+)'
 _CLAUSE_ES = r'(?:^|[.!?:;—–]\s+|,\s*(?:y\s+|o\s+|luego\s+)?|\s(?:y|o|luego)\s+)'
@@ -105,6 +106,8 @@ def load_dict():
     both = json.loads(out.stdout)
     merged = dict(both['DICT'])
     merged.update({'[html] ' + k: v for k, v in both['HTMLDICT'].items()})      # the page subtitles are keyed by their markup
+    merged.update({'[num] ' + k: v for k, v in both['NUMDICT'].items()})         # the number templates of 8.0.2 ({1} stands for a number)
+    merged.update({'[pref] ' + k: v for k, v in both['PREFDICT'].items()})       # the label-and-name prefixes of 8.0.2
     return merged
 
 
@@ -146,7 +149,10 @@ class TestRegister(unittest.TestCase):
         planted = {'Describe the rule in plain English:': {'es': 'Describe la regla en lenguaje sencillo:'},
                    'Monitor not found — refresh and retry': {'es': 'Monitor no encontrado: actualiza y reinténtelo'},
                    'Share this link:': {'es': 'Comparte este enlace:'},
-                   '[html] Browse, view and edit files on a host without SSH.': {'es': 'Examina, visualiza y edita archivos en un host sin SSH.'}}
+                   '[html] Browse, view and edit files on a host without SSH.': {'es': 'Examina, visualiza y edita archivos en un host sin SSH.'},
+                   'Shared board — drag cards between columns': {'es': 'Tablero compartido — arrastra tarjetas entre columnas'},
+                   'Target added — publish the proof shown, then Verify.': {'es': 'Objetivo añadido: publica la prueba mostrada y luego verifique.'},
+                   'Sidebar — collapse it; hover to expand': {'es': 'Barra lateral: se pliega; pasa el cursor para expandir'}}
         self.assertEqual(sorted({k for k, _, _ in informal_clauses(planted)}), sorted(planted), 'control: a clause that opens with the informal imperative is seen')
         formal = {'Describe the rule in plain English:': {'es': 'Describa la regla en lenguaje sencillo:'}, 'Monitor not found — refresh and retry': {'es': 'Monitor no encontrado: actualice y reinténtelo'},
                   'Shares the host\'s process namespace': {'es': 'Comparte el espacio de nombres de procesos del host'}, 'Mirror every audit entry to a SIEM': {'es': 'Replica cada entrada de auditoría a un SIEM'}}
