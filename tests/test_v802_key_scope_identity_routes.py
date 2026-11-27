@@ -18,7 +18,9 @@ real keys and sessions through the real route table and the real token check (a 
 * every one of those routes refuses what reaches beyond the key (403, `beyond_key_scope`) and changes nothing: the stored scope, the keys,
   the accounts and the roles are as they were, and a key that was made reads inside the part and not outside it;
 * a key that asks for no scope gets its own part (nothing is refused, nothing is wider), and what stays inside the part still works: a
-  narrower or equal scope, a key rotated or renamed inside the part, an account with a role inside it, a role inside it;
+  narrower or equal scope, a read-only key rotated or renamed inside the part, an account with a role inside it, a role inside it;
+* an administrator key is another matter (8.0.2): making one, promoting a key to administrator and rotating one ask for the step-up, which a
+  key cannot give, so a key makes and rotates read-only keys inside its part and no administrator key (tests/test_v802_pentest_stolen_session.py);
 * a scope of another kind (tags for groups) is refused, since it cannot be compared with the hosts unknown;
 * a key with no scope, and a signed-in session, are not changed by any of it;
 * the comparison itself is sound over every pair of 184 scopes of a small fleet (what `inside` says is inside is inside), and exact for two
@@ -57,15 +59,16 @@ out['patch_own_same_scope'] = call('PATCH', '/api/apikeys/' + own_id, 'SKEY', {'
 out['own_after_allowed'] = {'name': keys()[own_id]['name'], 'scope': keys()[own_id].get('scope')}
 
 # ---- keys: making one
-out['create_no_scope'] = call('POST', '/api/apikeys', 'SKEY', {'name': 'child', 'role': 'admin'})
+out['create_no_scope'] = call('POST', '/api/apikeys', 'SKEY', {'name': 'child', 'role': 'viewer'})
 child_id, child_secret = (out['create_no_scope'][1] or {}).get('id'), (out['create_no_scope'][1] or {}).get('key')
 out['child_scope'] = (keys().get(child_id) or {}).get('scope')
 out['child_reach'] = reads(child_secret)
 before_count = len(keys())
-out['create_all'] = call('POST', '/api/apikeys', 'SKEY', {'name': 'x-all', 'role': 'admin', 'scope': {'type': 'all'}})
-out['create_other_group'] = call('POST', '/api/apikeys', 'SKEY', {'name': 'x-dev', 'role': 'admin', 'scope': GROUPS('dev')})
-out['create_wider'] = call('POST', '/api/apikeys', 'SKEY', {'name': 'x-wider', 'role': 'admin', 'scope': GROUPS('prod', 'dev')})
-out['create_other_kind'] = call('POST', '/api/apikeys', 'SKEY', {'name': 'x-tags', 'role': 'admin', 'scope': {'type': 'tags', 'values': ['prod']}})
+out['create_all'] = call('POST', '/api/apikeys', 'SKEY', {'name': 'x-all', 'role': 'viewer', 'scope': {'type': 'all'}})
+out['create_other_group'] = call('POST', '/api/apikeys', 'SKEY', {'name': 'x-dev', 'role': 'viewer', 'scope': GROUPS('dev')})
+out['create_wider'] = call('POST', '/api/apikeys', 'SKEY', {'name': 'x-wider', 'role': 'viewer', 'scope': GROUPS('prod', 'dev')})
+out['create_other_kind'] = call('POST', '/api/apikeys', 'SKEY', {'name': 'x-tags', 'role': 'viewer', 'scope': {'type': 'tags', 'values': ['prod']}})
+out['create_admin_by_a_key'] = call('POST', '/api/apikeys', 'SKEY', {'name': 'x-admin', 'role': 'admin', 'scope': GROUPS('prod')})     # inside its part, and still not made: a key cannot step up
 out['keys_made_by_refusals'] = len(keys()) - before_count
 out['create_same'] = call('POST', '/api/apikeys', 'SKEY', {'name': 'same', 'role': 'viewer', 'scope': GROUPS('prod')})
 out['same_scope'] = (keys().get((out['create_same'][1] or {}).get('id')) or {}).get('scope')
@@ -105,22 +108,25 @@ out['put_role_inside'] = call('PUT', '/api/roles/ro-prod', 'SKEY', {'permissions
 out['roles_after'] = sorted(r['name'] for r in get('ROLES_FILE')['roles'])
 
 # ---- callers with no limit are not changed
-other_id = add_key('SKEY2', 'svc2', scope=GROUPS('prod'))
+other_id = add_key('SKEY2', 'svc2', role='viewer', scope=GROUPS('prod'))        # a read-only key: rotating an administrator key asks for the step-up
 out['session_widens_a_key'] = call('PATCH', '/api/apikeys/' + other_id, SESS['admin'], {'scope': {'type': 'all'}})
 out['session_widened_reach'] = reads('SKEY2')
+session('admin', stepped_up=True)                             # the person has just re-entered the password: an administrator key asks for that
 out['session_makes_an_unscoped_key'] = call('POST', '/api/apikeys', SESS['admin'], {'name': 'by-a-session', 'role': 'admin'})
-out['unscoped_key_makes_a_key'] = call('POST', '/api/apikeys', 'WIDE', {'name': 'by-a-key', 'role': 'admin'})
+out['unscoped_key_makes_a_key'] = call('POST', '/api/apikeys', 'WIDE', {'name': 'by-a-key', 'role': 'viewer'})
+out['unscoped_key_makes_an_admin_key'] = call('POST', '/api/apikeys', 'WIDE', {'name': 'by-a-key-admin', 'role': 'admin'})
 out['unscoped_key_made'] = (keys().get((out['unscoped_key_makes_a_key'][1] or {}).get('id')) or {}).get('scope', 'none')
 out['unscoped_key_makes_an_account'] = call('POST', '/api/users', 'WIDE', {'username': 'wide-user', 'password': 'Start-wide-Passw0rd!1', 'role': 'viewer'})
 out['unscoped_key_makes_a_role'] = call('POST', '/api/roles', 'WIDE', {'name': 'wide-role', 'permissions': ['command'], 'scope': {'type': 'all'}})
 out['unscoped_key_rotates_a_key'] = call('POST', '/api/apikeys/%s/rotate' % other_id, 'WIDE', {})[0]
 add_key('ACME-KEY', 'acme-ci', tenant='acme')
-out['tenant_key_makes_a_key'] = call('POST', '/api/apikeys', 'ACME-KEY', {'name': 'by-acme', 'role': 'admin'})[0]
+out['tenant_key_makes_a_key'] = call('POST', '/api/apikeys', 'ACME-KEY', {'name': 'by-acme', 'role': 'viewer'})[0]
 
-# ---- the last step rotates its own key (the old secret stops working)
+# ---- the replacement of a key carries its scope; an administrator key, a key's own included, is not rotated by a key (it cannot step up)
 out['rotate_own'] = call('POST', '/api/apikeys/%s/rotate' % own_id, 'SKEY', {})
-new_secret = (out['rotate_own'][1] or {}).get('key')
-out['rotated_scope'] = (keys().get((out['rotate_own'][1] or {}).get('id')) or {}).get('scope')
+out['own_after_rotate_refusal'] = {'active': keys()[own_id]['active'], 'rotated_to': keys()[own_id].get('rotated_to'), 'reads': reads('SKEY')}
+new_secret = (out['rotate_inside'][1] or {}).get('key')
+out['rotated_scope'] = (keys().get((out['rotate_inside'][1] or {}).get('id')) or {}).get('scope')
 out['rotated_reach'] = reads(new_secret)
 '''
 
@@ -198,7 +204,7 @@ class TestTheConfinementOnTheRealStack(unittest.TestCase):
         self.assertEqual(self.out['own_after_allowed'], {'name': 'renamed', 'scope': {'type': 'groups', 'values': ['prod']}})
 
     def test_a_key_that_asks_for_no_scope_makes_a_key_with_its_own_part(self):
-        """What it asked for was an administrator key, and it got one that reaches what it does: not refused, and not wider."""
+        """What it asked for was a key with no scope, and it got one that reaches what it does: not refused, and not wider."""
         st, body = self.out['create_no_scope']
         self.assertEqual(st, 201, body)
         self.assertEqual(self.out['child_scope'], {'type': 'groups', 'values': ['prod']})
@@ -214,18 +220,29 @@ class TestTheConfinementOnTheRealStack(unittest.TestCase):
         self.assertEqual(self.out['create_same'][0], 201)
         self.assertEqual(self.out['same_scope'], {'type': 'groups', 'values': ['prod']})
 
+    def test_a_key_cannot_make_an_administrator_key_even_inside_its_part(self):
+        """An administrator key is a bearer credential as strong as a sign-in, so making one asks for the step-up, which a key cannot give. The scope
+        question is not reached: the part it asked for is its own."""
+        st, body = self.out['create_admin_by_a_key']
+        self.assertEqual((st, (body or {}).get('code')), (403, 'step_up_required'), body)
+
     def test_a_key_cannot_rotate_a_key_that_reaches_more_and_so_cannot_be_handed_its_secret(self):
         self.refused('rotate_wide')
         after = self.out['wide_after']
         self.assertEqual((after['active'], after['rotated_to'], after['copies']), (True, None, 1), 'the wide key was rotated or copied')
         self.assertEqual(after['still_reads'], [200, 200])
 
-    def test_a_key_rotates_keys_inside_its_part_and_its_own(self):
+    def test_a_key_rotates_a_read_only_key_inside_its_part(self):
         st, body = self.out['rotate_inside']
         self.assertEqual(st, 201, body)
-        self.assertEqual(self.out['rotate_own'][0], 201)
         self.assertEqual(self.out['rotated_scope'], {'type': 'groups', 'values': ['prod']})
         self.assertEqual(self.out['rotated_reach'], [200, 403], 'the replacement of the key carries the scope')
+
+    def test_a_key_does_not_rotate_an_administrator_key_not_even_its_own(self):
+        """The answer carries the secret of a new administrator key, which asks for the step-up, and a key cannot give it. Nothing is rotated."""
+        st, body = self.out['rotate_own']
+        self.assertEqual((st, (body or {}).get('code')), (403, 'step_up_required'), body)
+        self.assertEqual(self.out['own_after_rotate_refusal'], {'active': True, 'rotated_to': None, 'reads': [200, 403]})
 
     def test_a_key_cannot_change_a_key_that_reaches_more(self):
         """Not renamed, and not promoted to administrator: the key that comes out would still reach more than the caller."""
@@ -269,6 +286,7 @@ class TestTheConfinementOnTheRealStack(unittest.TestCase):
         self.assertEqual(self.out['session_widened_reach'], [200, 200], 'a person widens a key as before')
         self.assertEqual(self.out['session_makes_an_unscoped_key'][0], 201)
         self.assertEqual(self.out['unscoped_key_makes_a_key'][0], 201)
+        self.assertEqual(self.out['unscoped_key_makes_an_admin_key'][0], 403, 'a key makes no administrator key, with a scope or without')
         self.assertEqual(self.out['unscoped_key_made'], 'none', 'a key with no scope makes keys with none, as before')
         self.assertEqual(self.out['unscoped_key_makes_an_account'][0], 201)
         self.assertEqual(self.out['unscoped_key_makes_a_role'][0], 200)

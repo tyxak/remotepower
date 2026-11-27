@@ -123,9 +123,9 @@ Every route is also reachable under the permanent `/api/v1/...` alias.
 | Method | Endpoint | Auth | Description |
 |--------|----------|------|-------------|
 | `GET` | `/api/apikeys` | admin | List API keys |
-| `POST` | `/api/apikeys` | admin | Create API key (value shown once). Pass `scope` (`{"type": "groups", "values": ["prod"]}`; `tags` and `sites` work the same) to limit it to part of the fleet. A key that has a scope creates only keys inside its own |
-| `PATCH` | `/api/apikeys/:id` | admin | Change a key's name, role, scope, source-IP allowlist, expiry or rate limit. The secret stays. A key that has a scope cannot widen or clear its own, or change a key that reaches more than it does |
-| `POST` | `/api/apikeys/:id/rotate` | admin | Make a replacement key with the same settings and turn the old one off (value shown once) |
+| `POST` | `/api/apikeys` | admin | Create API key (value shown once). Pass `scope` (`{"type": "groups", "values": ["prod"]}`; `tags` and `sites` work the same) to limit it to part of the fleet. A key that has a scope creates only keys inside its own. A key with the `admin` role asks for the step-up (`POST /api/auth/step-up`, valid for ten minutes), so an API key cannot make one: it gets a 403 with `step_up_required` and can make keys of the other roles |
+| `PATCH` | `/api/apikeys/:id` | admin | Change a key's name, role, scope, source-IP allowlist, expiry or rate limit. The secret stays. A key that has a scope cannot widen or clear its own, or change a key that reaches more than it does. Making a key an administrator key asks for the step-up, as making one does |
+| `POST` | `/api/apikeys/:id/rotate` | admin | Make a replacement key with the same settings and turn the old one off (value shown once). Rotating an administrator key asks for the step-up, so an API key cannot rotate one |
 | `DELETE` | `/api/apikeys/:id` | admin | Delete API key |
 
 ### Command Library
@@ -153,8 +153,8 @@ Every route is also reachable under the permanent `/api/v1/...` alias.
 | `GET` | `/api/audit-log` | admin/auditor | Security audit log |
 | `DELETE` | `/api/audit-log` | admin | Clear audit log |
 | `POST` | `/api/sessions/revoke` | admin | Revoke user sessions |
-| `POST` | `/api/totp/setup` | | Generate TOTP secret for 2FA |
-| `POST` | `/api/totp/confirm` | | Confirm & enable 2FA |
+| `POST` | `/api/totp/setup` | | Generate TOTP secret for 2FA. Asks for the step-up (`POST /api/auth/step-up`); an API key gets a 403 with `step_up_required` |
+| `POST` | `/api/totp/confirm` | | Confirm & enable 2FA. Asks for the step-up. The code that confirms is used up and does not sign in afterwards |
 | `POST` | `/api/totp/disable` | | Disable 2FA (requires password) |
 | `GET` | `/api/totp/status` | | Check if 2FA is enabled |
 
@@ -162,7 +162,7 @@ Every route is also reachable under the permanent `/api/v1/...` alias.
 | Method | Endpoint | Auth | Description |
 |--------|----------|------|-------------|
 | `GET` | `/api/webauthn/available` | | Is the passkey feature available + enabled |
-| `POST` | `/api/webauthn/register/begin` | | Start passkey registration (returns options) |
+| `POST` | `/api/webauthn/register/begin` | | Start passkey registration (returns options). Asks for the step-up |
 | `POST` | `/api/webauthn/register/complete` | | Finish passkey registration |
 | `GET` | `/api/webauthn/credentials` | | List your registered passkeys |
 | `DELETE` | `/api/webauthn/credentials/:id` | | Remove one of your passkeys |

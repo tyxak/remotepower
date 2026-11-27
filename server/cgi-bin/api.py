@@ -4479,6 +4479,44 @@ def _totp(secret_b32, window=1):
     now = int(time.time()) // 30
     return [_hotp(key, now + i) for i in range(-window, window + 1)]
 
+def _totp_step_of(secret_b32, code, window=1):
+    """The 30-second step that `code` belongs to for this secret, within `window` steps of now, or None."""
+    try:
+        key = _base64.b32decode(secret_b32.upper().replace(' ', ''), casefold=True)
+    except Exception:
+        return None
+    wanted = str(code or '').strip()
+    now = int(time.time()) // 30
+    hit = None
+    for i in range(-window, window + 1):
+        if _secure_eq(_hotp(key, now + i), wanted):      # every step is compared, so the time taken does not say which one matched
+            hit = now + i
+    return hit
+
+
+def _totp_accept_once(username, secret_b32, code):
+    """True when `code` is a current code of the authenticator that has not been accepted before.
+
+    RFC 6238 (5.2): a verifier must not accept a second attempt of a code after the first one has verified. The accepted window is three steps, 90 seconds, and a code
+    that was seen once (read over a shoulder, typed into a page that relays it, written to a log) was good for all of them. The step of the last code accepted is kept
+    on the account, and a code of that step or an earlier one is refused. Nothing is written for a code that does not verify."""
+    step = _totp_step_of(secret_b32, code)
+    if step is None:
+        return False
+    with _LockedUpdate(USERS_FILE) as users:
+        rec = users.get(username)
+        if not isinstance(rec, dict):
+            return False
+        try:
+            last = int(rec.get('totp_last_step') or 0)
+        except (TypeError, ValueError, OverflowError):
+            last = 0
+        if step <= last:
+            return False
+        rec['totp_last_step'] = step
+    return True
+
+
 def _generate_totp_secret():
     """Generate a random base32 TOTP secret."""
     raw = secrets.token_bytes(20)
@@ -7309,7 +7347,7 @@ def reauth_check(username, password=None, stored_hash=None, totp_secret=None, to
     if pw and stored_hash:
         ok = verify_password(pw, stored_hash)
     if not ok and code and totp_secret:
-        ok = code in _totp(totp_secret)
+        ok = _totp_accept_once(username, totp_secret, code)
     if ok:
         _clear_login_failures(username, 'reauth')
     else:
@@ -8221,7 +8259,34 @@ def require_step_up():
     be worse than the risk this gate defends against (mirrors the existing
     _sso_only_blocks 'never lock everyone out' carve-out). Any account with
     at least one local credential IS held to the fresh-verification bar."""
-    username = require_admin_auth()
+    return _step_up_is_fresh(require_admin_auth())
+
+
+def require_step_up_session():
+    """The step-up gate for an action that any signed-in account takes on its OWN sign-in credentials, not only an administrator: enrolling an authenticator and adding a
+    passkey. A second factor or a passkey that a session alone can add is a way to pass every step-up gate (the enrolled code is accepted as the proof) and to sign in again
+    without the password, so the session has to have been re-verified in the last STEP_UP_WINDOW_SECONDS, as for the administrator's own gates. An API key cannot step up and
+    answers 403 `step_up_required`.
+
+    An account that has nothing local to re-verify with (it signs in only through an identity provider or a directory, so its password hash is a placeholder, and it has no
+    authenticator yet) is let through: the first authenticator is the only way such an account can ever step up, and a role that must enrol one (`mfa_required_roles`) would
+    otherwise be locked out of everything. From then on the account holds a credential and is asked."""
+    return _step_up_is_fresh(require_auth(), bootstrap=True)
+
+
+def _has_local_secret(user):
+    """True when the account has something to step up with: a password hash that verify_password can ever accept, or an authenticator. An account that signs in only
+    through an identity provider or a directory carries a placeholder hash ('!' and random hex) that nothing matches."""
+    if not isinstance(user, dict):
+        return False
+    stored = user.get('password_hash')
+    usable = isinstance(stored, str) and (stored.startswith('$2') or stored.startswith('pbkdf2$'))
+    return usable or bool(user.get('totp_secret'))
+
+
+def _step_up_is_fresh(username, bootstrap=False):
+    """The check both step-up gates make once they know who the caller is: the session was re-verified within STEP_UP_WINDOW_SECONDS (see require_step_up for the one account
+    that is let through without it, and require_step_up_session for the one more that `bootstrap` lets through)."""
     tkey, entry, _tokens = _step_up_token_entry()
     if not tkey or not entry:
         respond(403, {'error': 'step-up re-authentication required',
@@ -8231,7 +8296,9 @@ def require_step_up():
         return username
     user = load(USERS_FILE).get(username) or {}
     if not user.get('password_hash') and not user.get('totp_secret'):
-        return username   # nothing locally to step up with -- see docstring
+        return username   # nothing locally to step up with -- see require_step_up
+    if bootstrap and not _has_local_secret(user):
+        return username   # nothing it could step up with, and the first authenticator is how it gets one
     respond(403, {'error': 'step-up re-authentication required',
                   'code': 'step_up_required'})
 
@@ -17037,8 +17104,7 @@ def handle_login():
         if not totp_code:
             # Password correct but need TOTP — return special status
             respond(200, {'ok': False, 'totp_required': True})
-        valid_codes = _totp(totp_secret)
-        if totp_code not in valid_codes:
+        if not _totp_accept_once(username, totp_secret, totp_code):
             # v3.7.0: fall back to a one-time recovery code (consumed on use).
             # v3.8.0: do the verify+pop+save atomically under a file lock so two
             # concurrent logins can't both spend the same one-time code.
@@ -38387,8 +38453,11 @@ def _consume_recovery_code(user, submitted):
 
 
 def handle_totp_setup():
-    """Generate a TOTP secret for the current user. Does NOT enable until confirmed."""
-    username = require_auth()
+    """Generate a TOTP secret for the current user. Does NOT enable until confirmed.
+
+    8.0.2: asks for a fresh step-up. An authenticator that a session alone could enrol (or replace) was accepted as the proof by POST /api/auth/step-up, so a stolen administrator
+    session made itself the second factor, passed every step-up gate and created an administrator of its own; it also locked the owner out and was handed fresh recovery codes."""
+    username = require_step_up_session()
     if method() != 'POST': respond(405, {'error': 'Method not allowed'})
     secret = _generate_totp_secret()
     uri = _totp_provisioning_uri(secret, username)
@@ -38402,8 +38471,8 @@ def handle_totp_setup():
 
 
 def handle_totp_confirm():
-    """Confirm TOTP setup by verifying a code from the authenticator app."""
-    username = require_auth()
+    """Confirm TOTP setup by verifying a code from the authenticator app. Asks for the same fresh step-up as the setup (see handle_totp_setup)."""
+    username = require_step_up_session()
     if method() != 'POST': respond(405, {'error': 'Method not allowed'})
     body = _read_valid(request_models.TotpConfirmRequest)
     code = str(body.get('code', '')).strip()
@@ -38411,11 +38480,12 @@ def handle_totp_confirm():
         if username not in users: respond(404, {'error': 'User not found'})
         pending = users[username].get('totp_pending')
         if not pending: respond(400, {'error': 'No pending TOTP setup — call /api/totp/setup first'})
-        valid_codes = _totp(pending)
-        if code not in valid_codes:
+        step = _totp_step_of(pending, code)
+        if step is None:
             respond(400, {'error': 'Invalid code — check your authenticator app and try again'})
-        # Activate TOTP
+        # Activate TOTP. The code that proved the enrolment is spent: it signs nobody in afterwards (see _totp_accept_once).
         users[username]['totp_secret'] = pending
+        users[username]['totp_last_step'] = step
         del users[username]['totp_pending']
         # v3.7.0: mint recovery codes at activation; return plaintext once.
         plain, hashed = _generate_recovery_codes()
@@ -62668,6 +62738,11 @@ def handle_apikeys_create():
             dd = 0
         if dd > 0:
             expires_at = int(time.time()) + dd * 86400
+    if role == 'admin':
+        # 8.0.2: a key with the administrator role is a bearer credential that signs in without a password and outlives the session that made it, the same end as creating an
+        # administrator account, which asks for the step-up. A key cannot step up, so a key cannot make one. Asked after the body has been checked, so that a form with a mistake in it
+        # is told so before the person is asked for the password.
+        require_step_up()
     # v5.4.1 (C1): store only the SHA-256 hash; the raw key is shown once here and
     # never persisted in cleartext.
     rec = {'name': name, 'key_hash': _apikey_hash(key_value),
@@ -62736,6 +62811,12 @@ def handle_apikeys_update(kid):
     _apikey_tenant_block(apikeys[kid])          # v7.0.2
     body = _read_valid(request_models.ApikeysUpdateRequest)
     mine = _caller_scope()                      # read before the lock is taken: it checks the token
+    # 8.0.2: an edit that makes the key an administrator key makes a bearer credential as strong as a sign-in, which is what creating one asks for the step-up for. A key
+    # that already is one is not asked again for a rename or a new expiry. Asked here, before the lock, because the check reads the session store.
+    _stored = apikeys[kid] if isinstance(apikeys[kid], dict) else {}
+    if body.get('role') == 'admin' and _stored.get('role', 'admin') != 'admin':
+        _refuse_beyond_scope(_stored.get('scope'), mine)     # a key limited to part of the fleet is told that first, as it is inside the lock
+        require_step_up()
     # Under the keys' lock, as delete and rotate have taken it since 7.0.2: a bare load and save lost a key that another request made or
     # changed at the same moment. A refusal inside the block writes nothing.
     with _LockedUpdate(APIKEYS_FILE) as apikeys:
@@ -62817,9 +62898,18 @@ def handle_apikeys_rotate(kid):
         respond(405, {'error': 'Method not allowed'})
     if not _validate_id(kid):
         respond(404, {'error': 'API key not found'})
+    mine = _caller_scope()                      # read before the lock is taken: it checks the token
+    # 8.0.2: the answer carries the secret of a new key that holds the old key's role, so rotating an administrator key hands out a bearer credential as strong as a sign-in. That is
+    # what creating one asks for the step-up for, and a stolen session that could rotate one instead of creating one reached the same end. Asked before the lock (the check reads the
+    # session store), and after the tenant and scope refusals, so that the question does not say which ids exist.
+    _stored = load(APIKEYS_FILE).get(kid)
+    if isinstance(_stored, dict):
+        _apikey_tenant_block(_stored)
+        _refuse_beyond_scope(_stored.get('scope'), mine)
+        if _stored.get('role', 'admin') == 'admin':
+            require_step_up()
     new_kid = secrets.token_hex(8)
     key_value = secrets.token_urlsafe(40)
-    mine = _caller_scope()                      # read before the lock is taken: it checks the token
     with _LockedUpdate(APIKEYS_FILE) as apikeys:
         old = apikeys.get(kid)
         _apikey_tenant_block(old)               # v7.0.2
@@ -65724,7 +65814,8 @@ def handle_webauthn_available():
 
 
 def handle_webauthn_register_begin():
-    user = require_auth()
+    # 8.0.2: a passkey signs in without the password, so one that a session alone could add is a way back in that outlives the session, the password change and the sign-out.
+    user = require_step_up_session()
     wa = _webauthn_guard()
     if method() != 'POST':
         respond(405, {'error': 'Method not allowed'})
@@ -79711,6 +79802,8 @@ def _enforce_password_change():
 # setup flow itself, plus the minimal shell (public info / health / me / logout).
 _MFA_ENROLL_ALLOWED_PATHS = frozenset({
     '/api/totp/setup', '/api/totp/confirm', '/api/totp/status',
+    # 8.0.2: enrolling an authenticator or a passkey asks for a fresh step-up, and the step-up is made here.
+    '/api/auth/step-up',
     # v4.2.0 (A1): a passkey also satisfies the MFA requirement, so enrollment
     # must be reachable while the gate is up.
     '/api/webauthn/available', '/api/webauthn/register/begin',

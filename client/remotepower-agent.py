@@ -1523,7 +1523,6 @@ def _guard_quarantine(paths, check_id):
     restore), a JSON-lines ledger records where each came from. Best-effort and
     bounded; returns the number moved. Only ever called for NEW files the
     operator scoped, never for changed/removed ones."""
-    import shutil
     vault = STATE_DIR / 'guard-quarantine'
     try:
         vault.mkdir(parents=True, exist_ok=True, mode=0o700)
@@ -1538,11 +1537,12 @@ def _guard_quarantine(paths, check_id):
                       'trust anchors, credentials or binary', p, _why)
             continue
         try:
-            if not Path(p).is_file():
-                continue
             qid = f'{int(time.time())}-{os.urandom(4).hex()}'
             dst = vault / qid
-            shutil.move(str(p), str(dst))
+            # 8.0.2: the folder is opened without following a link and the file is moved by its name in it (see _guard_take)
+            folder = _guard_take(p, vault, qid)
+            if folder is None:
+                continue
             try:
                 # A link is moved as a link, and chmod follows links: a file that a local user had planted a link to (a setuid
                 # binary, say) had its mode set to 0600 by the next quarantine. The vault entry that is a link needs no mode.
@@ -1550,7 +1550,7 @@ def _guard_quarantine(paths, check_id):
                     os.chmod(str(dst), 0o600)
             except OSError:
                 pass
-            meta = {'id': qid, 'orig': p, 'check': str(check_id),
+            meta = {'id': qid, 'orig': p, 'dir': folder, 'check': str(check_id),
                     'ts': int(time.time())}
             # Sidecar: the vault is SELF-DESCRIBING so a file stays restorable
             # even if the append-only ledger rotates. Never rely on the log for
@@ -1571,6 +1571,141 @@ def _guard_quarantine(paths, check_id):
         lines.extend(json.dumps(e) for e in ledger)
         _safe_state_write('guard-quarantine.log', '\n'.join(lines))
     return moved
+
+
+def _guard_take(p, vault, qid):
+    """Move the file `p` into the vault as `qid` without following a link on its way there. Returns the folder it was in (as resolved a moment
+    ago) when it moved, and None when nothing did.
+
+    8.0.2. The old code checked the path and then moved the string. A user who owned a folder on the way could rename it away and put a link
+    with its name in its place after the check, and the move took whatever the link led to that had the file's name: a new file called passwd in
+    a watched folder made the agent move /etc/passwd into the vault. The folder is resolved once, opened one name at a time with O_NOFOLLOW (see
+    _open_dir_chain), and the file is moved by its name in that descriptor. Only a file is moved, and a link that points at one, as a link."""
+    parent = os.path.realpath(os.path.dirname(p) or '/')
+    leaf = os.path.basename(p)
+    if not leaf:
+        return None
+    try:
+        pfd = _open_dir_chain(parent)
+    except OSError:
+        return None
+    try:
+        try:
+            st = os.stat(leaf, dir_fd=pfd, follow_symlinks=False)
+            shown = os.stat(leaf, dir_fd=pfd) if stat.S_ISLNK(st.st_mode) else st
+        except OSError:
+            return None                                 # gone, or a link to nothing
+        if not stat.S_ISREG(shown.st_mode):
+            return None                                 # a folder, a pipe, a device: only files were ever moved
+        vfd = os.open(str(vault), _DIR_CHAIN_FLAGS)
+        try:
+            try:
+                os.rename(leaf, qid, src_dir_fd=pfd, dst_dir_fd=vfd)
+                return parent
+            except OSError as exc:
+                if exc.errno != errno.EXDEV:
+                    raise
+            # The vault is on another file system: copy through descriptors, then remove the file that was copied and nothing else.
+            if stat.S_ISLNK(st.st_mode):
+                os.symlink(os.readlink(leaf, dir_fd=pfd), qid, dir_fd=vfd)
+                os.unlink(leaf, dir_fd=pfd)
+                return parent
+            sfd = os.open(leaf, os.O_RDONLY | os.O_NOFOLLOW | getattr(os, 'O_NONBLOCK', 0) | getattr(os, 'O_CLOEXEC', 0), dir_fd=pfd)
+            try:
+                sst = os.fstat(sfd)
+                if not stat.S_ISREG(sst.st_mode) or (sst.st_dev, sst.st_ino) != (st.st_dev, st.st_ino):
+                    return None                         # not the file that was looked at
+                _copy_into(sfd, qid, vfd, sst)
+            finally:
+                os.close(sfd)
+            now = os.stat(leaf, dir_fd=pfd, follow_symlinks=False)
+            if (now.st_dev, now.st_ino) != (sst.st_dev, sst.st_ino):
+                os.unlink(qid, dir_fd=vfd)              # the name holds something else now; keep no copy of a file that did not leave
+                return None
+            os.unlink(leaf, dir_fd=pfd)
+            return parent
+        finally:
+            os.close(vfd)
+    finally:
+        os.close(pfd)
+
+
+def _copy_into(sfd, name, dir_fd, sst):
+    """Copy the open file `sfd` to a new file `name` in the folder `dir_fd` (exclusive, never through a link, 0600), keeping its times. The
+    half of a copy that failed is removed. FileExistsError when the name is taken."""
+    dfd = os.open(name, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW | getattr(os, 'O_CLOEXEC', 0), 0o600, dir_fd=dir_fd)
+    try:
+        while True:
+            chunk = os.read(sfd, 1 << 20)
+            if not chunk:
+                break
+            _write_all(dfd, chunk)
+        os.utime(dfd, ns=(sst.st_atime_ns, sst.st_mtime_ns))
+    except BaseException:
+        try:
+            os.unlink(name, dir_fd=dir_fd)
+        except OSError:
+            pass
+        raise
+    finally:
+        os.close(dfd)
+
+
+def _guard_put_back(vault, qid, orig, recorded_dir):
+    """Put the vault item `qid` back at `orig`. '' when it is back, 'occupied' when something stands at that name, else a sentence that says
+    why it was not done (and nothing was).
+
+    8.0.2. A user can change the folder the file came from after it was taken, and the old restore wrote to wherever the path led then: through a
+    folder they had replaced with a link, or through a link to nothing standing at the file's own name (a copy opens a link, a rename does not).
+    The folder the file was taken from was recorded, resolved, in the sidecar (`dir`). It has to be the folder the path leads to now, and it is
+    opened one name at a time with O_NOFOLLOW; the file is put there with a hard link (which fails when the name is taken, whatever stands
+    there) or, across file systems, by a copy made with O_EXCL. A sidecar without `dir` (an older agent made it) is only used when no link is on
+    the path at all."""
+    folder = os.path.dirname(orig) or '/'
+    leaf = os.path.basename(orig)
+    if not leaf:
+        return 'the item has no file name to put back'
+    now = os.path.realpath(folder)
+    if isinstance(recorded_dir, str) and recorded_dir.startswith('/'):
+        if now != recorded_dir:
+            return f'{folder} is not the folder this file was taken from (it leads to {now}): clear that, then restore again'
+        parent = recorded_dir
+    elif now != os.path.normpath(folder):
+        return f'{folder} leads somewhere else now ({now}): clear that, then restore again'
+    else:
+        parent = now
+    try:
+        pfd = _open_dir_chain(parent, create=True)
+    except OSError as exc:
+        return f'a folder on the way to {orig} is a link now or cannot be made ({exc.strerror or exc})'
+    try:
+        vfd = os.open(str(vault), _DIR_CHAIN_FLAGS)
+        try:
+            try:
+                os.link(qid, leaf, src_dir_fd=vfd, dst_dir_fd=pfd, follow_symlinks=False)
+            except FileExistsError:
+                return 'occupied'
+            except OSError as exc:
+                if exc.errno not in (errno.EXDEV, errno.EPERM, errno.EMLINK, errno.ENOTSUP):
+                    raise
+                st = os.stat(qid, dir_fd=vfd, follow_symlinks=False)
+                try:
+                    if stat.S_ISLNK(st.st_mode):
+                        os.symlink(os.readlink(qid, dir_fd=vfd), leaf, dir_fd=pfd)
+                    else:
+                        sfd = os.open(qid, os.O_RDONLY | os.O_NOFOLLOW | getattr(os, 'O_NONBLOCK', 0) | getattr(os, 'O_CLOEXEC', 0), dir_fd=vfd)
+                        try:
+                            _copy_into(sfd, leaf, pfd, os.fstat(sfd))
+                        finally:
+                            os.close(sfd)
+                except FileExistsError:
+                    return 'occupied'
+            os.unlink(qid, dir_fd=vfd)
+            return ''
+        finally:
+            os.close(vfd)
+    finally:
+        os.close(pfd)
 
 
 def _guard_vault_entry(qid):
@@ -1669,7 +1804,6 @@ def _apply_guard_actions(actions):
     only if that path is now free; delete removes it. Handled entries drop from
     the ledger. Read-only over anything but the vault + the origin path."""
     global _FORCE_CHECK_EVAL
-    import shutil
     # Audit (read-only) mode: restore writes a file back onto the host and
     # delete removes one. Both are host mutations arriving over a
     # server-controlled channel, so they belong with the other channels the flag
@@ -1747,26 +1881,31 @@ def _apply_guard_actions(actions):
                 orig = e.get('orig')
                 if not orig or not src.is_file():
                     log.warning(f'guard restore {qid}: vault payload missing')
-                elif Path(orig).exists():
-                    # Never clobber whatever now occupies the path — the operator
-                    # must clear it first. The server clears its one-shot
-                    # directive on delivery, so a log line the operator never
-                    # reads is the same as nothing happening at all: stamp the
-                    # reason onto the sidecar so it rides the next heartbeat's
-                    # vault ledger and the Protect view can show why the file is
-                    # still in the vault.
-                    _guard_note_error(qid, f'{orig} is occupied — clear it, '
-                                            'then restore again')
-                    log.warning(f'guard restore {qid}: {orig} is occupied, refusing')
                 else:
-                    Path(orig).parent.mkdir(parents=True, exist_ok=True)
-                    shutil.move(str(src), str(orig))
-                    try:
-                        meta.unlink()
-                    except FileNotFoundError:
-                        pass
-                    log.info(f'guard restore {qid}: put back at {orig}')
-                    handled.add(qid)
+                    why = _guard_put_back(vault, qid, orig, e.get('dir'))
+                    if why == 'occupied':
+                        # Never clobber whatever now occupies the path — the operator
+                        # must clear it first. The server clears its one-shot
+                        # directive on delivery, so a log line the operator never
+                        # reads is the same as nothing happening at all: stamp the
+                        # reason onto the sidecar so it rides the next heartbeat's
+                        # vault ledger and the Protect view can show why the file is
+                        # still in the vault. (8.0.2: the name is taken exclusively
+                        # when the file is put back, so a link to nothing counts as
+                        # occupied, and so does anything that appears in the gap.)
+                        _guard_note_error(qid, f'{orig} is occupied — clear it, '
+                                                'then restore again')
+                        log.warning(f'guard restore {qid}: {orig} is occupied, refusing')
+                    elif why:
+                        _guard_note_error(qid, why)
+                        log.warning(f'guard restore {qid}: {why}')
+                    else:
+                        try:
+                            meta.unlink()
+                        except FileNotFoundError:
+                            pass
+                        log.info(f'guard restore {qid}: put back at {orig}')
+                        handled.add(qid)
         except OSError as ex:
             _guard_note_error(qid, f'{op} failed: {ex.strerror or ex}')
             log.warning(f'guard action {op} {qid} failed: {ex}')
@@ -13685,11 +13824,42 @@ def _handle_file_archive(cmd):
             pass
 
 
-def _keep_owner_and_mode(fd, target):
-    """A file written through the file manager keeps the owner and the mode it had. The temporary file is created 0600 as root, and
-    the rename put that on the target: a config file the service ran as its own user became root's, unreadable to the service."""
+_DIR_CHAIN_FLAGS = os.O_RDONLY | getattr(os, 'O_DIRECTORY', 0) | getattr(os, 'O_CLOEXEC', 0)
+
+
+def _open_dir_chain(path, create=False):
+    """An open descriptor for the directory `path`, an absolute path that was resolved a moment ago.
+
+    8.0.2. Resolving a path and then acting on the string leaves a gap, and a user who owns a directory on the way can use it: rename the
+    directory away and put a link with its name in its place after the check and before the open, and the open follows the link, as root,
+    to wherever the user chose (a file manager write into ~/.ssh landed in /root/.ssh; a quarantine took /etc/passwd). The directory is
+    opened here from '/' one name at a time with O_NOFOLLOW, so a name that is a link now makes the open fail, and what the caller does
+    next goes through this descriptor (dir_fd), so a swap after this point changes nothing. With `create` the names that are not there are
+    made, as mkdir -p does. Raises OSError, and closes what it opened when it does."""
+    fd = os.open('/', _DIR_CHAIN_FLAGS)
     try:
-        st = os.lstat(target)
+        for name in [n for n in path.split('/') if n]:
+            try:
+                nxt = os.open(name, _DIR_CHAIN_FLAGS | getattr(os, 'O_NOFOLLOW', 0), dir_fd=fd)
+            except FileNotFoundError:
+                if not create:
+                    raise
+                os.mkdir(name, 0o777, dir_fd=fd)        # the umask applies, as it does to mkdir -p
+                nxt = os.open(name, _DIR_CHAIN_FLAGS | getattr(os, 'O_NOFOLLOW', 0), dir_fd=fd)
+            os.close(fd)
+            fd = nxt
+        return fd
+    except BaseException:
+        os.close(fd)
+        raise
+
+
+def _keep_owner_and_mode(fd, target, dir_fd=None):
+    """A file written through the file manager keeps the owner and the mode it had. The temporary file is created 0600 as root, and
+    the rename put that on the target: a config file the service ran as its own user became root's, unreadable to the service.
+    With `dir_fd` the target is a name in that directory."""
+    try:
+        st = os.lstat(target) if dir_fd is None else os.stat(target, dir_fd=dir_fd, follow_symlinks=False)
     except OSError:
         return                                  # a new file: 0600 root is the right answer
     if not stat.S_ISREG(st.st_mode):
@@ -13747,28 +13917,52 @@ def _handle_file_op(cmd):
         # check above and the read) bypassed the allowlist. `real` has no symlink
         # components at check time; the read additionally opens O_NOFOLLOW so the
         # leaf can't be swapped to a symlink after resolution (matches write).
-        real_fs = Path(real)
+        # 8.0.2 (SECURITY): the target was resolved above and was then opened by its path. A user who owns a directory on the way (their
+        # own ~/.ssh, a folder in a web root, a directory under /var/lib/<service>) could rename it away and put a link with its name in
+        # its place between the check and the open, and the open followed the link as root: a write for ~bob/.ssh landed in /root/.ssh.
+        # The directory that holds the target is opened here one name at a time with O_NOFOLLOW (_open_dir_chain), and everything below
+        # goes through that descriptor: a link on the way makes the open fail, and a swap after it changes nothing.
+        parent, leaf = os.path.split(real)
+
+        def _parent_fd(create=False):
+            try:
+                return _open_dir_chain(parent, create=create)
+            except OSError as exc:
+                if exc.errno in (errno.ELOOP, errno.ENOTDIR):
+                    raise OSError(exc.errno, 'a folder on the way to this path is a link now, so nothing was done') from None
+                raise
+
         if op == 'list':
             entries = []
-            for ent in sorted(real_fs.iterdir(), key=lambda e: e.name)[:2000]:
-                try:
-                    st = ent.lstat()
-                    entries.append({
-                        'name':  ent.name,
-                        'type':  'dir' if ent.is_dir() else ('link' if ent.is_symlink() else 'file'),
-                        'size':  st.st_size,
-                        'mtime': int(st.st_mtime),
-                        'mode':  oct(st.st_mode & 0o777)[2:],
-                    })
-                except Exception:
-                    continue
+            _dfd = _open_dir_chain(real)
+            try:
+                with os.scandir(_dfd) as _it:
+                    _found = sorted(_it, key=lambda e: e.name)[:2000]
+                for ent in _found:
+                    try:
+                        st = ent.stat(follow_symlinks=False)
+                        entries.append({
+                            'name':  ent.name,
+                            'type':  'dir' if ent.is_dir() else ('link' if ent.is_symlink() else 'file'),
+                            'size':  st.st_size,
+                            'mtime': int(st.st_mtime),
+                            'mode':  oct(st.st_mode & 0o777)[2:],
+                        })
+                    except Exception:
+                        continue
+            finally:
+                os.close(_dfd)
             res = {'path': logical, 'entries': entries}
         elif op == 'read':
             # O_NOFOLLOW on the resolved leaf (see the TOCTOU note above); read +
             # stat come from the SAME fd so the reported size matches the bytes.
             # 7.4.9: O_NONBLOCK, and only a regular file is read. A FIFO planted at the path made this open (and the agent) wait for
             # a writer that never comes; a device would have been read as root.
-            _rfd = os.open(real, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+            _pfd = _parent_fd()
+            try:
+                _rfd = os.open(leaf, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=_pfd)
+            finally:
+                os.close(_pfd)
             with os.fdopen(_rfd, 'rb') as _fh:
                 if not stat.S_ISREG(os.fstat(_fh.fileno()).st_mode):
                     raise OSError('not a regular file')
@@ -13786,73 +13980,66 @@ def _handle_file_op(cmd):
             # intact (text files keep the plain `content` for the editor).
             if binary:
                 res['content_b64'] = _b64.b64encode(data).decode('ascii')
-        elif op == 'write':
-            content = (_b64.urlsafe_b64decode(bits[3]).decode('utf-8', 'replace')
-                       if len(bits) > 3 else '')
-            # v5.8.0 (SECURITY): mutate the REALPATH-verified target, not the raw
-            # `fs` — matching the read/list hardening. Basing the tmp on `real`
-            # means the parent dir is the already-resolved, already-allowlisted one,
-            # closing the parent-symlink TOCTOU on world-writable roots (e.g. /tmp):
-            # swapping a parent component after the realpath check can no longer
-            # redirect the root-owned write outside the allowlist.
-            tmp = real_fs.with_name(real_fs.name + '.rp-tmp')
-            # O_NOFOLLOW: never follow a pre-placed symlink at the tmp path
-            # (symlink-TOCTOU guard). O_TRUNC (not O_EXCL) so a stale .rp-tmp left
-            # by an earlier crashed write is overwritten rather than wedging every
-            # future write — matches the server's _write_json_atomic.
-            _fd = os.open(str(tmp), os.O_WRONLY | os.O_CREAT | os.O_TRUNC | os.O_NOFOLLOW | os.O_NONBLOCK, 0o600)
-            try:
-                # 7.5.0: all of it, and stored, before it replaces anything. A full disk cut the file short and the answer said it
-                # was written; the half-written .rp-tmp is removed when it fails.
-                _write_all(_fd, content.encode('utf-8', 'replace'))
-                os.fsync(_fd)
-                _keep_owner_and_mode(_fd, real)
-            except BaseException:
-                try:
-                    os.unlink(str(tmp))
-                except OSError:
-                    pass
-                raise
-            finally:
-                os.close(_fd)
-            os.replace(str(tmp), real)      # atomic same-dir replace
-            res = {'path': logical, 'written': len(content)}
-        elif op == 'upload':
-            # W3-50: binary-safe upload. bits[3]=base64 bytes, bits[4]='1' to
-            # allow overwrite. Same realpath-verified target + tmp-then-rename
-            # atomicity as write; O_EXCL on the final target when not overwriting.
-            raw = _b64.urlsafe_b64decode(bits[3]) if len(bits) > 3 else b''
-            allow_overwrite = len(bits) > 4 and bits[4] == '1'
-            if not allow_overwrite and os.path.exists(real):
-                rc, res = 1, {'error': 'file exists (overwrite not permitted)'}
+        elif op in ('write', 'upload'):
+            if op == 'write':
+                content = _b64.urlsafe_b64decode(bits[3]).decode('utf-8', 'replace') if len(bits) > 3 else ''
+                payload = content.encode('utf-8', 'replace')
+                allow_overwrite = True
             else:
-                tmp = real_fs.with_name(real_fs.name + '.rp-tmp')
-                _fd = os.open(str(tmp), os.O_WRONLY | os.O_CREAT | os.O_TRUNC | os.O_NOFOLLOW | os.O_NONBLOCK, 0o600)
+                # W3-50: binary-safe upload. bits[3]=base64 bytes, bits[4]='1' to allow overwrite.
+                payload = _b64.urlsafe_b64decode(bits[3]) if len(bits) > 3 else b''
+                allow_overwrite = len(bits) > 4 and bits[4] == '1'
+            _pfd = _parent_fd()
+            try:
+                taken = False
                 try:
-                    _write_all(_fd, raw)
-                    os.fsync(_fd)
-                    _keep_owner_and_mode(_fd, real)
-                except BaseException:
+                    os.stat(leaf, dir_fd=_pfd, follow_symlinks=False)
+                    taken = True
+                except FileNotFoundError:
+                    pass
+                if taken and not allow_overwrite:
+                    rc, res = 1, {'error': 'file exists (overwrite not permitted)'}
+                else:
+                    # The temporary file is made beside the target, in the directory held above, and renamed over it: a rename replaces a
+                    # link standing at the name and never opens it. O_NOFOLLOW: never follow a pre-placed symlink at the tmp name.
+                    # O_TRUNC (not O_EXCL) so a stale .rp-tmp left by an earlier crashed write is overwritten rather than wedging every
+                    # future write - matches the server's _write_json_atomic.
+                    tmpname = leaf + '.rp-tmp'
+                    _fd = os.open(tmpname, os.O_WRONLY | os.O_CREAT | os.O_TRUNC | os.O_NOFOLLOW | os.O_NONBLOCK, 0o600, dir_fd=_pfd)
                     try:
-                        os.unlink(str(tmp))
-                    except OSError:
-                        pass
-                    raise
-                finally:
-                    os.close(_fd)
-                os.replace(str(tmp), real)
-                res = {'path': logical, 'uploaded': len(raw)}
+                        # 7.5.0: all of it, and stored, before it replaces anything. A full disk cut the file short and the answer said
+                        # it was written; the half-written .rp-tmp is removed when it fails.
+                        _write_all(_fd, payload)
+                        os.fsync(_fd)
+                        _keep_owner_and_mode(_fd, leaf, _pfd)
+                    except BaseException:
+                        try:
+                            os.unlink(tmpname, dir_fd=_pfd)
+                        except OSError:
+                            pass
+                        raise
+                    finally:
+                        os.close(_fd)
+                    os.replace(tmpname, leaf, src_dir_fd=_pfd, dst_dir_fd=_pfd)      # atomic same-dir replace
+                    res = {'path': logical, 'written': len(content)} if op == 'write' else {'path': logical, 'uploaded': len(payload)}
+            finally:
+                os.close(_pfd)
         elif op == 'mkdir':
             # v5.8.0 (SECURITY): create the realpath-verified target so the parent
             # is the allowlist-checked resolved dir, not a swappable symlink chain.
-            real_fs.mkdir(parents=True, exist_ok=True)
+            # 8.0.2: and each name is made and entered through the descriptor of the one before it (see above).
+            os.close(_open_dir_chain(real, create=True))
             res = {'path': logical, 'created': True}
         elif op == 'delete':
             # v5.8.0 (SECURITY): delete via the realpath-verified target.
-            if real_fs.is_dir():
-                real_fs.rmdir()             # only empty dirs
-            else:
-                real_fs.unlink()
+            _pfd = _parent_fd()
+            try:
+                if stat.S_ISDIR(os.stat(leaf, dir_fd=_pfd, follow_symlinks=False).st_mode):
+                    os.rmdir(leaf, dir_fd=_pfd)             # only empty dirs
+                else:
+                    os.unlink(leaf, dir_fd=_pfd)
+            finally:
+                os.close(_pfd)
             res = {'path': logical, 'deleted': True}
         else:
             rc, res = 1, {'error': f'unknown file op: {op}'}

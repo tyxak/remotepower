@@ -20,6 +20,9 @@ they are is at the end.
 | Where | What | Who may use it |
 |---|---|---|
 | `POST /api/users/passwd`, SCIM, single sign-on, LDAP | ask for a fresh sign-in | a person; an API key answers 403 |
+| `POST /api/totp/setup`, `POST /api/totp/confirm`, `POST /api/webauthn/register/begin` | ask for a fresh sign-in | a person; an API key answers 403 |
+| `POST /api/apikeys`, `PATCH /api/apikeys/<id>`, `POST /api/apikeys/<id>/rotate` | ask for a fresh sign-in when the key has, or is given, the `admin` role | a person; an API key makes and rotates keys of the other roles |
+| `POST /api/login`, `POST /api/auth/step-up` | take each one-time code once | everyone with an authenticator |
 | `POST /api/enrollment-tokens` | `max_uses` | an administrator |
 | `POST /api/devices/<id>/refresh-package-lists` | queues a refresh of the package lists on a Linux host | a role with the command permission, for hosts it may see |
 | `GET /api/ip-intel` and its clear and ban routes | the operator's view needs the whole fleet in scope | the platform operator without a host scope |
@@ -118,12 +121,44 @@ without its lock, and written back by two polls), the host ids (`install`, `rebo
 reader (a file with a second name, a manifest with a comment, a profile past the twentieth, a file of 8 MB parsed whole, a mount that does not answer, a list of permissions of millions
 of items, and the fleet view worked out again on every call). The two matrices and the handler listing were run again on the final tree.
 
+## The penetration test
+
+The last test drove the product as someone who holds an administrator's session and not their password, which is the person the fresh sign-in (the step-up) exists to stop. It ran
+against a seeded copy of the product, behind the nginx files that ship with it, on one machine. Nothing else was touched. It found two High issues, one Medium and one Low. All are
+fixed, and each has a test that fails on the code without the fix.
+
+### High
+
+- **A stolen administrator session could make itself the second factor, and then an administrator.** The step-up asks for the account's password or a code of its authenticator.
+  Enrolling an authenticator asked for neither, and a code of the account's own authenticator counts as the proof. So a session alone could give itself an authenticator, pass the
+  step-up with it, and create an administrator account with a password it chose. The same enrolment replaced the owner's authenticator, which locked the owner out, and handed
+  the caller ten new recovery codes. Setting up an authenticator, and confirming it, ask for a fresh sign-in now, and an API key answers 403. In 8.0.0.
+- **A passkey could be added with a session alone.** A passkey signs in without the password, so one added by a session outlives that session, the password change and the sign-out.
+  Starting a passkey registration asks for a fresh sign-in now. In 8.0.0.
+
+### Medium
+
+- **An administrator API key could be made without the fresh sign-in, by three routes.** Creating an administrator account asks for it. Creating a key with the same power did not,
+  and a key lasts for ever by default. The first fix closed the route that creates a key and left two: editing a read-only key to the administrator role, and rotating an administrator
+  key, whose answer carries the secret of the new one. All three ask now. An API key cannot answer, so it makes, edits and rotates keys of the other roles, and no administrator key.
+  In 8.0.0.
+
+### Low
+
+- **A one-time code worked for 90 seconds, and more than once.** A code that was read over a shoulder or kept in a log could be used again by anyone until its window closed. The
+  sign-in and the step-up take a code once now, as RFC 6238 asks: the last step an account used is kept, and the same code or an earlier one is refused. The code that confirms an
+  enrolment is spent too. In 8.0.0.
+
 ## Open
 
 Nothing that is an attack. The remainders are in the next sections.
 
 ## Known and unchanged
 
+- **An account that signs in only through an identity provider or a directory has nothing of its own to confirm.** Its password is a placeholder that nothing matches, so the step-up
+  cannot ask for it, and the first authenticator such an account enrols is not asked for either (a role that must enrol one would otherwise be locked out of everything). A stolen session
+  of that account can enrol an authenticator and use it. From then on the account holds a credential and every step-up asks for it. Advice: protect those accounts at the provider
+  (multi-factor sign-in, a short session, a new sign-in for administrators), or enrol an authenticator for each administrator yourself.
 - **Whether an address was reported or blocked is shown to the users of the hosts that saw it.** The reason an address was held back for being protected is the operator's
   to read, but the outcome (a block exists, a report was sent) is the product's answer to the evidence those users' hosts sent, and a tenant could learn only that, which is
   what the page is for. Advice: nothing to do.

@@ -936,12 +936,21 @@ def _monitor_loop():
             wait = min(60 * failures, 300)
 
 
+def _quiet_handle_error(server, request, client_address):
+    """A client that fails the TLS handshake (plain HTTP sent to the TLS port, a scanner, a hang-up) is a connection that ends in the thread that serves it,
+    and that thread says nothing: a traceback for each one would let any machine on the segment fill the log."""
+    if isinstance(sys.exc_info()[1], OSError):          # ssl.SSLError, a reset and a timeout are all OSErrors
+        return
+    ThreadingHTTPServer.handle_error(server, request, client_address)
+
+
 def main():
     if not UPSTREAM or not TOKEN:
         sys.stderr.write('error: RP_UPSTREAM and RP_SATELLITE_TOKEN are required\n')
         return 1
     host, _, port = LISTEN.partition(':')
     srv = ThreadingHTTPServer((host or '0.0.0.0', int(port or 8800)), Relay)
+    srv.handle_error = lambda request, client_address: _quiet_handle_error(srv, request, client_address)
     scheme = 'http'
     # v3.14.0: encrypt the agent→satellite hop when a cert/key is provided.
     if TLS_CERT and TLS_KEY:
@@ -953,7 +962,11 @@ def main():
         if ctx.minimum_version < ssl.TLSVersion.TLSv1_2:
             ctx.minimum_version = ssl.TLSVersion.TLSv1_2
         ctx.load_cert_chain(TLS_CERT, TLS_KEY)
-        srv.socket = ctx.wrap_socket(srv.socket, server_side=True)
+        # 8.0.2: the handshake is not done in accept(). On a wrapped listening socket accept() finished the handshake of each new
+        # connection itself, in the one thread that accepts, with no time limit, so a client that connected and said nothing held
+        # every other agent of the segment out until it chose to leave (one idle TCP connection was enough). With the handshake
+        # left to the first read it happens in the thread of that connection, under the same `Relay.timeout` as the request.
+        srv.socket = ctx.wrap_socket(srv.socket, server_side=True, do_handshake_on_connect=False)
         scheme = 'https'
     elif TLS_CERT or TLS_KEY:
         sys.stderr.write('error: set BOTH RP_TLS_CERT and RP_TLS_KEY for HTTPS\n')

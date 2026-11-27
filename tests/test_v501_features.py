@@ -46,11 +46,16 @@ class TestApiKeyUpdate(unittest.TestCase):
                    "role": "viewer", "created": 1000, "active": True,
                    "rate_limit": 0, "expires_at": None},
         })
-        self._orig = (api.require_admin_auth, api.method, api.get_json_body, api.respond)
+        self._orig = (api.require_admin_auth, api.method, api.get_json_body, api.respond, api.get_token_from_request)
         api.require_admin_auth = lambda: "tester"
+        # The edit that makes a key an administrator key asks for a fresh step-up (8.0.2), which the gate reads from the session store: the session below has just re-entered its password.
+        now = int(time.time())
+        api.save(api.TOKENS_FILE, {api._token_hash("rawstep"): {"user": "tester", "created": now, "ttl": 86400, "last_seen": now, "step_up_at": now}})
+        api.get_token_from_request = lambda: "rawstep"
 
     def tearDown(self):
-        (api.require_admin_auth, api.method, api.get_json_body, api.respond) = self._orig
+        (api.require_admin_auth, api.method, api.get_json_body, api.respond, api.get_token_from_request) = self._orig
+        api.save(api.TOKENS_FILE, {})
 
     def _run(self, body):
         api.method = lambda: "PATCH"

@@ -238,7 +238,9 @@ defences in place (kept current):
   (10 s → 1 min → 5 min → 30 min → 2 h) and a dummy-verify on missing users to
   prevent timing-based account enumeration.
 - **TOTP** secrets are 160-bit (RFC 4226); a code window of ±1 step
-  accommodates clock skew. TOTP failures count against the login rate limit.
+  accommodates clock skew. TOTP failures count against the login rate limit. A code works once (RFC 6238): the step of the last
+  code an account used is kept, and the same code, or an earlier one, is refused at sign-in and at the step-up. Adding or replacing
+  an authenticator, and adding a passkey, ask for the step-up, so a stolen session cannot enrol a second factor of its own.
 - **Passkeys (WebAuthn, v4.2)** offer phishing-resistant, passwordless sign-in
   via the vetted `py_webauthn` library; a cloned-authenticator sign-count
   regression is refused, only the public key is stored, and a passkey satisfies

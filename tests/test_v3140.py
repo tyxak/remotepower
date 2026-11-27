@@ -17,6 +17,7 @@ os.environ.setdefault("RP_DATA_DIR", tempfile.mkdtemp())
 
 import importlib.util
 import sys
+import time
 import unittest
 from pathlib import Path
 
@@ -119,6 +120,12 @@ class _HandlerBase(unittest.TestCase):
             setattr(api, n, v)
         for attr, v in self._files.items():
             setattr(api, attr, v)
+
+    def _stepped_up(self):
+        """The session the handler is called with carries a fresh step-up stamp, as it does after POST /api/auth/step-up. Making, promoting or rotating an
+        administrator key asks for it (8.0.2); the gate reads the stamp from the session store, so the test seeds a real session and not a stub of the gate."""
+        now = int(time.time())
+        api.save(api.TOKENS_FILE, {api._token_hash('t'): {'user': 'jakob', 'created': now, 'ttl': 86400, 'last_seen': now, 'step_up_at': now}})
 
     def call(self, fn, *a):
         try:
@@ -2829,6 +2836,7 @@ class TestApiKeyTenantIsolation(_HandlerBase):
             'acmeadmin': {'role': 'admin', 'tenant_id': 'acme'},
         })
         api.save(api.CONFIG_FILE, {'tenancy_enforced': True})
+        self._stepped_up()
 
     def _seed_key(self, kid, raw_key, **fields):
         keys = api.load(api.APIKEYS_FILE)
@@ -2913,7 +2921,8 @@ class TestApiKeyTenantIsolation(_HandlerBase):
         self._seed_key('acmekey', 'rawacmekey', user='api', tenant_id='acme')
         self._as_real_admin_apikey_caller('rawacmekey')
         api.method = lambda: 'POST'
-        api.get_json_body = lambda: {'name': 'child-key', 'user': 'api'}
+        # a key cannot step up, so it cannot make an administrator key (8.0.2): the key it makes is a read-only one, which is stamped the same way
+        api.get_json_body = lambda: {'name': 'child-key', 'user': 'api', 'role': 'viewer'}
         res = self.call(api.handle_apikeys_create)
         new_kid = res['id']
         self.assertEqual(api.load(api.APIKEYS_FILE)[new_kid]['tenant_id'], 'acme')
@@ -2930,7 +2939,7 @@ class TestApiKeyTenantIsolation(_HandlerBase):
         what the assertion was actually about.
         """
         self._seed_key('acmekey2', 'rawacmekey2', user='api', tenant_id='acme')
-        self._seed_key('k6', 'rawkey6', user='api', tenant_id='acme')
+        self._seed_key('k6', 'rawkey6', user='api', tenant_id='acme', role='viewer')    # a key rotates a read-only key; an administrator key asks for the step-up (8.0.2)
         self._as_real_admin_apikey_caller('rawacmekey2')
         api.method = lambda: 'POST'
         api.get_json_body = lambda: {}
@@ -4134,6 +4143,10 @@ class TestApiKeyRotation(_HandlerBase):
     item (docs/feature-buildout-scoping-internal.md #3). Deliberately human-
     triggered, not a silent background job — see handle_apikeys_rotate's
     docstring for why."""
+
+    def setUp(self):
+        super().setUp()
+        self._stepped_up()      # the keys of these tests are administrator keys, and making or rotating one asks for a fresh step-up
 
     def _create(self, **extra):
         api.method = lambda: 'POST'

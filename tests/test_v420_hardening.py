@@ -4,6 +4,7 @@ import importlib.util
 import os
 import sys
 import tempfile
+import time
 import unittest
 from pathlib import Path
 
@@ -41,7 +42,7 @@ class _Base(unittest.TestCase):
         self.cap = {}
         self._orig = {n: getattr(api, n) for n in
                       ('respond', 'method', 'get_json_body', 'require_admin_auth',
-                       'require_admin_or_auditor_auth')}
+                       'require_admin_or_auditor_auth', 'get_token_from_request')}
 
         def _resp(s, b=None):
             self.cap['s'] = s; self.cap['b'] = b
@@ -56,6 +57,13 @@ class _Base(unittest.TestCase):
             setattr(api, n, v)
         for a, v in self._files.items():
             setattr(api, a, v)
+
+    def _stepped_up(self, user='alice'):
+        """The caller's session carries a fresh step-up stamp, as it does after POST /api/auth/step-up. Making an administrator key and adding a
+        passkey ask for it (8.0.2), and the gate reads the stamp from the session store, so the test seeds a real session and not a stub of the gate."""
+        now = int(time.time())
+        api.save(api.TOKENS_FILE, {api._token_hash('rawstep'): {'user': user, 'created': now, 'ttl': 86400, 'last_seen': now, 'step_up_at': now}})
+        api.get_token_from_request = lambda: 'rawstep'
 
     def call(self, fn, *a):
         self.cap.clear()
@@ -137,6 +145,10 @@ class TestSessionCap(_Base):
 
 
 class TestApiKeyDefaultExpiry(_Base):
+    def setUp(self):
+        super().setUp()
+        self._stepped_up()      # the role of these keys is `admin`, which asks for a fresh step-up
+
     def test_default_expiry_applied(self):
         api.save(api.CONFIG_FILE, {'apikey_default_expiry_days': 30})
         api.save(api.APIKEYS_FILE, {})
@@ -229,6 +241,7 @@ class TestWebAuthn(_Base):
             self.skipTest('py_webauthn not installed')
         api.save(api.USERS_FILE, {'alice': {'role': 'admin'}})
         api.method = lambda: 'POST'
+        self._stepped_up()      # a passkey is added by a session that has re-entered the password (8.0.2)
         r = self.call(api.handle_webauthn_register_begin)
         self.assertIn('challenge', r)
         self.assertIn('rp', r)

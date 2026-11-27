@@ -2168,7 +2168,7 @@ async function api(method, path, body, extra) {
   //
   // Opt out with a 4th arg of {quiet: true} where a non-2xx is an expected
   // answer rather than a failure (a probe, a poll for a thing not yet created).
-  if (!r.ok && r.status !== 401 && !(extra && extra.quiet)) {
+  if (!r.ok && r.status !== 401 && !(extra && extra.quiet) && !(withStepUp.asking > 0 && _body && _body.code === 'step_up_required')) {
     const _why = failText(_body || {}, r.status);
     if (typeof toast === 'function') {
       // The reason is the whole message so it can be translated; the request that failed sits under it.
@@ -5377,7 +5377,11 @@ function stepUpCancel() {
   if (_stepUpResolve) { _stepUpResolve(false); _stepUpResolve = null; }
 }
 async function withStepUp(callFn) {
-  let data = await callFn();
+  // The first call of an action that asks for the step-up is answered `step_up_required` on purpose: the prompt below is the answer, not a failure. api() reads this count
+  // and leaves the red toast out (it said "step-up re-authentication required" over the prompt, for every action that asks, and stayed after the prompt was closed).
+  withStepUp.asking = (withStepUp.asking || 0) + 1;
+  let data;
+  try { data = await callFn(); } finally { withStepUp.asking--; }
   if (data && data.code === 'step_up_required') {
     const verified = await _openStepUpModal();
     if (!verified) return data;
@@ -11631,8 +11635,9 @@ async function createApiKey() {
   if (_apiKeyEditId) {
     // scope + ip_allow sent explicitly (empty clears) so edit can remove them
     const body = {name, role, expires_at, rate_limit: rlVal > 0 ? rlVal : 0, rotate_after_days: rdVal > 0 ? rdVal : 0, scope: _apiKeyScopeFromForm(), ip_allow: ipAllow};
-    const data = await api('PATCH', '/apikeys/' + _apiKeyEditId, body);
-    if (data?.ok) { toast('Key updated', 'info'); closeModal('apikey-create-modal'); _apiKeyEditId = null; loadApiKeys(); } else failToast(data);
+    // 8.0.2: making a key an administrator key asks for the step-up, as making one does; a closed prompt is not an error
+    const data = await withStepUp(() => api('PATCH', '/apikeys/' + _apiKeyEditId, body));
+    if (data?.ok) { toast('Key updated', 'info'); closeModal('apikey-create-modal'); _apiKeyEditId = null; loadApiKeys(); } else if (data?.code !== 'step_up_required') failToast(data);
     return;
   }
   const body = {name, role};
@@ -11641,7 +11646,7 @@ async function createApiKey() {
   if (rdVal > 0) body.rotate_after_days = rdVal;
   const sc = _apiKeyScopeFromForm(); if (sc) body.scope = sc;
   if (ipAllow) body.ip_allow = ipAllow;
-  const data = await api('POST', '/apikeys', body); if (data?.ok) { document.getElementById('apikey-value-display').textContent = data.key; document.getElementById('apikey-result').style.display = 'block'; document.getElementById('apikey-create-btn').style.display = 'none'; loadApiKeys(); } else failToast(data); }
+  const data = await withStepUp(() => api('POST', '/apikeys', body)); if (data?.ok) { document.getElementById('apikey-value-display').textContent = data.key; document.getElementById('apikey-result').style.display = 'block'; document.getElementById('apikey-create-btn').style.display = 'none'; loadApiKeys(); } else if (data?.code !== 'step_up_required') failToast(data); }
 // v6.3.1: undoable (deferred commit) — the key keeps working until the undo
 // window closes, so an accidental click never breaks a script mid-run.
 async function deleteApiKey(id) {
@@ -11661,7 +11666,8 @@ async function deleteApiKey(id) {
 // background job).
 async function rotateApiKey(id, name) {
   if (!await uiConfirm({ message: `Rotate '${name}'? A new key is minted and this one is deactivated immediately — update every script/integration using it.`, confirmText: 'Rotate', danger: true })) return;
-  const data = await api('POST', '/apikeys/' + id + '/rotate', {});
+  // 8.0.2: rotating an administrator key hands out the secret of a new one, so it asks for the step-up; a closed prompt is not an error
+  const data = await withStepUp(() => api('POST', '/apikeys/' + id + '/rotate', {}));
   if (data?.ok) {
     const t = _apiKeyModalTitle(); if (t) t.textContent = 'Key rotated';
     document.getElementById('apikey-value-display').textContent = data.key;
@@ -11670,7 +11676,7 @@ async function rotateApiKey(id, name) {
     openModal('apikey-create-modal');
     toast('Key rotated — the old key is now inactive', 'success');
     loadApiKeys();
-  } else toast(data?.error || 'Rotation failed', 'error');
+  } else if (data?.code !== 'step_up_required') toast(data?.error || 'Rotation failed', 'error');
 }
 
 
@@ -12632,8 +12638,8 @@ async function regenerateRecoveryCodes() {
   if (data?.ok && data.recovery_codes) { _showRecoveryCodes(data.recovery_codes); }
   else failToast(data);
 }
-async function setupTotp() { const data = await api('POST', '/totp/setup'); if (!data?.ok) { failToast(data); return; } const setupEl = document.getElementById('totp-setup-area'); const qrContainerId = 'totp-qr-' + Date.now(); setupEl.innerHTML = `<div class="isl-360"><div class="isl-361"><div id="${qrContainerId}" class="isl-362"><span class="isl-363">Generating…</span></div><div class="isl-364"><div class="isl-365">Scan with your authenticator app</div><div class="isl-366">Google Authenticator, Authy, 1Password, Bitwarden, etc.</div><div class="isl-367">Or enter manually:</div><div data-action-btn="_copySecretBtn" data-secret="${escAttr(data.secret)}" title="Click to copy" class="isl-368">${escHtml(data.secret)}</div></div></div></div><div class="form-group"><label class="form-label">Verify — enter a code from your app</label><input type="text" id="totp-confirm-code" class="form-input isl-369" placeholder="123456" maxlength="6" inputmode="numeric"></div><button class="btn-primary mw-200" data-action="confirmTotp" >Confirm & enable</button>`; generateQRCode(qrContainerId, data.uri); }
-async function confirmTotp() { const code = document.getElementById('totp-confirm-code').value.trim(); if (!code) { toast('Enter a code', 'error', {transient: true}); return; } const data = await api('POST', '/totp/confirm', {code}); if (data?.ok) { toast('2FA enabled!', 'success'); if (data.recovery_codes) { _showRecoveryCodes(data.recovery_codes); } else { loadTotpStatus(); } } else toast(data?.error || 'Invalid code', 'error'); }
+async function setupTotp() { const data = await withStepUp(() => api('POST', '/totp/setup')); if (!data?.ok) { if (data?.code !== 'step_up_required') failToast(data); return; } const setupEl = document.getElementById('totp-setup-area'); const qrContainerId = 'totp-qr-' + Date.now(); setupEl.innerHTML = `<div class="isl-360"><div class="isl-361"><div id="${qrContainerId}" class="isl-362"><span class="isl-363">Generating…</span></div><div class="isl-364"><div class="isl-365">Scan with your authenticator app</div><div class="isl-366">Google Authenticator, Authy, 1Password, Bitwarden, etc.</div><div class="isl-367">Or enter manually:</div><div data-action-btn="_copySecretBtn" data-secret="${escAttr(data.secret)}" title="Click to copy" class="isl-368">${escHtml(data.secret)}</div></div></div></div><div class="form-group"><label class="form-label">Verify — enter a code from your app</label><input type="text" id="totp-confirm-code" class="form-input isl-369" placeholder="123456" maxlength="6" inputmode="numeric"></div><button class="btn-primary mw-200" data-action="confirmTotp" >Confirm & enable</button>`; generateQRCode(qrContainerId, data.uri); }
+async function confirmTotp() { const code = document.getElementById('totp-confirm-code').value.trim(); if (!code) { toast('Enter a code', 'error', {transient: true}); return; } const data = await withStepUp(() => api('POST', '/totp/confirm', {code})); if (data?.ok) { toast('2FA enabled!', 'success'); if (data.recovery_codes) { _showRecoveryCodes(data.recovery_codes); } else { loadTotpStatus(); } } else if (data?.code !== 'step_up_required') toast(data?.error || 'Invalid code', 'error'); }
 async function disableTotp() { const pw = await uiPrompt({title: 'Disable two-factor', message: 'Enter your password to disable 2FA:', type: 'password', confirmText: 'Disable', danger: true}); if (!pw) return; const data = await api('POST', '/totp/disable', {password: pw}); if (data?.ok) { toast('2FA disabled', 'info'); loadTotpStatus(); } else failToast(data); }
 function filterDevices() {
   // v1.11.5: persist filter input across reloads. The actual filter logic
@@ -15000,7 +15006,8 @@ async function loadPasskeys() {
 
 async function addPasskey() {
   if (!window.PublicKeyCredential) { toast('This browser does not support passkeys.', 'error'); return; }
-  const opts = await api('POST', '/webauthn/register/begin');
+  const opts = await withStepUp(() => api('POST', '/webauthn/register/begin'));
+  if (opts?.code === 'step_up_required') return;
   if (!opts || opts.error) { toast(opts?.error || 'Passkeys unavailable', 'error'); return; }
   opts.challenge = _b64uToBuf(opts.challenge);
   opts.user.id = _b64uToBuf(opts.user.id);

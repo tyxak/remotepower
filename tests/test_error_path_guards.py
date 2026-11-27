@@ -197,7 +197,6 @@ class TestBareRequireAuthMutations(unittest.TestCase):
         "handle_push_unsubscribe", "handle_user_passwd",
         "handle_ui_prefs_set", "handle_ui_prefs_clear",
         "handle_activity_clear", "handle_favorites_set", "handle_me_lang",
-        "handle_totp_setup", "handle_totp_confirm",
         "handle_totp_regenerate_codes", "handle_totp_disable",
         "handle_webauthn_register_complete",
         "handle_webauthn_credential_delete", "handle_me_avatar",
@@ -235,7 +234,7 @@ class TestBareRequireAuthMutations(unittest.TestCase):
         "handle_risk_overview", "handle_ai_rag_search",
         "handle_proxmox_list", "handle_proxmox_backups_get",
         # self-scoped or rate-limit bookkeeping keyed to the caller
-        "handle_webauthn_register_begin", "handle_ai_chat",
+        "handle_ai_chat",
         # one-time VAPID keypair generated on first read (_webpush_cfg)
         "handle_push_vapid", "handle_push_test",
         # documented LOW borderline, same shape as handle_monitor_run: the GET
