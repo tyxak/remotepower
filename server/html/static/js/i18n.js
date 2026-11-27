@@ -5861,6 +5861,7 @@
     "Alert not found": { "fr": "Alerte introuvable", "de": "Alarm nicht gefunden", "zh": "未找到告警", "hi": "अलर्ट नहीं मिला", "es": "Alerta no encontrada", "ar": "التنبيه غير موجود" },
     "Tunnel not found": { "fr": "Tunnel introuvable", "de": "Tunnel nicht gefunden", "zh": "未找到隧道", "hi": "टनल नहीं मिला", "es": "Túnel no encontrado", "ar": "النفق غير موجود" },
     "Invalid regex:": { "fr": "Expression régulière invalide :", "de": "Ungültiger reguläre Ausdruck:", "zh": "正则表达式无效：", "hi": "अमान्य regex:", "es": "Expresión regular no válida:", "ar": "تعبير نمطي غير صالح:" },
+    "invalid regex": { "fr": "expression régulière non valide", "de": "Ungültiger regulärer Ausdruck", "zh": "正则表达式无效", "hi": "अमान्य रेगुलर एक्सप्रेशन", "es": "expresión regular no válida", "ar": "تعبير نمطي غير صالح" },
     "This browser does not support passkeys.": { "fr": "Ce navigateur ne prend pas en charge les clés d'accès.", "de": "Dieser Browser unterstützt keine Passkeys.", "zh": "此浏览器不支持通行密钥。", "hi": "यह ब्राउज़र पासकी का समर्थन नहीं करता।", "es": "Este navegador no admite claves de acceso.", "ar": "هذا المتصفح لا يدعم مفاتيح المرور." },
     "Could not mint enrollment token (admin only)": { "fr": "Impossible de générer le jeton d'enrôlement (admin uniquement)", "de": "Enrollment-Token konnte nicht erzeugt werden (nur Admin)", "zh": "无法生成注册令牌（仅限管理员）", "hi": "एनरोलमेंट टोकन नहीं बनाया जा सका (केवल व्यवस्थापक)", "es": "No se pudo generar el token de inscripción (solo admin)", "ar": "تعذّر إنشاء رمز التسجيل (للمسؤول فقط)" },
     // ── common actions ──

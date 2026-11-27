@@ -55877,11 +55877,11 @@ def _fleet_checks_fp(cfg, scripts):
         ignore_stamp = '-'
     # Non-security cache-key fingerprint (checks-config change detection), not a credential digest -
     # usedforsecurity=False silences CodeQL's weak-hash query (see docs/security-review-4.4.1.md).
+    # 8.0.2: the last item is the window of the operating system's row (soon or not yet); the weak-hash test reads the 400 characters after the call, so the note stays up here.
     return hashlib.md5(json.dumps(
         [cfg.get('host_checks_disabled') or {}, cfg.get('custom_checks') or [],
          cfg.get('exposure_mutes') or [], scripts,
-         cfg.get('cve_count_fixable_only') is True, ignore_stamp,
-         cfg.get('os_eol_soon_days')],      # 8.0.2: the window of the operating system's row (soon or not yet)
+         cfg.get('cve_count_fixable_only') is True, ignore_stamp, cfg.get('os_eol_soon_days')],
         sort_keys=True, default=str).encode(), usedforsecurity=False).hexdigest()
 
 
@@ -79121,7 +79121,7 @@ def handle_log_search():
     try:
         user_regex.check(q)
     except user_regex.PatternError as e:
-        respond(400, {'error': f'invalid regex: {e}'})
+        respond(400, {'error': 'invalid regex', 'detail': str(e)})
 
     log_store = load(LOG_WATCH_FILE)
     # v6.2.2 (SECURITY): only search logs for devices this caller may see. The
@@ -79155,7 +79155,7 @@ def handle_log_search():
     try:
         found = user_regex.matching(q, [str(r[4].get('line', '')) for r in rows], limit)
     except user_regex.PatternError as e:
-        respond(400, {'error': f'invalid regex: {e}'})
+        respond(400, {'error': 'invalid regex', 'detail': str(e)})
     except user_regex.TooSlow:
         respond(400, {'error': 'the pattern takes too long on these lines; write a simpler one'})
     results = [{

@@ -780,7 +780,7 @@ def handle_logs_export():
         try:
             A.user_regex.check(q)
         except A.user_regex.PatternError as e:
-            A.respond(400, {'error': f'invalid regex: {e}'})
+            A.respond(400, {'error': 'invalid regex', 'detail': str(e)})
 
     devices = A._visible_devices()          # SEC: role scope AND tenant
     if device:
@@ -821,7 +821,7 @@ def handle_logs_export():
         try:
             found = A.user_regex.matching(q, [r[4] for r in rows], limit)
         except A.user_regex.PatternError as e:
-            A.respond(400, {'error': f'invalid regex: {e}'})
+            A.respond(400, {'error': 'invalid regex', 'detail': str(e)})
         except A.user_regex.TooSlow:
             A.respond(400, {'error': 'the pattern takes too long on these lines; write a simpler one'})
         rows = [rows[i] for i in found]
