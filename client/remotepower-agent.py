@@ -19552,7 +19552,7 @@ def heartbeat(creds, interval=POLL_INTERVAL):
                         # not `server_url`. Previous code referenced an undefined
                         # name → NameError caught by the except clause → log line
                         # "Force upgrade failed: name 'server_url' is not defined"
-                        # which is what tipped Jakob off in the journal.
+                        # which is what tipped an operator off in the journal.
                         if check_for_update(server, force=True):
                             # check_for_update with force=True returns True when it
                             # has overwritten the binary; restart so systemd picks

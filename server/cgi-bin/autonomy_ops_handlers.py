@@ -594,7 +594,7 @@ def _proxmox_guest_for(dev):
     There is no formal link between a fleet device and a Proxmox guest — the
     Virtualization page lists guests by name and the fleet lists hosts by name,
     and nothing joins them. So this matches on the first DNS label, lowercased:
-    `pmg01.tvipper.com` is the guest called `pmg01`.
+    `pmg01.example.com` is the guest called `pmg01`.
 
     A heuristic standing in for a safety precondition is exactly the shape this
     codebase keeps finding bugs in, so it is narrow: an operator can

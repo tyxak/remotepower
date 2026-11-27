@@ -319,7 +319,7 @@ if [[ -f /usr/local/bin/remotepower-webterm ]]; then
     # unit: install-webterm.sh RENDERS it per host (sed's in the chosen
     # --daemon-user and CGI group). The raw template hardcodes rp-webterm/
     # rp-www — overwriting a rendered unit bricks the service with 217/USER
-    # on any host that picked different names (bit tviweb01, 2026-07-19).
+    # on any host that picked different names (bit a production host, 2026-07-19).
     # Unit changes ship via install-webterm.sh re-runs only.
     if systemctl is-active --quiet remotepower-webterm 2>/dev/null; then
         systemctl restart remotepower-webterm

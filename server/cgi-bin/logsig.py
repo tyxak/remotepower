@@ -51,7 +51,7 @@ _SUBS = (
     # a dotted name of 3+ LABELS (2+ dots) ending in a 2–24 char alpha TLD; a
     # preceding dot is allowed so the domain riding an `<ip>.` prefix folds too.
     # The 3-label floor is intentional: it folds real FQDNs / blocklist domains
-    # (bl.spamcop.net, pmg01.tvipper.com) but SPARES 2-label systemd unit names
+    # (bl.spamcop.net, pmg01.example.com) but SPARES 2-label systemd unit names
     # (docker.service, postfix.service) and dotted filenames (app.js, nginx.conf),
     # so unrelated unit-lifecycle or file messages don't over-merge.
     (re.compile(r'(?<![\w-])(?:[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?\.){2,}'

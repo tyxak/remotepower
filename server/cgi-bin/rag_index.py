@@ -3332,8 +3332,8 @@ class InfraIndex:
         """Map each device-scoped chunk's device id to the query tokens that
         should "focus" on it: the full id plus its first hostname label.
 
-        We exclude shared labels like the domain (`tvipper`,
-        `com`) — those would make every `*.tvipper.com` device match a query
+        We exclude shared labels like the domain (`example`,
+        `com`) — those would make every `*.example.com` device match a query
         that merely contains "com". The short hostname (`tviweb01`) and the
         full id are specific enough to be a reliable focus signal.
         """

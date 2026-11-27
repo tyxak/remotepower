@@ -40,7 +40,7 @@ Example Claude Desktop config (claude_desktop_config.json):
           "command": "python3",
           "args": ["/path/to/remotepower-mcp.py"],
           "env": {
-            "REMOTEPOWER_URL":   "https://remote.tvipper.com",
+            "REMOTEPOWER_URL":   "https://remotepower.example.com",
             "REMOTEPOWER_TOKEN": "rpk_..."
           }
         }

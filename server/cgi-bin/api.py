@@ -20966,7 +20966,7 @@ _SAFE_UNIX_USER = re.compile(r'^[a-z_][a-z0-9_-]{0,31}$')
 # An SSH public key line: a known type, base64 body, optional comment. No shell
 # metacharacters can appear given this charset, so it is safe to single-quote.
 # v6.4.2: the comment was \w@.- only, so two entirely normal authorized_keys
-# lines 400'd — a multi-word comment ("jakob work laptop", which ssh-keygen -C
+# lines 400'd — a multi-word comment ("alice work laptop", which ssh-keygen -C
 # accepts) and an options prefix ("from=\"10.0.0.0/8\" ssh-ed25519 …"). An
 # operator pasting a key straight out of their own authorized_keys got told it
 # was "not a valid SSH public key line".
@@ -25577,7 +25577,7 @@ def handle_heartbeat():
             # breaks the heartbeat path. process_metric_thresholds touches
             # CONFIG_FILE only, not DEVICES_FILE.
             # v3.0.4: the previous bare `except: pass` hid every failure
-            # silently — including the one Jakob hit ("threshold change
+            # silently — including the one an operator hit ("threshold change
             # saved but metric_state never updates"). Now we log the
             # traceback to stderr (visible in journalctl -u fcgiwrap)
             # while still keeping the heartbeat path resilient.
@@ -28946,7 +28946,7 @@ _UPGRADE_CMD = (
     # shows top-level operations, not per-operation flags. --disable-sandbox
     # is an -S flag and shows in `pacman -S --help`. Wrong probe meant
     # PACMAN_FLAGS stayed empty on pacman 7 and the sandbox failure
-    # kept happening — exactly what Jakob hit on CachyOS at 00:59:48.
+    # kept happening — exactly what an operator hit on CachyOS at 00:59:48.
     #
     # We also fall back to `--version | grep "v[7-9]"` since some packaged
     # pacman builds don't list the flag in -S --help even when supported.
@@ -56885,7 +56885,7 @@ def _compute_attention():
     # v3.0.1 (attention audit, iteration 3): transient critical events from
     # fleet_events.json. Some alerts are events, not states — a log pattern
     # fires once per match, there's no "currently broken" file to consult.
-    # Per Jakob's directive ("warning -> needs attention"), surface recent
+    # On the maintainer's instruction ("warning -> needs attention"), surface recent
     # ones as NA items keyed deterministically so the × ignore button can
     # silence them per-rule. After ATTENTION_EVENT_TTL they auto-expire and
     # disappear from NA (still visible in Recent Activity, which is what
@@ -69031,7 +69031,7 @@ def handle_inbound_webhook(token_str):
         "severity": "critical" | "high" | "medium" | "low",
         "title":    "Alert title",
         "body":     "Longer description",
-        "device":   "tviweb01" (hostname or .name match) | null,
+        "device":   "web01" (hostname or .name match) | null,
         "device_id": "d-xxxxx" (explicit match) | null,
         "links":    [{ "url": "...", "label": "..." }, ...]
       }
@@ -80106,7 +80106,7 @@ def _enforce_same_origin():
     if not candidate:
         return    # Malformed header — handlers will still require auth
     # Allow trailing port differences when nginx terminates TLS:
-    # Host=remote.tvipper.com, Origin=https://remote.tvipper.com:443
+    # Host=remote.example.com, Origin=https://remote.example.com:443
     candidate_host = candidate.split(':', 1)[0]
     host_only      = host.split(':', 1)[0]
     if candidate == host or candidate_host == host_only:
