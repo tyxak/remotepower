@@ -29861,7 +29861,7 @@ function _renderRemediationLog() {
     // confirm it cleared — not a failure, just unverifiable this way.
     unverifiable:'<span class="sev-pill sev-info" title="The fix ran, but this alert type has no automatic recovery signal, so RemotePower cannot confirm it cleared. Verify manually.">ran (unverifiable)</span>',
   }[s] || `<span class="sev-pill">${escHtml(s || '?')}</span>`);
-  const reasonTxt = { host_cooldown: 'per-host cooldown', blast_cap: 'max-hosts/hour cap' };
+  const reasonTxt = { host_cooldown: 'per-host cooldown', blast_cap: 'max-hosts/hour cap', already_queued: 'already waiting in the host queue' };
   // v6.3.1: wire column sort (mandatory for new tables) — eager, before render.
   tableCtl.wireSortOnly('remediation-log-thead', 'remediation-log', _renderRemediationLog);
   const sorted = tableCtl.sortRows('remediation-log', _remediationRows.slice(), a => ({

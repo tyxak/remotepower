@@ -443,9 +443,10 @@ class TestTheLoopsOwnVerifiedActionsCount(_Base):
             'id': 'a1', 'event': 'failed_unit', 'device_id': 'd1'}]})
         api._LOAD_CACHE.clear()
         api._verify_due_receipts(int(time.time()))
+        # 8.0.2: nothing here made the agent report the command, so it is not verified (this pin said True, "the receipt still
+        # verifies": a fact about a command nobody saw run). The precedent is withheld either way.
         self.assertIs((api.load(api.AUTONOMY_RECEIPTS_FILE) or {})
-                      ['receipts'][0]['verified'], True,
-                      'the receipt still verifies — only the precedent is withheld')
+                      ['receipts'][0]['verified'], False)
         self.assertEqual(self._outcomes(), [])
 
     def test_an_action_that_made_things_worse_records_nothing(self):

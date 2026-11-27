@@ -113,7 +113,7 @@ async function loadAutonomy() {
   const acts = document.getElementById('autonomy-actions');
   if (acts) {
     const allowed = p.allowed_actions || [];
-    // Grouped, because 25 machine names in one column is a wall. The groups and
+    // Grouped, because the machine names of every class in one column are a wall. The groups and
     // their order come from the SERVER (`action_groups`), so the page and the
     // catalog cannot drift into two different taxonomies.
     const groups = pol.action_groups || [['', '']];

@@ -74,6 +74,7 @@ class _Base(unittest.TestCase):
                 (('devA', 'web-a', 'acme'), ('devB', 'db-b', 'globex'))):
             r = {'ts': _TS, 'tenant': tenant, 'device_id': did,
                  'device_name': name, 'action': 'restart_service',
+                 'command': 'svc:restart:nginx.service',
                  'verdict': 'act', 'verified': None, 'verify_due': _TS + 1,
                  'before_checks': {'failing': 0, 'total': 10},
                  'outcome': 'queued'}
@@ -81,6 +82,10 @@ class _Base(unittest.TestCase):
                 r['id'] = f'rcpt_test{i}'
             rows.append(r)
         api.save(api.AUTONOMY_RECEIPTS_FILE, {'receipts': rows})
+        # 8.0.2: a receipt is verified only when the agent REPORTED its command, so both hosts report theirs (exit 0): what differs
+        # between the two is then the checks, which is what this module is about
+        api.save(api.CMD_OUTPUT_FILE, {did: [{'ts': _TS + 5, 'cmd': 'svc:restart:nginx.service', 'output': 'ok', 'rc': 0}]
+                                       for did in ('devA', 'devB')})
         api._LOAD_CACHE.clear()
 
     def _verify_and_read(self, with_ids=True):

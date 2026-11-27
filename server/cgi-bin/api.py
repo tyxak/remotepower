@@ -14912,8 +14912,19 @@ def _run_automation_action(action, event, payload, dev_id, cfg, rule):
         # Queue exec exactly like the scheduler.
         with _LockedUpdate(CMDS_FILE) as cmds:
             q = cmds.setdefault(dev_id, [])
-            if queued not in q:
+            queued = f'exec:{body}'
+            already_waiting = queued in q
+            if not already_waiting:
                 q.append(queued)
+        # 8.0.2: the same script is already waiting in this host's queue (it is offline, or has not collected it yet), so nothing was queued. The ledger said
+        # "queued" anyway and started a second verify window for a fix that had not run, which could fail a script that was still waiting. It is a suppressed
+        # attempt now, and the first attempt's window is the only one.
+        if already_waiting:
+            _record_remediation_attempt(rule, dev_id, event, sid, 'suppressed', 'already_queued')
+            audit_log('automation', 'rule_run_script_suppressed',
+                      f"rule={rule.get('id')} dev={dev_id} script={sid} "
+                      f"reason=already_queued")
+            return
         nm = ((load(DEVICES_FILE) or {}).get(dev_id) or {}).get('name', dev_id)
         log_command(f"automation({rule.get('name', 'rule')})", dev_id, nm, f"run_script:{sid}")
         audit_log('automation', 'rule_run_script',

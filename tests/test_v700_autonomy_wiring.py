@@ -298,10 +298,27 @@ class TestVerificationClosesTheLoop(_Base):
 
     def test_no_regression_verifies_the_action(self):
         self._acted_receipt(9)          # it was bad before; anything is an improvement
+        # 8.0.2: verified needs the agent's own report of the command (exit 0); without one it is not verified (next test)
+        api.save(api.CMD_OUTPUT_FILE, {'d1': [{'ts': int(time.time()), 'cmd': 'svc:restart:nginx.service', 'output': 'ok', 'rc': 0}]})
+        api._LOAD_CACHE.clear()
         api._verify_due_receipts(int(time.time()))
         r = self._receipts()[0]
         self.assertIs(r['verified'], True)
         self.assertIn('after_checks', r)
+
+    def test_a_command_the_agent_never_reported_is_not_verified(self):
+        self._acted_receipt(9)
+        fired = []
+        real = api.fire_webhook
+        api.fire_webhook = lambda ev, payload=None, **kw: fired.append(ev)
+        try:
+            api._verify_due_receipts(int(time.time()))
+        finally:
+            api.fire_webhook = real
+        r = self._receipts()[0]
+        self.assertIs(r['verified'], False)
+        self.assertIn('no result from the agent', r['outcome'])
+        self.assertEqual(fired, [], 'nothing ran, so nothing failed: no remediation_failed')
 
     def test_a_regression_marks_it_failed_and_raises_the_alert(self):
         """The honest capability: say the fix made things worse. There is no
@@ -469,10 +486,12 @@ class TestBlastRadiusUsesRealStores(_Base):
                          'radius of zero satisfies every policy limit')
 
     def test_siblings_in_the_same_group_grant_redundancy(self):
+        # 8.0.2: a sibling does the same NAMED job and is online; three hosts of a group with no function recorded were siblings of each other
+        now = int(time.time())
         api.save(api.DEVICES_FILE, {
-            'd1': {'name': 'web01', 'group': 'prod'},
-            'd2': {'name': 'web02', 'group': 'prod'},
-            'd3': {'name': 'web03', 'group': 'prod'}})
+            'd1': {'name': 'web01', 'group': 'prod', 'cmdb': {'function': 'web'}, 'last_seen': now},
+            'd2': {'name': 'web02', 'group': 'prod', 'cmdb': {'function': 'web'}, 'last_seen': now},
+            'd3': {'name': 'web03', 'group': 'prod', 'cmdb': {'function': 'web'}, 'last_seen': now}})
         api.save(api.CONFIG_FILE, {'autonomy_enabled': True, 'monitors': [
             {'id': f'm{i}', 'device_id': 'd1'} for i in range(4)]})
         api._LOAD_CACHE.clear()

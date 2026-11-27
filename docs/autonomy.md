@@ -139,10 +139,11 @@ Before acting the loop counts what depends on the host: monitors bound to it,
 containers it runs, watched services, and its network neighbours (the hosts it sees
 over LLDP).
 
-A host with siblings — others in the same group with the same CMDB function — scores
-lower, because taking one of three replicas is not the same as taking the only one.
-The count is divided by the number of siblings, and the score never drops below 1.
-Two hosts of one group that both have no function set count as siblings.
+A host with siblings — others in the same group with the same CMDB function, that are
+monitored, not quarantined and online — scores lower, because taking one of three replicas
+is not the same as taking the only one. The count is divided by the number of hosts doing
+the job (the host itself included), and the score never drops below 1. A host with no
+function set has no siblings, and a sibling that is offline does not count.
 
 You can use this on its own, without enabling anything: **what breaks if I
 reboot this host?** is worth answering for a human about to do it by hand. On the
@@ -272,9 +273,11 @@ It is self-contained. The alert will be pruned and the fleet will
 have changed by the time somebody asks why this happened, so the receipt does
 not point at that context — it holds it.
 
-An alert that stays open is looked at again on every pass, and each pass writes a
-new receipt for it. The page shows the newest 500 receipts you can see and the
-server keeps 2,000. On an install with tenants, a tenant sees only its own receipts.
+An alert that stays open is looked at again on every pass. When the decision is the
+same and touches nothing (a shadow verdict or a refusal), the receipt of that alert is
+kept and counts the passes (`repeats` and `last_seen`) instead of a new one being
+written. A changed decision, and every action, is a receipt of its own. The page shows
+the newest 500 receipts you can see and the server keeps 2,000. On an install with tenants, a tenant sees only its own receipts.
 If your role is limited to some hosts, you see only the receipts of those hosts.
 
 Refusal reasons are a closed set, so the **Why it decided that** card can tell you
@@ -322,8 +325,10 @@ asked to check its homework for a few weeks first.
    reported at all — the host was offline, or its poll interval is longer than
    the verify window — gets the note "no result from the agent" on its receipt.
 5. If failing checks went **up**, or the command exited with a non-zero code, the
-   receipt is marked unverified and `remediation_failed` fires. Otherwise the
-   receipt is marked verified.
+   receipt is marked unverified and `remediation_failed` fires. A command the agent
+   never reported is marked unverified too, without the event: nothing ran that
+   could have failed. Otherwise the receipt is marked verified: the agent reported
+   the command with exit code 0 and the checks did not get worse.
 
 Only an action that reported **rc 0** *and* whose alert then closed becomes
 precedent. An alert that cleared on its own while a command sat uncollected in

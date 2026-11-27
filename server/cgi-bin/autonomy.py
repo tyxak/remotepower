@@ -224,7 +224,7 @@ ACTION_CLASSES = {
                             'label': 'Rotate an exposed or stale credential'},
 }
 
-# The allow-list is 25 rows of machine names. Read as one flat column it is a
+# The allow-list is one row of machine names per class (the registry above has the count). Read as one flat column it is a
 # wall, so every class declares which group it belongs to and the page renders
 # and filters by them. Server-side because the page renders from
 # GET /api/autonomy/policy's `action_classes` — a second copy in the JS would be

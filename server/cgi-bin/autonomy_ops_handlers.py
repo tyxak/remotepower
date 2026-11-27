@@ -104,12 +104,32 @@ def handle_autonomy_policy():
 _RECEIPT_MAX = 2000
 
 
+_QUIET_VERDICTS = (autonomy.SHADOW, autonomy.REFUSE)      # decisions that touch nothing, so saying them again adds nothing
+
+
+def _same_decision(prev, rec):
+    return all(prev.get(k) == rec.get(k) for k in ('verdict', 'reason', 'action', 'command', 'tenant', 'device_id', 'alert_id'))
+
+
 def _append_receipt(rec):
-    """Append to the ledger. Trimmed by insertion order, oldest first."""
+    """Append to the ledger. Trimmed by insertion order, oldest first.
+
+    8.0.2: an alert that stays open is looked at on every pass (every five minutes), and a decision that touches nothing (a shadow verdict or a
+    refusal) came out the same each time and was written as a new receipt each time, so one open alert filled the ledger of 2,000. The newest receipt
+    of the same alert is kept instead and counts the passes (`repeats`, `last_seen`) when the decision is the same. A decision that changed, and any action,
+    is a receipt of its own."""
     with A._LockedUpdate(A.AUTONOMY_RECEIPTS_FILE) as store:
         rows = store.get('receipts')
         if not isinstance(rows, list):
             rows = []
+        if rec.get('verdict') in _QUIET_VERDICTS and rec.get('alert_id'):
+            prev = next((r for r in reversed(rows) if isinstance(r, dict) and r.get('alert_id') == rec.get('alert_id')
+                         and r.get('device_id') == rec.get('device_id')), None)
+            if prev is not None and prev.get('verdict') in _QUIET_VERDICTS and _same_decision(prev, rec):
+                prev['repeats'] = int(prev.get('repeats') or 1) + 1
+                prev['last_seen'] = rec.get('ts')
+                store['receipts'] = rows
+                return
         rows.append(rec)
         store['receipts'] = rows[-_RECEIPT_MAX:]
 
@@ -265,13 +285,20 @@ def _blast_radius_for(dev_id, dev, devices):
     fn = (dev.get('cmdb') or {}).get('function') if isinstance(
         dev.get('cmdb'), dict) else ''
     siblings = 0
-    if group:
-        for _oid, other in (devices or {}).items():
+    # 8.0.2: a sibling is another host of the group that does the SAME NAMED job and is up. Two hosts of a group that have no function recorded were
+    # counted as siblings (empty equals empty), and a sibling that was down counted as a replica, so a lone host halved every score. Without a function there
+    # is no redundancy to credit, and the host itself is always one of the count.
+    if group and fn:
+        now_ts = int(time.time())
+        ttl = A.get_online_ttl()
+        for oid, other in (devices or {}).items():
             if not isinstance(other, dict) or other.get('group') != group:
                 continue
             ofn = (other.get('cmdb') or {}).get('function') if isinstance(
                 other.get('cmdb'), dict) else ''
-            if (fn or '') == (ofn or ''):
+            if ofn != fn:
+                continue
+            if oid == dev_id or _sibling_is_up(other, now_ts, ttl):
                 siblings += 1
 
     return autonomy.blast_radius(
@@ -279,6 +306,16 @@ def _blast_radius_for(dev_id, dev, devices):
         status_services=services, peers=peers,
         redundancy_group=group if siblings > 1 else None,
         group_size=siblings or 1)
+
+
+def _sibling_is_up(other, now_ts, ttl):
+    """A host that can stand in for another: monitored, not quarantined, and heard from inside the online window."""
+    if other.get('monitored') is False or other.get('quarantined'):
+        return False
+    try:
+        return now_ts - int(other.get('last_seen') or 0) < int(ttl)
+    except (TypeError, ValueError, OverflowError):
+        return False
 
 
 def handle_autonomy_preview():
@@ -1177,7 +1214,10 @@ def _verify_due_receipts(now):
         # between "fixed it" and "the binary is not installed on this distro".
         ran_ok = bool(res) and res['rc'] == 0
         failed = worse or (res is not None and res['rc'] != 0)
-        verdicts[_key(r)] = (not failed, after, worse)
+        # 8.0.2: verified means the agent REPORTED the command with rc 0 and the checks did not get worse. A command it never reported (the host was
+        # offline, or its poll interval outran the window) used to be stored as verified: true, which read as a fact about a command nobody saw run.
+        # It is unverified now, with the note "no result from the agent", and it raises no remediation_failed: nothing ran that could have failed.
+        verdicts[_key(r)] = (ran_ok and not failed, after, worse)
         if failed:
             alerts.append((r, after, res))
         elif r.get('alert_id') in resolved and ran_ok:
