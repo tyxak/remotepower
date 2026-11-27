@@ -102,7 +102,8 @@ hosts with this server as the control node. It needs `ansible-playbook` (the
   password needs `sshpass` on the server). The credentials are not stored.
 - The hosts are written to an inventory group called `targets`, so a playbook starts
   with `- hosts: targets`. A host needs a known IP address; hosts without one and
-  quarantined hosts are skipped. The SSH port comes from the host record or its
+  quarantined hosts are skipped. While the server is in maintenance mode a run is
+  refused. The SSH port comes from the host record or its
   CMDB entry.
 - The first connection to a host accepts its host key and records it in the
   `ansible_known_hosts` file in the data directory. A later run refuses a host that

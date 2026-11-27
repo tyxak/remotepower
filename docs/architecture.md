@@ -5,10 +5,11 @@ Browser ──HTTPS──► Nginx (your server, bare metal or Docker)
                       │
                       ├─ /              → Dashboard (1 HTML page, 1 main stylesheet, plain JS files loaded on demand; no framework, no build)
                       ├─ /api/*         → Python app tier — gunicorn + Flask (server/cgi-bin/wsgi.py),
-                      │                   the only server since v6.1.0; see docs/wsgi.md
+                      │                   the only app server; see docs/wsgi.md
                       ├─ /api/webterm/connect → wss://, proxied to remotepower-webterm daemon
                       ├─ /static/*      → Logos, CSS, JS
-                      ├─ /agent/        → Agent binary (static, for self-update)
+                      ├─ /api/agent/download → the agent file, for self-update and the installers
+                      ├─ /install, /install.ps1 → the one-line installers, with a token baked in
                       ├─ /swagger.html  → Interactive OpenAPI UI
                       └─ /var/lib/remotepower/   (state — PostgreSQL by default; flat JSON with --no-postgres, hardened with flock + .bak fallback)
                               ├── Identity:        users.json, tokens.json, apikeys.json, pins.json,
@@ -36,29 +37,29 @@ Browser ──HTTPS──► Nginx (your server, bare metal or Docker)
 
   Storage backends (one shared, backend-agnostic helper layer):
     • flat JSON  — the code-level default when nothing else is configured.
-    • SQLite     — embedded, WAL mode, stdlib sqlite3 (v3.12.0+); hot data is
+    • SQLite     — embedded, WAL mode, stdlib sqlite3; hot data is
                    stored row-per-entity so a heartbeat updates one row instead
                    of rewriting a file. In-place, reversible migration.
     • PostgreSQL — automatic failover across a multi-host DSN, optional read
-                   replicas, and a PgBouncer pooler (v4.0.0+). Default for a
+                   replicas, and a PgBouncer pooler. Default for a
                    single-node install via install-server.sh/docker-compose.yml
-                   since v6.1.0 (--no-postgres opts down to the file backend).
+                   (--no-postgres opts down to the file backend).
   Switch under Settings → Advanced → Storage backend. See docs/scaling.md.
 
-  Out-of-band maintenance scheduler (default since v6.1.0, v5.5.0+):
+  Out-of-band maintenance scheduler (the default):
     • remotepower-scheduler.service runs the 81 maintenance sweeps from one
       leader-elected process (file-lock + pg_advisory_lock on Postgres) instead
       of piggy-backing on request traffic. --no-scheduler opts back down to the
       request-path cadence. See docs/scaling.md.
 
-  Scale-out (optional, v4.0.0+):
+  Scale-out (optional):
     • Relay satellites — agents in a segmented network reach a satellite that
       forwards to the server; the agent→satellite hop can run over HTTPS, and
       every hop refuses TLS below 1.2. See docs/satellites.md.
     • Load-balanced multi-node — several stateless app nodes behind a trusted
       proxy, all pointed at the shared PostgreSQL backend.
 
-  Hard multi-tenancy (optional, v5.5.0):
+  Hard multi-tenancy (optional):
     • App-layer — tenancy_enforced confines tenant admins to their own hosts.
     • Postgres row-level security — tenancy_rls adds FORCE RLS on FOUR tables
       (devices, entity, listrow, metric_samples) keyed on a per-request GUC,
@@ -92,7 +93,7 @@ Linux client (CachyOS, Ubuntu, Debian, Arch, Fedora, etc.)
             └─ POST /api/heartbeat every N seconds (configurable, default 60)
                  ├─ receives: shutdown | reboot | update | exec:<cmd> | poll_interval:<n>
                  ├─ sends sysinfo + journal every 10th poll (~10 min)
-                 ├─ sends per-mount disk + swap + loadavg (v1.11.10+)
+                 ├─ sends per-mount disk + swap + loadavg
                  ├─ sends patch count every 180th poll (~3 hr)
                  └─ sends cpu/mem/disk metrics (if psutil installed)
 

@@ -132,7 +132,7 @@ On the box, manage the stack with `rp`: `rp status`, the live `rp tui`
 dashboard, and `sudo rp doctor` for a one-shot health check. See
 [docs/cli.md](docs/cli.md).
 
-**Add a host — one line.** Take the command from *Add host → Quick install
+**Add a host — one line.** Take the command from *Enroll host → Quick install
 command* in the dashboard, then run it on the target host:
 
 ```bash

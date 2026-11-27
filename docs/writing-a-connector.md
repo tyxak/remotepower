@@ -36,11 +36,17 @@ from integrations import _register, _field, TEXT, PASSWORD, OK, WARN, CRIT, _STA
     [ _field("secret", "API token", PASSWORD),
       _field("slug", "Instance slug", TEXT, optional=True) ],
     notes="One sentence describing what it reads.",
+    version="1.0.0", author="you", homepage="https://example.com/mything",
+    default_url="http://host:8080",   # optional: fills the URL box
 )
 def _mything(inst, c):
     ...
     return { "status": OK, "detail": "...", "metrics": {...}, "version": "..." }
 ```
+
+`version`, `author` and `homepage` are optional. A plugin should set them: the **Connector
+plugins** card in **Settings → Integrations** shows them next to *plugin* or *built-in*. A
+field's kind is `TEXT`, `PASSWORD` or `TEXTAREA` (several lines).
 
 ### `inst` — the instance config
 
@@ -86,8 +92,8 @@ an unexpected exception escape uncaught: the poller catches it, but a clear
 
 ### The stat spec (required)
 
-Every connector needs a `_STATS` entry so its metrics render as labelled tile
-chips:
+Give every connector a `_STATS` entry so its metrics render as labelled tile
+chips. Without one the connector works, and its tile shows no chips:
 
 ```python
 _STATS["mything"] = [
@@ -122,6 +128,8 @@ def test_mything():
 
 1. Copy your `.py` into `server/cgi-bin/connectors.d/` on the server.
 2. Make sure the file is root-owned (`chown root:root`), matching `cgi-bin/`.
-3. Reload — the connector appears in **Settings → Integrations**. A load error
+3. In **Settings → Integrations**, press **Reload connectors** (an administrator can; no
+   restart is needed). The server scans `connectors.d/` again, and the connector
+   appears in the type list and in the **Connector plugins** card. A load error
    shows in the server error log (`journalctl -u remotepower-wsgi`, or nginx's
    error log).

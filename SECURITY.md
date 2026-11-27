@@ -113,7 +113,7 @@ could monitor but not remediate. The privilege is constrained:
   `ProtectControlGroups`. It leaves out `ProtectKernelModules`, because that
   directive hides `/usr/lib/modules` from the unit, and a package upgrade that
   rebuilt the initramfs then produced an image with no kernel modules in it and
-  left the host unbootable (fixed in 6.2.1).
+  left the host unbootable.
 
 **`sudo` in the install scripts is for installation only.** Creating a service
 user, writing unit files and installing packages need it. The running services

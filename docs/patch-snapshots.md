@@ -22,7 +22,9 @@ recorded for you):
 - `pre-postgres-16`
 
 A snapshot holds **one version per package name**: the newest version found on any host
-you can see. It is one list for the whole fleet, not a list per host. If no host has
+you can see. It is one list for the whole fleet, not a list per host. The software lists
+of Windows and macOS hosts are not part of it, and the drift report and **Enforce** skip
+those hosts. If no host has
 reported its packages yet, the snapshot is empty and the page tells you so; run a package
 scan first.
 
