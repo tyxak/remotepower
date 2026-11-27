@@ -42,8 +42,8 @@ LANGS="${LANGS:-${1:-python javascript}}"
 # The bundle is the one the pinned github/codeql-action runs on prod: the action's src/defaults.json at its tag names it ("bundleVersion"), and a local scan on another
 # engine predicts a different result than prod gives. The newest bundle that was published is not that engine once the action pin waits out its cooldown.
 # When tools/pin-actions.py moves the action in .github/workflows/codeql.yml, move both lines (tests/test_v802_codeql_bundle_pin.py holds the pair).
-CODEQL_ACTION_TAG="v4.39.3"
-CODEQL_BUNDLE_TAG="codeql-bundle-v2.27.4"
+CODEQL_ACTION_TAG="v4.39.4"
+CODEQL_BUNDLE_TAG="codeql-bundle-v2.27.5"
 BUNDLE_BASE="https://github.com/github/codeql-action/releases/download/${CODEQL_BUNDLE_TAG}"
 BUNDLE_URL="${BUNDLE_BASE}/codeql-bundle-linux64.tar.gz"
 

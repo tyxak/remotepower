@@ -3,13 +3,13 @@
 
 `make pre-release` runs `tools/codeql-local.sh` so that a finding shows up here before production's code scanning shows it. That only predicts prod while the engine is the same one: a
 local scan on a newer CodeQL has other queries and other results. The script downloaded `releases/latest`, which is whatever bundle was published last, and the action pin in
-`.github/workflows/codeql.yml` waits out a seven-day cooldown behind it (the newest action releases of 2026-11-26 carry bundles 2.27.5 and 2.27.6; the pinned 4.39.3 runs 2.27.4). A
+`.github/workflows/codeql.yml` waits out a seven-day cooldown behind it (on 2026-11-27 the newest action release carries bundle 2.27.6 while the pinned 4.39.4 runs 2.27.5). A
 machine whose cache was empty fetched the wrong engine without a word; the archive was unpacked without a check of its checksum, which the release publishes beside it.
 
 The pin is two lines in the script, `CODEQL_ACTION_TAG` and `CODEQL_BUNDLE_TAG`, and what holds them to the workflow is here: the action tag the script names is the tag every
 `github/codeql-action/...` line of the workflow carries, the bundle URL is built from the bundle tag (never `latest`), and the checksum is read and compared before `tar` runs. What this
 cannot read is which bundle an action tag runs: that is `bundleVersion` in the action's `src/defaults.json` at the tag (`gh api repos/github/codeql-action/contents/src/defaults.json?ref=<tag>`),
-and it was read for v4.39.3 on 2026-11-26: `codeql-bundle-v2.27.4`.
+and it was read for v4.39.4 on 2026-11-27: `codeql-bundle-v2.27.5`.
 """
 import re
 import unittest
