@@ -471,6 +471,7 @@ class TestTheStampTest(unittest.TestCase):
 # The functions that write a tenant on an object and no scope, each with the reason.
 _STAMPS_NO_SCOPE = {
     'handle_scripts_add': 'the script library: a script is text that is run on a host by a route that asks for the host, or by a rule or a rollout, which carry the stamp',
+    'handle_custom_script_create': 'a custom (check) script is a definition, the same as the library one: the hosts it runs on are chosen when it is assigned, by a route that asks for the host, and an unassigned one belongs to the operator organisation',
 }
 
 
