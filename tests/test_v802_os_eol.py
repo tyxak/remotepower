@@ -38,7 +38,10 @@ import api  # noqa: E402
 
 
 def tearDownModule():
-    shutil.rmtree(_TMP, ignore_errors=True)
+    # `setdefault` above makes this folder the data directory of the whole process when this module is the first to ask for one, and a module that runs after this one
+    # (test_v802_os_lifecycle is one) writes into it: removing it then fails that module with FileNotFoundError. A folder that nobody else uses is removed.
+    if os.environ.get("RP_DATA_DIR") != _TMP:
+        shutil.rmtree(_TMP, ignore_errors=True)
 
 
 def _verdict(distro, version_id, os_text=""):
@@ -137,12 +140,15 @@ class TestWhatTheTableDoesNotListGivesNoVerdict(unittest.TestCase):
             with self.subTest(distro=distro, version=version):
                 self.assertIsNone(_verdict(distro, version))
 
-    def test_windows_and_macos_are_not_in_the_table(self):
+    def test_the_table_holds_linux_distributions_only(self):
+        """Windows has its own lifecycle table (windows_host.py, held by test_v802_os_lifecycle) and is judged by its build, never by this one; macOS has none."""
         self.assertFalse([d for d in api._OS_EOL if "win" in d.lower() or "mac" in d.lower() or "darwin" in d.lower()])
         # a Windows host is judged by its build (windows_host.lifecycle), never by this table; macOS has no verdict at all
         windows = api._device_os_eol({"os": "Windows 11 (Build 22631)"}, {})
         self.assertEqual(windows["distro"], "windows")
         self.assertIsNone(api._device_os_eol({"os": "macOS 15.1"}, {}))
+        # a package scan that says a Windows host is "ubuntu 22.04" does not make it one
+        self.assertNotEqual((api._device_os_eol({"os": "Windows 11 (Build 22631)"}, {"os_id": "ubuntu", "version_id": "22.04"}) or {}).get("distro"), "ubuntu")
 
 
 if __name__ == "__main__":

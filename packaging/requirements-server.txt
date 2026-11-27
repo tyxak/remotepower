@@ -28,3 +28,7 @@ websockets      # the agent push (wake-nudge) daemon, server/push/remotepower-pu
                 # Listed here from v7.0.2: the daemon is installed and enabled BY
                 # DEFAULT (RP_WITH_PUSH=1) and exits 2 without this, so it is only
                 # "optional" in the sense that you can install without the daemon
+asyncssh        # the SSH gateway (server/sshgw/remotepower-sshgw.py) and the web terminal (server/webterm/remotepower-webterm.py): each exits without it. Listed from
+                # 8.0.2: both were in the Dockerfile and the installers and in neither this file nor the AUR package, so the SBOM and the dependency watcher never saw
+                # the one library that faces the network on a public port. 2.24.0 is the first release without the 2026 advisories (CVE-2026-62949).
+ldap3           # LDAP sign-in (server/cgi-bin/ldap_auth.py); absent, the LDAP option is hidden

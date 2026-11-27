@@ -20,6 +20,8 @@ optdepends=(
   'python-psycopg: PostgreSQL storage backend for large / multi-node fleets'
   'postgresql: PostgreSQL storage backend for large / multi-node fleets'
   'python-websockets: agent push (wake-nudge) daemon — remotepower-push exits without it'
+  'python-asyncssh: SSH gateway and web terminal — remotepower-sshgw and remotepower-webterm exit without it'
+  'python-ldap3: LDAP sign-in'
 )
 backup=('etc/nginx/snippets/remotepower-locations.conf')
 install="$pkgname.install"

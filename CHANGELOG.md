@@ -1012,7 +1012,7 @@ what it can see and reports the kernel it runs. The release page is [docs/v8.0.2
   later release was never flagged, Ubuntu 25.04 (out of support since January 2026) included. It was refreshed from endoflife.date on 2026-11-26 (Ubuntu to 26.10, Debian 13, CentOS Stream 9 and 10,
   RHEL, Rocky and AlmaLinux 10, Fedora 42 to 45), a few dates were corrected, and Amazon Linux and Oracle Linux were added. A second fault sat under it: os-release writes `9.4` for RHEL, Rocky Linux,
   AlmaLinux and Oracle Linux, the table is by release (`9`), and the exact lookup missed every such host whose package scan had run, so only a host found by its name was ever flagged. The version is cut
-  one part at a time now, and the verdict names a release as people write it (`RHEL 9`, not `Rhel 9`). SUSE and Alpine are not listed: that is a decision of its own. `tests/test_v802_os_eol.py`.
+  one part at a time now, and the verdict names a release as people write it (`RHEL 9`, not `Rhel 9`). SLES and Alpine are not listed (openSUSE Leap 15.5 and 15.6 are): that is a decision of its own. `tests/test_v802_os_eol.py`.
 - **"Run update now" moves a git checkout to the newest release.** The server's update script resolved the release to move to with `git describe --tags`, which names the tag nearest the checkout's
   own commit: the release it already runs. On a server that is a git checkout it reported "updating to v8.0.1" while on v8.0.1, ran the deploy, restarted the service and answered success, whatever
   was published since. It takes the newest tag of the form `vX.Y.Z` by version now (a pre-release such as `v8.0.3-rc1` is not one, and `v8.0.10` is newer than `v8.0.2`). A release whose deploy fails is
@@ -1021,6 +1021,10 @@ what it can see and reports the kernel it runs. The release page is [docs/v8.0.2
   whatever bundle was published last, while the action pin waits out its cooldown behind it (today the action carries 2.27.4 and the newest bundle is 2.27.6). It fetches the bundle of the pinned action now,
   checks the archive against the checksum its release publishes before it unpacks anything, and says so when a cache holds another engine. `tests/test_v802_codeql_bundle_pin.py` holds the action tag and the
   bundle tag of the script to the workflow's pin, so a bump of the action cannot leave the local scan behind unseen.
+- **The dependency record lists asyncssh and ldap3.** `packaging/requirements-server.txt` is what GitHub's dependency graph, Dependabot and `make sbom-self` read, and it named ten of the twelve
+  third-party packages that the server and its daemons import (counted by syntax tree): the SSH gateway and the web terminal import asyncssh and exit without it, the LDAP sign-in imports ldap3, and neither was
+  listed, nor was either an optional dependency of the Arch package. Both are now, in the manifest, the `PKGBUILD` and `.SRCINFO`. `tests/test_v802_requirements_manifest.py` counts the imports of the server and
+  of all six daemons and fails for a package that is missing from any of the three records, or listed and used by nothing.
 
 ## v8.0.1 — "L0gMatters" — 2026-11-16 (pre-release on dev; no standalone release)
 

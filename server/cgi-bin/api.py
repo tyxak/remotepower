@@ -54907,7 +54907,7 @@ _ATTN_RANK = {'critical': 3, 'warning': 2, 'info': 1}
 # a nudge, not an SLA. Unknown distro/version → no signal (fail-quiet).
 # 8.0.2: refreshed from endoflife.date on 2026-11-26 (the table stopped at Ubuntu 24.04, Debian 12, RHEL 9, Fedora 41 and Rocky/Alma 9, so a host on any later release got no verdict
 # at all), with Amazon Linux and Oracle Linux added. Debian dates are the end of LTS, the other distributions' the end of standard support. CentOS Stream 9 and 10 share the key
-# `centos` (os-release calls them `centos` too). A distribution or release that is not listed gives no verdict: listing SUSE and Alpine is a decision of its own (see CHANGELOG).
+# `centos` (os-release calls them `centos` too). A distribution or release that is not listed gives no verdict: SLES and Alpine are not listed (openSUSE Leap is, from 15.5), which is a decision of its own (see CHANGELOG).
 _OS_EOL = {
     'ubuntu':         {'16.04': '2021-04-02', '16.10': '2017-07-20', '17.04': '2018-01-13', '17.10': '2018-07-19', '18.04': '2023-05-31', '18.10': '2019-07-18',
                        '19.04': '2020-01-23', '19.10': '2020-07-06', '20.04': '2025-05-31', '20.10': '2021-07-22', '21.04': '2022-01-20', '21.10': '2022-07-14',
