@@ -9,37 +9,36 @@ sudo bash install.sh doctor    # optional — see what it detects before touchin
 sudo bash install.sh update
 ```
 
-That's it, regardless of where you're upgrading *from*. On a box that already has
+From a release tarball, unpack the new release and run the two `install.sh` commands from it.
+That is all, whichever release you upgrade from. On a box that already has
 the [`rp`](cli.md) CLI you can also just run **`rp deploy`** (updates code + units
 + restarts), and **`sudo rp doctor`** afterwards to confirm the stack is healthy.
 
-`install.sh update` self-detects the two cases that used to need different tools:
+`install.sh update` looks at the box and does what it needs:
 
-- **Already on gunicorn/Flask (v6.1.0+)** — deploys the new code and restarts
-  the app server. Equivalent to `deploy-server.sh`, which it calls directly.
-- **Still on the retired CGI (fcgiwrap) or SCGI transport (pre-6.1.0)** —
-  installs gunicorn + Flask, deploys the code, converts the shared nginx
-  snippet to `proxy_pass`, starts `remotepower-wsgi`, health-checks it, and
-  only *then* stops and removes the old `fcgiwrap`/`remotepower-api.service`
-  stack. If that health check fails, nothing old is touched — you're left
-  exactly where you started, not half-converted.
+- **An install that already runs on gunicorn and Flask** gets the new code and a restart.
+  This is `deploy-server.sh`, which `install.sh update` calls directly. It saves a snapshot of
+  the old code first (see *Rolling back*), copies the new code, pages, docs and agent files,
+  refreshes the nginx locations snippet if it is installed, and restarts `remotepower-wsgi`,
+  the scheduler, the push daemon and any other RemotePower daemon that is running.
+- **An install old enough to run on the retired CGI (fcgiwrap) or SCGI transport** is moved to
+  gunicorn and Flask first. The old stack is stopped and removed only after the new app server
+  answers a health check, so a failed move leaves the old install as it was.
 
-Either way it also detects a **demo vhost** (`packaging/install-demo.sh`) and
-upgrades it to its own dedicated process if it's still on the old per-request
-override model, matching its storage backend (Postgres or flat-JSON) to
-whatever the main install ends up using.
+Either way it also looks for a **demo vhost** (`packaging/install-demo.sh`). A demo that is still on
+the old per-request model gets its own app-server process, and its storage backend (PostgreSQL or
+flat JSON) is matched to the one the main install uses.
 
-This is a **transport update, not a topology change** — your storage backend,
-scheduler mode and scanner setup are left exactly as they were. It never
-silently opts you into Postgres, the out-of-band scheduler, or a co-located
-scanner; those stay whatever you already had configured.
+This is an update of the app server and its code, not a change of topology: your storage backend,
+scheduler mode and scanner setup stay as they were. It never opts you into PostgreSQL, the
+out-of-band scheduler or a co-located scanner.
 
-`sudo bash install.sh doctor` is worth running first — it reports the current
-transport state (CGI/SCGI vs. gunicorn/Flask vs. no install found), free disk
-space, and — importantly — names whatever's already bound to ports 80/443 if
-they're not free, so a stray conflicting service doesn't surprise you mid-run.
-`install.sh update --dry-run` prints every step it would take without changing
-anything, if you want to see the plan first.
+`sudo bash install.sh doctor` is worth running first. It reports whether it finds no install, an
+install on gunicorn and Flask, or one still on the retired transport; the free space on `/var`
+(it flags anything under 512 MB); and whether ports 80 and 443 are free. On a box with no install it names
+what holds a port. On an existing install it assumes the holder is RemotePower's own nginx.
+`install.sh update --dry-run` prints the steps it would take without changing anything, if you
+want to see the plan first.
 
 ## Rolling back
 
@@ -51,52 +50,40 @@ the three newest. If a release misbehaves, run:
 sudo bash deploy-server.sh --rollback
 ```
 
-That puts back the code from the newest snapshot. It does **not** touch your data.
+That puts back the web root (code, pages, docs and agent files) from the newest snapshot. It
+does **not** touch your data, the systemd units or the nginx snippet.
 If the newer version migrated the database, also restore the data backup from the
 same time (see [self-monitoring.md](self-monitoring.md#restoring-from-a-backup)).
-The server logs a warning on every request when its data is newer than its code.
+On the SQLite backend the server writes a warning to its error log when it opens a database
+whose schema is newer than its code (`database schema vN is NEWER than this server's vM`).
+PostgreSQL and the JSON files have no such check, so keep the backup from before the upgrade.
 
 ## Other install methods
 
-- **Docker:** `docker compose pull && docker compose up -d --build` — a
-  container can't update itself from the inside; recreate it from the new
-  image/checkout instead. `install.sh update` refuses to run inside a
-  container and tells you this.
+- **Docker:** `docker compose pull && docker compose up -d` for the published image, or
+  `git pull && docker compose up -d --build` from a checkout. A container can't update itself
+  from the inside; recreate it from the new image or checkout instead. `install.sh update`
+  refuses to run inside a container and tells you this.
 
-  **This only picks up new code.** It does NOT rewrite your
-  `docker-compose.yml` — an existing pre-6.1.0 compose file (no `postgres`/
-  `scanner` services, no `RP_STORAGE_BACKEND`) stays on that same topology
-  forever; nothing breaks, but you also don't get Postgres/the scheduler/the
-  scanner satellite just by pulling. To actually move onto the new default
-  topology, adopt the repo's current `docker-compose.yml` by hand (diff it
-  against your own first) — and **back up your data volume before you do**,
-  since that switches your `remotepower` service onto `RP_STORAGE_BACKEND:
-  postgres`, which triggers a one-time automatic migration of every file in
-  `/var/lib/remotepower` into the new `postgres` service on first boot. If
-  that migration fails partway (a container log line will say so), the app
-  still starts — but now serving an empty/partial Postgres DB while your
-  real data sits untouched on the volume. Recovery in that case is: stop the
-  stack, fix whatever the log says was wrong with Postgres (usually just "it
-  wasn't ready yet" — Docker's own health-check startup ordering handles the
-  common case, but a slow first boot on constrained hardware can still race
-  it), and `docker compose up -d` again — the migration retries from
-  scratch on every boot until `PG_HAS_USERS` sees real data. It will NOT
-  retry from the UI (Settings → Advanced → Storage backend refuses with 409
-  as long as `RP_STORAGE_BACKEND` is set in the compose file, which it is by
-  default) — only a container restart re-runs it.
-- **Arch (AUR):** `yay -S remotepower-server` upgrades the package files and
-  Python deps. The package isn't fully turnkey (you already
-  wired your own nginx vhost and admin account) — its `post_upgrade` hook
-  detects whether `remotepower-wsgi.service` is already active and, if not
-  (the case for anyone still on a pre-6.1.0 CGI/fcgiwrap AUR install — that
-  transport is fully gone, there's nothing left to "restart" instead), it
-  prints the same one-time finish-setup block a fresh install gets: enable
-  `remotepower-wsgi` (the unit ships staged at
-  `/usr/share/doc/remotepower-server/remotepower-wsgi.service`, copy +
-  `systemctl enable --now` it per the printed command), reload nginx (the
-  already-installed `remotepower-locations.conf` snippet is proxy_pass-
-  shaped from the package alone, nothing to convert there), done. If WSGI
-  was already active, it just prints the restart reminder for the new code.
+  **This only picks up new code.** It does not rewrite your `docker-compose.yml`. An older compose
+  file (no `postgres` or `scanner` service, no `RP_STORAGE_BACKEND`) keeps its own topology:
+  nothing breaks, and nothing moves to PostgreSQL, the scheduler or the scanner by itself. To move
+  onto the current topology, compare the
+  repository's `docker-compose.yml` with yours and adopt it by hand, and **back up your data
+  volume first**. With `RP_STORAGE_BACKEND: postgres` set, the first start migrates every file in
+  `/var/lib/remotepower` into the `postgres` service, once. If that migration fails (the container
+  log says so), the app still starts, but on an empty or partial database while your files stay
+  untouched on the volume. Fix what the log names (usually Postgres was not ready yet; a slow first
+  boot on small hardware can still race Docker's health-check ordering) and run
+  `docker compose up -d` again. The migration retries on every start until the database holds users.
+  **Settings → Advanced → Storage backend** refuses to migrate (409) while `RP_STORAGE_BACKEND` is
+  set in the compose file, so only a container restart re-runs it.
+- **Arch (AUR):** `yay -S remotepower-server` upgrades the package files and Python
+  dependencies. Its post-upgrade message says what is left. If `remotepower-wsgi` is running, it
+  tells you to reload nginx and restart `remotepower-wsgi` and `remotepower-scheduler`. If it is not
+  running, it prints the one-time setup block a fresh install gets: copy
+  `/usr/share/doc/remotepower-server/remotepower-wsgi.service` into place, enable it, and reload
+  nginx (the installed `remotepower-locations.conf` snippet already points at the app server).
 
 Before any upgrade you can flip **Settings → Security → Maintenance mode** to
 pause new command dispatch (heartbeats and browsing keep working, so hosts
@@ -104,23 +91,25 @@ don't flap offline), then turn it off when you're done.
 
 ## Guided self-update from the dashboard
 
-**Settings → Install** compares the running version against the latest
-published release and shows the upgrade command for your install method. For
-hands-off upgrades, point it at a server-side **update script** (an absolute
-path, set under the same panel). The **Run update now** button then executes that
-script (`POST /api/server/self-update`, admin-only, audited, run directly
-rather than through a shell). The output is shown on success or
-failure. Self-update stays disabled until you set the script path.
+**Settings → Install** has a **Check for updates** button that compares the running version
+against the latest published release. When a newer one exists it lists the upgrade commands for
+Docker, `install.sh` and the AUR package. For hands-off upgrades, open **Guided self-update
+(advanced)** and point it at a server-side **update script** (an absolute path). The
+**Run update now** button then executes that script (`POST /api/server/self-update`, admin-only,
+audited, run directly rather than through a shell, stopped after 10 minutes). The output is shown
+on success or failure. Self-update stays disabled until you set the script path.
 
 A ready-made, install-aware script ships at
 `packaging/remotepower-server-update.sh`. It auto-detects the install type
 (git checkout, pacman/AUR, or apt), pulls the new version, and restarts the
-app server — it assumes gunicorn/Flask is already the transport (v6.1.0+); if
-`remotepower-wsgi.service` doesn't exist yet, it warns rather than guessing,
-since installing packages and rewriting nginx config unattended from a
-web-triggered button is exactly the kind of thing that should require a human
-running `install.sh update` once. Because the API runs
-unprivileged, the script re-execs itself under scoped passwordless `sudo` —
+app server and the other RemotePower daemons that are running. A git checkout is updated to the
+latest release tag, not to the branch tip. The script reads the checkout's location from
+`RP_INSTALL_DIR` (default `/var/www/remotepower`) and takes `RP_UPDATE_REF` to pin a tag; its header
+lists them. In a container it refuses and tells you to pull a new image. It assumes
+the app server is already on gunicorn and Flask; if `remotepower-wsgi.service` doesn't exist, it warns
+that nothing was restarted instead of guessing, since installing packages and rewriting nginx config
+unattended from a web-triggered button should need a human running `install.sh update` once. Because
+the API runs unprivileged, the script re-execs itself under scoped passwordless `sudo` —
 its header has the setup commands (drop it in `/usr/local/sbin/` and add a
 one-line sudoers entry for the API user). Then set the path to
 `/usr/local/sbin/remotepower-server-update`.
@@ -130,15 +119,17 @@ one-line sudoers entry for the API user). Then set the path to
 The shipped `remotepower-wsgi.service` sets `NoNewPrivileges=true`, which blocks
 `sudo`'s setuid transition **regardless of the sudoers entry** — the same reason
 the WireGuard helper runs sudo-free on ambient capabilities. On such a host the
-sudo route above cannot work, and the interface now says so instead of offering
-a button that always fails: **Run update** and **Restart server** are hidden when
-no working escalation route exists, and the error names the real cause.
+sudo route above cannot work, and the interface says so instead of failing with a bare
+sudo error: the **Restart server** section stays hidden when no working escalation route
+exists, and **Run update now** answers with an error that names the real cause.
 
 Two ways to enable them:
 
 1. **The systemd route (recommended — keeps the hardening).** Install the path
    units, which watch for a request file the app server can create in its own
-   data directory and perform the action as root:
+   data directory and perform the action as root. `install-server.sh` installs and enables them
+   with their helper scripts, and the AUR package installs them and prints the command to enable
+   them. `install.sh` and `deploy-server.sh` do not, so on those installs do it by hand:
 
    ```
    sudo install -m0644 packaging/remotepower-server-restart.path \
@@ -151,6 +142,9 @@ Two ways to enable them:
                                remotepower-server-update.path
    ```
 
+   The units run `/usr/local/sbin/remotepower-server-restart` and
+   `/usr/local/sbin/remotepower-server-update`, so install `packaging/remotepower-server-restart.sh`
+   and `packaging/remotepower-server-update.sh` there under those names (mode 755, owned by root).
    The app server gains no new privilege: the only thing it can express is
    *which* of the two fixed actions to run, by which empty file it creates.
    Nothing an operator types reaches the unit. Request files are excluded from
@@ -163,17 +157,17 @@ Two ways to enable them:
 If your data directory is not `/var/lib/remotepower`, edit the `PathExists=` and
 `ExecStartPre=` lines in the four unit files to match.
 
-On bare metal, the storage layout migrates itself transparently on first
-start after an upgrade — nothing to run by hand for that part. On Docker,
-first-boot Postgres migration is a real one-shot step with a real failure
-mode; see the Docker section above for what a failed migration looks like
-and how to recover.
+A database schema change is applied on the first start after an upgrade, so there is nothing to
+run by hand for it. The one step you may have to do yourself is the move to PostgreSQL on Docker,
+described in the Docker item above.
 
 ## Agents
 
-Clients self-update automatically within ~1 hour, or push from the dashboard
-with the ↺ button. (Read-only audit-mode agents refuse the self-update; the
-containerized agent upgrades by pulling a new image tag.)
+Agents check for a new agent version every 60 polls, which is about an hour at the default
+60-second poll interval, and update themselves. You can also push it from the dashboard: open a
+host and choose **Update agent**, or select hosts on the **Hosts** page and use **Update agent** in
+the bar that appears. A read-only audit-mode agent refuses the self-update, and the containerized
+agent upgrades by pulling a new image tag.
 
 ---
 

@@ -24,8 +24,9 @@ RemotePower has three parts:
   daemon that proxies browser SSH sessions. `install-server.sh` installs the first
   three by default.
 
-The server needs Python 3, nginx, and gunicorn with Flask. The agent needs only
-Python 3.
+The server needs Python 3.10 or newer, nginx, and gunicorn with Flask. The Linux agent
+needs only Python 3.10 or newer, and `psutil` adds richer metrics when it is there. The
+Windows and macOS agents also run on Python 3.8. See [requirements.md](requirements.md).
 
 ---
 
@@ -42,10 +43,13 @@ sudo bash install.sh
 ```
 
 The wizard offers a self-signed certificate, Let's Encrypt, a certificate you bring, or
-none (`--tls self-signed|letsencrypt|byo|none`). It stores state in files. Add
-`--with-postgres` to provision Postgres, and `--with-scheduler` to run the maintenance
-sweeps out of band. `sudo bash install.sh doctor` checks the host first without
-changing anything, and `--dry-run` prints each step instead of running it.
+none (`--tls self-signed|letsencrypt|byo|none`). For Let's Encrypt it writes the HTTP
+site and tells you to run `certbot --nginx -d <host>` afterwards. It stores state in
+files. Add `--with-postgres` to provision Postgres, and `--with-scheduler` to run the
+maintenance sweeps out of band. `sudo bash install.sh doctor` checks the host first
+without changing anything, and `--demo` walks through the install steps without
+changing anything. `--unattended` skips the questions (pass `--host`, `--tls`,
+`--admin-user` and `--admin-pass`).
 
 Prefer containers? One command brings the server up over self-signed HTTPS and prints
 the generated admin password to the container log:
@@ -54,7 +58,7 @@ the generated admin password to the container log:
 docker compose up -d
 ```
 
-Open the printed URL and sign in. To add hosts, use the one-line installer that the
+Open the printed URL and sign in. To add Linux hosts, use the one-line installer that the
 dashboard hands you under **Hosts → Enroll host → Quick install command**
 (`wget -qO- "https://your-server/install?t=<token>" | sudo sh`), or push the agent
 over SSH:
@@ -77,7 +81,8 @@ sudo bash install-server.sh
 
 This is the full single-node topology: nginx, gunicorn and Flask, Postgres, the
 out-of-band scheduler, a scanner for the Pentest page and the push daemon. It lays out
-the data directory and prints the dashboard URL plus a generated admin password. Opt
+the data directory, asks for the server name and the admin username and password, and
+prints the dashboard URL. Opt
 out of parts with `--no-postgres`, `--no-scheduler`, `--no-scanner` or `--no-push`.
 Optional pieces such as the SSH gateway, the syslog and NetFlow receivers and the KMIP
 key server are off unless you pass `--with-sshgw`, `--with-syslogd`, `--with-flowd` or
@@ -96,18 +101,19 @@ key server are off unless you pass `--with-sshgw`, `--with-syslogd`, `--with-flo
 
 ### 2.3 First login
 
-Open the printed URL and sign in as `admin` with the password the installer printed.
-The password is shown once. If RemotePower shows a banner asking you to change a
-default password, do it straight away (see section 4.1).
+Open the printed URL and sign in with the admin account you gave the installer. When the
+wizard or the Docker image generates the password, it is printed once (in the container
+log for Docker) and not stored anywhere, so copy it then. If RemotePower shows a banner
+asking you to change a default password, do it straight away (see section 4.1).
 
 ---
 
 ## 3. Installing agents
 
 On each host you want to manage, the easiest route is **Hosts → Enroll host** in the
-dashboard. It gives you a one-line installer for Linux and macOS, one for Windows, and
-a ready-made `docker compose` file to run the agent as a container. To install by
-hand instead:
+dashboard. It gives you a one-line installer for Linux, one for Windows, and
+a ready-made `docker compose` file to run the agent as a container. A Mac uses
+`client/install-macos.sh`. To install by hand instead:
 
 ```
 sudo bash install-client.sh
@@ -133,7 +139,8 @@ journalctl -u remotepower-agent.service -n 50
 
 A healthy agent logs a startup line with its version and the server URL, then
 `Config updated:` lines as the server pushes it watch lists. Windows and macOS hosts
-have their own installers: see [windows-client.md](windows-client.md).
+have their own installers (`client/install-windows.ps1` and `client/install-macos.sh`);
+for Windows see [windows-client.md](windows-client.md).
 
 ### Agent logs and rotation
 
@@ -164,7 +171,8 @@ for group policy, Intune, golden images and autoscaling groups), and can carry a
 
 **Limit a token to a network** *(7.4.9)*. A token that leaks from a build log or a chat is good from anywhere until it
 expires or is used. Add `allowed_cidrs` when you mint it, a list of addresses or networks (or one string separated by
-commas, spaces or new lines), and it works from those only:
+commas, spaces or new lines), and it works from those only. The **Guide me** wizard has the same
+limit in its **Only from these networks** field:
 
 ```json
 {"label": "build network", "expires_in": 3600, "allowed_cidrs": ["10.20.0.0/16", "192.0.2.17"]}
@@ -175,7 +183,7 @@ A host that tries to enrol from another address gets a 403 and the attempt is wr
 cost you the one meant for the right place. At most 10 entries, and a network that matches every address (`0.0.0.0/0`,
 `::/0`) is refused, because a limit everything passes is not a limit. The address is the one the server sees: behind
 your own reverse proxy, set `trust_proxy` so it reads the forwarded address (the local nginx the installer sets up is
-handled already). **Enrollment tokens** in the list shows each token's networks.
+handled already). `GET /api/enrollment-tokens` returns each open token's networks as `allowed_cidrs`.
 
 ---
 
@@ -187,13 +195,14 @@ manages anything important. [security.md](security.md) has the full list.
 ### 4.1 Change the admin password
 
 Open **My Account** from the avatar menu in the top-right corner, then **Security →
-Password**. You need your current password. Every session signed in as you is signed
-out, the one you are using included, so you sign in again with the new password.
+Password**. You need your current password. Every other session signed in as you is
+signed out, and the one you are using stays signed in.
 Passwords are stored with bcrypt (cost 12), or with salted PBKDF2 where
-bcrypt is not installed. A default-password banner stays until the account's
-"must change password" flag is cleared. Under **Settings → Security → Password policy** you
-can also stop people reusing their last passwords and set a maximum password age; see
-[security.md](security.md).
+bcrypt is not installed or the password is longer than 72 bytes. A default-password banner
+stays until the account's "must change password" flag is cleared. Under
+**Settings → Security → Account guardrails → Password policy** you can set a minimum length,
+require three character classes, reject breached passwords, stop people reusing their last
+passwords and set a maximum password age; see [security.md](security.md).
 
 ### 4.2 Turn on two-factor authentication
 
@@ -202,9 +211,10 @@ authenticator app and confirm one code. Store the recovery codes somewhere safe;
 are shown once. Turning 2FA off again needs your account password, so a stolen session
 cookie alone cannot remove it. You can also register a passkey on the same page.
 
-To make it mandatory, tick **Require MFA for admin accounts** (and list any other
-roles) under **Settings → Security → Account guardrails**. That section also sets a
-default expiry for API keys, a per-user session cap, and the webhook SSRF guard.
+To make it mandatory, tick **Require MFA (TOTP or a passkey) for admin accounts** (and list any
+other roles) under **Settings → Security → Account guardrails**. That section also sets a
+default expiry for API keys, a per-user session cap, an idle session timeout, and the guard
+that blocks webhooks to link-local and cloud-metadata addresses.
 
 ### 4.3 Put the dashboard behind TLS
 
@@ -274,8 +284,9 @@ per-host command history. See [fleet-management.md](fleet-management.md).
 - **Drift detection** hashes watched config files about once an hour and again right
   away when a file's modification time changes, so a change shows up within about one
   heartbeat. Review and accept baselines on the host. See [drift.md](drift.md).
-- **External monitors** run ping, TCP and HTTP probes. **TLS / DNS** tracks certificate
-  and domain expiry.
+- **External monitors** (**Monitoring → Live Monitor**) run ping, TCP and HTTP probes.
+  **Security → TLS / DNS** tracks certificate expiry and the DNS records of the names you
+  list.
 - **Mailbox monitor** is under Settings → Mailbox monitor.
 - **Alerts.** State changes fire webhooks, email and push. Configure destinations
   under Settings → Notifications and thresholds under Settings → Alert parameters.
@@ -331,13 +342,14 @@ data directory.
 ### 6.1 Built-in backup (recommended)
 
 **Settings → Backups** has a daily **Scheduled backup** (on by default, 14 days of
-retention) and three buttons:
+retention) and these buttons:
 
 - **Full backup (tar.gz)** downloads an archive that can rebuild the server, including
   the encrypted credentials vault and integration secrets. Keep it private.
 - **Export (redacted ZIP)** strips API keys and integration secrets, so it is safe to
   store or share. It is for reference, not for a restore.
-- **Restore…** loads an archive back, on any storage backend.
+- **Restore…** loads an archive back, on any storage backend. **Restore from S3…** does the
+  same from an S3-compatible bucket you set up on that page.
 
 The archive carries your data whichever backend you run, because the database backends
 export their documents into it. **Test restore (latest backup)** checks that the newest
@@ -370,9 +382,10 @@ restore ownership (`0700` on the directory, `0600` on the files) and start the s
 
 ### 7.1 Check for updates
 
-**Settings → Install → Check for updates** compares the running version with the latest
-published release. When a newer one exists, a banner appears with the release notes
-link and the update steps. **Snooze 30d** hides the banner for that version.
+When a newer release is published, the dashboard shows a banner with the release notes
+link and a **How to update** button. **Snooze 30d** hides the banner for that version in
+this browser. **Settings → Install → Check for updates** shows the same comparison of the
+running version with the latest published release.
 RemotePower never changes its own code by itself. You run the update, or you set up the
 optional guided self-update script.
 
@@ -380,10 +393,11 @@ optional guided self-update script.
 
 1. **Back up** (section 6).
 2. Pull the new release.
-3. `sudo bash install.sh update` detects whether this is a plain code deploy or a
-   pre-6.1.0 CGI conversion, redeploys the `server/` tree and reloads nginx. `rp deploy`
-   does the code deploy too. Full detail: [upgrading.md](upgrading.md).
-4. Update agents. The host menu has **Update agent**, and you can also run
+3. `sudo bash install.sh update` works out what the install needs, redeploys the code
+   and restarts the app server. `rp deploy` does the code deploy too. Full detail:
+   [upgrading.md](upgrading.md).
+4. Update agents. They update themselves about an hour after the server, and the host
+   menu has **Update agent** to do it at once. You can also run
    `install-client.sh` again. Keep agent and server versions aligned, because a feature
    that spans both needs both updated.
 
@@ -396,9 +410,10 @@ jump.
 Each deploy first saves a snapshot of the code, and the three newest are kept.
 `sudo bash deploy-server.sh --rollback` restores the newest one. That restores code
 only. If the newer version changed the database schema, also restore the data backup you
-took in step 1; the server logs a loud warning on every request while the schema is
-newer than the code. State files only gain optional fields, so an older version ignores
-fields it does not recognise.
+took in step 1. On the SQLite backend the server writes a warning to its error log
+whenever it opens a database whose schema is newer than the code; PostgreSQL and the JSON
+files have no such check. State files only gain optional fields, so an older version
+ignores fields it does not recognise.
 
 ---
 

@@ -10,12 +10,17 @@ target. A scan is never pointed at an address you type in freehand.
 
 There are two one-time things to set up. After that a scan takes a few clicks.
 
+The page has three tabs: **Scans** (the **New scan** card, the list of scans and
+their findings), **Targets** (the domains and addresses you have proven you own)
+and **Schedules** (the **New scan** card again, with the recurring scans and the
+LAN discovery schedules).
+
 ---
 
 ## What you need
 
 - A login that may queue scans: an **admin**, or a role with the **scan**
-  permission (Admin → Users & Roles → Custom roles). Adding and verifying web
+  permission (Admin → Users → Custom roles). Adding and verifying web
   targets (Part 3) is admin-only.
 - One spare Linux machine to act as the **scanner** (a small VM is fine). It
   needs **Docker** (or Podman) and network access to your targets. This keeps
@@ -55,7 +60,8 @@ RemotePower keeps up to 50 satellites.
 ### Step 2. Start the scanner
 
 On the scanner machine (the one with Docker), either run the installer script,
-which sets up a service for you:
+which sets up a service for you. It needs a copy of the RemotePower files,
+because it installs `client/remotepower-scanner.py` from next to `packaging/`:
 
 ```bash
 sudo RP_SERVER_URL=https://YOUR-SERVER \
@@ -88,9 +94,10 @@ in the reference below.
 
 ## Part 2 — Scan an enrolled host
 
-1. In the sidebar, open **Security → Pentest**.
-2. **Search and pick the host** in the host box (type a name, IP, group or tag,
-   then click the match). Typing a name alone does not select it.
+1. In the sidebar, open **Security → Pentest**. The **Scans** tab is the one
+   you need.
+2. **Search and pick the host** in the host box (type a name, address, group or
+   tag, then click the match). Typing a name alone does not select it.
 3. **Pick a tool**. `nuclei` is the default and a good first choice.
 4. Click **Queue scan**.
 
@@ -107,11 +114,12 @@ That is the whole loop. The other controls of the **New scan** card:
 | **Tool** | `nuclei`, `nikto`, `nmap`, `wpscan (WordPress)`, `zap (active)`, `wapiti (active)`, **All tools** (one scan per tool in the chosen profile), or `lynis (on-host audit)`. |
 | **Profile** | **passive** is safe to run any time. **active (intrusive)** sends attack traffic. See [Active scans](#active-intrusive-scans--use-with-care). |
 | **Intensity** | **quick** is fast and shallow (nuclei reports medium and above, nmap checks the top 100 ports, nikto and wapiti stop after 3 minutes, zap runs its baseline). **full** is thorough (every severity, every port, the whole time budget, zap's full scan). |
-| **vhost** | Scan a hostname on this host instead of its bare IP. It must be a verified web target (see Part 3). |
+| **vhost** | Scan a verified web target by its name instead of the host's bare IP, and file the scan under this host. The scanner resolves the name itself. It must be a verified web target (see Part 3). |
 | **Any scanner satellite** | Pin the scan to one scanner, for example the one on the target's network segment. |
 
 **Clear finished**, in the **Scans** card, removes every finished scan (done, failed,
-cancelled) and its findings. Queued and running scans stay.
+cancelled) and its findings. Queued and running scans stay. The trash button on a
+row removes that one scan and its findings, and you can undo it for a few seconds.
 
 The scan runs against the address the host last reported. A host with no known
 address, or one whose address is loopback, link-local or a cloud-metadata
@@ -127,9 +135,12 @@ the same idea as proving a domain to a certificate authority. Only an admin can
 add and verify targets, and only a role that is not limited to certain hosts can
 scan them.
 
-1. On the **Pentest** page, find the **Verified web targets** box.
+1. On the **Pentest** page, open the **Targets** tab and find the **Verified
+   web targets** box.
 2. Type your domain or IP (for example `example.com`) and click **Add target**.
-3. RemotePower shows you **two proofs**. Do **either one**:
+3. RemotePower shows you **two proofs**. Do **either one**. Publish it before you
+   leave the page: the list does not show a proof again after a reload. If you
+   lose it, remove the target and add it again.
 
    - **DNS:** add a TXT record `_remotepower-scan-auth.example.com` with the
      value shown (an `rpscan-…` string), **or**
@@ -142,8 +153,10 @@ scan them.
 4. Once the record or file is live, click **Verify**. The target flips to
    **verified**. DNS verification needs the `dnspython` package on the server.
    Without it, use the file proof.
-5. Click **Scan** next to the verified target. Findings show up exactly like
-   Part 2. **Schedule** sets up a recurring scan for it.
+5. Click **Scan** next to the verified target. The scan uses the tool, profile
+   and intensity set in the **New scan** card on the **Scans** tab, so set them
+   first. Findings show up exactly like Part 2. **Schedule** sets up a recurring
+   scan for it (see [Scheduled scans](#scheduled-scans)).
 
 > You only verify a target once. After that you can scan it whenever you like.
 > RemotePower keeps up to 200 targets.
@@ -153,8 +166,9 @@ scan them.
 ## Part 4 — Reading findings
 
 Each finding shows a **severity**, a **title**, the **rule** that fired, and the
-**evidence** (where it was found). Findings are sorted worst first. A lynis
-audit also shows its **Hardening index** (0 to 100) at the top.
+**evidence** (where it was found), with a **reference** link when the tool gives
+one. Findings are sorted worst first. A lynis audit also shows its **Hardening
+index** (0 to 100) at the top.
 
 A scan that finishes with no findings says what ran and what zero means for that
 tool. A scan that did not complete shows **failed**, with the reason in the
@@ -162,37 +176,41 @@ tooltip of the status cell. Hover it.
 
 **Alerts.** A scan you start yourself never raises an alert, because you are
 already looking at the result. A **scheduled** scan that finishes with findings
-raises a low-priority `scan_finding` alert in the Alerts inbox ("Scan findings
-on web01: 1 critical, 3 high") and notifies the channels you enabled for that
-event. You can switch it off under Settings → Notifications → Per-event
-toggles. Findings of any severity are on the Pentest page either way.
+of any severity raises an informational `scan_finding` alert in the Alerts inbox
+("Scan findings on web01: 1 critical, 3 high") and notifies the channels you
+enabled for that event. You can switch it off under Settings → Notifications →
+Per-event toggles. Findings of any severity are on the Pentest page either way.
 
 The four cards at the top show totals across the scans you can see: running or
 queued scans, critical findings, high findings, and the number of scans.
-Critical and High findings from here also feed the [Security
-Advisory](security-advisory.md), together with medium ones.
+The critical, high and medium findings of scans of an enrolled host also feed
+the [Security Advisory](security-advisory.md). Scans of a verified web target
+that is not a host do not.
 
 ---
 
 ## Scheduled scans
 
-The **Scheduled scans** box on the Pentest page repeats a scan on a cron. Pick
-the host (or use a verified target's **Schedule** button), choose the tool,
-profile and intensity in the **New scan** card, enter a five-field cron such as
-`0 3 * * *` (daily at 03:00), and click **Add schedule**. Each schedule has
-**Run now**, **Pause** or **Resume**, and a delete button. You can keep up to
-100. A scheduled **active** scan needs the authorization tick when you create
-it.
+The **Scheduled scans** box on the **Schedules** tab of the Pentest page repeats
+a scan on a cron. Pick the host, choose the tool, profile and intensity in the
+**New scan** card, enter a five-field cron such as `0 3 * * *` (daily at 03:00),
+and click **Add schedule**. For a verified target, set the tool, profile and
+intensity and type the cron on the **Schedules** tab, then click **Schedule** on
+the target in the **Targets** tab. Each schedule has **Run now**, **Pause** or
+**Resume**, and a delete button. You can keep up to 100. A scheduled **active**
+scan needs the authorization tick when you create it. It does not look for a
+maintenance window when it fires, so choose a cron time inside your window.
 
 ## Scheduled LAN discovery
 
-The **Scheduled LAN discovery** box repeats a LAN scan from an enrolled host on
-an interval, so the list of unmanaged hosts stays current. Pick the host in the
-**New scan** card above, enter a subnet such as `192.168.1.0/24` and an interval (15 to
-10080 minutes, default 60), and click **Add schedule**. Only admins can add or
-remove these schedules, and you can keep up to 100. The hosts it finds appear
-under **Fleet → Network → Unmanaged hosts on the LAN**, where **Add as host**
-turns one into an agentless host.
+The **Scheduled LAN discovery** box on the **Schedules** tab repeats a LAN scan
+from an enrolled host on an interval, so the list of unmanaged hosts stays
+current. Pick the host in the **New scan** card above, enter a subnet such as
+`192.168.1.0/24` and an interval (15 to 10080 minutes, default 60), and click
+**Add schedule**. Only admins can add or remove these schedules, and you can keep
+up to 100. The hosts it finds appear under **Fleet → Network → Discovery**, in
+**Unmanaged hosts on the LAN**, where **Add as host** turns one into an agentless
+host.
 
 ---
 
@@ -203,8 +221,10 @@ versions against the WPScan vulnerability database.
 
 **wpscan needs a hostname, not an IP.** WordPress answers on a vhost, so
 scanning a host's bare address usually finds nothing. Select the enrolled host
-that serves the site, then put the site's domain in the **vhost** box. The
-scanner sends that as the `Host` header.
+that serves the site, then put the site's domain in the **vhost** box. The scan
+then targets that name. The scanner resolves it, so it has to resolve from the
+scanner machine to the server that serves the site. The scan is filed under the
+host you selected.
 
 That vhost must be an **ownership-verified target** first. This is what stops a
 host you own being used to scan somebody else's domain:
@@ -248,7 +268,8 @@ On the **scanner machine**:
    ```
 
    If you wrote the systemd unit by hand, add it there as another
-   `Environment=` line.
+   `Environment=` line. Running `packaging/scanner-setup.sh` again rewrites the
+   file, so add the line again after you do.
 3. `sudo systemctl restart remotepower-scanner`
 4. Run the scan again.
 
@@ -315,7 +336,9 @@ Warnings show as `medium`, suggestions as `low`, and the 0 to 100 hardening
 index shows above the list. The host needs `lynis` installed (`apt install
 lynis` or `dnf install lynis`). Without it the scan comes back `failed` with
 that note. Audits run on **Linux** hosts only, and not from the containerized
-agent, which would audit its own image instead of the Docker host.
+agent, which would audit its own image instead of the Docker host. A
+containerized agent skips the audit: the scan ends as **done** with no findings
+and a note that says why.
 
 ## Active (intrusive) scans — use with care
 
@@ -334,7 +357,9 @@ have two extra guardrails:
    fragile production box from being fuzzed at peak hours.
 
 Verified domains have no maintenance window, so the authorization tick is all
-they need.
+they need. A scheduled active scan keeps the tick you gave when you created the
+schedule and does not look for a window when it fires (see
+[Scheduled scans](#scheduled-scans)).
 
 > Active scanning is powerful. Only run it against systems you operate, ideally
 > in a maintenance window, and expect noise and load on the target.
@@ -343,16 +368,16 @@ they need.
 
 | What you see | What it means / fix |
 |---|---|
-| Scan stays **queued** forever | No scanner is running, or it cannot reach the server. Check that Part 1 Step 2 is still running and `RP_SERVER_URL` is correct. If you pinned the scan to a scanner, it has to be that one. |
-| Status **failed**, error `runner not found: docker` | Docker is not installed on the scanner machine. Install Docker or Podman, or set `RP_SCAN_RUNNER=nuclei` to use a locally installed binary. |
+| Scan stays **queued** forever | No scanner is running, or it cannot reach the server. Check that Part 1 Step 2 is still running and `RP_SERVER_URL` is correct. If you pinned the scan to a scanner, it has to be that one. An on-host audit waits for the host's next check-in. |
+| Status **failed**, error `runner not found: docker` | Docker is not installed on the scanner machine. Install Docker or Podman, or set `RP_SCAN_RUNNER=nuclei` to use a locally installed nuclei binary (that scanner then runs nuclei scans only). |
 | Status **failed**, error `timed out — no result from the runner within 4h` | A scan that was claimed and never reported back is failed after four hours. Check that the scanner is still up. |
-| **"host address is in a blocked class"** when queueing | The host's address is loopback, link-local or a cloud-metadata address. Those are blocked on purpose. Scan a host with a real LAN or public address. |
+| **"host address is in a blocked class"** when queueing | The host's address is loopback, link-local or a cloud-metadata address. A scan is never aimed at those, so it cannot reach the server itself or a cloud metadata service. Scan a host with a LAN or public address. |
 | **"host has no known address to scan"** | The agent has not reported an IP yet. Wait for its next heartbeat. |
 | **"scan target not found or not ownership-verified"** | You tried to scan a domain before clicking **Verify** (Part 3, step 4). |
 | **"active scan needs an active maintenance window"** | Open a maintenance window for the host, or tick "run now (override maintenance window)". |
 | Verify keeps failing | The DNS TXT record has not propagated yet (wait a few minutes), or the `/.well-known` file is not reachable over HTTP or HTTPS. Check that the value matches exactly. |
 | Findings show `failed` with a timeout | The scan exceeded its time budget. Raise it with `RP_SCAN_TIMEOUT=1800` (seconds) on the scanner. |
-| The Pentest page stays empty | Your role lacks the **scan** permission. Ask an admin (Admin → Users & Roles). |
+| The Pentest page stays empty | Your role lacks the **scan** permission. Ask an admin (Admin → Users). |
 
 ---
 
@@ -372,7 +397,7 @@ scanner sends at most 200 per scan by default.
 |---|---|---|
 | `RP_SERVER_URL` | required | Your RemotePower URL |
 | `RP_SATELLITE_TOKEN` | required | The scanner token from Part 1 |
-| `RP_SCAN_RUNNER` | `docker` | `docker`, `podman`, or the name of a local binary |
+| `RP_SCAN_RUNNER` | `docker` | `docker`, `podman`, or `nuclei` to run a local nuclei binary (it runs only that tool) |
 | `RP_SCAN_RATELIMIT` | `50` | Requests per second for nuclei (be gentle on the target) |
 | `RP_SCAN_TIMEOUT` | `900` | Per-scan time budget, in seconds |
 | `RP_SCAN_POLL_SECS` | `15` | How often it checks for new jobs |

@@ -161,8 +161,8 @@ why.
 ### 3. Turn it on
 
 1. **Settings → Advanced → Optional modules → SSH Gateway**: turn the module on.
-2. Open the **SSH Gateway** page (Access section of the sidebar) and set the
-   public host name people will connect to, for example `gw.example.com`.
+2. Open the **SSH Gateway** page (Access section of the sidebar). On the **Connect** tab,
+   under **Gateway address**, set the public host name people will connect to, for example `gw.example.com`.
    Change the port only if you changed the service's port.
 
 **Server Status** now has an **SSH Gateway** row. It says **Running** when the
@@ -175,8 +175,8 @@ that row reads unreachable even when all is well.
 
 ### 4. Allow your servers
 
-On the **SSH Gateway** page, scroll to **Servers** and tick **Allow SSH** for
-each server you want to reach. Only admins can do this.
+On the **SSH Gateway** page, open the **Servers and sessions** tab and tick **Allow SSH** for
+each server you want to reach in the **Servers** list. Only admins can do this.
 
 A server also needs:
 
@@ -193,7 +193,7 @@ when it last did. "Never" means it hasn't.
 
 ### 5. Add your key and connect
 
-On the **SSH Gateway** page, paste your public key (the contents of
+On the **SSH Gateway** page, in **Your keys** on the **Connect** tab, paste your public key (the contents of
 `~/.ssh/id_ed25519.pub`) and confirm with your password. The key types
 accepted are ed25519, ECDSA, hardware-backed `sk-` keys, and RSA of 2048 bits
 or more. Each key can belong to only one account.
@@ -261,14 +261,13 @@ The second icon appears when the gateway module is on, the server is allowed, an
 
 Each connection writes one record: your account, the key's fingerprint, your
 source address, the server, the start time, the duration, and the bytes sent
-each way. Records show on the SSH Gateway page for admins and auditors, and in
-the audit log next to logins, refusals and key changes.
+each way. Records show under **Sessions** on the **Servers and sessions** tab of the SSH
+Gateway page for admins and auditors, and in the audit log next to logins, refusals and key changes.
 
 The session is encrypted end to end, so the gateway cannot record keystrokes
 or output. If you need a recorded session, use the web terminal.
 
-**Clear sessions.** Admins see a **Clear sessions** button above the list on the
-SSH Gateway page. It empties the list, after you confirm. It does not touch the
+**Clear sessions.** Admins see a **Clear sessions** button above the list of sessions. It empties the list, after you confirm. It does not touch the
 audit log, which keeps its own line for every connection and refusal, so the
 record of who connected stays. Clearing also resets the "sessions in the last
 24 hours" figure. An admin who can see only part of the fleet, or a tenant
@@ -313,7 +312,11 @@ runs in a container, because a container's loopback isn't the host's sshd.
   `/etc/remotepower/sshgw.env` (`install-sshgw.sh --port 22` does that part), then
   restart the service.
 - **Requirements.** The gateway needs `asyncssh` 2.14.2 or newer, and refuses
-  to start on anything older.
+  to start on anything older. The installers (`install-server.sh --with-sshgw`,
+  `install-sshgw.sh` and the Docker image) fetch 2.24.0 or newer, the first
+  release without the 2026 advisories, one of which lets any signed-in user freeze
+  the gateway. 2.14.2 is what a host with Python 3.9 can still get: the installer
+  keeps it and warns you. 2.24.0 needs Python 3.10 or newer.
 
 ## Troubleshooting
 

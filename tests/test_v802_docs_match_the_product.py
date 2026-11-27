@@ -315,7 +315,8 @@ class TestDocsNameSidebarPagesThatExist(unittest.TestCase):
 
 # ---------------------------------------------------------------- numbers
 
-_WORDS = {'ten': 10, 'eleven': 11, 'twelve': 12, 'thirteen': 13, 'fourteen': 14}
+_WORDS = {'ten': 10, 'eleven': 11, 'twelve': 12, 'thirteen': 13, 'fourteen': 14, 'fifteen': 15, 'sixteen': 16, 'seventeen': 17,
+          'eighteen': 18, 'nineteen': 19, 'twenty': 20, 'twenty-one': 21, 'twenty-two': 22}
 
 
 def _quoted(doc, pattern):
@@ -383,6 +384,12 @@ class TestNumbersTheDocsQuote(unittest.TestCase):
         n = len(apps.elts)
         self.assertGreater(n, 20)
         self.assertEqual(_quoted('docs/features.md', r'\((\d+) in the catalog'), (n,))
+
+    def test_the_entities_of_the_data_explorer(self):
+        n = len(self.api._QE_ENTITIES)
+        self.assertGreater(n, 10)
+        self.assertEqual(_quoted('docs/features.md', r'reaches \*\*(\d+) entities\*\* in all'), (n,))
+        self.assertEqual(_quoted('docs/data-explorer.md', r'## The ([\w-]+) entities'), (n,))
 
     def test_the_domains_of_the_sidebar(self):
         groups = TestDocsNameSidebarPagesThatExist._groups_of_the_sidebar()

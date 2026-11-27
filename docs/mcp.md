@@ -66,6 +66,12 @@ While you are in the dialog, consider these:
   laptop's or VPN's egress IP.
 - **Expires** and **Rate limit** cap how long and how fast the key works.
 
+The five write tools call `/api/mcp/acknowledge_alert`, `/api/mcp/reboot_device`,
+`/api/mcp/run_saved_script`, `/api/mcp/force_package_scan` and `/api/mcp/force_acme_rescan`.
+They share one switch with the hosted endpoint below: while **Settings → Advanced →
+Optional modules → MCP endpoint** is off, they answer 404. Switch it on if you want them.
+The read tools do not depend on it.
+
 ### 2. Copy the MCP server to your laptop
 
 `remotepower-mcp.py` is in the `mcp/` folder of the RemotePower release archive
@@ -132,7 +138,8 @@ can send a custom header connects straight to the server with no file to copy. I
 Make an API key as in step 1 and give it the role `Viewer`. The key's own limits apply to the endpoint exactly as they apply to the dashboard:
 its host scope, its allowed addresses, its expiry and its rate limit, and a tenant sees only its own hosts. The endpoint holds no permission of
 its own. Each question a tool asks runs as an ordinary read of the REST API, as that key, in the same checks that serve the dashboard. Every
-message counts against the key's rate limit, and a tool that reads a host's page counts the read as well.
+message counts against the key's rate limit, and a tool that reads a host's page counts the read as well. One client address may also send at most
+300 messages a minute.
 
 | Host | How to connect |
 |---|---|
@@ -151,13 +158,13 @@ attribution they carry belong to the local bridge.
 
 `search_fleet` and `query_fleet` are the two tools that make a POST, because the knowledge-index search and the Data Explorer take their question in a body. Both only read,
 the endpoint allows those two paths and no other, and each is the caller's own request through the same checks as every other read. The index is not split by host or tenant,
-so `search_fleet` answers only a caller with full access (not a tenant's user, and not a key confined to some hosts) and only while the index is switched on under
-**Settings → AI assistant**; anyone else gets the search's own refusal as the tool's answer. `query_fleet` has no such limit: the Data Explorer reads the hosts the key may see,
+so `search_fleet` answers only a caller with full access (not a key confined to some hosts, and with tenant isolation on only a platform administrator's key) and only while the index is
+switched on under **Settings → AI assistant**; anyone else gets the search's own refusal as the tool's answer. `query_fleet` has no such limit: the Data Explorer reads the hosts the key may see,
 and a tenant's key or a key confined to a group gets the rows of its own hosts.
 
 Journal lines and command output go to a model, so a password or a token written as `name=value`, as an option (`--token abc`) or as a bearer header is
 masked as `***` before it leaves. This is best effort: free text can still hold other private data. A tool answer is
-cut when it is longer than 60,000 characters, from the end, and says so.
+cut when it is longer than 60,000 characters, from the end, and says so. A list holds at most 200 rows, and an argument can be at most 200 characters.
 
 **What it does and does not do.** It answers one JSON-RPC message with one JSON answer (the plain form of the streamable HTTP transport). It issues
 no session, streams nothing and sends nothing on its own, so `GET /api/mcp` and `DELETE /api/mcp` answer 405. It speaks protocol versions
@@ -256,7 +263,7 @@ acting on a fleet needs:
   that came through this path is unambiguously AI-initiated rather than a human
   clicking a button.
 - **Pre-saved actions only.** `run_saved_script` runs a script from the library
-  by id. There is **no `run_command`** and **no `edit_device`**, so the model can
+  by id. There is **no `run_command`** and no tool that edits a host, so the model can
   never assemble an arbitrary shell command.
 - **An approval step for the destructive two.** `reboot_device` and
   `run_saved_script` do not run at once on a host that has *require
@@ -293,7 +300,7 @@ To allow it, untick **Requester cannot approve their own change** under
 
 A host with *require confirmation* turned off runs `reboot_device` and
 `run_saved_script` at once. Turn it off only for hosts where you trust the AI
-workflow, never for production. There is no switch for it in the UI yet: an admin
+workflow, never for production. There is no switch for it in the UI: an admin
 sets it with `PATCH /api/devices/{id}/require_confirmation` and
 `{"require_confirmation": false}`.
 
@@ -337,6 +344,12 @@ the write tools, an `admin` key cannot either, a key with a host scope cannot us
 `search_fleet`, and a host outside the key's scope answers as if it did not exist.
 Check the role and the host scope on **Admin → API Keys**.
 
+### "HTTP 404" on a write tool
+
+The write tools share the **MCP endpoint** switch with the hosted endpoint. Turn it on under
+**Settings → Advanced → Optional modules → MCP endpoint**. The answer's `module_disabled`
+field says `mcp` while it is off.
+
 ### A write tool answers "pending confirmation"
 
 That is the approval step working. Approve the request on **Automation →
@@ -367,9 +380,8 @@ logs.
 
 ## A note on the protocol
 
-The local bridge speaks MCP version **`2024-11-05`** over stdio. The hosted endpoint is described above. It offers tools only,
-not resources or prompts. The server will move to a newer version when a host
-needs one.
+The local bridge speaks MCP version **`2024-11-05`** over stdio. The hosted endpoint is described above. Both offer tools only,
+not resources or prompts.
 
 ## See also
 

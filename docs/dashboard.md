@@ -10,8 +10,8 @@ These are on by default:
 - Four tiles: **Hosts online**, **Pending updates**, **Drift events** and **Critical CVEs**
   (plus a mailbox tile once you show a mailbox monitor on the dashboard). A tile is tinted when
   something needs action, and a click opens the page behind it.
-- **Upcoming**: the next events from the shared [calendar](calendar.md) and the
-  [command scheduler](schedule.md).
+- **Upcoming**: the next three things within 45 days, from the shared [calendar](calendar.md),
+  the [scheduled commands](schedule.md) and the [maintenance windows](maintenance.md).
 - **Alerts**: open alerts, and the ones you recently acknowledged.
 - **Fleet health**: the 0–100 score explained in [health-score.md](health-score.md). The coloured
   bar splits critical, warning and info counts.

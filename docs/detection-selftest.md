@@ -6,7 +6,7 @@ alert **detection → routing → delivery** chain for every alert type and show
 silent holes that no build-time test can catch, because they live in your own live
 configuration.
 
-Find it on **Admin → Server Status**, in the **Detection self-test** card (click **Run**), or
+Find it on **Admin → Server Status**, on the **Diagnostics** tab, in the **Detection self-test** card (click **Run**), or
 call `GET /api/detection-selftest`. Only admins can run it, because it reflects your full
 notification setup. It is read-only: it reads the event list and your live settings and never
 sends anything.

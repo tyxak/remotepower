@@ -75,7 +75,7 @@ Noise is the #1 reason people stop reading alerts. Tune it:
 1. **Mute a specific noisy alert.** On any alert row → **Mute** silences that exact
    (host, event) pair. Lift it later under **Monitoring → Tuning**, which also
    ranks your noisiest alerts.
-2. **Route by kind.** **Settings → Notifications** → each event *kind* has
+2. **Route by kind.** **Settings → Alerting → Channel routing**: each event *kind* has
    per-channel toggles (inbox / activity feed / webhook / needs-attention). Turn
    webhook/push off for chatty kinds (new ports, GitHub issues) and keep them for
    outages.

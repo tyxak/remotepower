@@ -70,9 +70,13 @@ appears on the dashboard within ~60 s.
 
 ### Scripted / offline
 
-`client/install-windows.ps1` is the scripted equivalent — it uses the agent file
-beside it if present, else downloads + verifies it from the server, and takes the
-same machine-Python → pywin32 → service path:
+`client/install-windows.ps1` (in the `client/` folder of the release) is the scripted
+equivalent. It uses the agent file beside it if present, else downloads and verifies it
+from the server. It needs a Python on `PATH` and installs an all-users Python only when
+there is none. It does not check whether the Python it finds is a per-user or Store one,
+which the service cannot run (see the requirement above), so run it with a machine-wide
+Python on `PATH`. The one-liner does check. The script then installs `psutil` and `pywin32`
+and registers the service, with the scheduled task as the fallback:
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File install-windows.ps1 `
@@ -180,8 +184,9 @@ host row afterward.
 
 ### With the installer script
 
-If you have `install-windows.ps1` (it ships beside the agent, or re-download it),
-run it elevated with `-Uninstall` — it removes the service/task and the creds:
+If you have `install-windows.ps1` (it is in the `client/` folder of the release), run it
+elevated with `-Uninstall`. It removes the service and the task, the program folder and the
+data folder, which holds the credentials and the logs:
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File install-windows.ps1 -Uninstall
@@ -232,7 +237,7 @@ Parity with the Linux agent for the core management surface:
 | Privileged-group tripwire | `sudo`/`wheel` | `Administrators` (`Get-LocalGroupMember`) |
 | Listening ports | yes | yes |
 | Secrets-on-disk scan | yes | yes |
-| **Signed self-update** | yes (fail-closed GPG gate) | yes (fail-closed GPG gate) |
+| **Signed self-update** | yes (a GPG gate that fails closed once a release key is pinned) | yes (the same gate) |
 | **SMART** disk health | smartctl | `Get-PhysicalDisk` + reliability counters |
 | **Hardware inventory** | dmidecode | WMI (system + memory) |
 | **Config drift** (file hashing) | yes | yes |
@@ -240,7 +245,7 @@ Parity with the Linux agent for the core management surface:
 | **Custom checks** (file/job/log/service) | yes | yes; `windows_service` type, and a read-only [`registry`](checks.md#windows-registry-values) type (one `HKLM` value through `winreg`) |
 | Security posture → Checks | (n/a) | BitLocker, Firewall (per profile), Defender real-time + signature age, Windows Update service |
 | **Persistence inventory** | (n/a) | What starts by itself, listed every 15 minutes at most: see [Persistence inventory](#persistence-inventory) |
-| Compliance scan | OpenSCAP | not ported (oscap is Linux-only; use the cross-platform CIS baseline). Triggering an OpenSCAP scan on a Windows/macOS host now returns an honest "Linux only, skipped" instead of a silent no-op |
+| Compliance scan | OpenSCAP | not ported (oscap is Linux-only; use the cross-platform CIS baseline). Triggering an OpenSCAP scan on a Windows or macOS host answers "Linux only, skipped" |
 | **Installed software** | `dpkg` / `rpm` / `apk` / `pacman` package list | The Uninstall keys of the registry (read only), sent to the software views; see [Software inventory](patches.md#software-inventory) |
 | **Scan packages now** (`force_package_scan`) | apt/dnf refresh and the package list | Windows Update pending refresh and the installed-software list |
 | **Update agent now** (`force_agent_upgrade`) | signed self-update | signed self-update |
@@ -293,7 +298,7 @@ only for a Windows host that has sent the detail. `GET /api/devices/{id}/sysinfo
 leaves it out.
 
 You see the search on the host's **Packages** card and in its patch report (*Last search 12 minutes ago, ok*, or in amber
-*Last search failed (access); count taken 5d ago*; the Time display setting under My Account > Appearance shows the
+*Last search failed (access); count taken 5d ago*; the **Time display** setting under **My Account → Display units** shows the
 exact time instead). The Checks page has a row, **Windows Update search**, that turns amber after 3 days without a
 successful search and red after 14. Silence it for one host like any other row.
 
@@ -350,7 +355,7 @@ you can change the weight under Settings → Alert parameters → Risk score wei
 
 ### Persistence inventory
 
-A person who has got into a Windows host usually leaves something that starts again by itself. The agent lists those places at most every 15 minutes, and RemotePower tells you when a new entry appears. The list is on the **Persistence** section of the host's page (open the host, on the first tab).
+A person who has got into a Windows host usually leaves something that starts again by itself. The agent lists those places at most every 15 minutes, and RemotePower tells you when a new entry appears. The list is on the **Persistence** section of the host's page (open the host, on the **Actions & settings** tab).
 
 What the agent lists, and where it looks:
 
@@ -490,18 +495,19 @@ or re-point the task at `C:\Program Files\Python3xx\pythonw.exe`.
 
 ### Went offline right after an agent update
 
-Fixed in v6.2.0. Older agents relaunched by killing their own scheduled task
-inline (which had no restart trigger). Bring it back with `schtasks /run /tn
-RemotePowerAgent`; switching to the service removes the failure mode entirely (the
-SCM restarts the agent after any self-update exit).
+An agent older than 6.2.0 that ran as the scheduled task could stay offline after a
+self-update until the next reboot, because it relaunched itself by ending its own task.
+Bring it back with `schtasks /run /tn RemotePowerAgent`. Updating the agent fixes it, and
+running it as the service removes the failure mode (the SCM restarts the agent after
+any self-update exit).
 
-### The host shows a terminal icon, or no green "verified" badge
+### The host has no green "verified" badge
 
-Cosmetic and server-side — the fixes ship with the server. Redeploy the server
-(`git pull &&./deploy-server.sh`); the content-hash cache-bust also clears a
-stale service-worker copy of the dashboard (a hard refresh is the manual
-equivalent). The "verified" badge additionally needs the served Windows-agent
-hash to match the running agent (it will once both are current).
+The badge shows when the hash that the agent reports equals the hash of the Windows agent
+the server serves (`/api/agent/win/version`). A host that has reported no hash yet, or that
+runs another version than the server, has no badge. A host with the server's version number
+and a different hash gets a red warning instead, which means the agent file is not the one
+the server serves. Use **Update agent** on the host to bring it onto the served file.
 
 ### Manual / repair service install
 
@@ -529,11 +535,10 @@ Start-Service RemotePowerAgent
   before the first token is stored.
 - HTTPS is required; TLS 1.2 floor; 3xx redirects are never followed (no
   token-replay / downgrade).
-- **Code signing:** the agent `.py` and installer are **not** Authenticode-signed
-  today — a valid code-signing certificate is a procurement step, not a code
-  change. Windows Defender / SmartScreen may prompt on first run until one is in
-  place. (This is separate from the agent's own GPG-signed *self-update* gate,
-  which is fully implemented.)
+- **Code signing:** the agent `.py` and the installer scripts are **not**
+  Authenticode-signed, so Windows Defender or SmartScreen may prompt on first run.
+  This is separate from the agent's own GPG-signed *self-update* gate (see
+  [Signed self-update](#signed-self-update)).
 
 ## Config / data paths
 
@@ -550,6 +555,7 @@ Everything lives under `%ProgramData%\RemotePower\`:
 | `audit-mode` | marker: read-only mode (refuse write commands) |
 | `release.pub` | pinned release public key (enables signature enforcement) |
 | `require-signed-updates` | marker: refuse any unsigned self-update |
+| `allow-downgrade` | marker: let a signed self-update go to an older version than the running one (a rollback) |
 | `require-signed-commands` | marker: refuse any command that is unsigned or not addressed to this host (see [Signed commands](agent-commands.md#signed-commands)) |
 | `file-roots` | optional override for the file-manager allowlist roots |
 

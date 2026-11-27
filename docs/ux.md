@@ -107,9 +107,10 @@ shape shows *where* it is weak before you read a single row.
 
 ## Sizing and comfort
 
-**My Account → Display units** has an S/M/L interface scale that follows
-you across tabs. Theme and accent changes apply to every open tab
-immediately. On touch devices, pull-to-refresh re-runs the active page's
+**My Account → Appearance → Text size** zooms the whole page in steps from 80%
+to 300%, and the user menu at the bottom of the sidebar has the same control. The
+choice is kept in this browser and applies to every tab of it. Theme and accent
+changes apply to every open tab immediately. On touch devices, pull-to-refresh re-runs the active page's
 loader. All decorative motion (entrance staggers, count-ups, pulses) is
 disabled under `prefers-reduced-motion`, and the whole app passes axe-core
 with zero critical or serious violations on every page — enforced by a

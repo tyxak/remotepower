@@ -11,8 +11,10 @@ Serving & runtime panel, or plain `top`/`free`) and adjust from there.
 The default single-node install (`install-server.sh` / `docker compose up`,
 no flags) runs six things on one box: nginx, the gunicorn/Flask app server,
 PostgreSQL, an out-of-band maintenance scheduler, a co-located scanner
-satellite (nmap/nikto/nuclei/lynis, etc.), and the agent push (wake-nudge)
-daemon — which stays idle until you switch the channel on under Settings.
+satellite for Security → Pentest, and the agent push (wake-nudge)
+daemon, which stays idle until you switch the channel on under Settings. In Docker the
+same six run as three containers: the app (nginx, gunicorn, the scheduler and the push daemon),
+PostgreSQL and the scanner.
 
 | Tier | vCPU | RAM | Disk | Backend | Fits |
 |---|---|---|---|---|---|
@@ -35,9 +37,9 @@ tuning-step mapping once you're past a few hundred hosts.
 
 - **gunicorn (`--workers 4 --threads 8` on a bare-metal install, `--workers 2`
   in the Docker image)** — each worker is a real
-  process; count on roughly 100–150 MB resident per worker with Flask + the
-  app's imports loaded, so ~500 MB–1 GB for the app server at the default
-  worker count of a bare-metal install. `scaling.md`'s rule of thumb (workers ≈ CPU cores) is why the
+  process. A worker holds about 75 MB once Flask and the app are imported and grows as its
+  caches fill; count on roughly 100–150 MB resident per worker, so ~500 MB–1 GB for the app
+  server at the default worker count of a bare-metal install. `scaling.md`'s rule of thumb (workers ≈ CPU cores) is why the
   recommended tier assumes 2–4 cores — fewer workers on a 1–2 core box is
   fine for a small homelab fleet, just lower request concurrency.
 - **PostgreSQL** — comfortable in a few hundred MB of `shared_buffers` at
@@ -50,9 +52,12 @@ tuning-step mapping once you're past a few hundred hosts.
 - **Scheduler** (`remotepower-scheduler.service`) — a lightweight Python
   process, idle between cadence sweeps; tens of MB.
 - **Scanner satellite** — idle most of the time; CPU spikes during a
-  scheduled scan window (nmap/nuclei/lynis are the heavy moments, not a
+  scheduled scan window (nuclei, nikto, nmap, ZAP and wapiti are the heavy moments, not a
   steady-state cost). Give it real CPU headroom if you scan a large fleet
-  on an aggressive schedule; a homelab-sized scan window is brief.
+  on an aggressive schedule; a homelab-sized scan window is brief. On a bare-metal install
+  it runs those tools in containers, so it needs Docker or Podman, and without either it falls back to a
+  local `nuclei` binary. The scanner in the Docker stack runs `nuclei` only. A Lynis audit
+  is not part of this: the agent runs it on the host that is audited.
 - **Disk growth** is retention-driven, not fleet-size-driven per se —
   `metric_samples_retention_days` and the other retention caps (Settings →
   Advanced → Data retention & maintenance) bound it directly; the defaults of each
@@ -69,12 +74,26 @@ on the network, so the installer only sets them up when you pass the matching
 push daemon ([push.md](push.md)) *is* installed by default (`--no-push` opts
 out) but idles until `push_enabled` is switched on.
 
+## Software
+
+- **Server:** Linux with systemd and nginx, and Python 3.10 or newer. The installers work with `apt`,
+  `dnf` or `pacman`. They stop if Flask, gunicorn or pydantic cannot be installed, and they warn when an
+  optional package is missing: `bcrypt` (salted PBKDF2 is used instead), `cryptography` (no
+  credential vault and no encrypted backups), `dnspython` (the DNS lookups behind DANE, DMARC and resolver health are reduced), `reportlab` (no PDF
+  export), `webauthn` (no passkeys), `pysaml2` with `xmlsec1` (no SAML sign-in) and `psycopg`
+  (no PostgreSQL backend). `websockets` is for the push daemon. The wizard (`install.sh`) flags less than
+  512 MB free on `/var`. The container image is published for `amd64` and `arm64`.
+- **Agents:** Python 3.10 or newer on Linux. The Windows and macOS agents also run on Python 3.8. The
+  Windows installer adds a machine-wide Python when the host has none. `psutil` is optional on all three
+  and adds the fuller metric set.
+
 ## Agent
 
 The agent is a small, mostly-stdlib Python script polling the server every
 60 seconds by default — it is not a monitoring-agent-with-a-database. On a
-managed host it's effectively free: idle CPU between polls, a handful of MB
-of RAM, no persistent daemon overhead beyond one Python process. The
+managed host it's cheap: idle CPU between polls, tens of MB of RAM (about 35 MB right
+after it starts, with `psutil` installed), no persistent daemon overhead beyond one
+Python process. The
 occasional heavier operations (a full package/CVE scan, an OpenSCAP
 compliance run, an image-CVE trivy scan) are opt-in, scheduled, and run as
 short-lived spikes on the *managed host itself* — they don't touch the

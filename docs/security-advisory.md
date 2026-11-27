@@ -20,17 +20,18 @@ it is cheap to run on demand at any scope and never scans or contacts anything.
 
 | Layer | Sources |
 |---|---|
-| **Application** | Findings from the pentest scanners (Security → Pentest) with severity critical, high or medium: a vulnerable CMS plugin, an exposed admin panel. Informational findings are left out. Also a SQL Server instance on a release Microsoft no longer issues security updates for (high), and browser extensions that can read every site, control the browser or talk to a program on the host (low, one finding for the host) *(8.0.2)*. |
+| **Application** | Findings from the scans of an enrolled host (Security → Pentest) with severity critical, high or medium: a vulnerable CMS plugin, an exposed admin panel. Low and informational scan findings are left out, and so are the scans of a verified web target that is not an enrolled host. Also a SQL Server instance on a release Microsoft no longer issues security updates for (high), and browser extensions that can read every site, control the browser or talk to a program on the host (low, one finding for the host) *(8.0.2)*. |
 | **Exposure** | World-reachable listening ports (ports you muted on the Exposure page are skipped), host firewall posture, TLS certificates from the TLS monitor that are expired or expire within 14 days, and the certificate files a host reports for its own services that have expired or expire inside your window *(7.5.0)* |
-| **OS** | Package CVEs rated critical or high (the ignore list is applied, KEV-listed ones come first), pending updates and whether the host auto-patches, pending reboot (including a newer kernel installed and not running *(7.5.0)*), end-of-life releases, failing OpenSCAP benchmark rules, and Secure Boot when the Secure Boot check is switched on |
+| **OS** | Package CVEs rated critical or high (the ignore list is applied, KEV-listed ones come first), critical and high CVEs in the images of running containers when the image scan is on *(7.5.0)*, pending updates and whether the host auto-patches, pending reboot (including a newer kernel installed and not running *(7.5.0)*), end-of-life releases, failing OpenSCAP benchmark rules, and Secure Boot when the Secure Boot check is switched on |
 | **Identity** | sshd settings (root login, password login, empty passwords), brute-force pressure, authorized SSH keys on deprecated algorithms, local accounts with an empty password or one older than a year, and on Windows Defender tamper protection, UAC and Secure Boot |
 | **Integrity** | Failing protect checks, Integrity Guard quarantine, tracked config files that drifted from their baseline, an agent binary whose hash does not match, a refused unsigned agent update, and the host's malware scanner: an active detection (critical) or real-time protection switched off *(7.5.0)* |
 | **Data** | Credentials found in files by the [secret scan](secret-scan.md) (muted ones are left out), stale or missing backups, backups that are fresh but fail their integrity check or restore drill *(7.5.0)*, a disk reporting SMART failure, a storage pool or array that is not healthy, uncorrectable memory errors *(7.5.0)*, FileVault on macOS, BitLocker on Windows, and LUKS on Linux (only when you turn on the disk encryption check in Settings → Security) |
 
-A critical or high CVE that is on CISA's **KEV** list makes its finding
-critical and is listed first in the evidence. KEV membership means someone has
-seen the CVE exploited, not just predicted. CVEs you accepted on the ignore
-list do not appear at all.
+The CVE finding of a host is critical when it holds a critical CVE or any CVE
+that is on CISA's **KEV** list, and high otherwise. KEV-listed CVEs come first
+in the evidence. KEV membership means someone has seen the CVE exploited, not
+just predicted. CVEs you accepted on the ignore list, one at a time or with
+**Accept host** on the CVE page, do not appear at all.
 
 The application layer is the one host telemetry cannot see on its own. A
 vulnerable plugin is not a package, does not show up in a distribution CVE
@@ -52,9 +53,11 @@ behind its own view.
 ## Scope
 
 Choose **Whole fleet**, **A specific host**, **A group** or **A tag**, then
-click **Build advisory**. The scope is always cut down to what your role and
-tenant can see. Asking for a host you cannot see returns "not found", not
-"forbidden", so the advisory never reveals that a host exists.
+click **Build advisory**. For a host, type part of its name, address, group or
+tag and click the match. For a group or a tag, type its exact name. The hosts
+behind the findings are always cut down to what your role and tenant can see.
+Asking for a host you cannot see returns "not found", not "forbidden", so the
+advisory never reveals that a host exists.
 
 TLS certificate findings from the TLS monitor do not belong to a host, so they appear at every scope. Certificate-file findings belong to the host and follow the host's scope.
 
@@ -67,8 +70,9 @@ so a problem on thirty hosts outranks the same problem on one.
 
 Each card carries:
 
-- **Rank, severity and layer** at the top, with the number of affected hosts.
-- **Why it matters**, in plain terms.
+- **Rank, severity and layer** at the top, with the title and the number of
+  affected hosts.
+- Why it matters, in plain terms.
 - **Do this**, the concrete next step. A finding with no concrete step does not
   appear.
 - **Evidence**: the ports, packages, paths or config lines behind it (up to
@@ -80,8 +84,9 @@ Identical findings on several hosts are **grouped into one card**: "23 hosts
 have pending updates" is one thing to schedule, not 23 rows to read. A group
 takes the worst severity of its members.
 
-An empty advisory is a real result. When nothing critical or high comes out of
-the collected data, the page says so instead of padding the list.
+An empty advisory is a real result. When the collected data gives no finding at
+all, the page says "Nothing critical or high" for that scope instead of padding
+the list. A scope with only medium findings lists them.
 
 ## The AI option
 
@@ -102,8 +107,10 @@ The trade is that the model cannot invent specifics it was not given, so its
 answer is about *ordering and reasoning* rather than about your individual
 hosts. The evidence stays on the page, where you already have it.
 
-The same advisor is on the **AI Assistant** page as a **Security advisory**
-card in **AI Insights**, without a preselected scope.
+The **AI Assistant** page has a **Security advisory** card in **AI Insights**
+that asks the same question, without a preselected scope. It does not use this
+redacted brief. It sends what the AI assistant sends for any fleet question, so
+what leaves your network follows your AI settings (see [ai.md](ai.md)).
 
 ## Relationship to the other pages
 

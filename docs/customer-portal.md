@@ -45,7 +45,20 @@ access and they can't.
    site** and tick **Allow customer-portal sign-in**. Their tickets are the tickets
    on that site.
 
+5. **Optional: review new tickets first.** Under **Settings → Tickets → Customer portal**, tick
+   **Require operator approval before a portal-submitted ticket enters the queue**. A customer who
+   submits a ticket then sees that it is awaiting review, and nothing is created yet.
+
 Customers then visit the portal URL, enter their email, and follow the link.
+
+### Approving portal tickets
+
+With approval on, each new submission waits in **Portal submissions awaiting approval**, a card on
+the **Needs triage** tab of the **Tickets** page that only admins see. It shows the subject, the
+sender, the site and the start of the message. **Approve** creates the ticket exactly as if the
+customer had opened it with approval off. **Reject** drops the submission. The queue holds up to
+500 submissions. While it is full, a customer who submits gets an error until an admin clears it.
+Replies to a ticket that already exists are not held.
 
 ## Sign-in flow
 
@@ -60,8 +73,7 @@ Customers then visit the portal URL, enter their email, and follow the link.
 
 ## Security notes
 
-The portal was built to be exposed to the public internet and was penetration-
-tested as a dedicated surface:
+The portal was built to be exposed to the public internet, and it has its own tests:
 
 - It talks **only** to the closed `/api/portal/*` namespace — never the operator
   API — and shares no session or code with the dashboard.
@@ -70,8 +82,9 @@ tested as a dedicated surface:
   attacker's domain.
 - A customer only ever sees tickets on their **own site**, and **internal notes
   are never returned** to the portal — only the customer-facing conversation.
-- Magic-link requests are rate-limited and answered in constant time; the portal
-  ships its own Content-Security-Policy and violation report endpoint.
+- Magic-link requests are rate-limited and answered in constant time. One IP address can open
+  10 tickets and send 30 replies an hour. The portal ships its own Content-Security-Policy and
+  violation report endpoint.
 
 ## Endpoints (reference)
 
@@ -82,6 +95,7 @@ All under `/api/portal/`, cookie-authenticated:
 | POST | `/magic-link` | Request a sign-in link for an email |
 | POST | `/session` | Exchange a link token for a session cookie |
 | POST | `/logout` | Clear the session |
+| POST | `/csp-report` | Receive the portal page's Content-Security-Policy violation reports |
 | GET / POST | `/tickets` | List the customer's tickets / open a new one |
 | GET | `/tickets/{number}` | Read one ticket |
 | POST | `/tickets/{number}/reply` | Reply to a ticket |

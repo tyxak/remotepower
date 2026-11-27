@@ -12,9 +12,9 @@ They collect nothing of their own. Every five minutes a sweep reads three things
 
 Detections is off by default, because it raises alerts.
 
-1. Open **Settings > Advanced > Optional modules** and tick **Detections**. Tick **Traffic** too: most rules read it.
+1. Open **Settings → Advanced → Optional modules** and tick **Detections**. Tick **Traffic** too: most rules read it.
 2. Save. The first sweep runs within five minutes.
-3. Open **Threat Intel > Detections**.
+3. Open **Security → Threat Intel → Detections**.
 
 Untick it to stop. The sweep stops, the tab disappears and the Detections API answers 404. Findings already stored stay until you turn the module on again or delete the host.
 

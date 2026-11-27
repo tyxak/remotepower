@@ -36,8 +36,13 @@ tokens sit in the server's configuration, so for stronger handling at rest, set 
 - **Import from config**: move a plaintext token into the encrypted vault (AES-GCM) and
   optionally clear the plaintext copy.
 - **Enter token manually**: store a token in the vault directly.
-- **Import from agent**: search for an enrolled host whose `acme.sh` holds your DNS
-  credentials, and its agent sends them into the vault. The agent must run as root.
+- **Import from agent**: search for an enrolled Linux host whose `acme.sh` holds your DNS
+  credentials and press the button (the vault has to be set up and unlocked first). On its
+  next check-in the host sends the saved credentials once. The page waits up to about five
+  minutes, encrypts each provider this page supports into the vault and removes the plaintext
+  copy, so keep the page open until the toast appears. If you close it first, the credentials
+  stay in the server's configuration like any other token, and **Import from config** moves
+  them later.
 
 ## Resolve & propagation
 
@@ -56,8 +61,9 @@ IPs.
 
 Register the names that matter (your apex, MX, key A/AAAA records) with **+ Monitor name**. You
 can monitor up to 200. RemotePower re-resolves them every 15 minutes at several public
-resolvers, tracking latency, NXDOMAIN and failure counts. **Check now** runs a check at once
-(it skips a name checked in the last 30 seconds). A name that stops resolving raises
+resolvers, tracking latency, NXDOMAIN and failure counts. **Check now** runs a check at once. A run covers up to 25 names,
+the longest unchecked first, skips a name checked in the last 30 seconds and stops after
+20 seconds, so with a longer list press it again. A name that stops resolving raises
 **`resolver_unhealthy`** after 2 failed checks in a row, so one blip does not page you.
 Change the number under **Settings → Alert parameters → Reachability → Resolver down after N
 fails**. **`resolver_recovered`** resolves it when the name answers again. The table shows
@@ -97,7 +103,8 @@ health, latency, which resolvers answered and the last-checked time.
 | DELETE | `/api/resolver-health/targets/{id}` | Stop monitoring a name (admin) |
 | POST | `/api/resolver-health/scan` | Check all now (admin) |
 | POST | `/api/dns/vault-credentials`, `/api/dns/vault-credentials/import` | Store or import a token in the vault (admin) |
-| POST | `/api/dns/import-from-agent` | Ask an agent to send its `acme.sh` credentials into the vault (admin) |
+| POST | `/api/dns/import-from-agent` | Ask a Linux host to send its `acme.sh` credentials once (admin) |
+| GET | `/api/dns/import-from-agent/status` | Whether that host has answered yet (admin) |
 
 ## Troubleshooting
 
@@ -106,7 +113,7 @@ health, latency, which resolvers answered and the last-checked time.
 | The provider list is empty | No token is stored yet. Add one under **Security → TLS / DNS → DNS provider credentials**. |
 | A zone list or record list fails | The token may lack the zone-read or DNS-edit scope. Create it with the scopes the provider's docs name for DNS edits. |
 | Propagation never completes | Check the record's TTL. Resolvers cache the old value until it expires. |
-| *Import from agent* finds nothing | The agent must run as root on a host that has `acme.sh` with DNS credentials. |
+| *Import from agent* is refused or finds nothing | It works on Linux hosts only. The agent has to be able to read `acme.sh`: in `/root/.acme.sh` (the agent runs as root), in the agent user's own `~/.acme.sh` or in `/etc/acme.sh`, and `account.conf` has to hold saved DNS credentials. Only Cloudflare, DigitalOcean, Hetzner, deSEC and Porkbun credentials reach this page. |
 | `resolver_unhealthy` for a name that works | Some resolvers rate-limit or block cloud-hosted servers. The status line shows which ones answered. |
 
 ## With multi-tenancy

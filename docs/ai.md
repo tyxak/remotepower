@@ -36,10 +36,10 @@ call applies to every provider. It refuses link-local, cloud-metadata and other 
 addresses for all of them. It also refuses loopback addresses (`127.0.0.1`, `::1`, so
 also `localhost`) for the cloud providers, which have no reason to be there, and allows
 them for the four providers you run yourself (Ollama, LocalAI, opencode and openclaw), so
-a model server on the same machine as RemotePower works at its default address *(7.5.0;
-before this a local server was refused until you sent `{"insecure_ssl": true}` to
-`POST /api/ai/config`)*. That flag is still there for a cloud-style provider on a private
-address, and it also turns off certificate checking for the provider's HTTPS address.
+a model server on the same machine as RemotePower works at its default address. For a
+cloud-style provider that sits behind a proxy on the same machine, send
+`{"insecure_ssl": true}` to `POST /api/ai/config`. The Settings page has no switch for
+it, and it also turns off certificate checking for the provider's HTTPS address.
 
 The adapter redacts hostnames, IP addresses and secret-shaped strings before the bytes
 leave the Python process (see [Privacy toggles](#privacy-toggles)). It cannot stop a
@@ -79,14 +79,16 @@ picker above the chat.
 ### Slow local models and nginx
 
 Local thinking models (smallthinker, qwq, deepseek-r1) can spend 60 to 180 seconds
-generating a reply. nginx's default `proxy_read_timeout` is 60 seconds, so it closes the
-connection first and the browser sees a 504 Gateway Timeout. The app server waits up to
-five minutes. For nginx, add a per-location block:
+generating a reply. The app server waits up to five minutes for the provider. The nginx
+`/api/` location that RemotePower ships waits 130 seconds for a response (nginx's own
+default is 60), so a reply that takes longer ends in a 504 Gateway Timeout in the
+browser. For nginx, add a per-location block with a longer timeout:
 
 ```nginx
 location /api/ai/ {
  proxy_pass http://127.0.0.1:8090;
- proxy_set_header Host $host;
+ proxy_hide_header X-Content-Type-Options;
+ proxy_set_header Host $http_host;
  proxy_set_header X-Real-IP $remote_addr;
  proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
  proxy_set_header X-Forwarded-Proto $scheme;
@@ -95,9 +97,14 @@ location /api/ai/ {
 }
 ```
 
-This block must appear **before** any catch-all `location ^~ /api/` block in the same
-server stanza, because nginx routes on the first match. Run
+Put it in the same server block as the shipped `/api/` location. nginx picks the longest
+matching prefix, so `/api/ai/` wins over `/api/` wherever you write it. Run
 `sudo nginx -t && sudo systemctl reload nginx` after editing.
+
+Alert triage (`/api/alerts/{id}/ai-triage`), **Diagnose from logs**
+(`/api/devices/{id}/log-sweep/diagnose`) and runbook generation also wait for the
+provider, and none of them lives under `/api/ai/`. If your model is slow enough to need
+this block, raise `proxy_read_timeout` on the main `/api/` location in the same way.
 
 ### Thinking models (Ollama and others)
 
@@ -118,7 +125,9 @@ thinking model when it gets that field. A `/no_think` line in the prompt does no
 
 A single prompt can have its own value: open **Prompt customization**, then the prompt's
 **Fine-tuning**. It wins over the setting above. **Use the global setting** follows
-Settings again.
+Settings again. Fine-tuning also sets that prompt's temperature (0 to 2), top_p (0 to 1),
+max tokens (1 to 16000, which replaces the global limit for that prompt) and, for Ollama
+and LocalAI, the context size (512 to 131072).
 
 Anthropic, opencode and openclaw have no such field. The row is hidden for them and
 nothing is sent.
@@ -131,26 +140,31 @@ and names this setting, instead of showing an empty box.
 Under **Settings → AI assistant → Context awareness** three switches control what
 travels with every request: a short note about what RemotePower is, a **fleet
 snapshot**, and per-question retrieval (see [rag.md](rag.md)). The snapshot is a count
-line, then one line per host with its name, OS, package manager, online state, group and
-your own notes.
+line (with how many hosts are offline, need a reboot, have failed units or have notable
+conditions), then one line per host with its name, OS, package manager, online state,
+group, tags and the first line of your own notes. Online hosts come first, and the list
+stops at 80 hosts with a line saying how many were left out. You only get the hosts you
+may see: a role limited to some hosts gets a snapshot of those hosts and no per-question
+retrieval.
 
-A host also names its **notable conditions**: high CPU, memory, swap or disk, inodes
-nearly used up, a pending reboot, pending security updates, failed units or timers, mount
-problems, uncorrectable memory errors, an unreachable gateway, a storage pool that is not
-healthy, a failing disk, a UPS running on battery, a host running hot, a worn battery, an
-out-of-memory kill in the last day, errors on a network interface, ports reachable from
-outside (the ones you have not muted), an inactive host firewall, unencrypted disks, an
-unsynchronised clock, quarantined files, an active brute-force attack, known-abusive
-sources that are not blocked, or the agent's own "my metrics are limited" signal. Three
-things about that:
+A host also names its **notable conditions**: CPU, memory, swap or disk at 90% or more,
+inodes at 95% or more, a pending reboot, pending security updates, failed units or timers,
+mount problems, uncorrectable memory errors, an unreachable gateway, a storage pool that is
+not healthy, a failing disk, a UPS running on battery, a host running hot, a battery worn
+below 50%, an out-of-memory kill in the last day, errors on a network interface, ports
+reachable from outside (the ones you have not muted), an inactive host firewall,
+unencrypted disks, an unsynchronised clock, quarantined files, an active brute-force
+attack, known-abusive sources that are not blocked, serious Detections findings, or the
+agent's own "my metrics are limited" signal. Three things about that:
 
-- **A healthy host adds nothing.** Conditions appear only when they cross the same
-  thresholds the product already alerts on, so a fleet that is fine costs no extra
-  tokens and never shows the model a "problem" your own pages call fine.
-- **Each host names at most four, the worst first.** A failing component comes before
-  security, security before a resource running short, and that before housekeeping, so
-  one very sick machine neither crowds the rest of the fleet out of a bounded prompt nor
-  loses its worst problem to the cap.
+- **A healthy host adds nothing.** Conditions appear only past the limits above, so a
+  fleet that is fine costs no extra tokens and never shows the model a "problem" your own
+  pages call fine.
+- **Each host names at most four, the worst first.** An attack in progress (brute force,
+  known-abusive sources, serious Detections findings) comes first, then a failing
+  component, then security, then a resource running short, then housekeeping, so one very
+  sick machine neither crowds the rest of the fleet out of a bounded prompt nor loses its
+  worst problem to the cap.
 - **The wording is RemotePower's.** A pool state, an interface name or any other string a
   host sent is never copied into the line, so a host cannot put an instruction there.
 
@@ -168,8 +182,14 @@ Under **Settings → AI assistant → Privacy**.
 |---|---|---|
 | Send hostnames (FQDNs) | **Off** | Any FQDN-shaped token becomes `<HOST>` |
 | Send IP addresses | **Off** | IPv4 becomes `<IP>`, IPv6 becomes `<IPv6>` |
-| Send journal / log content | **Off** | Journal text is **not** sent at all (only summaries) |
-| Send command output | **On** | (Turning it off would defeat the Explain buttons.) |
+| Send journal / log content | **Off** | Saved with your settings, but not applied (see below) |
+| Send command output | **On** | Saved with your settings, but not applied (see below) |
+
+The last two switches do not filter anything. A button that carries journal lines or
+command output (**Find the problem**, **Full investigation**, **AI diagnose**,
+**Explain output**) sends them when you click it, after the hostname, IP address and
+secret redaction on this page. To keep that text away from a provider, run the model
+locally.
 
 ### Always redacted (no toggle)
 
@@ -189,14 +209,17 @@ Two limits, both per user, both under **Settings → AI assistant → Limits**:
 
 - **Max tokens per response** caps the model's output length (default 4000, up to
   16000). Lower is faster and cheaper but may truncate long replies.
-- **Daily requests per user** caps the number of `/api/ai/chat` calls per UTC day per
-  username (default 100). Set it to **0** for unlimited.
+- **Daily requests per user** caps the number of AI requests per day per username
+  (default 100). Set it to **0** for unlimited. Each chat message, Insight, inline button,
+  log diagnosis and alert triage run counts as one request, even though a triage run makes
+  several provider calls. Automatic triage has its own daily cap.
 
-The daily counter resets at midnight UTC. It lives in `ai_usage.json`, which is cleaned
-up daily so it does not grow. The buttons ask for a shorter reply than the global cap
-(roughly 800 to 2000 tokens, more for a generated script) so a short answer does not wait
-for a long one. The per-button value is a ceiling under your global cap, never a way past
-it.
+The daily counter resets at midnight on the server's clock. It lives in `ai_usage.json`,
+which is cleaned up daily so it does not grow. The buttons ask for a shorter reply than the
+global cap (roughly 500 to 2000 tokens, 4000 for a generated script) so a short answer
+does not wait for a long one. The per-button value is a ceiling under your global cap,
+never a way past it. A prompt's own max tokens under **Fine-tuning** is the one setting
+that replaces the global cap.
 
 ## AI Insights hub
 
@@ -206,12 +229,12 @@ retrieval and fleet context attached. They fall into five groups:
 
 - **Proactive**: daily fleet briefing, log-anomaly digest, alert-noise tuning,
   predictive maintenance, automation suggestions.
-- **Incident**: incident root cause, group related alerts, change-risk review.
-- **Natural language to config**: fleet query as a filter, a monitor from a sentence,
+- **Incident response**: incident root cause, group related alerts, change-risk review.
+- **Planning & remediation**: CVE remediation plan, patch prioritisation, compliance
+  remediation plan, capacity and cost forecast, backup and DR readiness, billing review.
+- **Natural language → config**: fleet query as a filter, a monitor from a sentence,
   reverse IaC (Ansible from a host's live state). These return a structured draft for
   you to review.
-- **Planning**: CVE remediation plan, patch prioritisation, compliance remediation plan,
-  capacity and cost forecast, backup and DR readiness, billing review.
 - **Advisors**: security advisory, TLS and certificate triage, CVE prioritisation,
   investigate the top alert, firewall auditor, DNS hygiene, email deliverability,
   homelab assistant, supply-chain and SBOM questions, host one-pager, remote-access
@@ -222,29 +245,33 @@ A card marked with an input first asks for a target: a host, a zone, a CVE, or a
 to review. Every Insight is a tunable prompt (**Settings → AI assistant → Prompt
 customization**), rate-limited and redaction-aware like the inline buttons below. Many
 pages also carry a small **AI review** button that opens the matching Insight in place.
+The small debug button on each card shows exactly what data and context would be sent,
+without calling the model, so it costs none of your daily requests.
 
 ## Diagnose from logs
 
 For the "something is wrong on this host but I don't know where" moment, the host drawer
 has **Diagnose from logs**:
 
-1. **Collect** sets a one-shot flag. On its next heartbeat the agent snapshots
+1. **Collect logs** sets a one-shot flag. On its next heartbeat the agent snapshots
    `/var/log/*` and `/var/log/*/*`: only files modified in the last 24 hours, skipping
    compressed, binary and rotated files, with at most a 12 KB tail per file, 40 files and
    256 KB in total, ranked by error density and recency. Windows agents sweep the last 24
-   hours of Error and Warning entries in the System and Application event logs instead.
-   macOS sweeps `/var/log`.
+   hours of Critical, Error and Warning entries in the System and Application event logs
+   instead (up to 150 per log). macOS sweeps `/var/log` the same way Linux does.
 2. At ingest the server **re-caps every size and redacts credential material**
    line by line (`password=…`, `Authorization: Bearer …`, `api_key: …`,
-   `https://user:pass@…` become `[REDACTED]`). One sweep is kept per host, and you can
-   browse the per-file tails in the dialog.
+   `https://user:pass@…` become `[REDACTED]`; a private-key block becomes one marker).
+   It keeps at most 48 files and 320 KB per host, one sweep per host, and you can browse
+   the per-file tails in the dialog.
 3. **Diagnose** sends an excerpt of at most 48 KB (highest-scoring files first) to your
    provider under the `log_sweep_rca` prompt and shows the verdict, per-file findings
    and next steps.
 
 **Consent.** Like the mitigate flow, this is an explicit action. Log content goes to the
-provider only when you click Diagnose, and the dialog says so. The `send_journal` toggle
-governs automatic context, not this button.
+provider when you click Diagnose, and the dialog says so. An alert triage run can also
+read the latest sweep as evidence (see the next section), so a sweep reaches the provider
+that way too.
 
 Endpoints: `POST /api/devices/{id}/log-sweep/run` (admin),
 `GET /api/devices/{id}/log-sweep`, and `POST /api/devices/{id}/log-sweep/diagnose`
@@ -273,11 +300,13 @@ the lighter one-shot version: an explanation and suggested fixes with no stored 
 **Automatic triage (opt-in, off by default).** **Settings → AI assistant → Automatic
 alert triage** runs the same loop on new open alerts from the maintenance cadence: one
 alert per tick, above a minimum severity (High by default), with a daily run cap (20 by
-default). Those verdicts are marked `by: auto`. With the out-of-band scheduler the
-provider's latency never touches the request path. Without it, the request that picks up
-an alert pays that latency, which is why the feature ships off. It sends alert evidence
-automatically, including the host's recent journal, hostname and IP, to your provider for
-every matching alert, so prefer a local model for this.
+default). It takes the most severe open alert from the last 24 hours first, oldest first
+within a severity. Those verdicts are marked `by: auto`. It runs only under the
+out-of-band scheduler (`remotepower-scheduler`, installed with the server). The request
+path never runs it, so the provider's latency cannot hold up a heartbeat, and without the
+scheduler it does nothing. It sends alert evidence automatically, including the host's
+recent journal, to your provider for every matching alert (hostnames and IP addresses are
+redacted unless you allowed them under Privacy), so prefer a local model for this.
 
 **Feedback.** Every verdict offers thumbs up and down (`POST
 /api/alerts/{id}/ai-triage/feedback`). The totals appear in `GET /api/ai/stats`.
@@ -302,7 +331,8 @@ apply per user.
 | Where | Button | What gets sent |
 |---|---|---|
 | Alerts, row actions | **Triage**, **Quick investigate** | The alert, and for Triage the tool trail above |
-| Host drawer | **Investigate** | System info, recent journal lines and recent commands |
+| Host drawer, actions | **AI Investigate** | System info, recent journal lines and recent commands |
+| Host drawer, journal | **Find the problem**, **Full investigation** | The recent journal lines; the same host picture as **AI Investigate** |
 | Host drawer, failed units | **AI diagnose** | Unit names, state and recent log lines |
 | Host drawer, unhealthy container | AI icon | The container's state and logs |
 | Host drawer, command output | **Explain output** | The command, its output and the host name |
@@ -314,6 +344,8 @@ apply per user.
 | Compliance, a control | AI icon | The control and its status |
 | Forecast, a mount | AI icon | The mount's fill trend |
 | Exposure, a world-reachable port | AI icon | Port, protocol and process |
+| Software Policy, software center | AI icon | The package name and the versions installed across your fleet |
+| Settings → Notifications, a webhook log row | **Explain** | The logged alert |
 | Scripts, edit dialog | **Generate from prompt**, **Explain**, **Audit for risks** | Your description, or the script body |
 
 Generated scripts go through the same dry-run and dangerous-pattern checks as a script
@@ -325,18 +357,22 @@ Three things on one page.
 
 ### Provider status
 
-For Ollama and LocalAI it shows the provider name and base URL, whether it is reachable,
-the server version, and the **currently loaded models** with their VRAM use and expiry.
-For cloud providers it shows the provider and base URL with a "reachable" mark that only
-means an API key is configured. A real round trip would spend an API call on every page
-load, so use **Test connection** for that. **Refresh** reloads these figures.
+For Ollama it shows the provider name and base URL, whether it is reachable, the server
+version, and the **currently loaded models** with their VRAM use and expiry. For LocalAI
+it shows the provider and base URL, and whether the server's model list answers. For the
+cloud providers, opencode and openclaw it shows the provider and base URL with a
+"reachable" mark that only means an API key is configured, so it can read "not reachable"
+for an opencode or openclaw instance that needs no key. A real round trip would spend an
+API call on every page load, so use **Test connection** for that. **Refresh** reloads
+these figures.
 
 ### Model picker
 
 A dropdown above the chat, filled from the provider's own listing: Ollama's `/api/tags`
-(name, size, parameter count), `/v1/models` for LocalAI, OpenAI and DeepSeek, and a
-built-in list for Anthropic. Choosing a model overrides the default for this conversation
-only.
+(name, size, parameter count), `/v1/models` for LocalAI, OpenAI and DeepSeek (a built-in
+list for OpenAI and DeepSeek when that call fails), and a built-in list for Anthropic.
+opencode and openclaw have no list, so the picker shows only the configured default and a
+short error line. Choosing a model overrides the default for this conversation only.
 
 ### Free-form chat
 
@@ -347,17 +383,25 @@ a request happened and its token counts, never the content.
 
 ## Endpoints
 
-Any signed-in user can call these, except the config and test routes, which are
-admin-only. On an install with tenants, only a platform operator can save provider
-settings.
+Any signed-in user can call these, except the config, test, prompt and parameter routes,
+which are admin-only. On an install with tenants, only a platform operator can save
+provider settings, prompts and parameters, and a tenant's administrator reads only
+whether the assistant is on.
 
 ```
-GET  /api/ai/config   current config, API key masked
-POST /api/ai/config   admin, validated, audit-logged
-POST /api/ai/chat     main chat endpoint
-POST /api/ai/test     admin, one-word smoke test
-GET  /api/ai/models   models the provider lists
-GET  /api/ai/stats    provider info, version, loaded models, triage feedback
+GET  /api/ai/config           current config, API key masked (admin)
+POST /api/ai/config           admin, validated, audit-logged
+POST /api/ai/chat             main chat endpoint
+POST /api/ai/test             admin, one-word smoke test
+GET  /api/ai/models           models the provider lists
+GET  /api/ai/stats            provider info, version, loaded models, triage feedback
+GET  /api/ai/prompts          every prompt with its override (admin)
+POST /api/ai/prompts          {key, text}: set an override, or revert with empty text (admin)
+GET  /api/ai/params           the per-prompt fine-tuning values (admin)
+POST /api/ai/params           {key, temperature, top_p, max_tokens, num_ctx, reasoning_effort} (admin)
+POST /api/ai/cron             {description}: a cron expression and its next five runs
+POST /api/ai/anomaly          a one-shot scan of the fleet for anomalies
+GET  /api/ai/incident-memory  resolved incidents the triage and the autonomy loop learn from
 ```
 
 ### POST /api/ai/chat
@@ -372,10 +416,14 @@ GET  /api/ai/stats    provider info, version, loaded models, triage feedback
 }
 ```
 
-`system` takes either a key from the prompt registry or a literal prompt (up to 16 KB).
-Keys are looked up first. `model` is limited to 1 to 200 characters, and anything else is
-ignored. `max_tokens` is capped at your configured per-response limit: a client can ask
-for less but not more.
+`messages` takes 1 to 50 entries, at most 32 KB each and 96 KB in all. `system` takes
+either a key from the prompt registry or a literal prompt (up to 16 KB). Keys are looked
+up first. `context` is a label of up to 128 characters for the audit log. `model` is
+limited to 1 to 200 characters, and anything else is ignored. `max_tokens` is capped at
+your configured per-response limit: a client can ask for less but not more.
+
+Add `"debug": true` to get back the assembled system prompt and what retrieval found,
+without calling the provider. A debug call does not use a request from your daily cap.
 
 ### Prompt registry
 
@@ -388,10 +436,11 @@ customization**. See [features.md](features.md) for the full list of advisors.
 
 ## Storage
 
-- **API key.** Stored in `config.json` under `ai.api_key`. The file is mode 0600 and owned
-  by the app-server user. `GET /api/ai/config` (admin only) returns the key masked, as
-  bullets followed by its last four characters. If you set `RP_CONFIG_KEY`, secret fields
-  in the stored configuration are encrypted (see [security.md](security.md)).
+- **API key.** Stored with the rest of the server configuration under `ai.api_key`. On a
+  file-backed install that is `config.json`, mode 0600 and owned by the app-server user.
+  `GET /api/ai/config` (admin only) returns the key masked, as bullets followed by its last
+  four characters. If you set `RP_CONFIG_KEY`, secret fields in the stored configuration
+  are encrypted (see [security.md](security.md)).
 - **Rate-limit counters.** `ai_usage.json`, one entry per day and user, cleaned up daily.
 - **Audit log.** Each `/api/ai/chat` call adds an entry with the provider, model, token
   counts, elapsed time, context label and rate-limit position. **The prompt and the
@@ -410,8 +459,8 @@ answers. Add the `location /api/ai/` block above and reload nginx.
 
 ### "Daily AI request cap reached (N/M)"
 
-You have hit your own daily limit. Wait for midnight UTC or raise the cap under
-**Settings → AI assistant → Limits**.
+You have hit your own daily limit. Wait for the counter to reset at midnight on the
+server's clock, or raise the cap under **Settings → AI assistant → Limits**.
 
 ### "HTTP 401: invalid_api_key" or "HTTP 403"
 
@@ -435,8 +484,8 @@ for longer. See "Thinking models" above.
 ### "Test connection succeeds but real chats fail"
 
 The test asks for 8 tokens, and a real chat can ask for thousands. On a slow local model
-the longer generation trips nginx's 60-second timeout. Raise `proxy_read_timeout` to 300
-seconds as shown above.
+the longer generation trips nginx's proxy timeout (130 seconds on the shipped `/api/`
+location). Raise `proxy_read_timeout` to 300 seconds as shown above.
 
 ### Heartbeat noise in the server log
 
@@ -451,7 +500,7 @@ diagnostics. Offline and online transitions always log.
 - **Cross-user conversation sync.** AI page conversations are per browser, which keeps the
   privacy surface small.
 - **Token cost tracking.** The audit log records `tokens_in` and `tokens_out` per call.
-  There is no dashboard summary of them yet.
+  There is no dashboard summary of them.
 - **Vault storage for the API key.** A mode-0600 `config.json` is enough for a self-hosted
   single-tenant server. A vault would make sense once you need per-user keys or rotation.
 

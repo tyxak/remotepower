@@ -6,8 +6,9 @@ with real exploit signals, not just the CVSS score.
 
 ## What you need
 
-- A Linux host whose agent reports a package list. The agent sends one when it starts and
-  about every six hours after that. **Send list** on the page, or **Send package list now** in
+- A Linux host whose agent reports a package list. The agent sends one when it starts. About
+  every six hours after that it sends it again if the list changed, or if the host runs another
+  kernel. **Send list** on the page, or **Send package list now** in
   the host view, asks for it at once. A Windows or macOS host also sends the software installed on
   it. That list is not scanned the way Linux packages are (see [Which hosts are scanned](#which-hosts-are-scanned)).
   A short list of Windows programs is checked against the NVD instead (see [Windows applications](#windows-applications)).
@@ -49,8 +50,10 @@ The toolbar has:
 - **Views** saves the current filter and gives you a link to share it.
 - A filter box that matches host, group and ecosystem.
 
-Under the table you also find [container image CVEs](#container-image-cves) and
-[remediation campaigns](#remediation-campaigns).
+The page has four tabs. **Packages** is the table above. **Container images** holds the
+[container image CVEs](#container-image-cves), **Remediation** the
+[remediation campaigns](#remediation-campaigns), and **Security news** the
+[security news watch](#security-news-watch).
 
 ### The host view
 
@@ -88,7 +91,7 @@ and a line under it says how many hosts are accepted and how many of their findi
 - Two hosts that share a finding are both accepted. Accepting one never takes the other's acceptance away.
 - **Settings → Ignored items → Accepted hosts** lists the accepted hosts in one place: the host, when it was accepted, by whom, the number of accepted findings and the reason, with
   **Stop accepting** on each (after a question, and the findings count again at once). Each organisation sees the hosts it may see; the list holds the newest 500 and says so when there
-  are more. **Ignored CVEs** in the same place does not list the records of an accepted host (a host holds up to 300), and the limit of 5,000 ignores for an organisation does not count
+  are more. **Ignored CVEs** in the same place does not list the records of an accepted host (one acceptance records up to 2,000 findings of a host), and the limit of 5,000 ignores for an organisation does not count
   them. Deleting a host removes them.
 - The platform operator and a tenant administrator can accept the hosts they can see, as they can ignore a finding. The API is `POST /api/devices/{id}/cve/accept`, with an optional
   `reason`, and `POST /api/devices/{id}/cve/unaccept`. `GET /api/cve/ignore` lists the accepted hosts under `accepted_hosts` (with `accepted_hosts_total`), beside the ignores.
@@ -112,8 +115,7 @@ Without it the release is not known;
 [How a package is matched](#how-a-package-is-matched) says what that changes.
 
 A derivative of Debian is scanned under the Debian release it is built on: Devuan 5 and LMDE 6
-as Debian 12. Before 8.0.1 their own number was taken for Debian's, so they were asked for as
-Debian 5 and Debian 6 and read as clean. Kali has no Debian release and shows **unsupported**.
+as Debian 12. Kali has no Debian release and shows **unsupported**.
 
 OSV has no Arch Linux feed, so `pacman` hosts report no ecosystem. A Linux host on any other
 distribution shows **unsupported** in the Last scan column and is skipped.
@@ -252,11 +254,10 @@ a version at or past the notice's fix. A notice whose fix nothing else reaches s
 
 ### What is listed and what is counted
 
-Debian and Ubuntu publish every known CVE of a release, fixed or not. In November 2026 the
-kernel of a Debian 12 host alone had about 700 on a host with the newest kernel, none of which
-an update clears, and almost 6,000 on a host whose kernel is a year behind. Listed one by one,
-the findings you need to read would sit among thousands of rows, so for these two
-distributions a scan lists a finding one by one when:
+Debian and Ubuntu publish every known CVE of a release, fixed or not. The kernel of a host
+alone can have hundreds of them that no update clears, and thousands when its kernel is far
+behind. Listed one by one, the findings you need to read would sit among thousands of rows, so
+for these two distributions a scan lists a finding one by one when:
 
 - an update for the host's release clears it,
 - it is critical or high, or
@@ -282,9 +283,8 @@ old findings until it is scanned again.
 
 ## The kernel a host runs
 
-A host keeps the kernels it has installed, and the newest is not always the one that runs. A scan used to ask about
-every kernel package version a host had, so the findings of a kernel that had been replaced were counted beside the
-kernel that ran, and a fix that sat in a kernel the host had not booted into was offered as an update to install.
+A host keeps the kernels it has installed, and the newest is not always the one that runs. So a scan matches the kernel
+that runs, and a fix that sits in a kernel the host has not booted into is a reboot and not an update to install.
 
 An agent from 8.0.2 reports the kernel it runs (`uname -r`) with its package list and, for each installed kernel image,
 the release that image owns: the package that owns `/boot/vmlinuz-<release>` on Debian, Ubuntu, Rocky Linux, AlmaLinux and
@@ -354,35 +354,23 @@ Ubuntu, the RPM order of epoch, version and release for Rocky Linux, AlmaLinux a
 the Alpine order with its `-r` revision. The server computes all three itself, so it needs no
 `dpkg` or `rpm` installed. A version that cannot be read keeps its finding.
 
-If you upgrade from a version before 7.4.6, run **Scan all hosts** once. Findings keep their
-old fixed version until their host is scanned again.
+A host keeps the findings of its last scan until it is scanned again, so after an upgrade run
+**Scan all hosts** once.
 
-After an upgrade to 8.0.1, run **Scan all hosts** once more. Before it, a Rocky Linux,
-AlmaLinux or Red Hat host showed nothing for a package whose version has an epoch and starts
-with a higher number than that epoch (`openssl`, epoch 1, version 3), however old the
-package was, and an Alpine host showed nothing when a fix differed only in its `-r` revision
-or its letter.
+A Debian or Ubuntu host with an agent from 8.0.1 is matched by source package, so libraries,
+the SSH server and the kernel are checked too. Many of the findings they give have no fix for
+the host's release. If critical and high are in your alert severities, expect one `cve_found`
+for each such host on its first scan. To hear only about what an update clears, turn on
+**Only CVEs an update or a reboot can fix, or that are known to be exploited** before you scan
+(see [Alerts & ignores](#alerts--ignores)). **Needs attention**, the risk score and Checks read
+the listed findings. With [counting only what an update can fix](#counting-only-what-an-update-can-fix)
+on, they count what you can act on. Reports and the compliance controls count every listed
+finding either way.
 
-For Debian and Ubuntu the numbers move in both directions on that scan, once the host runs an
-8.0.1 agent:
-
-- Libraries, the SSH server and the kernel are checked for the first time, so a host gets
-  findings it never had. Many of them have no fix for its release. If critical and high are in
-  your alert severities, expect one `cve_found` for each such host. To hear only about what an
-  update clears, turn on **Only CVEs an update or a reboot can fix, or that are known to be exploited**
-  before you scan (see [Alerts & ignores](#alerts--ignores)).
-- A notice that repeats the findings of its CVEs is no longer a finding of its own, and a medium
-  or low finding without a fix moves into the count, so some numbers go down. This part does
-  not wait for the agent.
-- **Needs attention**, the risk score and Checks read the listed findings, so they rise with
-  them. With [counting only what an update can fix](#counting-only-what-an-update-can-fix) on,
-  they count what you can act on. Reports and the compliance controls count every listed
-  finding either way.
-- The **KEV** badge and the EPSS percentage appear on findings of Debian, Ubuntu, AlmaLinux and
-  Rocky Linux. A distribution's record names its CVE in a field RemotePower did not read, so
-  the two signals matched nothing there. The badge shows after the scan. The percentage follows
-  at the next daily refresh of the feeds, or when you click **Refresh KEV/EPSS feeds**: scores
-  are kept only for the CVEs your hosts have.
+A finding shows the **KEV** badge and the EPSS percentage when its CVE, by its ID or one of its
+aliases, is on the feeds. The badge shows after the scan. The EPSS scores are kept only for the
+CVEs your hosts have, so a new finding's percentage follows at the next daily refresh of the
+feeds, or when you click **Refresh KEV/EPSS feeds**.
 
 ## Counting only what an update can fix
 
@@ -437,9 +425,8 @@ after patching, or call `POST /api/cve/scan` from a scheduled job with an
   that the advisory changed, so a scan after the first asks only for what is new or changed.
   **Settings → Security → CVE details cache** (1 to 90 days, default 7) is the age after which
   they are read again when OSV gives no change date.
-- The details are read eight at a time. The first scan of a Debian or Ubuntu host reads a few
-  thousand of them, which takes about two minutes, and several thousand more when its kernel is
-  far behind (almost 9,000 for a Debian 12 kernel from early 2024, about five minutes more). If
+- The details are read eight at a time. The first scan of a Debian or Ubuntu host reads
+  thousands of them, which takes minutes, and thousands more when its kernel is far behind. If
   some cannot be read, the host view says how many; those findings wait in the count as **Not
   checked** until the next scan reads them.
 - An **OSV circuit breaker** opens after three failed requests in a row and skips OSV work
@@ -454,7 +441,8 @@ after patching, or call `POST /api/cve/scan` from a scheduled job with an
   20,000 advisory records that the cache does not have yet. The packages and advisories a scan
   leaves out for a limit show in the host view as **Not answered in full** and as records that
   were not read, and the next scan reads the rest. The shared cache of advisory details keeps at
-  most 250,000 records and drops the oldest first, and is written once at the end of a scan. A
+  most 250,000 records and drops the oldest first. It is written at the end of a scan and at most
+  once a minute while records are read. A
   host whose findings are all listed (Alpine, Rocky Linux, AlmaLinux, Red Hat) keeps its 5,000
   most pressing findings and counts the rest, as a Debian host does.
 
@@ -567,8 +555,9 @@ Generate a Software Bill of Materials per host or for the whole fleet:
 
 ## Container image CVEs
 
-The **Container image CVEs (trivy)** card lists vulnerabilities in the images of running
-containers, grouped by image across the fleet. It is off by default.
+The **Container image CVEs (trivy)** card, on the **Container images** tab, lists
+vulnerabilities in the images of running containers, grouped by image across the fleet. It is
+off by default.
 
 1. Install [`trivy`](https://trivy.dev/) on the Linux hosts that run containers.
 2. Tick **Scan container images for CVEs with trivy** under Settings → Security → **Container
@@ -579,7 +568,7 @@ image). **Refresh** on the card queues a scan on every host that reports contain
 (`POST /api/image-cves/scan`); it runs at the host's next heartbeat. Hosts without `trivy`
 and Windows or macOS agents are skipped. The numbers feed the [risk score](risk.md).
 
-Since 7.5.0 the scan is read in more places:
+The scan is read in more places than the card *(7.5.0)*:
 
 - **Alert** — *Critical CVEs found in the container images of a host* (high), once for a host when its number of critical
   findings goes up, the first scan included. It clears with *No critical CVEs left in the container images of a host* when the
@@ -588,7 +577,7 @@ Since 7.5.0 the scan is read in more places:
 - **Security Advisory** — a finding per host: high when an image has a critical CVE, medium when the worst is high. The image
   names are in the evidence.
 - **Compliance** — the vulnerability control (PCI DSS 6.3.1, HIPAA risk analysis, SOC 2 CC6.8) counts critical and high CVEs in
-  images as well as the host findings, so a fleet that runs a vulnerable image no longer passes. A fleet that scanned only its
+  images as well as the host findings, so a fleet that runs a vulnerable image does not pass. A fleet that scanned only its
   images is assessed for those, and says no host has a CVE scan. With neither source it reads **Not assessed**.
 - **Fleet report** — the CVE section carries the critical and high counts for container images and the number of hosts running
   them.
@@ -600,7 +589,7 @@ A host that was never scanned has no row and counts as neither clean nor vulnera
 A campaign groups CVEs into one effort with an owner and a target date, and tracks how many
 hosts are still affected.
 
-1. Scroll to **Remediation campaigns** on the CVE page.
+1. Open the **Remediation** tab of the CVE page.
 2. Give it a name, an owner and a target date.
 3. Choose the scope: severities (critical, high), **KEV only**, or an explicit list of CVE IDs
    (the list overrides the severity filter). An ID matches a finding by its own ID or by any of
@@ -730,12 +719,12 @@ hosts**: with another action the plan is forgotten. It is off by default, and th
 
 The feeds are read every 30 minutes. **Check now** reads them at once, and it is refused when they were read less than a minute ago.
 
-The first read of a feed only records what it holds, so switching the watch on does not alert you about the last fifty headlines. After that an item
+The first read of a feed only records what it holds, so switching the watch on does not alert you about the headlines the feed already has. After that an item
 counts when it is new and no more than three days old. One read raises at most five alerts, and the tab says which items went over. For each feed the tab
 shows when it was read, how many new items it held and, when a read failed, why.
 
 **A feed that keeps failing.** A feed that cannot be read looks like a quiet week, and the stream of critical items the watch exists for has stopped. When one feed fails six reads in a
-row (three hours), the watch raises the alert `security_news_feed_failing` once: it is in the Alerts inbox and the activity feed, goes to the channels you chose for **Health**, and says which
+row (three hours), the watch raises the alert `security_news_feed_failing` once: it is in the Alerts inbox and the activity feed, goes to the channels you chose for **Host health score** under **Settings → Alerting → Channel routing**, and says which
 feed (by its title, or else its host) and the last answer. The address is not in it. The first read that works raises `security_news_feed_recovered`, which closes the alert. Taking the feed
 out of the list, or switching the watch off, closes it too. Two feeds with the same name are two alerts.
 
@@ -776,15 +765,14 @@ out of the list, or switching the watch off, closes it too. Two feeds with the s
 | You cleared the alerts and want them back | **Re-alert backlog**. |
 | The count on a card is lower than the table | Counting only what an update can fix is on, or the finding is ignored. |
 | A library has no findings on Debian or Ubuntu | The host's agent is older than 8.0.1. The host view says so. See [How a package is matched](#how-a-package-is-matched). |
-| A Devuan, LMDE or Kali host changed after the upgrade | Devuan and LMDE are scanned under the Debian release they are built on and get the findings they never had. Kali has no Debian release and shows **unsupported** where it showed a scan with nothing in it. |
+| A Devuan or LMDE host has findings and a Kali host shows **unsupported** | Devuan and LMDE are scanned under the Debian release they are built on. Kali has no Debian release and is not scanned. |
 | A host says its agent does not report source packages | Update the agent, then click **Send package list now** and scan the host. |
 | A host's view says the kernel could not be matched | See [The kernel a host runs](#the-kernel-a-host-runs): the reason is under it. An agent from 8.0.2 reports the kernel; a kernel you built, or one that no package owns, cannot be matched. |
 | A finding says **Reboot to apply** and the host was rebooted | Scan the host again. The agent sends its list when the kernel changes, but the scan runs when you start it. |
 | A host has no findings and says **None found in the packages that could be checked** | Some of its packages were not checked. Open its view for the reasons and the first 200 packages. See [Which packages were checked](#which-packages-were-checked). |
 | A host's view says nothing of which packages were checked | It was scanned before 8.0.2. Scan it again. |
-| The High count rose after the upgrade to 8.0.1 | Debian and Ubuntu hosts are matched by source package now. Many of the new findings have no fix for the host's release. **Count only CVEs an update or a reboot can fix** leaves those out of the numbers, and the alert option of the same name out of the alerts. |
+| The High count of Debian and Ubuntu hosts is large | These hosts are matched by source package, and many findings have no fix for the host's release. **Count only CVEs an update or a reboot can fix** leaves those out of the numbers, and the alert option of the same name out of the alerts. |
 | A host has a number under **Counted** and few findings | See [What is listed and what is counted](#what-is-listed-and-what-is-counted). |
-| A campaign over CVE IDs was marked completed at once | Before 8.0.1 a campaign over a list of IDs, or over known-exploited findings, matched nothing. It reopens with the next daily sample if hosts are affected. |
 
 ## See also
 

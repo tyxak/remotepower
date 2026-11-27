@@ -141,8 +141,8 @@ replace them). So moving to a real cert is a **server-only** change:
    `/etc/remotepower/agent.env` + `ca.crt` and restart the agent), but there's no
    rush and no outage window.
 
-No overlap dance, no agent redeploy — that property is exactly why this release
-uses a CA the agent trusts additively, rather than pinning a single leaf.
+No overlap dance, no agent redeploy — that property is exactly why the agent
+trusts a CA additively, rather than pinning a single leaf.
 
 ---
 
@@ -161,7 +161,7 @@ environment:
 ```
 
 On first boot the container generates a CA+leaf into the data volume (so it
-persists) and serves HTTPS on:8443, printing the CA fingerprint to
+persists) and serves HTTPS on port 8443, printing the CA fingerprint to
 `docker logs remotepower`. Enrol agents with that fingerprint as above. For
 production, terminating TLS at a real reverse proxy (Caddy/Traefik/nginx with a
 real cert) is still the recommended setup.

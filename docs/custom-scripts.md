@@ -114,10 +114,11 @@ the modal has a **Generate with AI** row:
 3. Review the generated script — always read it before saving.
 4. Edit if needed, then Save.
 
-The AI uses the `generate_script` system prompt and is instructed to:
+The AI uses the `generate_script` system prompt and the request tells it to:
 - Exit 0 on success, non-zero on failure
-- Print a brief status line to stdout
-- Stay within the 25-second budget (30 s hard timeout)
+- Print one clear status line
+- Finish well within the 30-second hard timeout
+- Know that output is merged and only 4 KB of it is kept
 - Return only the script body (no explanations)
 
 Generated scripts go through the same execution path as hand-written

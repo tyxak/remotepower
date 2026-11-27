@@ -55,7 +55,7 @@ gives the fleet figure for the window, its target and the remaining error budget
 
 The **error budget** is the downtime your target allows in the window. A 99.9%
 target over 30 days allows about 43 minutes. The table shows how much is left (or
-how far over you are) and what share is used. The cell turns amber at 80% used.
+how far over you are) and what share is used. The cell is green at first, turns amber at 80% used and turns red once the budget is gone.
 
 On the Home page, the roster shows each host's last 7 days as a stripe of up, down
 and unknown days. It lists the 15 hosts with the worst recent history first.

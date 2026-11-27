@@ -6,10 +6,11 @@ that says what it plugs into, and the graph follows it. RemotePower can also
 suggest links it has seen (LLDP neighbours and observed connections), and you
 accept or dismiss each one.
 
-Below the map, the page has a few cards for things that sit around the network:
-the internet connection, jobs that check in, things advertising themselves on the
-LAN, and suggestions to review. They are described under
-[Other cards on the page](#other-cards-on-the-page).
+The page has four tabs. **Map** holds the graph and its toolbar. **Dependencies**
+holds the suggestions to review and the health of the links you declared.
+**Discovery** lists what advertises itself on the LAN and the unmanaged hosts a scan
+found. **Watches** holds the internet connection and the jobs that check in. The last
+three are described under [Other cards on the page](#other-cards-on-the-page).
 
 ---
 
@@ -167,9 +168,12 @@ The graph is not wrong, just less informative.
 
 ## Other cards on the page
 
+These cards sit on the **Dependencies**, **Discovery** and **Watches** tabs. Each heading
+below says which.
+
 ### Internet (WAN)
 
-Shows your public IP address, whether the internet is up, the last outages and the
+On the **Watches** tab. Shows your public IP address, whether the internet is up, the last outages and the
 30-day uptime. It is off until you switch it on under **Settings → Security →
 Internet (WAN) watch**, because it makes an outbound request to find your public
 address. A change of address raises `wan_ip_changed`, and an outage raises
@@ -178,7 +182,7 @@ also update an A record for you.
 
 ### Job check-ins (dead-man's switch)
 
-For cron jobs on things that are not in the fleet, such as a router's backup
+On the **Watches** tab. For cron jobs on things that are not in the fleet, such as a router's backup
 script, a VPS or a NAS task. They fail silently, and you find out months later.
 Give the job a name, a period and a grace time (the form starts at a daily
 period and 60 minutes of grace) and press **Add job** to get a URL. Have the job
@@ -198,7 +202,7 @@ the period plus the grace time, RemotePower raises `ping_missed`, and
 
 ### LAN services (mDNS)
 
-Names the things on your LAN that advertise themselves: printers, Chromecasts,
+On the **Discovery** tab. Names the things on your LAN that advertise themselves: printers, Chromecasts,
 AirPlay speakers, HomeKit bridges and NAS boxes. These are the hosts nobody puts an
 agent on, so without this they are anonymous IP addresses. It is off by default.
 Switch it on under **Settings → Security → LAN service discovery (mDNS)**. It needs
@@ -206,14 +210,14 @@ Switch it on under **Settings → Security → LAN service discovery (mDNS)**. I
 
 ### Suggested dependencies
 
-Edges worked out from the outbound connections your hosts make to each other
+On the **Dependencies** tab. Edges worked out from the outbound connections your hosts make to each other
 (private addresses only). **Accept** adds a real `depends_on` link, which holds
 alerts on a downstream host while its upstream is down. **Dismiss** hides the
 suggestion.
 
 ### Dependency link health
 
-Checks every declared `depends_on` link against traffic that agents and the
+On the **Dependencies** tab. Checks every declared `depends_on` link against traffic that agents and the
 NetFlow/IPFIX receiver have seen. A link that carried traffic, then went silent
 while both hosts stayed online, shows as **Broken**: a firewall, route or service
 failure that the host-offline alert never catches. The card is always available.
@@ -223,12 +227,12 @@ Alerting**. It raises `dependency_missing` and `dependency_restored`. See
 
 ### Suggested physical links (LLDP)
 
-Neighbours that hosts running `lldpd` have reported, matched to hosts you know.
+On the **Dependencies** tab. Neighbours that hosts running `lldpd` have reported, matched to hosts you know.
 **Accept** sets the `connected_to` link, and **Dismiss** hides it.
 
 ### Unmanaged hosts on the LAN
 
-Hosts that agents saw during a LAN scan and that are not enrolled. Run a scan from
+On the **Discovery** tab. Hosts that agents saw during a LAN scan and that are not enrolled. Run a scan from
 a host's **Health & hardware** card (**Scan LAN**). A recurring scan is set up under
 **Security → Pentest → Scheduled LAN discovery**.
 

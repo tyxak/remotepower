@@ -22,9 +22,12 @@ sudo journalctl -u remotepower-wsgi -n 40
 sudo systemctl restart remotepower-wsgi nginx
 ```
 
-**Long-poll exec times out immediately**
-- Check `proxy_read_timeout` in your Nginx config - must be ≥ 130 s
-- gunicorn's own `--timeout` (in `remotepower-wsgi.service`) must also allow long-running requests
+**Long-poll exec times out early**
+- The run-and-wait call waits up to 120 seconds (it asks for 90 by default and the API keeps the value
+  between 10 and 120). Check `proxy_read_timeout` in your nginx config: it must be longer than that.
+  The shipped `/api/` location sets 130 s.
+- gunicorn's own `--timeout` (in `remotepower-wsgi.service`, 120 s as shipped) must also allow the
+  longest wait.
 
 **Metrics not appearing**
 ```bash
@@ -64,7 +67,7 @@ the host's own tools, so a missing tool says **not available in a container** an
 
 **Shutdown/reboot queued but nothing happens**
 - Executes on the client's next poll (up to 60s by default)
-- Agent must run as root: `systemctl cat remotepower-agent | grep User`
+- Agent must run as root: `systemctl cat remotepower-agent | grep User` should say `User=root`
 
 **Re-enroll creates a new host instead of updating**
 - Use `sudo remotepower-agent re-enroll` (not `enroll`)
@@ -77,15 +80,22 @@ Full backup**). `rp status` shows which storage backend you use. On the JSON and
 SQLite backends the data lives in `/var/lib/remotepower`:
 
 ```bash
-sudo systemctl stop remotepower-wsgi
+sudo rp stop
 sudo find /var/lib/remotepower -mindepth 1 -delete
-sudo systemctl start remotepower-wsgi
-sudo python3 /var/www/remotepower/cgi-bin/remotepower-passwd   # create the first admin
+sudo rp start
+sudo python3 /var/www/remotepower/cgi-bin/remotepower-passwd   # option 1: set the admin password
 ```
 
+The folder also held the backend marker, so a SQLite install comes back on the JSON backend. On an
+empty data folder the server creates the account `admin` with the password `remotepower` and makes
+you change it at the first sign-in. Set a password with `remotepower-passwd` before the server is
+reachable from a network you do not trust.
+
 On PostgreSQL, which is the default of `install-server.sh`, the data lives in the
-database, so emptying the folder does not reset it. Remove or recreate the RemotePower
-database as well, then start the app server again.
+database. Do not empty the folder there: it holds the backend marker with the connection
+string, and without it the server falls back to the JSON backend. Stop the stack, drop and
+recreate the RemotePower database, then start the stack again. In Docker, `docker compose down -v`
+removes both volumes (the app's data and PostgreSQL's), and `docker compose up -d` starts clean.
 
 ---
 

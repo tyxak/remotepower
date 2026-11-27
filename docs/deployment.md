@@ -18,22 +18,29 @@ docker compose up -d
 wget -qO- "https://your-server/install?t=<token>" | sudo sh
 
 # Agent — enrol a host over SSH from the server checkout. One token enrols one
-# host, so mint a token per host in the dashboard:
+# host unless you made it for more, so mint a token per host in the dashboard:
 sudo bash install.sh agent push --server https://your-server --token <token> user@host1
 
-# Clean uninstall (server, agent, or demo; keeps data unless --purge):
+# Remove the server (keeps data unless --purge):
 sudo bash install.sh uninstall
 ```
 
 `install.sh` also has `update` (see [upgrading.md](upgrading.md)) and `doctor` (preflight
-checks only). Its `tls` and `passwd` commands are placeholders and do nothing yet. Use
-`certbot` or `make tls-selfsigned` for certificates (see [install.md](install.md)) and
-`remotepower-passwd` for admin accounts.
+checks only). `install.sh --help` lists `tls` and `passwd` as well, but they only print a note
+and change nothing. Use `certbot` or `make tls-selfsigned` for certificates (see
+[install.md](install.md)) and `remotepower-passwd` for admin accounts on the JSON backend.
+`install.sh uninstall` removes the server only. Remove an agent with
+`wget -qO- https://your-server/install | sudo sh -s -- --uninstall` on its host, and a demo with
+`sudo bash packaging/install-demo.sh --uninstall`.
 
-The agent one-liner downloads the **signed** agent with the server URL, token and
-integrity baked in, verifies its checksum, enrols, and the host appears by its
-hostname within about 60 seconds. See [install.md](install.md) for the full
-quick-start.
+The wizard installs nginx, the app server, TLS and the admin account. For the single-node tier
+with PostgreSQL, the scheduler, the scanner and the push daemon, use `install-server.sh` (the first
+row of the table below).
+
+The server serves its own agent installer with its URL and your token baked in. The one-liner
+downloads the agent from your server, checks it against the SHA-256 the server publishes, enrols,
+and the host appears by its hostname within about 60 seconds. See [install.md](install.md) for the
+full quick-start.
 
 The component map below is the **advanced** reference. The individual scripts
 still exist, and they are what you reach for on bigger, segmented or HA
@@ -73,6 +80,7 @@ need it. Start at the top; most installs only need the first two rows.
 |------|------|----------------|
 | 443 and 80 | nginx: dashboard, API, agent installer and downloads | Your network |
 | 8090 | The gunicorn app server | This machine only (nginx proxies to it) |
+| 8765, 8766, 8767 | The web terminal, the agent push daemon and the SSH-gateway tunnel, if installed | This machine only |
 | TCP 2222 | SSH gateway, if installed | Wherever your users' SSH clients are |
 | UDP 5514 | Syslog receiver, if installed | The switches, firewalls and appliances that send syslog |
 | UDP 2055 | NetFlow, IPFIX and sFlow receiver, if installed | Your routers and switches |
@@ -120,13 +128,14 @@ The rest of the Docker options (the published image, signature check, browser te
 # Linux (root):
 sudo bash install-client.sh                                  # interactive enroll
 # Windows (admin PowerShell):
-powershell -ExecutionPolicy Bypass -File client\install-windows.ps1
+powershell -ExecutionPolicy Bypass -File client\install-windows.ps1 -Server https://remote.example.com -Pin 123456
 # macOS (root):
 sudo bash client/install-macos.sh https://remote.example.com 123456
 ```
 
-Each enrols with a 6-digit **PIN**, or with an enrollment token, from
-**Hosts → Enroll host**. It then runs supervised (systemd, launchd, or a **Windows
+The Linux and macOS scripts ask for the server URL and a 6-digit **PIN** from
+**Hosts → Enroll host**. The Windows script does not ask: pass `-Server` and `-Pin`, or `-Token` for an
+enrollment token. The agent then runs supervised (systemd, launchd, or a **Windows
 service** with a scheduled-task fallback; see [windows-client.md](windows-client.md))
 and appears in the dashboard within about 60 seconds. Agents verify the server's
 TLS certificate. For an **internal CA**, set `RP_CA_BUNDLE=/path/to/ca.crt` in the
@@ -157,7 +166,9 @@ sudo bash packaging/postgres-setup.sh --install --write-marker /var/lib/remotepo
 sudo STANDBY_CIDR=192.0.2.11/32 bash packaging/postgres-ha-primary.sh    # on primary
 sudo PRIMARY_HOST=192.0.2.10 REPL_PASS='…' CONFIRM=yes \
      bash packaging/postgres-ha-standby.sh                             # on standby
-#    DSN → postgresql://rp:pw@pg-primary,pg-standby:5432/remotepower  (auto-failover)
+#    DSN → postgresql://rp:pw@pg-primary,pg-standby:5432/remotepower
+#    (the app follows whichever node is the writable primary; promoting the standby is up to you,
+#    or to Patroni or repmgr if you run one)
 
 # c) more app nodes behind a load balancer (see "App nodes" below)
 # d) PgBouncer if per-request connection setup becomes the ceiling
@@ -176,16 +187,21 @@ An app node is **another `install-server.sh` install pointed at the shared
 Postgres**. The app is stateless, so any node serves any request:
 
 1. Install the server code on the node (`install-server.sh`).
-2. Point it at the shared database: set `RP_PG_DSN` (in `/etc/remotepower/api.env`, which
-   the `remotepower-wsgi` unit reads) or write the storage marker
-   `DATA_DIR/storage_backend.json` with the HA DSN.
-3. **Mount `DATA_DIR` on shared storage (NFS or EFS)**, so file artifacts (avatars,
-   SCAP reports, host-config snapshots, mitigation logs) are visible from every node, and
-   deploy the `agent/` binary to each node. The database stores are in Postgres already;
-   only those file artifacts need sharing. See [scaling.md](scaling.md).
-4. Turn on **`trust_proxy`**, so the real client IP comes from `X-Forwarded-For` and not
-   from the balancer. There is no checkbox for it. Set it through the config API:
-   `POST /api/config` with `{"trust_proxy": true}`.
+2. Point it at the shared database: set `RP_STORAGE_BACKEND=postgres` and `RP_PG_DSN` (both in
+   `/etc/remotepower/api.env`, which the `remotepower-wsgi` unit reads), or write the storage
+   marker `DATA_DIR/storage_backend.json` with `{"backend": "postgres", "dsn": "<the HA DSN>"}`.
+   `RP_PG_DSN` alone does not switch the backend.
+3. **Mount `DATA_DIR` on shared storage (NFS or EFS)**, so file artifacts (for example avatars,
+   SCAP reports, ticket attachments, host-config snapshots and mitigation logs) are visible from
+   every node, and deploy the `agent/` binary to each node. The database stores are in Postgres
+   already; only those file artifacts need sharing. See [scaling.md](scaling.md).
+4. **Make sure the app sees the real client IP**, or the audit log, the IP allowlist and
+   brute-force detection see the balancer. RemotePower takes the last address in `X-Forwarded-For`.
+   When each node has its own nginx, that nginx appends the balancer's address last, so in each
+   node's nginx add `set_real_ip_from <balancer address>;` and `real_ip_header X-Forwarded-For;`
+   (the nginx realip module). If the balancer talks to gunicorn directly, turn on **`trust_proxy`**
+   instead. There is no checkbox for it: send `POST /api/config` with `{"trust_proxy": true}`
+   (under multi-tenancy only the platform operator can). Details are in [scaling.md](scaling.md).
 5. Add the node to the load balancer (`packaging/loadbalancer-haproxy.cfg.example` for
    HAProxy, or the nginx `upstream` in its comments). Use `GET /api/health` as the health
    check. You need no session stickiness.
@@ -200,8 +216,9 @@ Both are **config switches that apply live. There is no migration script to run.
   superadmin. Turning it on takes effect at once. Existing data stays in the
   `default` tenant until you reassign it.
 - **Postgres row-level security**: the deeper layer beneath it, enforced by the database
-  (`tenancy_rls`, off by default; **Postgres backend only**, and it needs "Enforce tenant
-  isolation"). When it is on, the app adds a `tenant_id` column to **four** tables —
+  (`tenancy_rls`, off by default; **Postgres backend only**, and it needs **Enforce tenant
+  isolation**). Tick **Also enforce at the database (Postgres row-level security)** in the same
+  section. When it is on, the app adds a `tenant_id` column to **four** tables —
   `devices` and the three that derive from it (`entity`, `listrow`, `metric_samples`) —
   with a trigger that keeps each in step with its host's tenant, and a
   `FORCE ROW LEVEL SECURITY` policy keyed on a per-request `app.rp_tenant` setting. It does
@@ -213,7 +230,9 @@ Both are **config switches that apply live. There is no migration script to run.
   tenant's rows.
 
   Row-level security does **not** cover the singleton stores (tickets, CMDB, billing), which
-  are one document for the whole deployment rather than per-host rows.
+  are one document for the whole deployment rather than per-host rows. The app layer isolates
+  them: a ticket belongs to the tenant of its host (or of the account that opened it), a CMDB
+  record inherits its host's tenant, and billing belongs to the default tenant.
   `GET /api/tenancy/readiness` (platform operator only) reports which stores are isolated at
   which layer, so you can check before you rely on it. **Settings → Security → Multi-tenancy
   → Isolation coverage** shows the same list.
@@ -237,21 +256,23 @@ Rollback restores **code only**. Your data directory (`/var/lib/remotepower/`) i
 touched by the deploy script. Two recovery situations to know:
 
 - **Rolled back under a newer database.** If the newer version migrated the
-  SQLite schema, the old code now logs `database schema vN is NEWER than this
-  server` on every request (in the app server's log: `journalctl -u remotepower-wsgi`,
-  or the container log in Docker). The data the newer version
+  SQLite schema, the old code logs `database schema vN is NEWER than this
+  server's vM` each time it opens the database (in the app server's log:
+  `journalctl -u remotepower-wsgi`, or the container log in Docker). The data the newer version
   wrote is preserved but invisible. Either deploy the newer version again or
-  restore the matching data backup.
+  restore the matching data backup. PostgreSQL and the JSON files have no such check.
 - **Corrupt SQLite store.** The diagnostics bundle (**Server Status → Diagnostics bundle**, or
   `GET /api/diagnostics`) has a `database.quick_check` field on the SQLite backend. Anything but
   `ok` means corruption. In order of preference: (1) restore the data directory from backup
   (`tar` of `/var/lib/remotepower/`), (2) salvage with
   `sqlite3 remotepower.db ".recover" | sqlite3 new.db` and swap the file in,
-  (3) migrate back from a JSON-backend backup with `tools/migrate_storage.py` (it converts
-  between JSON and SQLite only). Take a copy of the broken file before any of these.
+  (3) rebuild the database from a JSON backup: restore the JSON files and run
+  `tools/migrate_storage.py --to sqlite` (the tool converts between JSON, SQLite and PostgreSQL).
+  Take a copy of the broken file before any of these.
 
 A plain-files backup of the data directory (config, users, hosts, history) holds everything on
-the JSON and SQLite backends:
+the JSON and SQLite backends. On SQLite, stop `remotepower-wsgi` first, because the database
+keeps write-ahead-log files (`remotepower.db-wal`) that a copy taken while it runs can miss:
 
 ```bash
 tar -czf remotepower-backup-$(date +%F).tar.gz /var/lib/remotepower/
@@ -280,7 +301,7 @@ in clear over an untrusted link. The hop-by-hop matrix is in
 | Something does not start | `sudo rp doctor` checks the app server, scheduler, scanner, push, nginx and the storage backend. `rp status` lists every component. |
 | The dashboard returns 502 | The app server is down. `sudo rp restart wsgi`, then look at `journalctl -u remotepower-wsgi`. |
 | Agents cannot reach the server | Check the URL and port from the host, and that the certificate matches the name the agent uses (`RP_TLS_HOST` in Docker). |
-| The client IP in the audit log is the load balancer | Turn on `trust_proxy` (see App nodes). |
+| The client IP in the audit log is the load balancer | Have the node's nginx replace the peer address with the client's, or turn on `trust_proxy` if the balancer talks to gunicorn directly (see App nodes). |
 | A node shows old data | Every node must use the same database and the same `DATA_DIR` for file artifacts. |
 
 ## See also

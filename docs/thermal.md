@@ -1,21 +1,22 @@
 # Thermal health
 
 **Hardware → Thermal** lists the hottest hosts across the fleet from the
-CPU, chipset and disk temperatures agents already report. Each row shows
-that host's single hottest sensor; the list sorts hottest-first and anything over
-its threshold is flagged. Per-host thresholds live in the metric-threshold UI;
-the global hot/critical °C defaults are tunable in **Settings → Alert
-parameters**.
+CPU, chipset, disk and GPU temperatures agents already report. Each row shows
+that host's single hottest sensor, and the list sorts hottest-first. A row is flagged **hot**
+at or above **Sensor hot ≥ (°C)** (75 °C by default) and **critical** at or above **Sensor
+critical ≥ (°C)** (85 °C by default). Both are under **Settings → Alert parameters → Thermal &
+GPU**. A drive sensor is held to the drive's own lines instead (see
+[A drive's own sensors](#a-drives-own-sensors-and-limits-that-are-not-limits)).
 
 - Sensor sources: hwmon/lm-sensors, NVMe/SMART temperatures, GPU sensors.
 - Expand a host and press **Chart** on any row of its sensor table to see that sensor's
   history instead of the hottest reading. See [Charting one sensor](#charting-one-sensor).
 - The **Trend (~24h)** sparkline in each row comes from the live sample ring —
   one reading per hardware cycle, roughly the last day.
-- Sustained over-threshold temperatures raise a thermal alert; thresholds
-  are tunable per host.
-- Unmonitored hosts are listed and flagged (inventory principle) — only
-  monitored hosts alert.
+- The **High Temperature** alert (`temp_high`) fires once when a sensor, or a GPU, reaches
+  **Temperature (°C)** under **Settings → Alert parameters → Hardware & power** (85 °C by default).
+  It is one fleet-wide line, and it clears with `temp_normal` when no sensor is at or above it.
+- Hosts you do not monitor are listed and flagged **unmonitored**, but they do not alert.
 
 ## Dead and unconnected sensors
 
@@ -28,11 +29,11 @@ an absurd one. A common real example is `nct6798-isa-0290/AUXTIN2` reading
 
 Left alone, one dead pin becomes the host's *hottest sensor*, and from there
 sets the headline temperature, fires `temp_high`, and feeds the overheating risk
-factor. RemotePower handles this in two ways, on purpose of different strength:
+factor. RemotePower handles this in two ways, of different strength:
 
 **Impossible readings are discarded.** A reading of exactly 127.0 °C or
--128.0 °C — the signed-byte rails an open circuit produces — or one outside any
-physically meaningful range, never enters the store. Nothing is lost: these are
+-128.0 °C — the signed-byte rails an open circuit produces — or one below -40 °C or
+above 150 °C, never enters the store. Nothing is lost: these are
 not measurements.
 
 **Doubtful readings are flagged, never dropped.** A sensor reading at or above

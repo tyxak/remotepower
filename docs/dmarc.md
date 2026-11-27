@@ -15,7 +15,7 @@ Track your mail-deliverability posture from the **Reputation/DMARC** page (under
   parses the gzip or zip XML reports, and shows pass/fail tallies for each sending source,
   plus a **mailbox health** line (message and unseen counts).
 
-All three are read-only. RemotePower never sends mail and never changes a DNS record.
+All three are read-only. These checks never send mail and never change a DNS record.
 Admins add and remove entries and start scans; any signed-in user can read the results.
 
 ## IP reputation (DNS blocklists)

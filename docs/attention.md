@@ -26,9 +26,8 @@ empty NA list means "nothing is broken right now".
 | Needs Attention | `_compute_attention()` walks current state files | Things that are currently broken |
 | Recent Activity | `/api/fleet/events` reads `fleet_events.json` | The last N events fired by webhooks |
 
-`fleet_events.json` is append-only (bounded at `MAX_FLEET_EVENTS = 1000`). Every
-`fire_webhook(...)` call records into it whether or not a webhook URL is
-configured.
+The activity log keeps the newest 1,000 events. Every event that would go to a webhook is
+recorded in it, whether or not you have set a webhook URL.
 
 ## The page
 
@@ -100,7 +99,7 @@ blend into health. See [health-score.md](health-score.md) and [risk.md](risk.md)
 
 | Mechanism | Scope | Where |
 |---|---|---|
-| Channel routing | a whole kind, fleet-wide, per channel | Settings → Notifications — untick *Needs Attention* for that kind |
+| Channel routing | a whole kind, fleet-wide, per channel | Settings → Alerting → Channel routing: untick *Needs Attention* for that kind |
 | Ignore / snooze | one item | the × (permanent, reviewable under Settings → Ignored items) or the bell (24 h) on the row |
 | Suppression rule | a kind across the fleet, a group, a tag or one host | Settings → Ignored items → *Suppression rules* (`/api/na-suppress`) — one managed entry instead of 500 per-item ignores |
 | Alert mute | one `(host, event)` pair | [Alert tuning](alert-tuning.md) — also silences the inbox, webhooks, e-mail and push |
@@ -130,7 +129,7 @@ active. Anything else in `fleet_events` is past-tense only.
 | `disk` | a mount is over its fill line, or a disk stays busier than its line | warning / critical |
 | `cpu` | the load average per core, or the share of the CPU time spent waiting for storage (I/O wait) or taken by the hypervisor (steal), is over its line | warning / critical |
 | `tls` | TLS expiry watchlist | warning / critical |
-| `cert_files` | the certificate files a host's services read: one item per host, critical when a file has expired, a warning when one expires inside the window *(7.5.0)* | warning / critical |
+| `cert_files` | the certificate files a host's services read: one item per host, critical when a file has expired, a warning when one expires inside the window | warning / critical |
 | `reboot` | `/run/reboot-required` exists in sysinfo | warning |
 | `agent_version` | agent version ≠ server version | info |
 | `service_down` | systemd unit in `services.json` not active | warning / critical |
@@ -185,13 +184,6 @@ The decorator step at the end of `_compute_attention` automatically:
 - filters items through the channel-routing matrix, the global Ignored list,
   the class-level suppression rules in `attention_handlers.py`, and
   `_na_item_muted()`.
-
-## History
-
-`service_down`, `monitor_down` and `custom_script_fail` were added in v3.0.1.
-These conditions previously fired webhooks (so Recent Activity showed them on
-the transition) but never produced an NA item — meaning a service that was
-already down when the operator opened the dashboard was effectively invisible.
 
 ## With multi-tenancy
 

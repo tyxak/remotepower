@@ -7,8 +7,9 @@ at risk before it fails, most urgent first. It has three cards:
   and the signals behind the rating. It combines the SMART verdict with trends in
   reallocated and pending sectors and the SSD wear level. A disk whose reallocated count is
   *growing* ranks above one with a static count.
-- **Frequently restarting hosts** lists hosts that restart unusually often (restarts in the
-  last seven days, and the last boot reason). Repeated restarts often come before a power
+- **Frequently restarting hosts** lists hosts that came back online three or more times in the
+  last seven days, with the count and the last boot reason. A host that drops off the network
+  and returns counts the same as one that reboots. Repeated restarts often come before a power
   supply, memory or thermal failure.
 - **Hosts likely to fail** gives each host one score that folds every failure signal together
   (see [Host reliability prediction](#host-reliability-prediction)).
@@ -39,7 +40,7 @@ hardware**, fill in **Disk names** under the SMART table and click **Save names*
   `{"names": {"<serial>": "<name>"}}`. A serial the host does not report is left out and
   listed under `ignored`.
 
-## Disk I/O *(v7.4.3)*
+## Disk I/O
 
 Which drive is saturated, or slow? The Linux agent reads the kernel's disk counters on
 every report and works out, for each whole disk and each RAID array, how much of the
@@ -84,7 +85,7 @@ from an agent that does not send them, neither alerts nor closes anything.
 From a script: `GET /api/devices/{id}/hardware` has a `diskio` list with the latest
 reading, the last 60 samples and the lines for each disk.
 
-## Temperature lines for each drive *(v7.4.4)*
+## Temperature lines for each drive
 
 A hard disk, a SATA SSD and an NVMe drive run at different temperatures, so one pair of
 numbers cannot suit all three. Set a warning line and a critical line, in °C, and a drive
@@ -191,7 +192,7 @@ exactly that host.
 
 ### What feeds it
 
-No new collection: every input was already being stored.
+Nothing extra is collected: every input is already stored.
 
 | Signal | Source | Contribution |
 |---|---|---|
@@ -202,7 +203,7 @@ No new collection: every input was already being stored.
 | Reboot churn | Uptime history | A box that keeps coming back has been going away. |
 | Health-score trajectory | Daily health-score history (about 6 months) | Is this host getting *worse*? |
 | Thermals, recent OOM | Hardware report and system information | Heat kills hardware. |
-| Units restarting repeatedly | The service data (the set the `unit_flapping` alert uses) | A service that crash-loops under `Restart=always` is up every time anything looks at it. Each unit scores, up to a cap *(7.5.0)*. |
+| Units restarting repeatedly | The service data (the set the `unit_flapping` alert uses) | A service that crash-loops under `Restart=always` is up every time anything looks at it. Each unit scores, up to a cap. |
 
 Only **high** and **critical** hosts raise a Needs Attention card. A low bar
 becomes noise, and a noisy predictor is one people learn to ignore, which is
