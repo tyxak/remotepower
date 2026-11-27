@@ -5,6 +5,12 @@ German, French and Spanish write to the reader formally (Sie, vous, usted) and C
 你): the SSH gateway wizard, the branding card and a few hints, and a read of all of them found 16 more in informal imperatives (Versuche es erneut, Installe-le, Inténtalo). A reader of the German page saw Sie in one box and dein in the next. The population is every entry of DICT, read
 by evaluating the object literal with node as the browser does; the rule is that no entry carries an informal pronoun or possessive, except the few listed here with the reason
 (a command called du, a verb that looks like the pronoun, a quoted system prompt).
+
+8.0.2 read the Spanish again, because a second pass found 109 more entries in the second person singular: instructions that began with an informal imperative (Describe, Corrige,
+Comparte, haz clic), clitic forms (cancélalo, reinténtalo), and verbs in -as or -es (que quieras, si activas) in a dictionary that writes usted. Two German status lines said
+`warte auf` where the dictionary says `wartet auf`, and one subtitle opened with `Benenne`. `ES_TU_FIRST_WORD` pairs an English imperative that opens a clause with the Spanish
+informal imperative that must not translate it; it lists the verbs the read found, so it cannot promise that no other verb slipped through, and the third-person descriptions
+(`Replica cada entrada`, `Restringe el acceso`) are left alone on purpose: they address nobody.
 """
 
 import re
@@ -40,15 +46,46 @@ process.stdout.write(JSON.stringify({DICT: literal('DICT'), HTMLDICT: literal('H
 INFORMAL = {
     # the informal imperatives are listed by phrase, the ones a read of the 8.0.0 entries found: no pattern tells an imperative from a third-person description in French and Spanish
     # (`ejecuta` is both), so this list names forms that can only be an instruction and cannot promise there are no others
-    'de': re.compile(r'\b(du|dich|dir|dein|deine|deinen|deinem|deiner|deines|euch|euer|eure|euren|eurem|eurer)\b|\bVersuche es\b|\bInstalliere (?:ihn|die|das|es)\b|\bprüfe dann\b'),
+    'de': re.compile(r'\b(du|dich|dir|dein|deine|deinen|deinem|deiner|deines|euch|euer|eure|euren|eurem|eurer)\b|\bVersuche es\b|\bInstalliere (?:ihn|die|das|es)\b|\bprüfe dann\b|\bBenenne,|\bwarte auf\b'),
     'fr': re.compile(r"\b(tu|toi|ton|ta|tes)\b|\bt'|-toi\b|-tu\b|\bRéessaie\b|\bInstalle(?:-(?:le|la|les)| la)\b|\bdéfinis RP_|\bvérifie à nouveau\b"),
     # only forms that cannot be a third-person description: the possessive and the pronoun, the verbs in -as/-es of the second person, and the informal imperative with a
     # clitic, listed by word because the formal one of another verb class has the same ending (déjalo is informal, ábralo is formal)
     'es': re.compile(r'\b(tu|tus|tú|puedes|quieres|necesitas|tienes|desactivas|hayas|cambies|conéctate|asegúrate|'
+                     r'haz clic|haz doble clic|elijas|quieras|puedas|actives|ejecutes|rellenas|generas|gestionas|registras|reenvías|expongas|quites|veas|'
+                     r'cancélalo|combínalo|fíjala|genérala|guíame|permítelas|reinténtalo|siléncialas|sustitúyelo|síguelo|'
                      r'(?:déj|guárd|cópi|pég|cámbi|actív|desactív|revís|instál|desbloqué|iníci|edít|ejecút|pruéb|compruéb|actualíz|confírm|aplíc|búsc|cré|ús|bórr|mír|quít|habilít|intént|analíz|despliég|configúr|'
                      r'deshabilít|reiníci|modifíc|ajúst|cárg|enví)al[oa]s?|(?:ábr|resuélv|vuélv|elíg|escríb|añád)el[oa]s?|Instala la)\b', re.I),
     'zh': re.compile('你'),
 }
+
+# English imperative that opens a clause -> the Spanish informal imperative that must not translate it. A clause opens at the start of the text, after a sentence stop, a dash, a
+# colon, a semicolon, or a comma with an optional "and/then/or". The English side must be the base form: `Shares` and `Mirror every entry` (a description) are not instructions to
+# the reader, and a Spanish third person (`Restringe el acceso`) is left alone.
+ES_TU_FIRST_WORD = {
+    'Add': 'Agrega', 'Ask': 'Pregunta', 'Browse': 'Examina|Explora', 'Click': 'Haz', 'Declare': 'Declara', 'Describe': 'Describe', 'Download': 'Descarga', 'Edit': 'Ajusta|Edita',
+    'Expand': 'Despliega', 'Find': 'Encuentra', 'Fix': 'Corrige', 'Follow': 'Sigue', 'Guide': 'Guíame', 'Name': 'Nombra', 'Point': 'Apunta', 'Poll': 'Sondea',
+    'Pick': 'Elige', 'Preview': 'Previsualiza', 'Push': 'Despliega', 'Queue': 'Encola', 'Reach': 'Accede', 'Reboot': 'Reinicia', 'Refresh': 'Actualiza', 'Reload': 'Recarga',
+    'Resize': 'Redimensiona', 'Save': 'Guarda', 'See': 'Consulta', 'Share': 'Comparte', 'Tick': 'Marca', 'Turn': 'Convierte', 'Update': 'Actualiza', 'Verify': 'Verifica',
+    'View': 'Visualiza', 'Define': 'Define', 'Group': 'Agrupa', 'Check': 'Comprueba|Revisa', 'Try': 'Prueba',
+}
+_CLAUSE_EN = r'(?:^|[.!?:;—–]\s+|,\s*(?:and\s+|then\s+|or\s+)?|\b(?:and|then|or)\s+)'
+_CLAUSE_ES = r'(?:^|[.!?:;—–]\s+|,\s*(?:y\s+|o\s+|luego\s+)?|\s(?:y|o|luego)\s+)'
+
+
+def informal_clauses(entries):
+    """[(key, English verb, Spanish word)] for each entry whose English clause opens with an imperative and whose Spanish clause opens with the informal form of it."""
+    found = []
+    for key, e in entries.items():
+        en = re.sub(r'<[^>]+>', ' ', key.replace('[html] ', '', 1))
+        es = re.sub(r'<[^>]+>', ' ', e.get('es', '') or '')
+        for verb, words in ES_TU_FIRST_WORD.items():
+            if not re.search(_CLAUSE_EN + verb + r'(?![\w-])', en, re.I):
+                continue
+            m = re.search(_CLAUSE_ES + '(' + words + r')(?![\wáéíóúñ])', es, re.I)
+            if m:
+                found.append((key, verb, m.group(1)))
+    return found
+
 
 # (language, the start of the English key) -> why the match is not the informal pronoun
 EXEMPT = {
@@ -100,6 +137,24 @@ class TestRegister(unittest.TestCase):
         self.assertEqual(informal(formal_imperative), [], 'control: the formal imperatives pass')
         formal = {'x': {'de': 'Wo erreichen Ihre Benutzer das Gateway?', 'fr': 'Où vos utilisateurs joignent-ils la passerelle ?', 'es': '¿Dónde llegan sus usuarios?', 'zh': '您的用户'}}
         self.assertEqual(informal(formal), [], 'control: the formal forms pass')
+        second_person = {'a': {'es': 'Pregunta lo que quieras.'}, 'b': {'es': 'Cada ajuste queda desactivado hasta que lo actives.'}, 'c': {'es': 'Reinténtalo más tarde y haz clic en Guardar.'},
+                         'd': {'de': 'Benenne, wovon Menschen abhängen.'}, 'e': {'de': 'Testlauf gesendet — warte auf den Agenten…'}, 'f': {'es': 'Cancélalo primero y síguelo en Despliegues.'}}
+        self.assertEqual(sorted((l, k) for l, k, _ in informal(second_person)), [('de', 'd'), ('de', 'e'), ('es', 'a'), ('es', 'b'), ('es', 'c'), ('es', 'f')], 'control: the 8.0.2 forms are seen')
+        self.assertEqual(informal({'x': {'de': 'Testlauf gesendet — wartet auf den Agenten…', 'es': 'Pregunte lo que quiera. Cancélelo primero y haga clic en Guardar.'}}), [], 'control: their formal forms pass')
+
+    def test_the_clause_scan_sees_an_informal_imperative_that_opens_a_clause(self):
+        planted = {'Describe the rule in plain English:': {'es': 'Describe la regla en lenguaje sencillo:'},
+                   'Monitor not found — refresh and retry': {'es': 'Monitor no encontrado: actualiza y reinténtelo'},
+                   'Share this link:': {'es': 'Comparte este enlace:'},
+                   '[html] Browse, view and edit files on a host without SSH.': {'es': 'Examina, visualiza y edita archivos en un host sin SSH.'}}
+        self.assertEqual(sorted({k for k, _, _ in informal_clauses(planted)}), sorted(planted), 'control: a clause that opens with the informal imperative is seen')
+        formal = {'Describe the rule in plain English:': {'es': 'Describa la regla en lenguaje sencillo:'}, 'Monitor not found — refresh and retry': {'es': 'Monitor no encontrado: actualice y reinténtelo'},
+                  'Shares the host\'s process namespace': {'es': 'Comparte el espacio de nombres de procesos del host'}, 'Mirror every audit entry to a SIEM': {'es': 'Replica cada entrada de auditoría a un SIEM'}}
+        self.assertEqual(informal_clauses(formal), [], 'control: the formal imperative, a third-person English description and a Spanish description pass')
+
+    def test_no_clause_opens_with_the_informal_spanish_imperative(self):
+        found = informal_clauses(self.dict)
+        self.assertEqual(found, [], '%d clauses open with a tu imperative; this product writes usted:\n%s' % (len(found), '\n'.join('  %s -> %s (%s)' % (k[:70], w, v) for k, v, w in found)))
 
     def test_the_population_is_the_whole_dictionary_and_the_formal_form_is_the_norm(self):
         self.assertGreater(len(self.dict), 10500, 'the whole of DICT and the whole of HTMLDICT')
