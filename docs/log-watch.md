@@ -20,6 +20,10 @@ Data retention & maintenance**:
 | **Ingested log lines (hours)** (`log_buffer_retention_hours`) | How long a line stays, 0 to 168. `0` restores the default of 6. |
 | **Log bytes per unit** (`log_buffer_max_bytes_per_unit`) | An optional cap for each unit, up to 64 MiB. It keeps the newest lines, so one chatty unit cannot crowd every other unit out of the buffer. `0` means no cap. |
 
+Each host also has limits of its own that you cannot change: 512 units and 16 MiB of lines. A host that needs the rest of that is not sending logs, it is sending noise, and a host that
+names more units than that has the names past the limit left out (the answer to the agent says how many). When the 16 MiB are used, the oldest lines go first across all units.
+A unit that holds no lines and that the host no longer names disappears at its next submission.
+
 ## Using the page
 
 - **Live tail.** With the search box empty, the page shows the newest lines and

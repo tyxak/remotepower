@@ -23,6 +23,7 @@ api._tickets_enabled and expect handlers to see it. Adding a ticket
 feature: edit here; if it needs a new route, add the row in
 api.py's _PATTERN_ROUTE_DEFS / _build_exact_routes as usual.
 """
+import os
 import re
 import secrets
 import sys
@@ -1308,6 +1309,37 @@ def _ticket_store_attachment(raw, filename, content_type):
             'content_type': A._attach_safe_ct(content_type), 'size': len(raw)}
 
 
+def _attachment_bytes_used():
+    """What the attachment folder holds now, in bytes (a walk of the folder; the poll runs every few minutes)."""
+    total = 0
+    try:
+        for root, _dirs, files in os.walk(str(A.TICKET_ATTACH_DIR)):
+            for fn in files:
+                try:
+                    total += os.path.getsize(os.path.join(root, fn))
+                except OSError:
+                    pass
+    except OSError:
+        pass
+    return total
+
+
+def _reply_may_join(tk, frm_email, staff, tk_tenant):
+    """Whether a message from `frm_email` that names ticket `tk` in its subject is added to that ticket. The number is in every mail the ticket sent and is a counter, so it is no
+    secret: the sender has to be the requester, an address that has already written to the ticket by mail, or the address of an enabled account of the product (`staff`, address ->
+    tenant of the account) that belongs to the ticket's tenant or to the operator's own organisation, which reaches every tenant."""
+    who = (frm_email or '').strip().lower()
+    if not who:
+        return False
+    ok = set(m.group(0).lower() for m in A._TICKET_EMAIL_RE.finditer(str(tk.get('to_email') or '')))
+    for m in tk.get('messages') or []:
+        if isinstance(m, dict) and m.get('direction') == 'in':
+            fm = A._TICKET_EMAIL_RE.search(str(m.get('author') or ''))
+            if fm:
+                ok.add(fm.group(0).lower())
+    return who in ok or staff.get(who) in (A.DEFAULT_TENANT, tk_tenant)
+
+
 def _fetch_ticket_replies():
     """Poll the dedicated ticket mailbox and append replies to their ticket by the
     #RP<number> subject token. LOOP-SAFE: skips auto-submitted / bulk / our own
@@ -1330,6 +1362,15 @@ def _fetch_ticket_replies():
     password = c.get('password') or ''
     last_uid = int((A.load(A.TICKETS_FILE) or {}).get('imap_last_uid', 0) or 0)
     autoreply_jobs = []   # v5.4.1: (to_email, number, subject) for freshly auto-created tickets
+    # 8.0.2: anyone can write to this mailbox. A message that names a ticket joins it only from an address that is on it, and what a poll may store is bounded.
+    _users = A.load(A.USERS_FILE) or {}
+    staff = {}
+    for _u, _p in (A.load(A.USER_NOTIFY_FILE) or {}).items():
+        _em = str(_p.get('email') or '').strip().lower() if isinstance(_p, dict) else ''
+        if _em and isinstance(_users.get(_u), dict) and not _users[_u].get('disabled'):
+            staff[_em] = A._user_tenant(_u)
+    _hosts = A._load_ro(A.DEVICES_FILE) or {}
+    budget = {'left': max(0, A.MAX_ATTACH_TOTAL_BYTES - _attachment_bytes_used()), 'skipped': 0}
     try:
         _ctx = _ssl.create_default_context()
         if not verify_tls:
@@ -1360,16 +1401,27 @@ def _fetch_ticket_replies():
             frm = str(msg.get('From') or '')[:200]
             subj = (str(msg.get('Subject') or '').strip()[:200]) or '(no subject)'
             text = A._ticket_email_text(msg)[:8000]
-            atts = A._email_attachments(msg)   # v5.4.1: store inbound attachments
-            if not text and not atts:
-                continue
             _fm = A._TICKET_EMAIL_RE.search(frm)
             frm_email = _fm.group(0) if _fm else ''
+            # which ticket the subject names, and whether this sender may write to it (read from the store as it is now; the attachments are stored before the lock)
+            tk0 = (next((x for x in ((A._load_ro(A.TICKETS_FILE) or {}).get('tickets') or []) if x.get('number') == number), None)
+                   if number is not None else None)
+            joins = bool(tk0) and _reply_may_join(tk0, frm_email, staff, A._ticket_tenant(tk0, _hosts))
+            if joins and len(tk0.get('messages') or []) >= A.MAX_TICKET_MESSAGES:
+                continue          # a ticket keeps MAX_TICKET_MESSAGES messages: a reply past that is not added
+            budget['skipped'] = 0
+            atts = A._email_attachments(msg, budget)   # v5.4.1: store inbound attachments (8.0.2: inside what the folder may still take)
+            if budget['skipped']:
+                text = (text + '\n\n[%d attachment(s) not stored: the attachment folder is full]' % budget['skipped']).strip()
+            if tk0 and not joins:
+                text = ('[This message named #RP%06d in its subject, from an address that is not on that ticket]\n\n' % number + text).strip()
+            if not text and not atts:
+                continue
             now = int(time.time())
             with A._LockedUpdate(A.TICKETS_FILE) as st:
                 tk = (next((x for x in (st.get('tickets') or []) if x.get('number') == number), None)
                       if number is not None else None)
-                if tk:
+                if tk and joins:
                     tk.setdefault('messages', []).append({'ts': now, 'author': frm,
                         'body': text, 'channel': 'email', 'direction': 'in',
                         'attachments': atts})

@@ -24,6 +24,11 @@ they are is at the end.
 | `POST /api/apikeys`, `PATCH /api/apikeys/<id>`, `POST /api/apikeys/<id>/rotate` | ask for a fresh sign-in when the key has, or is given, the `admin` role | a person; an API key makes and rotates keys of the other roles |
 | `POST /api/login`, `POST /api/auth/step-up` | take each one-time code once | everyone with an authenticator |
 | `POST /api/kmip/export`, `/import`, `/reset`, `/clients`, `/clients/<id>/reissue`, `GET /api/kmip/install`, `DELETE /api/kmip/keys/<id>`, `DELETE /api/kmip/log` | ask for a fresh sign-in | a person; an API key answers 403 |
+| `POST /api/tenants/<id>/users`, `POST /api/security/rotate-export-key` | ask for a fresh sign-in | the platform operator; an API key answers 403 |
+| `/api/scim/v2/*` | a wrong token costs the address: 20 in five minutes and every request from it is answered 429 until the window is over; a token you type has 24 characters | the identity provider |
+| `POST /api/webauthn/register/complete`, `POST /api/webauthn/login/complete` | the key has to have verified the person (a PIN or a biometric); one registered before 8.0.2 that never did signs in on presence until it does once | everyone with a passkey |
+| `POST /api/logs` | a host keeps 512 units and 16 MiB of lines; the answer may carry `dropped_units` and `trimmed_lines` | a host's agent |
+| the helpdesk mailbox | a message that names a ticket joins it only from an address that is on it; a ticket keeps 1,000 messages and the attachment folder 2 GB | whoever can mail the mailbox |
 | `POST /api/my/notify-prefs`, `POST /api/push/subscribe` | refuse the server itself, link-local and metadata addresses (and private ones for a tenant's account), and an address that is not one plain e-mail address | every signed-in account |
 | `POST /api/enrollment-tokens` | `max_uses` | an administrator |
 | `POST /api/devices/<id>/refresh-package-lists` | queues a refresh of the package lists on a Linux host | a role with the command permission, for hosts it may see |
@@ -126,7 +131,7 @@ of items, and the fleet view worked out again on every call). The two matrices a
 ## The penetration test
 
 The last test drove the product as someone who holds an administrator's session and not their password, which is the person the fresh sign-in (the step-up) exists to stop. It ran
-against a seeded copy of the product, behind the nginx files that ship with it, on one machine. Nothing else was touched. It found two High issues, nine Medium and ten Low so far. All
+against a seeded copy of the product, behind the nginx files that ship with it, on one machine. Nothing else was touched. It found two High issues, eleven Medium and ten Low so far. All
 are fixed, and each has a test that fails on the code without the fix.
 
 The places that make a credential are found by reading the source, and a test holds the list. A handler that draws 16 or more random bytes, or calls a function that does, either asks for
@@ -195,6 +200,23 @@ their own, held the same way.
   start routes are public and each call kept a record for ten minutes: 300 calls kept 300 records, and each call rewrote the whole store, so a flood slowed every sign-in. A start has the
   limit of 30 a minute from one address that the response already had, and the store holds at most 1,000 unfinished sign-ins whatever the number of addresses (the oldest go first). In 8.0.0.
 
+- **A host with a token could make the log buffer grow without limit, and slow every other host's logs.** The buffer keeps six hours of lines for every unit of every host, and a host sends the
+  lines of the units its rules name. A host could send 20,000 new unit names in one request of 590 KB; each was kept for ever as an empty list so that the host shows as quiet, and the store grew
+  by 6 MB a request. Five requests made a 29 MB buffer, and every log submission, every search and every read of a host's logs reads and writes it. A host of a tenant could do this to the
+  platform. A host keeps at most 512 units and 16 MiB of lines now (a host with 12 units of 300 lines holds 0.4 MiB): a unit name past the limit is left out and the answer says how many,
+  the oldest lines go first when the text is over the limit, a unit that holds nothing and that the host no longer names disappears, and the six hours apply to every unit and not only to the
+  ones a submission names. The heartbeat was sent 372 shapes of a very long list or a very wide map (one field at a time, for each of the 93 fields
+  it reads): none grew the store by more than 90 KB or took more than 0.6 seconds. The package list (100,000 entries), the threat events (50,000) and the report route (20,000 rules)
+  were cut at their caps. In 8.0.0.
+
+- **Anyone who could write to the helpdesk mailbox could write into any ticket, and fill the disk.** A message whose subject holds `#RP<number>` was added to that ticket whoever sent it. The
+  number is in every mail the ticket sent and it is a counter (the first ticket of a new install is `#RP900001`), so a stranger could add messages, each with up to ten attachments of 15 MB, to
+  a ticket an operator was working in, move a ticket that waited for the customer to *Pending internal*, and go on: a ticket kept every message and the attachment folder had no total. A message
+  that names a ticket joins it now when it comes from the requester, from an address that has already written to the ticket, or from the address of an account of the product; from anyone else
+  it opens a ticket of its own that says which number it named. A ticket keeps 1,000 messages, and the attachment folder takes 2 GB: past that an attachment is left out and the message says so.
+  The mailbox is optional and polled every five minutes, 200 messages at a time. A sender address in a mail can be forged by whoever can forge mail to your server; your mail server's own
+  checks (SPF, DKIM, DMARC) are what stop that. In 8.0.0.
+
 - **The token that lets an identity provider set roles could be guessed, and could be as short as the administrator typed it.** The SCIM routes have no session: the provider sends a bearer
   token, and the token can put any account in the administrator group. An administrator may type the token, and any text was taken (`abc` was). Wrong tokens had no cost: 120 from one
   address were all answered with 401 and the right token worked after them, so a short token could be guessed from anywhere the route is reachable. A token you type has to be 24
@@ -253,7 +275,8 @@ their own, held the same way.
   name did the same inside one line: a second `action=` and `ip=` in front of the real ones. The same went for a note that a host or an account with less power than the audited one had
   written into a detail. The audit entry is one line now (a control character becomes a space), the forward puts one value after each key, and the detail, which is free text and comes last,
   keeps its words. The metrics page escaped the backslash, the quote and the line feed in a label as the format asks, and let a carriage return and other control characters through; they
-  become a space. The schedule feed, the calendar, the mail and chat builders were driven with the same text and held. In 8.0.0.
+  become a space. The calendar and schedule feeds turned a line feed into the escaped `\n` and left a carriage return, which a reader that splits on it takes for a line break, so a title
+  that held one could start an event of its own in the feed people subscribe to; they escape it the same way now. The mail and chat builders were driven with the same text and held. In 8.0.0.
 
 - **Three patterns were written with a doubled backslash, so they matched a backslash and a letter and not a class.** `\\d{1,7}` in a raw string is a backslash and up to seven letters d. The
   route that sends a signal to a process on a host refused every request as "invalid pid", and the two places that read the number of a parent ticket from `#RP-12` stripped nothing, so
@@ -282,7 +305,9 @@ Nothing that is an attack. The remainders are in the next sections.
   characters is cut to 64 for the account, so two people whose names share their first 64 characters would share an account. Advice: names of at most 64 characters, as the provider allows.
 - **With `saml_allow_unsolicited` on, the server keeps nothing that stops a response being shown twice.** A response that the provider starts has no request id of ours to spend, and the code
   around the library keeps no list of the ids of assertions it has taken, so the library's own window of validity is the only limit. That was read in the code and not driven: the xmlsec1
-  binary that the library needs is not on the test machine, so the library's checks of signature, audience and window were not run either. Advice: leave it off; it is off by default.
+  binary that the library needs is not on the test machine, so the library's checks of signature, audience and window were not run either. What was run is the library's parse step on
+  hostile XML (pysaml2 7.5.5): a document type with an internal, external or parameter entity, and a billion-laughs document, are refused before anything is read; a comment inside the
+  name is joined to the text around it and does not cut it short; a document nested 20,000 deep raises an error that the route turns into a 400. Advice: leave it off; it is off by default.
 - **The SCIM token acts for the whole list of accounts.** A Group call sets the role of any account by its name, the local ones and those of tenants included, and `DELETE` or
   `active: false` switches any account off but the last enabled administrator. The check that keeps the last administrator counts an administrator of a tenant as one, as the user routes
   do, so a provider that is told to demote the others can leave an installation with no platform administrator. That is what the token is for, and a User resource cannot carry a role.
@@ -291,6 +316,10 @@ Nothing that is an attack. The remainders are in the next sections.
 - **The first step of a passkey sign-in tells an outsider which names hold a passkey.** The answer lists the credential ids of the account (the browser needs them to find the key), and a name
   with none, or that does not exist, gets an empty list. The list gives no way to sign in, and the second step refuses every other way of answering (another site, another key, a spent
   or foreign challenge, a count that did not grow; all driven). Advice: none; the step is limited to 20 a minute from one address.
+- **The addresses of the sign-in flows are made from the Host header of the request.** The OpenID Connect callback and the SAML service address and entity id (unless you set
+  `saml_sp_entity_id`) are built from the host name the request came in on. A provider checks the callback against the addresses you registered, so a request with a forged name
+  cannot finish a flow, and the mail links that carry a secret are built from the address you configured and never from the request. Advice: use the shipped nginx files with a
+  `server_name` of your own, and set `saml_sp_entity_id`.
 - **Ten wrong passwords lock an account for a while, so someone who knows a name can keep its owner out.** The lock grows from ten seconds to two hours as it repeats, it is the same for a
   name that does not exist (so it says nothing about which names do), and it is what stops a second factor being guessed past the lockout. Advice: an IP allow-list, or single sign-on, for
   the accounts that matter; `remotepower-passwd` on the server resets a password.

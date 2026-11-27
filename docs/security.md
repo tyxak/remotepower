@@ -278,6 +278,14 @@ defences in place (kept current):
   keys, roles and accounts that stay inside that scope.
 - **LDAP** binds use `CERT_REQUIRED` TLS verification by default; opt-out
   exists for self-signed CAs.
+- **A single sign-in belongs to the browser that started it** (8.0.2). The OpenID Connect and
+  SAML starts set a cookie that only that browser keeps, the response has to bring it back,
+  and an address may start 30 a minute. The OpenID Connect token has to carry `exp`, `iss` and
+  `aud` and the right nonce; a name that the provider gives has to be one an account can have.
+- **SCIM** has no session, so its bearer token has a limit and a length (8.0.2): 24 characters
+  when you type one, and 20 wrong tokens from one address in five minutes are answered `429`
+  for every request until the window is over. A User resource cannot carry a role; only a
+  Group call sets one.
 - **`Authorization: Bearer`** is accepted alongside `X-Token`. The token verification path is
   identical — same TTL, same role lookup, same admin gate. `X-Token`
   takes priority when both headers are present, so a stray
@@ -377,6 +385,9 @@ file check. The regular expression engine cannot be interrupted, so a pattern th
   posture for hosts that demand signed updates. A signed release that is older
   than the running agent is refused unless that host has an `allow-downgrade` file
   (`/etc/remotepower/allow-downgrade` on Linux and macOS, and in the data folder on Windows).
+- A host keeps at most 512 log units and 16 MiB of log lines on the server (8.0.2), the oldest
+  lines going first, so a host with a token cannot make the buffer of every host grow without
+  limit. The heartbeat and the other agent routes cut every list at a cap of their own.
 - Agent state files live in `/var/lib/remotepower/` (mode `0700`) with
   `O_NOFOLLOW` on every read and write. A `/tmp/` fallback exists for non-root
   deploys and uses the same anti-symlink hardening.

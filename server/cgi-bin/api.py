@@ -227,6 +227,8 @@ MAX_CLIENT_ERRORS = 200
 TICKET_ATTACH_DIR = DATA_DIR / 'ticket_attachments'
 MAX_ATTACH_BYTES = 15 * 1024 * 1024   # 15 MB per file
 MAX_ATTACH_PER_MSG = 10
+MAX_ATTACH_TOTAL_BYTES = 2 * 1024 * 1024 * 1024   # 8.0.2: what the attachment folder holds in all; past it an inbound attachment is not stored
+MAX_TICKET_MESSAGES = 1000                        # 8.0.2: messages one ticket keeps; a reply by mail past it is not added
 # Content types we'll serve INLINE (?inline=1) for in-browser preview. Anything
 # else is always sent as a download with Content-Disposition: attachment and a
 # generic octet-stream type, so a hostile upload can't be sniffed into script.
@@ -640,6 +642,11 @@ LINK_DEFAULT_CATEGORY    = 'Uncategorised'
 MAX_SERVICES_PER_DEVICE = 50       # sanity cap
 MAX_SERVICE_HIST        = 100      # state transitions kept per (device,unit)
 MAX_LOG_LINES_PER_UNIT  = 100      # per-poll capture window
+# 8.0.2: what one host may keep in the log buffer. A host sends the units its rules name (a handful; a Windows host one per event id) and the buffer of a host that sends 12 units of 300
+# lines is 0.4 MB, so these are 40 times what a host needs. Without them a host with a token could name 20,000 new units in one request (590 KB), each kept for ever as an empty list, and
+# grow the store by 6 MB a request: the buffer of every host is one document, and every log submission and every search read it.
+MAX_LOG_UNITS_PER_DEVICE = 512
+MAX_LOG_BYTES_PER_DEVICE = 16 * 1024 * 1024
 # ══ v3.0.1: log ingestion — embedded timestamps + content dedupe ═════════════
 # Why: agents resubmit log files on every poll. The server used to stamp every
 # line with `now`, so apt.history entries from days ago appeared as "new" and
@@ -13786,10 +13793,13 @@ def _attach_blob_path(aid):
     return TICKET_ATTACH_DIR / aid[:2] / aid
 
 
-def _email_attachments(msg):
+def _email_attachments(msg, budget=None):
     """Extract real attachments (Content-Disposition: attachment, or any non-text
     named part) from an inbound email.message.Message → a list of stored-metadata
-    dicts. Skips the text/plain body part; caps count + per-file size."""
+    dicts. Skips the text/plain body part; caps count + per-file size.
+
+    8.0.2: `budget` is {'left': bytes the attachment folder may still take, 'skipped': 0}. An attachment that does not fit is not stored and is counted in
+    `skipped`, so a stranger who writes to the ticket mailbox cannot fill the disk."""
     out = []
     try:
         if not msg.is_multipart():
@@ -13809,9 +13819,14 @@ def _email_attachments(msg):
                 payload = None
             if not payload:
                 continue
+            if budget is not None and len(payload) > budget['left']:
+                budget['skipped'] = budget.get('skipped', 0) + 1
+                continue
             meta = _ticket_store_attachment(payload, fname or f'{ctype.replace("/", "_")}.bin', ctype)
             if meta:
                 out.append(meta)
+                if budget is not None:
+                    budget['left'] -= int(meta.get('size') or 0)
             if len(out) >= MAX_ATTACH_PER_MSG:
                 break
     except Exception as e:
@@ -75467,7 +75482,11 @@ def handle_sbom_fleet():
 # ─── v1.7.0: Prometheus metrics exporter ──────────────────────────────────────
 
 def _ics_escape(s):
-    return str(s or '').replace('\\', '\\\\').replace(';', '\\;') \
+    # 8.0.2: a carriage return is a line break to a reader that splits on it (RFC 5545 asks for CRLF, and lenient readers take a lone CR), so a title or a name that held one could
+    # start a VEVENT of its own in the feed. A line break of either kind becomes the escaped \\n, and the other control characters become a space.
+    s = str(s or '').replace('\r\n', '\n').replace('\r', '\n')
+    s = re.sub(r'[\x00-\x09\x0b-\x1f\x7f]', ' ', s)
+    return s.replace('\\', '\\\\').replace(';', '\\;') \
         .replace(',', '\\,').replace('\n', '\\n')
 
 
@@ -79046,6 +79065,8 @@ def handle_log_submit():
         _ttl = _log_buffer_ttl()
         _unit_cap = _log_buffer_unit_cap()
 
+        dropped_units = 0
+        seen_units = set()
         for unit_raw, lines in units_in.items():
             # v6.4.1: _sanitize_log_unit, NOT _sanitize_unit_name — the strict
             # systemd regex silently dropped every 'file:<path>' unit here, which
@@ -79055,6 +79076,10 @@ def handle_log_submit():
                 continue
             if not isinstance(lines, list):
                 continue
+            if unit not in units_buf and len(units_buf) >= MAX_LOG_UNITS_PER_DEVICE:
+                dropped_units += 1          # a host keeps MAX_LOG_UNITS_PER_DEVICE units: a name past that is not kept
+                continue
+            seen_units.add(unit)
 
             clean_lines = []
             # v3.0.1: build a signature set of lines already in the buffer for
@@ -79189,6 +79214,15 @@ def handle_log_submit():
             if unit in (_SSH_UNITS | _WEB_UNITS) and clean_lines:
                 _bf_pending.append((unit, clean_lines))
 
+        # 8.0.2: the ring is six hours for every unit, not only the ones this submission named; a unit that holds nothing and that the host did not name now is a name it stopped
+        # sending, so it goes; and the text of the whole buffer stays inside MAX_LOG_BYTES_PER_DEVICE, newest lines first.
+        _cutoff = now - _ttl
+        for _u in list(units_buf):
+            if _u not in seen_units:
+                units_buf[_u] = [e for e in units_buf[_u] if isinstance(e, dict) and e.get('ts', 0) >= _cutoff]
+                if not units_buf[_u]:
+                    del units_buf[_u]
+        _trimmed_lines = _cap_log_buffer(units_buf, MAX_LOG_BYTES_PER_DEVICE)
         dev_buf['units'] = units_buf
         dev_buf['updated_at'] = now
 
@@ -79200,7 +79234,39 @@ def handle_log_submit():
         except Exception:
             pass
 
-    respond(200, {'ok': True, 'alerts_fired': len(alerts_fired)})
+    answer = {'ok': True, 'alerts_fired': len(alerts_fired)}
+    if dropped_units:
+        answer['dropped_units'] = dropped_units
+    if _trimmed_lines:
+        answer['trimmed_lines'] = _trimmed_lines
+    respond(200, answer)
+
+
+def _cap_log_buffer(units_buf, cap_bytes):
+    """Keep the text of a host's log buffer inside `cap_bytes` (the length of each line and 48 bytes for its record), dropping the oldest lines first across all units.
+    Returns the number of lines dropped. A buffer inside the cap is not touched."""
+    rows, total = [], 0
+    for unit, entries in units_buf.items():
+        for i, e in enumerate(entries):
+            if isinstance(e, dict):
+                n = len(str(e.get('line', ''))) + 48
+                total += n
+                rows.append((e.get('ts', 0), unit, i, n))
+    if total <= cap_bytes:
+        return 0
+    rows.sort(reverse=True)
+    keep, used = set(), 0
+    for _ts, unit, i, n in rows:
+        if used + n > cap_bytes:
+            break
+        keep.add((unit, i))
+        used += n
+    dropped = 0
+    for unit, entries in list(units_buf.items()):
+        kept = [e for i, e in enumerate(entries) if (unit, i) in keep]
+        dropped += len(entries) - len(kept)
+        units_buf[unit] = kept
+    return dropped
 
 
 def handle_log_search():

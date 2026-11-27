@@ -3787,6 +3787,9 @@ class TestTenancyP1(_HandlerBase):
         api.get_json_body = lambda: {'name': 'TeamA'}
         tid = self.call(api.handle_tenant_create)['id']
         api.get_json_body = lambda: {'username': 'jakob'}
+        _su = api.require_step_up       # 8.0.2: moving an account asks for the step-up; that gate has its own test (test_v802_pentest_step_up_assign_rotate)
+        api.require_step_up = lambda: 'admin'
+        self.addCleanup(lambda: setattr(api, 'require_step_up', _su))
         self.call(api.handle_tenant_assign_user, tid)
         self.assertEqual(api.load(api.USERS_FILE)['jakob']['tenant_id'], tid)
         self.assertEqual(api._user_tenant('jakob'), tid)

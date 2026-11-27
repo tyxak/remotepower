@@ -160,12 +160,18 @@ The ticket system sends and receives email through your existing mail servers.
   password and folder, and use **Test IMAP** to check the login and the folder.
   **Send test email** checks the outbound side. The poll interval is 300 seconds by
   default, and the form takes 120 to 3600. Each poll reads up to 200 new messages.
-  A message with a `#RP` number in its subject is added to that ticket, and a ticket
-  that was *Pending customer* moves to *Pending internal*. The ticket shows a **new
-  reply** badge until someone opens it. A message with no matching number opens a new
-  ticket. Attachments are kept (up to 10 per message, 15 MB each; a larger file is
-  skipped). Auto-replies, bulk mail and the system's own outgoing messages are skipped,
-  so nothing loops.
+  A message with a `#RP` number in its subject is added to that ticket when it comes
+  from an address that is on it: the **Contact email**, an address that has already
+  written to the ticket, or the email address of an enabled account (My Account →
+  Notifications) that belongs to the ticket's tenant or to your own organisation.
+  A ticket that was *Pending customer* moves to *Pending internal*, and the ticket shows
+  a **new reply** badge until someone opens it. A message with no matching number, or
+  with one from another address, opens a new ticket (the second says which number it
+  named), because anyone can write to the mailbox and the number is on every mail the
+  ticket sent. A ticket keeps up to 1,000 messages. Attachments are kept (up to 10 per
+  message, 15 MB each; a larger file is skipped, and so is one that would take the
+  attachment folder past 2 GB, which the message says). Auto-replies, bulk mail and the
+  system's own outgoing messages are skipped, so nothing loops.
 
 **Who gets the email.** The ticket's **Contact email**. When that is empty, RemotePower
 takes the first address it finds in the host's CMDB contacts, then in the host's CMDB
