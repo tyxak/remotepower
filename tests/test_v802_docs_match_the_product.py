@@ -44,6 +44,17 @@ sys.path.insert(0, str(_CGI))
 _HISTORY = re.compile(r'(v\d+\.\d+\.\d+|security-review-[\w.]+)\.md$')
 
 
+def setUpModule():
+    __import__("sys").path.insert(0, __import__("os").path.dirname(__import__("os").path.abspath(__file__)))
+    import api_guard
+    api_guard.save(__name__)
+
+
+def tearDownModule():
+    import api_guard
+    api_guard.restore(__name__)
+
+
 def _current_docs():
     docs = [p for p in sorted((_ROOT / 'docs').glob('*.md')) if not _HISTORY.search(p.name)]
     docs += [p for p in (_ROOT / 'README.md', _ROOT / 'SECURITY.md', _ROOT / 'CONTRIBUTING.md') if p.exists()]

@@ -46,22 +46,25 @@ class PausedAfterRead:
         self.paused, self.release, self.armed, self._real = threading.Event(), threading.Event(), True, None
 
     def __enter__(self):
-        self._real = api.load
+        # 8.0.2 (perf): the checks of a request read the session store through the read-only view (`_load_ro`) and not through `load`, so the pause sits on both reads
+        self._real, self._real_ro = api.load, api._load_ro
         me = self
 
-        def load(path, *a, **k):
-            out = me._real(path, *a, **k)
-            if me.armed and threading.get_ident() == me.ident and Path(str(path)).name == 'tokens.json' and sys._getframe(1).f_code.co_name == me.caller:
-                me.armed = False
-                me.paused.set()
-                me.release.wait(30)
-            return out
+        def wrap(real):
+            def read(path, *a, **k):
+                out = real(path, *a, **k)
+                if me.armed and threading.get_ident() == me.ident and Path(str(path)).name == 'tokens.json' and sys._getframe(1).f_code.co_name == me.caller:
+                    me.armed = False
+                    me.paused.set()
+                    me.release.wait(30)
+                return out
+            return read
 
-        api.load = load
+        api.load, api._load_ro = wrap(self._real), wrap(self._real_ro)
         return self
 
     def __exit__(self, *exc):
-        api.load = self._real
+        api.load, api._load_ro = self._real, self._real_ro
         self.release.set()
         return False
 

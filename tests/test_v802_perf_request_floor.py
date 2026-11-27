@@ -70,6 +70,9 @@ class _Base(unittest.TestCase):
         api._RCTX.environ = dict(self.env)
         api._LOAD_CACHE.clear()
 
+    def tearDown(self):
+        self.api._RCTX.environ = None        # the next module of the process reads the process environment again (tests/test_v800_test_state_restored.py)
+
     def new_request(self, **env):
         self.api._begin_request()
         e = dict(self.env)

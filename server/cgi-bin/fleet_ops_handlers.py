@@ -793,7 +793,7 @@ def handle_logs_export():
 
     store = A.load(A.LOG_WATCH_FILE) or {}
 
-    def _rows():
+    def _export_lines():
         for dev_id in targets:
             buf = store.get(dev_id) or {}
             units = buf.get('units') or {}
@@ -816,7 +816,7 @@ def handle_logs_export():
     # newest `limit` lines are the answer. With one, the newest lines the caller may read (up to what one search reads) are the candidates and the pattern, which is the
     # caller's, runs once over them where it can be stopped (see user_regex), so the matches are the newest matches.
     want = limit if not q else A.user_regex.MAX_LINES
-    rows = A.heapq.nlargest(want, _rows(), key=lambda r: r[0])
+    rows = A.heapq.nlargest(want, _export_lines(), key=lambda r: r[0])
     if q:
         try:
             found = A.user_regex.matching(q, [r[4] for r in rows], limit)

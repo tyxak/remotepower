@@ -42,7 +42,7 @@ ATTN = "server/cgi-bin/attention_handlers.py"
 NEW = (
     # Monitoring -> Tuning: the exclude list card and its row in the list of everything silenced
     ("Container exclude list", INDEX),
-    ("Containers that match an entry raise no stopped or restart alert, and stay out of Needs attention "
+    ("Containers that match an entry raise no stopped, restart, health or CPU and memory alert, and stay out of Needs attention "
      "and the stopped-containers widget.", INDEX),
     ("One entry per line, up to 200 entries of 128 characters. An entry matches part of a container's name. "
      "Start it with image: to match part of the image instead, which suits helper containers that exit by "

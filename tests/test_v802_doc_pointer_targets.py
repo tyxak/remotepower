@@ -281,7 +281,7 @@ class TestDocPointerTargets(unittest.TestCase):
     def test_the_rule_sees_a_planted_wrong_pointer(self):
         """Control: the rule that passes the pointers above fails four of the 8.0.1 pointers that it can see."""
         for title, doc in (('Internet (WAN) watch', 'network-metrics.md'), ('Wake-on-LAN', 'remote-access.md'), ('Debug logging', 'troubleshooting.md'),
-                           ('Process thresholds', 'monitors.md')):
+                           ('Process thresholds', 'acme.md')):       # monitors.md, the first plant, now says "process" itself (a guide that was checked against the code), so the plant is a guide that is about something else
             with self.subTest(title=title):
                 tw, hit = _title_words_found(title, doc, '')
                 self.assertTrue(tw and not hit, '%r should find no word in %s: %s' % (title, doc, hit))
