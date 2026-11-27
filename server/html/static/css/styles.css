@@ -1664,7 +1664,7 @@ html { zoom: var(--rp-zoom, 1); }
     font-size: 11px;
     font-weight: 600;
     text-transform: uppercase;
-    letter-spacing: 0.5px;
+    letter-spacing: 0.05em;
     text-align: left;
     padding: 10px 12px;
     border-bottom: 1px solid var(--border);
@@ -2154,7 +2154,11 @@ html { zoom: var(--rp-zoom, 1); }
   th {
     text-align: left; padding: 10px 12px;
     font-size: 11px; color: var(--muted);
-    text-transform: uppercase; letter-spacing: 0.5px;
+    text-transform: uppercase;
+    /* 8.0.2: 600 and .05em, the values `.table-card thead th` always set. A head outside a .table-card
+       (the data-table in a dash-card, the Settings matrices) fell back to the UA's bold 700 and 0.5px:
+       166 heads on 16 pages next to 513 at 600 on 47 pages. */
+    font-weight: 600; letter-spacing: 0.05em;
     border-bottom: 1px solid var(--hair);
     /* v7.1.0: one line per header. A sortable header carries its ↕/▲/▼ glyph
        as a trailing span, and in a squeezed column the glyph wrapped onto a
@@ -2575,19 +2579,20 @@ html { zoom: var(--rp-zoom, 1); }
     margin-bottom: 20px;
     overflow-x: auto;
   }
-  /* v5.6.0: settings tabs styled like the sidebar nav — UPPERCASE, with a
-     greyish (--surface2) highlight + white (--text) label on hover/focus/active,
-     instead of the old accent underline. */
+  /* v5.6.0: settings tabs styled like the sidebar nav, with a greyish (--surface2) highlight +
+     white (--text) label on hover/focus/active, instead of the old accent underline.
+     8.0.2: sentence case at the 13px of the other tabs and nav rows. The Billing bar kept the
+     uppercase 12px of 5.6.0 (the Settings groups had already dropped it). */
   .settings-tab {
     padding: 8px 14px;
     background: transparent;
     border: none;
     color: var(--muted);
     cursor: pointer;
-    font-size: 12px;
-    font-weight: 600;
-    text-transform: uppercase;
-    letter-spacing: 0.05em;
+    font-size: 13px;
+    font-weight: 500;
+    text-transform: none;
+    letter-spacing: 0;
     white-space: nowrap;
     transition: color 0.15s, background 0.15s;
   }
@@ -3018,7 +3023,7 @@ input.form-input[type="text"][data-token],
   display: inline-block;
   width: 14px; height: 14px;
   vertical-align: -2px;
-  margin-right: 6px;
+  margin-right: 5px;
   flex-shrink: 0;
 }
 
@@ -4483,9 +4488,8 @@ td .kev-badge { margin-left: 0; }
 .iac-section:last-of-type { margin-bottom: 12px; }
 .iac-label {
   display: block;
-  font-size: 12px; font-weight: 600;
+  font-size: 12px; font-weight: 500;
   color: var(--muted);
-  text-transform: uppercase; letter-spacing: 0.05em;
   margin-bottom: 6px;
 }
 
@@ -5011,7 +5015,7 @@ label.form-label:has(> input[type="radio"]) > .hint { display: block; margin: 3p
    intended spacing, and every rule involved is individually correct.
 
    Scoped nulls, never blanket removals: each of these margins is the ONLY
-   spacing its element has in its non-flex uses. `.distro-icon`'s 6px is what
+   spacing its element has in its non-flex uses. `.distro-icon`'s 5px is what
    separates it from the device name in the Devices table (`a.isl-319`, not a
    flex row); deleting the declaration would fix the Home card and break the
    table.
@@ -5019,10 +5023,16 @@ label.form-label:has(> input[type="radio"]) > .hint { display: block; margin: 3p
    td > .btn-icon + .btn-icon (styles.css:1396) was added at v6.4.1 for BARE
    icon buttons in a cell, which is right — but `td.exposure-actions` and
    `td.row-6` are themselves gapped flex rows, so it double-spaced 160 rendered
-   buttons to 12px against the 6px both of them declare. */
+   buttons to 12px against the 6px both of them declare.
+
+   8.0.2: the nulls below clear BOTH the physical and the logical margin. The cell rule and
+   `.distro-icon` were made logical at 7.4.9 (`margin-inline-start` / `-end`), and a physical
+   `margin-left: 0` does not reach a logical margin once the document runs right to left: in
+   Arabic the same two cells measured 12px between buttons (265 of them) and the Home roster put
+   11px between an icon and its host name. */
 td.exposure-actions > .btn-icon + .btn-icon,
-td.row-6 > .btn-icon + .btn-icon { margin-left: 0; }
-.isl-558 > .distro-icon { margin-right: 0; }
+td.row-6 > .btn-icon + .btn-icon { margin-left: 0; margin-inline-start: 0; }
+.isl-558 > .distro-icon { margin-right: 0; margin-inline-end: 0; }
 .board-prob-chip > .sem { margin-right: 0; }
 .gpu-trend-row > .sparkline { margin-left: 0; }
 .isl-156 > .isl-158 { margin-left: 0; }
@@ -5175,7 +5185,7 @@ td.row-6 > .btn-icon + .btn-icon { margin-left: 0; }
 .isl-101 { font-size:12px; padding:4px 10px }
 .isl-102 { display:flex; flex-direction:column; gap:12px; max-width:920px }
 .isl-103 { margin:24px 0 8px; padding-top:16px; border-top:1px solid var(--border) }
-.isl-104 { margin:8px 0 8px 18px; font-size:13px; line-height:1.8 }
+.isl-104 { margin:8px 0 8px 18px; font-size:13px }   /* 8.0.2: no line-height of its own; the 1.8 put these lists at 23.4px beside the 21.45px of the prose around them */
 .isl-105 { display:none; background:rgba(239,68,68,0.08); border:1px solid rgba(239,68,68,0.3); padding:16px; border-radius:8px; margin-bottom:16px }
 .isl-106 { font-weight:600; color:var(--red-ink); margin-bottom:6px }
 .isl-107 { margin-bottom:16px; display:none }
@@ -5202,7 +5212,7 @@ td.row-6 > .btn-icon + .btn-icon { margin-left: 0; }
 .isl-128 { margin-bottom:20px }
 .isl-129 { color:var(--muted); padding:6px 12px 6px 0; width:160px }
 .isl-130 { color:var(--muted); padding:6px 12px 6px 0 }
-.isl-131 { font-size:13px; color:var(--muted); line-height:1.7 }
+.isl-131 { font-size:13px; color:var(--muted) }
 .isl-132 { position:relative; flex:1; max-width:280px }
 .isl-133 { width:auto; padding:8px 12px; font-size:13px; max-width:220px }
 .isl-134 { grid-template-columns:repeat(5,1fr) }
@@ -5541,8 +5551,8 @@ td.row-6 > .btn-icon + .btn-icon { margin-left: 0; }
 /* .isl-331 — dynamic colour, applied via data-color attribute */
 .isl-332 { padding: 8px 0 }
 .isl-333 { margin-top: 16px; max-height: 240px; overflow-y: auto }
-.isl-334 { text-align: left; font-size: 11px; color: var(--muted); text-transform: uppercase; letter-spacing: 0.5px; padding: 8px; font-weight: 500 }
-.isl-335 { text-align: center; font-size: 11px; color: var(--muted); text-transform: uppercase; letter-spacing: 0.5px; padding: 8px; font-weight: 500; width: 70px }
+.isl-334 { text-align: left; padding: 8px }
+.isl-335 { text-align: center; padding: 8px; width: 70px }
 .isl-337 { font-size: 12px; color: var(--muted); margin-bottom: 4px }
 .isl-338 { display: flex; gap: 10px; flex-wrap: wrap }
 .isl-339 { display: flex; align-items: center; gap: 5px; cursor: pointer; font-size: 12px }
@@ -5561,7 +5571,7 @@ td.row-6 > .btn-icon + .btn-icon { margin-left: 0; }
 .isl-352 { font-size: 11px; padding: 4px 8px }
 .isl-354 { display: grid; gap: 16px }
 .isl-355 { background: var(--surface2); border: 1px solid var(--border); border-radius: 10px; padding: 16px }
-.isl-356 { font-size: 12px; color: var(--muted); margin-bottom: 8px; text-transform: uppercase; letter-spacing: .5px }
+.isl-356 { font-size: 12px; color: var(--muted); margin-bottom: 8px }
 .isl-357 { font-size: 12px; color: var(--muted); margin-top: 12px }
 /* v3.14.0: per-device metric time-series charts */
 .metric-svg { width: 100%; height: 150px; display: block; }
@@ -5744,10 +5754,10 @@ td.row-6 > .btn-icon + .btn-icon { margin-left: 0; }
 .isl-515 { background: var(--surface2); padding: 1px 5px; border-radius: 3px; font-size: 12px; font-family: var(--font-mono) }
 .isl-516 { font-size: 13px; font-weight: 620; margin: 10px 0 4px }
 .isl-517 { font-size: 13px; font-weight: 620; margin: 12px 0 6px; border-bottom: 1px solid var(--border); padding-bottom: 4px }
-.isl-518 { font-size: 16px; font-weight: 700; margin: 14px 0 8px }
+.isl-518 { font-size: 16px; font-weight: 640; margin: 14px 0 8px }
 .isl-519 { margin: 6px 0; padding-left: 22px }
 .isl-520 { border-left: 3px solid var(--border); padding: 2px 10px; color: var(--muted); margin: 6px 0 }
-.isl-521 { margin: 6px 0; line-height: 1.55 }
+.isl-521 { margin: 6px 0 }
 /* v7.0.0: markdown tables. renderMarkdown had no table support, so every table
    in the documentation viewer rendered as literal `|` text — 80 of the 138 doc
    pages contain one and docs/features.md is tables-only by policy. The same
@@ -5808,7 +5818,7 @@ td.row-6 > .btn-icon + .btn-icon { margin-left: 0; }
 .md-table th {
   background: var(--surface2);
   font-size: 11px;
-  font-weight: 620;
+  font-weight: 600;
   white-space: nowrap;
 }
 .md-table tbody tr:nth-child(even) { background: var(--hair-2); }
@@ -6145,7 +6155,7 @@ tr.row-selected td:first-child { box-shadow: inset 3px 0 0 var(--accent); }
 .isl-676 { color: var(--red-ink); padding: 20px; text-align: center }
 .isl-677 { display: grid; grid-template-columns: repeat(auto-fit,minmax(180px,1fr)); gap: 12px; margin-bottom: 18px }
 .isl-678 { color: var(--purple-ink) }
-.isl-679 { font-weight: 500; font-size: 12px; color: var(--muted); text-transform: uppercase; letter-spacing: .5px; margin-bottom: 6px }
+.isl-679 { font-weight: 500; font-size: 12px; color: var(--muted); margin-bottom: 6px }
 .isl-680 { display: flex; flex-wrap: wrap; gap: 6px }
 .isl-681 { background: var(--surface2); padding: 3px 8px; border-radius: 4px; font-size: 12px }
 .isl-682 { margin-bottom: 14px; font-size: 12px; color: var(--muted); font-style: italic }
@@ -6719,10 +6729,10 @@ tr.is-selected > td { background: rgba(59,126,255,0.10); }
 .status-wrap h1 { font-size: 28px; margin: 0 0 24px; }
 .status-score { text-align: center; margin-bottom: 24px; }
 .status-num { font-size: 64px; font-weight: 800; line-height: 1; }
-.status-grade { font-size: 13px; font-weight: 600; text-transform: uppercase; letter-spacing: 1px; margin-top: 6px; }
+.status-grade { font-size: 13px; font-weight: 600; text-transform: capitalize; margin-top: 6px; }
 .status-cards { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-bottom: 28px; }
 .status-card { background: var(--surface); border: 1px solid var(--border); border-radius: 8px; padding: 16px; text-align: center; }
-.status-k { font-size: 12px; color: var(--muted); text-transform: uppercase; letter-spacing: 0.5px; }
+.status-k { font-size: 12px; color: var(--muted); }
 .status-v { font-size: 28px; font-weight: 700; margin-top: 4px; }
 .status-mon { display: flex; align-items: center; gap: 10px; padding: 8px 0; border-bottom: 1px solid var(--border); font-size: 13px; }
 /* v7.4.0: these three were unscoped, so the public status page's pill restyled
@@ -6747,7 +6757,7 @@ tr.is-selected > td { background: rgba(59,126,255,0.10); }
 .hh-wrap { display: grid; grid-template-columns: 140px 1fr; gap: 24px; align-items: center; }
 .hh-score { text-align: center; }
 .hh-num { font-size: 48px; font-weight: 700; line-height: 1; }
-.hh-grade { font-size: 13px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.5px; margin-top: 4px; }
+.hh-grade { font-size: 13px; font-weight: 600; text-transform: capitalize; margin-top: 4px; }
 .hh-sub { font-size: 13px; margin-top: 2px; }   /* widget subtitle = body text */
 .hh-bar-track { width: 100%; height: 8px; background: var(--bg); border-radius: 4px; overflow: hidden; }
 /* 8.0.0: the Traffic overview and widget: a bar in two parts, what a row sent and what it received. Widths come from data-pct. */
@@ -6813,7 +6823,7 @@ tr.is-selected > td { background: rgba(59,126,255,0.10); }
 /* Reports page — posture summary preview */
 .rep-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; }
 .rep-cell { background: var(--surface); border: 1px solid var(--border); border-radius: 8px; padding: 12px 14px; }
-.rep-k { font-size: 12px; color: var(--muted); text-transform: uppercase; letter-spacing: 0.5px; }
+.rep-k { font-size: 12px; color: var(--muted); }
 .rep-v { font-size: 28px; font-weight: 700; color: var(--text); line-height: 1.1; margin-top: 4px; }
 .rep-unit { font-size: 13px; font-weight: 500; color: var(--muted); margin-left: 3px; }
 .rep-sub { font-size: 13px; margin-top: 2px; }   /* widget subtitle = body text */
@@ -7406,7 +7416,7 @@ svg { stroke-width: 1.9; stroke-linecap: round; stroke-linejoin: round; }
 
 /* v4.7.0: Docker-host enrollment block inside the Enroll modal. */
 .enroll-or { text-align:center; color:var(--muted); font-size:12px;
-  margin:18px 0 10px; text-transform:uppercase; letter-spacing:0.04em; }
+  margin:18px 0 10px; }
 .enroll-docker { text-align:left; }
 .enroll-docker-pre { max-height:280px; overflow:auto; white-space:pre;
   background:var(--surface2); color:var(--text); padding:10px 12px;
@@ -8771,7 +8781,7 @@ label.form-label:has(> input[type="radio"]) { padding-left: 0; padding-inline-st
 label.form-label:has(> input[type="checkbox"]) > input[type="checkbox"],
 label.form-label:has(> input[type="radio"]) > input[type="radio"] { left: auto; inset-inline-start: 0; }
 td > .btn-icon + .btn-icon { margin-left: 0; margin-inline-start: 6px; }
-.distro-icon { margin-right: 0; margin-inline-end: 6px; }
+.distro-icon { margin-right: 0; margin-inline-end: 5px; }
 
 /* Print: the sheet is narrower than any screen, so the one-line rules above let go. A table with pills in its cells (Tickets) ran
    past the right edge of the page; the print walk of the pages found it. */

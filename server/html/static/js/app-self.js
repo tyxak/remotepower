@@ -648,7 +648,7 @@ async function loadSelfStatus() {
   const onlinePct = perf.devices_online_pct;
   const onlinePctText = onlinePct != null ? `${onlinePct}%` : '—';
   const flagsHtml = (perf.health_flags || []).length
-    ? `<details class="mt-8"><summary class="c-muted">View ${plural(perf.health_flags.length, 'reason', 'reasons')}</summary><ul class="mt-4">${perf.health_flags.map(f => `<li>${escHtml(f)}</li>`).join('')}</ul></details>`
+    ? `<details class="mt-8"><summary class="c-muted">View ${plural(perf.health_flags.length, 'reason', 'reasons')}</summary><ul class="mt-4 scroll-cap">${perf.health_flags.map(f => `<li>${escHtml(f)}</li>`).join('')}</ul></details>`
     : '';
   // v5.6.x: "Serving & runtime" — what is ACTUALLY serving this instance (storage
   // backend, request tier, out-of-band scheduler). Answers "am I really on WSGI /
@@ -787,7 +787,7 @@ async function loadSelfStatus() {
         <tr><td class="c-muted-padded">RemotePower data</td><td>${_selfFmtBytes(dd.total_bytes)}</td></tr>
         ${diskPct != null ? `<tr><td class="c-muted-padded">Filesystem used</td><td>${diskPct}% (${_selfFmtBytes(dd.fs_total_bytes - dd.fs_free_bytes)} of ${_selfFmtBytes(dd.fs_total_bytes)})</td></tr>` : ''}
       </table>
-      ${bigFiles ? `<details><summary class="isl-715">Largest files (>100KB)</summary><div class="mt-8">${bigFiles}</div></details>` : ''}
+      ${bigFiles ? `<details><summary class="isl-715">Largest files (>100KB)</summary><div class="mt-8 scroll-cap">${bigFiles}</div></details>` : ''}
     </div>
 
     <div class="dash-card" data-pg-tab="upkeep">

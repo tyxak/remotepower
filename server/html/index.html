@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <!-- The translation dictionary, loaded on demand by app.js (_ensureI18n). Its URL
      lives here so the cache-bust tools stamp it like every other asset. -->
-<meta name="rp-i18n" content="static/js/i18n.js?v=8.0.2-59">
+<meta name="rp-i18n" content="static/js/i18n.js?v=8.0.2-60">
 <!-- v2.0: real favicon. v2.4.4: favicon.ico restored — browsers
      auto-request /favicon.ico, so it must exist as a real file. -->
 <link rel="icon" type="image/x-icon" href="favicon.ico">
@@ -28,7 +28,7 @@
 <!-- (v6.0.0: the self-hosted Inter/JetBrains/IBM Plex/Space Grotesk sheets are
      no longer loaded — the design uses the system font stacks. The vendored
      files stay on disk until the final industrial cleanup.) -->
-<link rel="stylesheet" href="static/css/styles.css?v=8.0.2-59">
+<link rel="stylesheet" href="static/css/styles.css?v=8.0.2-60">
 
 </head>
 <body>
@@ -1329,7 +1329,7 @@
       <!-- ── Users page (unchanged) ───────────────────────────────────────── -->
       <div id="page-users" class="page">
         <div class="page-title">Users &amp; Roles</div>
-        <div class="page-subtitle">Manage who can access this dashboard and what they can do. Built-in roles: <strong>admin</strong> (full control) and <strong>viewer</strong> (read-only). Define custom roles to grant specific actions on specific host groups/tags. <a href="docs/admin-guide.md" class="c-accent">Documentation</a></div>
+        <div class="page-subtitle">Manage who can access this dashboard and what they can do. Built-in roles: <strong>admin</strong> (full control) and <strong>viewer</strong> (read-only). Define custom roles to grant specific actions on specific host groups/tags. <a href="docs/access-review.md#1-pull-the-roster" class="c-accent">Documentation</a></div>
         <div class="section-header"><div class="section-title">Accounts</div><div class="row-8-center"><button class="btn-icon" data-action="aiInsight" data-arg="access_review" title="AI: access &amp; credential review — over-privileged accounts, stale keys"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="14" height="14" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l1.4 4.6L18 9l-4.6 1.4L12 15l-1.4-4.6L6 9z"/></svg> AI review</button><button class="enroll-btn" data-action="openUserAdd" ><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><use href="#ic-8a2aac00"/></svg> Add user</button></div></div>
         <!-- v1.11.6: filter -->
         <div class="mb-16"><input type="text" id="users-filter" class="form-input input-wide-sm" placeholder="Filter by username or role…" aria-label="Filter by username or role"></div>
@@ -1811,7 +1811,7 @@
 
           <div class="settings-section">
             <div class="section-title">Wake-on-LAN</div>
-            <p class="hint">Magic packets are sent via UDP broadcast from the server. Adjust if your network uses a directed broadcast address. <a href="docs/remote-access.md" class="c-accent">Documentation</a></p>
+            <p class="hint">Magic packets are sent via UDP broadcast from the server. Adjust if your network uses a directed broadcast address. <a href="docs/fleet-management.md#reboot-shutdown-wake-on-lan" class="c-accent">Documentation</a></p>
             <div class="settings-row">
               <div class="form-group">
                 <label for="cfg-wol-bcast" class="form-label">Broadcast address</label>
@@ -1853,7 +1853,7 @@
 
           <div class="settings-section">
             <div class="section-title">Reboot / shutdown blast-radius guardrail</div>
-            <p class="hint">Refuse a batch reboot or shutdown that would hit too many hosts at once unless it's explicitly confirmed. Either cap can be set independently; 0 disables it. Single-host actions are never affected. <a href="docs/agent-commands.md" class="c-accent">Documentation</a></p>
+            <p class="hint">Refuse a batch reboot or shutdown that would hit too many hosts at once unless it's explicitly confirmed. Either cap can be set independently; 0 disables it. Single-host actions are never affected. <a href="docs/fleet-management.md#reboot-shutdown-wake-on-lan" class="c-accent">Documentation</a></p>
             <div class="settings-row">
               <label for="cfg-batch-max-devices" class="form-label">Max hosts per batch (0 = no limit)</label>
               <input type="number" id="cfg-batch-max-devices" class="form-input" min="0" max="100000" value="0">
@@ -1879,7 +1879,7 @@
                routing/escalation behavior, not a security control. -->
           <div class="settings-section">
             <div class="section-title">Incident auto-promotion</div>
-            <p class="hint">When the SAME alert fires on at least this many hosts at once (a network outage, a bad driver batch, a mis-shipped config), automatically open a status-page incident pre-filled from the cluster, and auto-resolve it once every alert in it clears. This is the cross-host axis the per-host root-cause folding on the Alerts page doesn't cover. <strong>Off by default.</strong> <a href="docs/incident-response.md" class="c-accent">Documentation</a></p>
+            <p class="hint">When the SAME alert fires on at least this many hosts at once (a network outage, a bad driver batch, a mis-shipped config), automatically open a status-page incident pre-filled from the cluster, and auto-resolve it once every alert in it clears. This is the cross-host axis the per-host root-cause folding on the Alerts page doesn't cover. <strong>Off by default.</strong> <a href="docs/status-board.md#incidents" class="c-accent">Documentation</a></p>
             <div class="settings-row"><label class="form-label"><input type="checkbox" id="cfg-incident-auto-promote-enabled"> Auto-open an incident for a cross-host alert storm</label></div>
             <p class="hint">The host-count threshold lives in Settings → Alert parameters.</p>
           </div>
@@ -2155,7 +2155,7 @@
           <!-- v3.14.0 (#27): GitOps — desired-state drift config from a Git repo. -->
           <div class="settings-section">
             <div class="section-title">GitOps (config from Git)</div>
-            <p class="hint">Keep your <strong>drift profiles</strong> (watched-config-file sets) and their tag/group assignments in version control. RemotePower periodically fetches a JSON manifest from a raw Git URL and reconciles the profiles it owns to match it. It only manages watched-file lists and assignments — never command execution or file-content pushes — and host enforcement still follows each host's existing apply/enforce opt-in. Off by default; fetched through the SSRF-safe fetcher; profiles you create by hand are never touched. <a href="#" data-action-btn="_showPageBtn" data-page="drift" data-prevent-default class="c-accent">View drift profiles →</a> <a href="docs/config-history.md" class="c-accent">Documentation</a></p>
+            <p class="hint">Keep your <strong>drift profiles</strong> (watched-config-file sets) and their tag/group assignments in version control. RemotePower periodically fetches a JSON manifest from a raw Git URL and reconciles the profiles it owns to match it. It only manages watched-file lists and assignments — never command execution or file-content pushes — and host enforcement still follows each host's existing apply/enforce opt-in. Off by default; fetched through the SSRF-safe fetcher; profiles you create by hand are never touched. <a href="#" data-action-btn="_showPageBtn" data-page="drift" data-prevent-default class="c-accent">View drift profiles →</a> <a href="docs/settings.md#integrations" class="c-accent">Documentation</a></p>
             <label class="click-row-6 mb-8"><input type="checkbox" id="cfg-gitops-enabled"> <span>Enable GitOps sync</span></label>
             <div class="settings-row">
               <div class="form-group flex-1">
@@ -2905,7 +2905,7 @@
           </div>
           <div class="settings-section">
             <div class="section-title">Internet (WAN) watch</div>
-            <p class="hint">Polls a public IP-echo service on the monitor cadence. It gives you three things a residential/self-hosted setup can't otherwise see: <strong>your public IP changed</strong> (a dynamic-IP lease renewal silently breaks every port-forward, VPN endpoint and DNS record pointing home), <strong>the internet is down</strong> as distinct from a host being down, and an <strong>outage log</strong> with 30-day uptime — the evidence you need when you call the ISP. Off by default; it makes an outbound request. <a href="docs/network-metrics.md" class="c-accent">Documentation</a></p>
+            <p class="hint">Polls a public IP-echo service on the monitor cadence. It gives you three things a residential/self-hosted setup can't otherwise see: <strong>your public IP changed</strong> (a dynamic-IP lease renewal silently breaks every port-forward, VPN endpoint and DNS record pointing home), <strong>the internet is down</strong> as distinct from a host being down, and an <strong>outage log</strong> with 30-day uptime — the evidence you need when you call the ISP. Off by default; it makes an outbound request. <a href="docs/network-map.md#internet-wan" class="c-accent">Documentation</a></p>
             <div class="settings-row">
               <label class="form-label"><input type="checkbox" id="cfg-wan-watch"> Watch the public IP + internet reachability</label>
             </div>
@@ -3160,7 +3160,7 @@
           <!-- ── Storage backend (v3.12.0) ───────────────────────────────── -->
           <div class="settings-section">
             <div class="section-title"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="16" height="16" stroke-linecap="round" stroke-linejoin="round"><use href="#ic-61813343"/></svg> Storage backend</div>
-            <p class="hint">RemotePower stores all data as flat-JSON files by default. For large fleets with many hosts and frequent writes, switch to an embedded <strong>SQLite</strong> database (WAL mode), or to an external <strong>PostgreSQL</strong> server for concurrency, replication/HA and central backups. Switching migrates your data in place, verifies the round-trip, and only then flips the active backend — fully reversible (switch back the same way). <a href="docs/storage.md" class="c-accent">Documentation</a></p>
+            <p class="hint">RemotePower stores all data as flat-JSON files by default. For large fleets with many hosts and frequent writes, switch to an embedded <strong>SQLite</strong> database (WAL mode), or to an external <strong>PostgreSQL</strong> server for concurrency, replication/HA and central backups. Switching migrates your data in place, verifies the round-trip, and only then flips the active backend — fully reversible (switch back the same way). <a href="docs/scaling.md#step-1--move-the-storage-backend-to-postgresql---do-this-first" class="c-accent">Documentation</a></p>
             <div id="storage-backend-status" class="hint">Loading current backend…</div>
             <div id="storage-backend-netfs-warn" class="hint sb-warn" hidden></div>
             <div class="sb-controls">
@@ -3393,7 +3393,7 @@
 
           <div class="settings-section">
             <div class="section-title">Debug logging</div>
-            <p class="hint">When enabled, verbose logs are written to the browser console (F12 → Console) and to <code>/var/lib/remotepower/debug.log</code> on the server. Disable in production — the log file grows unbounded. <a href="docs/troubleshooting.md" class="c-accent">Documentation</a></p>
+            <p class="hint">When enabled, verbose logs are written to the browser console (F12 → Console) and to <code>/var/lib/remotepower/debug.log</code> on the server. Disable in production — the log file grows unbounded. <a href="docs/settings.md#backups" class="c-accent">Documentation</a></p>
             <div class="settings-row">
               <label class="click-row"><input type="checkbox" id="debug-logging-toggle" data-change="saveDebugLogging" data-change-checked="1"> <span class="form-label">Enable debug logging</span></label>
             </div>
@@ -3841,7 +3841,7 @@
 
         <div class="settings-section">
           <div class="section-title">After-hours activity detection</div>
-          <p class="hint">Flag selected events that fire <strong>outside</strong> business hours (a login, a new port, a command at 3am is more suspicious). Surfaces as a Needs Attention item. Applies on the business days + within the window below; anything outside counts as after-hours. <a href="docs/security.md" class="c-accent">Documentation</a></p>
+          <p class="hint">Flag selected events that fire <strong>outside</strong> business hours (a login, a new port, a command at 3am is more suspicious). Surfaces as a Needs Attention item. Applies on the business days + within the window below; anything outside counts as after-hours. <a href="docs/time-periods.md" class="c-accent">Documentation</a></p>
           <div class="settings-row isl-57">
             <div class="form-group">
               <label for="ah-enabled" class="form-label">Enabled</label>
@@ -3872,7 +3872,7 @@
 
         <div class="settings-section">
           <div class="section-title">Service-dependency link alerts</div>
-          <p class="hint">Watch every declared <code>depends_on</code> edge for a <strong>silent break</strong>: a link that was carrying observed traffic (agent peer-connections or the NetFlow/IPFIX receiver) and then went quiet while both hosts stayed online — a firewall, route or service failure that the host-offline alert never catches. Off by default; only edges that were seen live can ever fire, so nothing false-alarms on a fleet with no flow visibility. Review link status under <strong>Network → Dependency link health</strong>. <a href="docs/services.md" class="c-accent">Documentation</a></p>
+          <p class="hint">Watch every declared <code>depends_on</code> edge for a <strong>silent break</strong>: a link that was carrying observed traffic (agent peer-connections or the NetFlow/IPFIX receiver) and then went quiet while both hosts stayed online — a firewall, route or service failure that the host-offline alert never catches. Off by default; only edges that were seen live can ever fire, so nothing false-alarms on a fleet with no flow visibility. Review link status under <strong>Network → Dependency link health</strong>. <a href="docs/network-map.md#dependency-link-health" class="c-accent">Documentation</a></p>
           <div class="settings-row isl-57">
             <div class="form-group">
               <label for="dep-link-alerts" class="form-label">Enabled</label>
@@ -3967,7 +3967,7 @@
 
         <div class="settings-section">
           <div class="section-title">Process thresholds</div>
-          <p class="hint">Fire <code>process_alert</code> (edge-triggered, with a <code>process_recovered</code> follow-up) when a process whose name matches crosses a CPU or memory threshold. Matched against the agent's top processes each heartbeat. <a href="docs/monitors.md" class="c-accent">Documentation</a></p>
+          <p class="hint">Fire <code>process_alert</code> (edge-triggered, with a <code>process_recovered</code> follow-up) when a process whose name matches crosses a CPU or memory threshold. Matched against the agent's top processes each heartbeat. <a href="docs/settings.md#alerting" class="c-accent">Documentation</a></p>
           <div id="process-watches-list" class="mb-12 scroll-cap-sm"></div>
           <div class="settings-row isl-82">
             <div class="form-group isl-83">
@@ -5050,7 +5050,7 @@
           managed host. Server collects live state on demand, then the configured AI
           provider transforms it into IaC. Sensitive env vars and SSH keys are masked
           before leaving the host.
-         <a href="docs/terraform-api.md" class="c-accent">Documentation</a></div>
+         <a href="docs/ai.md" class="c-accent">Documentation</a></div>
 
         <div class="iac-layout">
           <!-- LEFT panel: input controls -->
@@ -5127,7 +5127,7 @@
       </div>
 
       <div id="page-history" class="page">
-        <div class="page-title">Command History</div><div class="page-subtitle">Log of all commands sent to hosts <a href="docs/agent-commands.md" class="c-accent">Documentation</a></div>
+        <div class="page-title">Command History</div><div class="page-subtitle">Log of all commands sent to hosts <a href="docs/bulk-operations.md#audit-trail" class="c-accent">Documentation</a></div>
         <div class="section-header"><div class="section-title">Recent commands</div><div class="row-8"><button class="btn-icon" data-action="loadHistory" ><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><use href="#ic-ce8e1447"/></svg> Refresh</button><button class="btn-icon c-danger-outline" data-action="clearHistory"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="14" height="14"><use href="#ic-a93e5032"/></svg> Clear</button></div></div>
         <!-- v1.11.5: filter + sortable headers via tableCtl -->
         <div class="mb-16"><input type="text" id="history-filter" class="form-input input-wide" placeholder="Filter by actor, host, or command…" aria-label="Filter by actor, host, or command"></div>
@@ -7045,7 +7045,7 @@ curl -X PATCH -H "X-Token: $T" -H "Content-Type: application/json" \
       <!-- ── Release Signing page (v3.4.2) ────────────────────────────────── -->
       <div id="page-signing" class="page">
         <div class="page-title">Release Signing</div>
-        <div class="page-subtitle">Sign the agent release so agents <strong>refuse any self-update that isn't validly signed</strong> by your key. <a href="docs/security.md" class="c-accent">Documentation</a>.</div>
+        <div class="page-subtitle">Sign the agent release so agents <strong>refuse any self-update that isn't validly signed</strong> by your key. <a href="docs/fleet-management.md#release-signing-agents-refuse-unsigned-updates" class="c-accent">Documentation</a>.</div>
         <div class="settings-section" id="signing-caveat">
           <p class="hint"><strong>Server-side signing is the convenient mode.</strong> The private key lives on this server, so it protects the published files against tampering on a mirror or CDN, but not against a full compromise of this server. For the strongest guarantee, sign off-server in CI with <code>tools/sign-agent-release.sh</code> and only publish the public key here.</p>
         </div>
@@ -7082,7 +7082,7 @@ curl -X PATCH -H "X-Token: $T" -H "Content-Type: application/json" \
       <!-- Command Queue: what's waiting to be delivered to each agent -->
       <div id="page-cmdqueue" class="page">
         <div class="page-title">Command Queue</div>
-        <div class="page-subtitle">Commands waiting to be picked up by each agent on its next heartbeat — handy when a host is offline and you want to see (or cancel) what's pending before it comes back. Anything already delivered to the agent has left the queue. <a href="docs/agent-commands.md" class="c-accent">Documentation</a></div>
+        <div class="page-subtitle">Commands waiting to be picked up by each agent on its next heartbeat — handy when a host is offline and you want to see (or cancel) what's pending before it comes back. Anything already delivered to the agent has left the queue. <a href="docs/fleet-management.md#command-queue-whats-waiting-for-an-agent" class="c-accent">Documentation</a></div>
         <div class="dash-card">
           <div class="section-header"><div class="section-title">Pending per host</div>
             <button class="btn-icon" data-action="loadCommandQueue"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="13" height="13"><use href="#ic-ce8e1447"/></svg> Refresh</button>
@@ -7265,7 +7265,7 @@ curl -X PATCH -H "X-Token: $T" -H "Content-Type: application/json" \
             </table>
           </div>
           <p class="hint mt-8">Each row is one log file or command. An agent looks at every log about once a minute and reads only what was written since the last look, and the three numbers are for that look, not totals. Reading means new lines arrived. Quiet means the log was checked and nothing new had been written. A host sends this list when something changes and at least every ten minutes, so Last report can be minutes old. A firewall or router has no agent, so its rows count the lines its syslog sent today (UTC).</p>
-          <div id="ipintel-src-notes" class="mt-8"></div>
+          <div id="ipintel-src-notes" class="mt-8 scroll-cap"></div>
         </div>
 
         <!-- 8.0.0: the Traffic view. app-traffic.js shows this when the module is on and fills it when the tab opens -->
@@ -8027,7 +8027,7 @@ curl -X PATCH -H "X-Token: $T" -H "Content-Type: application/json" \
            invisible until it silently shrank a targeted rollout. -->
       <div id="page-taxonomy" class="page">
         <div class="page-title">Tags &amp; Groups</div>
-        <div class="page-subtitle">Every tag and group actually in use, with the number of hosts carrying it. Rename a tag across the whole fleet, merge two that drifted apart, or delete one that stopped meaning anything. <a href="docs/fleet-management.md" class="c-accent">Documentation</a></div>
+        <div class="page-subtitle">Every tag and group actually in use, with the number of hosts carrying it. Rename a tag across the whole fleet, merge two that drifted apart, or delete one that stopped meaning anything. <a href="docs/sites.md#the-groups-tab" class="c-accent">Documentation</a></div>
         <div class="toolbar">
           <button class="btn-icon" data-action="loadTaxonomy"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="14" height="14"><use href="#ic-ce8e1447"/></svg> Refresh</button>
           <span id="taxonomy-summary" class="isl-100"></span>
@@ -8325,7 +8325,7 @@ curl -X PATCH -H "X-Token: $T" -H "Content-Type: application/json" \
             <div class="row-6"><button class="btn-primary" data-action="newsWatchSave">Save</button></div>
             <div class="hint mt-6">The feeds are read every 30 minutes. A scan started by the watch runs at most once every 6 hours.</div>
           </div>
-          <div id="news-watch-feeds" class="mt-8"></div>
+          <div id="news-watch-feeds" class="mt-8 scroll-cap"></div>
           <div class="form-label mt-12">Critical items found</div>
           <div id="news-watch-running" class="mt-6" hidden></div>
           <div id="news-watch-items" class="mt-6 scroll-cap"></div>
@@ -9098,7 +9098,7 @@ nextcloud mem=95 sustain=6</pre>
       <div id="page-virtualization" class="page">
         <div class="page-title">Virtualization</div>
         <div class="page-subtitle">Virtual machines across your hypervisors — Proxmox VE plus any VMware or OpenShift Virtualization platform configured under Settings → Virtualization. List, power and snapshot actions call each platform's API directly from the RemotePower server. <a href="docs/virtualization.md" class="c-accent">Documentation</a></div>
-        <div id="virt-platform-bar" class="isl-173"></div>
+        <div id="virt-platform-bar" class="isl-173 scroll-cap-sm"></div>
         <div class="isl-173">
           <button class="btn-icon" data-action="loadVirtualizationPage" ><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="14" height="14"><use href="#ic-ce8e1447"/></svg> Refresh</button>
           <button class="btn-icon" data-action="aiInsight" data-arg="virt_hygiene" title="AI: review virtualization hygiene — stale snapshots, orphaned guests"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="14" height="14" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l1.4 4.6L18 9l-4.6 1.4L12 15l-1.4-4.6L6 9z"/></svg> AI review</button>
@@ -9494,7 +9494,7 @@ nextcloud mem=95 sustain=6</pre>
       <!-- ── v5.1.0: Web file manager (browse/view/edit, allowlisted) ────── -->
       <div id="page-files" class="page">
         <div class="page-title">File manager</div>
-        <div class="page-subtitle">Browse, view and edit files on a host without SSH. Confined to <span class="fw-600">allowlisted roots</span>, gated on the <span class="fw-600">command</span> permission, and fully audited. Reads work on quarantined / audit-mode hosts; writes do not. <a href="docs/host-config.md" class="c-accent">Documentation</a></div>
+        <div class="page-subtitle">Browse, view and edit files on a host without SSH. Confined to <span class="fw-600">allowlisted roots</span>, gated on the <span class="fw-600">command</span> permission, and fully audited. Reads work on quarantined / audit-mode hosts; writes do not. <a href="docs/remote-access.md#remote-file-manager" class="c-accent">Documentation</a></div>
         <div class="dash-card mb-16">
           <div class="section-title">Host</div>
           <input type="text" id="fm-device-search" class="form-input" placeholder="Search a host by name / IP / tag…" data-input="_renderFmDeviceResults" data-input-value="1" data-input-debounce="150" aria-label="Search host">
@@ -9906,7 +9906,7 @@ nextcloud mem=95 sustain=6</pre>
       <!-- ── v3.14.0: SSH key audit ─────────────────────────────────────── -->
       <div id="page-ssh-keys" class="page">
         <div class="page-title">SSH key audit</div>
-        <div class="page-subtitle">Every <code>authorized_keys</code> entry across the fleet, with OpenSSH SHA256 fingerprints. Weak key types and keys reused across multiple hosts are listed first. <a href="docs/security.md" class="c-accent">Documentation</a>.</div>
+        <div class="page-subtitle">Every <code>authorized_keys</code> entry across the fleet, with OpenSSH SHA256 fingerprints. Weak key types and keys reused across multiple hosts are listed first. <a href="docs/remote-access.md#host-accounts-ssh-keys--firewall" class="c-accent">Documentation</a>.</div>
         <div class="toolbar">
           <button class="btn-icon" data-action="loadSshKeys" ><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="14" height="14"><use href="#ic-ce8e1447"/></svg> Refresh</button>
           <input type="text" class="form-input page-filter" placeholder="Filter host / user / key…" data-input="filterRows" data-input-el="1" data-filter-target="#ssh-keys-tbody tr" aria-label="Filter host / user / key">
@@ -10544,7 +10544,7 @@ nextcloud mem=95 sustain=6</pre>
       <!-- v3.2.0 (A1): MCP Confirmations queue -->
       <div id="page-confirmations" class="page">
         <div class="page-title">MCP Confirmations</div>
-        <div class="page-subtitle">Pending write actions queued by MCP clients against hosts with <code>require_confirmation=true</code>. Each entry shows the originating AI host and the natural-language prompt that led to the action. Approve to run, reject to discard. Pending entries expire after 1 hour. <a href="docs/mcp.md" class="c-accent">Documentation</a></div>
+        <div class="page-subtitle">Pending write actions queued by MCP clients against hosts with <code>require_confirmation=true</code>. Each entry shows the originating AI host and the natural-language prompt that led to the action. Approve to run, reject to discard. Pending entries expire after 1 hour. <a href="docs/mcp.md#approving-a-request" class="c-accent">Documentation</a></div>
         <div class="isl-186">
           <button class="btn-icon" data-action="loadConfirmations"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="14" height="14"><use href="#ic-ce8e1447"/></svg> Refresh</button>
           <button class="btn-icon c-danger-outline" data-action="clearConfirmations"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="14" height="14"><use href="#ic-a93e5032"/></svg> Clear resolved</button>
@@ -10623,7 +10623,7 @@ nextcloud mem=95 sustain=6</pre>
       <!-- v2.1.0: Scripts page — multi-line scripts, separate from one-liner Library -->
       <div id="page-scripts" class="page">
         <div class="page-title">Scripts</div>
-        <div class="page-subtitle">Multi-line bash scripts. Lint with <code>bash -n</code> + dangerous-command detection before they go anywhere. Run on a single host from the host dropdown, or on a batch via the multi-select bar. <a href="docs/custom-scripts.md" class="c-accent">Documentation</a></div>
+        <div class="page-subtitle">Multi-line bash scripts. Lint with <code>bash -n</code> + dangerous-command detection before they go anywhere. Run on a single host from the host dropdown, or on a batch via the multi-select bar. <a href="docs/scripts.md" class="c-accent">Documentation</a></div>
         <div class="section-header">
           <div class="section-title">Saved scripts</div>
           <button class="enroll-btn" data-action="openScriptAdd" ><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><use href="#ic-8a2aac00"/></svg> New script</button>
@@ -12657,7 +12657,7 @@ nextcloud mem=95 sustain=6</pre>
 <div class="modal-overlay" role="dialog" aria-modal="true" aria-labelledby="acme-dns-creds-modal-title" id="acme-dns-creds-modal"><div class="modal modal-wide">
   <div class="modal-title" id="acme-dns-creds-modal-title">DNS provider credentials</div>
   <div class="modal-subtitle">Centrally-managed API tokens for ACME DNS-01 challenges. Stored in <code>config.json</code> on the server (admin-only readable, redacted from backup exports); injected into the queued <code>acme.sh</code> command at issuance time so the agent doesn't need its own <code>account.conf</code>. Blank values leave the existing token unchanged.</div>
-  <div id="acme-dns-creds-body" class="isl-87"><div class="isl-78">Loading…</div></div>
+  <div id="acme-dns-creds-body" class="isl-87 scroll-cap"><div class="isl-78">Loading…</div></div>
   <div class="modal-actions">
     <button class="btn-secondary" data-action="closeModal" data-arg="acme-dns-creds-modal">Close</button>
   </div>
@@ -13843,39 +13843,39 @@ nextcloud mem=95 sustain=6</pre>
      /api/me reports one, and when the Settings language picker is opened.
      Every RPi18n call site in app.js is already `window.RPi18n && ...`-guarded,
      so its absence degrades to English rather than breaking. -->
-<script defer src="static/js/app.js?v=8.0.2-59"></script>
+<script defer src="static/js/app.js?v=8.0.2-60"></script>
 <!-- v3.4.0: feature modules split out of app.js (plain classic scripts, shared
      global scope, loaded after app.js; page init is DOMContentLoaded-deferred). -->
-<script defer src="static/js/app-calendar.js?v=8.0.2-59"></script>
-<script defer src="static/js/app-cmdb.js?v=8.0.2-59"></script>
-<script defer src="static/js/app-containers.js?v=8.0.2-59"></script>
-<script defer src="static/js/app-network.js?v=8.0.2-59"></script>
+<script defer src="static/js/app-calendar.js?v=8.0.2-60"></script>
+<script defer src="static/js/app-cmdb.js?v=8.0.2-60"></script>
+<script defer src="static/js/app-containers.js?v=8.0.2-60"></script>
+<script defer src="static/js/app-network.js?v=8.0.2-60"></script>
 <!-- v3.13.0: further app.js split (classic scripts, shared global scope, after app.js) -->
-<script defer src="static/js/app-hostconfig.js?v=8.0.2-59"></script>
-<script defer src="static/js/app-compliance.js?v=8.0.2-59"></script>
+<script defer src="static/js/app-hostconfig.js?v=8.0.2-60"></script>
+<script defer src="static/js/app-compliance.js?v=8.0.2-60"></script>
 <!-- v5.1.0: page modules split out of app.js (classic scripts, shared global
      scope, loaded after app.js; renderers are called at runtime via showPage /
      the data-action dispatcher, so declaration order among these is irrelevant). -->
-<script defer src="static/js/app-ai.js?v=8.0.2-59"></script>
-<script defer src="static/js/app-dns.js?v=8.0.2-59"></script>
-<script defer src="static/js/app-drift.js?v=8.0.2-59"></script>
-<script defer src="static/js/app-cve.js?v=8.0.2-59"></script>
-<script defer src="static/js/app-firewall.js?v=8.0.2-59"></script>
-<script defer src="static/js/app-backups.js?v=8.0.2-59"></script>
-<script defer src="static/js/app-iac.js?v=8.0.2-59"></script>
-<script defer src="static/js/app-proxmox.js?v=8.0.2-59"></script>
-<script defer src="static/js/app-virt.js?v=8.0.2-59"></script>
+<script defer src="static/js/app-ai.js?v=8.0.2-60"></script>
+<script defer src="static/js/app-dns.js?v=8.0.2-60"></script>
+<script defer src="static/js/app-drift.js?v=8.0.2-60"></script>
+<script defer src="static/js/app-cve.js?v=8.0.2-60"></script>
+<script defer src="static/js/app-firewall.js?v=8.0.2-60"></script>
+<script defer src="static/js/app-backups.js?v=8.0.2-60"></script>
+<script defer src="static/js/app-iac.js?v=8.0.2-60"></script>
+<script defer src="static/js/app-proxmox.js?v=8.0.2-60"></script>
+<script defer src="static/js/app-virt.js?v=8.0.2-60"></script>
 <!-- v5.6.0: further page modules split out of app.js (same pattern) -->
-<script defer src="static/js/app-logs.js?v=8.0.2-59"></script>
-<script defer src="static/js/app-remote.js?v=8.0.2-59"></script>
-<script defer src="static/js/app-tickets.js?v=8.0.2-59"></script>
+<script defer src="static/js/app-logs.js?v=8.0.2-60"></script>
+<script defer src="static/js/app-remote.js?v=8.0.2-60"></script>
+<script defer src="static/js/app-tickets.js?v=8.0.2-60"></script>
 <!-- v6.4.1: app.js split. app-self.js is EAGER on purpose — app-backups.js
      calls loadSelfStatus()/_selfFmtBytes() from the Backups page, so it cannot
      be keyed on navigating to `self`. The other extracted modules are lazy. -->
-<script defer src="static/js/app-self.js?v=8.0.2-59"></script>
+<script defer src="static/js/app-self.js?v=8.0.2-60"></script>
 <!-- v7.4.0: the shared tooltip. Eager because it listens at the document from the
      first hover; it has no page and no entry in the lazy map. -->
-<script defer src="static/js/app-tooltip.js?v=8.0.2-59"></script>
+<script defer src="static/js/app-tooltip.js?v=8.0.2-60"></script>
 <!-- v6.2.2: LAZY page modules — not loaded at boot. app.js's
      _LAZY_PAGE_MODULES map injects each on first navigation to its page (the
      data-action dispatcher has a load-and-replay fallback for stray cross-page
@@ -13885,6 +13885,6 @@ nextcloud mem=95 sustain=6</pre>
      with this comment; a module BOTH here and there loads twice. -->
 
 
-<script defer src="static/js/sw-register.js?v=8.0.2-59"></script>
+<script defer src="static/js/sw-register.js?v=8.0.2-60"></script>
 </body>
 </html>

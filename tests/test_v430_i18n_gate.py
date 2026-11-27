@@ -270,26 +270,36 @@ class TestSubtitleTranslationCoverage(unittest.TestCase):
         that actually shipped. The duplicate-key gate
         (tests/test_v702_i18n_dupe_keys.py) covers the rest of the damage.
         """
+        # 8.0.2: a pointer may carry a `#section`. The file has to exist and the section has to be a heading of it
+        # (the viewer's own slug rule), or the viewer opens the top of the document and the pointer reads as broken.
+        from test_v710_docs_internal_links import anchors
         missing = {}
-        for m in re.finditer(r'href=\\?"(docs/[^"\\]+)\\?"', I18N):
-            rel = m.group(1)
+        for m in re.finditer(r'href=\\?"(docs/[^"\\#]+)(?:#([^"\\]*))?\\?"', I18N):
+            rel, frag = m.group(1), m.group(2)
             if not (_ROOT / rel).exists():
                 missing.setdefault(rel, 0)
                 missing[rel] += 1
+            elif frag and frag not in anchors((_ROOT / rel).read_text(encoding="utf-8")):
+                missing.setdefault(rel + "#" + frag, 0)
+                missing[rel + "#" + frag] += 1
         self.assertEqual(
             missing, {},
-            "i18n.js links documentation files that do not exist — a deleted "
-            "version doc, or a renamed guide. The entry is either dead weight "
+            "i18n.js links documentation files (or sections) that do not exist — a deleted "
+            "version doc, a renamed guide or a renamed heading. The entry is either dead weight "
             f"or the live one, and a reader cannot tell which: {missing}")
 
     def test_the_doc_link_scan_sees_the_links_that_are_there(self):
         """The control. `missing == {}` is also what a scan that finds no links
         at all produces."""
-        found = re.findall(r'href=\\?"(docs/[^"\\]+)\\?"', I18N)
+        found = re.findall(r'href=\\?"(docs/[^"\\#]+)(?:#[^"\\]*)?\\?"', I18N)
         self.assertGreater(len(found), 200,
                            f"only {len(found)} docs/ links found in i18n.js — "
                            "the scan is broken, not the file")
         self.assertTrue(all((_ROOT / rel).exists() for rel in set(found)))
+        # the control for the fragment half: at least one linked section is read, and a made-up one is not an anchor
+        self.assertTrue(re.search(r'href=\\?"docs/[^"\\#]+#[^"\\]+\\?"', I18N), "no #section link in i18n.js: the fragment check reads nothing")
+        from test_v710_docs_internal_links import anchors
+        self.assertNotIn("no-such-heading", anchors((_ROOT / "docs" / "sites.md").read_text(encoding="utf-8")))
 
     def test_htmldict_entries_carry_all_six_languages(self):
         incomplete = {k: sorted(set(LANGS) - langs)

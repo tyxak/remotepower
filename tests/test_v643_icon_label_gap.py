@@ -385,7 +385,7 @@ class TestNoMarginStacksOnAFlexGap(unittest.TestCase):
     double-spaced 160 buttons to 12px against the 6px they declare.
 
     The fix is always a SCOPED null, never deleting the margin: each of these is
-    the only spacing its element has in its non-flex uses. `.distro-icon`'s 6px
+    the only spacing its element has in its non-flex uses. `.distro-icon`'s 5px
     separates it from the device name in the Devices table, which is not a flex
     row — removing the declaration would fix the Home card and break the table.
 

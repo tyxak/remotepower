@@ -188,7 +188,7 @@ class PageShellMixin:
         self.assertEqual(href, self.DOC)
         self.assertIn("c-accent", links[0].classes(),
                       "doc pointers use the .c-accent idiom")
-        self.assertTrue((_DOCS / href.split("/", 1)[1]).exists(),
+        self.assertTrue((_DOCS / href.split("/", 1)[1].split("#")[0]).exists(),
                         f"{href} does not exist — the pointer is a dead link")
 
     def test_nav_entry_exists_once_in_the_right_accordion_group(self):
@@ -348,7 +348,7 @@ class TestTagsAndGroupsPage(PageShellMixin, unittest.TestCase):
     PAGE_ID = "page-taxonomy"
     NAV_PAGE = "taxonomy"
     NAV_GROUP = "fleet"
-    DOC = "docs/fleet-management.md"
+    DOC = "docs/sites.md#the-groups-tab"   # 8.0.2: fleet-management.md never mentions tags or groups in use; sites.md describes groups, smart groups and tags
     THEADS = (
         ("taxonomy-tags-thead", ("name", "device_count")),
         ("taxonomy-groups-thead", ("name", "device_count")),

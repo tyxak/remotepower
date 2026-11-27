@@ -74,7 +74,7 @@ class TestFocusAndRightToLeft(unittest.TestCase):
 
     def test_adjacent_cell_buttons_and_the_distro_icon_mirror(self):
         self.assertTrue(css_has("td > .btn-icon + .btn-icon", "margin-inline-start: 6px"))
-        self.assertTrue(css_has(".distro-icon", "margin-inline-end: 6px"))
+        self.assertTrue(css_has(".distro-icon", "margin-inline-end: 5px"))   # 8.0.2: the one icon-to-label gap of the product (was 6px)
 
 
 class TestBoxCapsAndNames(unittest.TestCase):
