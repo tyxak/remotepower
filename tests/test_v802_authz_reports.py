@@ -17,7 +17,6 @@ What this holds, with real sessions and keys through the real route table in a p
 """
 import ast
 import collections
-import json
 import sys
 import unittest
 from pathlib import Path
