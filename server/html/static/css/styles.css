@@ -544,7 +544,7 @@ html { zoom: var(--rp-zoom, 1); }
   }
   .notes-tip:hover::after { opacity: 1; }
   .form-textarea {
-    width: 100%; background: var(--bg); border: 1px solid var(--border); border-radius: 8px;
+    width: 100%; background: var(--bg); border: 1px solid var(--border); border-radius: 7px;   /* 8.0.2: 7px like .form-input (it was 8px) */
     padding: 11px 14px; font-size: 13px; color: var(--text); outline: none;
     transition: border-color 0.2s; font-family: var(--font); resize: vertical; min-height: 80px;
   }
@@ -1043,7 +1043,7 @@ html { zoom: var(--rp-zoom, 1); }
   .doc-card {
     background: var(--surface);
     border: 1px solid var(--border);
-    border-radius: 10px;
+    border-radius: 11px;   /* 8.0.2: the radius of every other card (it was 10px) */
     overflow: hidden;
     transition: border-color 0.15s;
   }
@@ -3719,6 +3719,7 @@ body.density-compact .dash-card > .drift-prof-head:first-child {
   /* The thead inside this wrap gets sticky top:0 — backgrounds need
    * to be opaque so rows scrolling underneath don't show through. */
 }
+.table-card.scrollable-table-wrap { border-radius: 11px; }   /* 8.0.2: the wrapper's 6px won over the card's 11px on 3 cards (Business services) */
 .scrollable-table-wrap thead th {
   position: sticky;
   top: 0;
@@ -3967,7 +3968,7 @@ body.density-compact .dash-card > .drift-prof-head:first-child {
 
 /* v3.3.x: "Did you know?" tip card on the About page. */
 .dyk-card { display: flex; flex-direction: column; align-items: flex-start; gap: 10px; max-width: 600px; }
-.dyk-header { display: flex; align-items: center; gap: 8px; color: var(--accent-ink); font-weight: 600; font-size: 13px; }
+.dyk-header { display: flex; align-items: center; gap: 8px; color: var(--accent-ink); font-weight: 620; font-size: 13px; }   /* 8.0.2: the weight of .section-title, which this is */
 .dyk-header svg { width: 16px; height: 16px; }
 .dyk-text { margin: 0; color: var(--text); font-size: 13px; line-height: 1.5; min-height: 2.6em; }
 
@@ -4400,7 +4401,7 @@ td .kev-badge { margin-left: 0; }
 
 /* v3.4.0: compliance report */
 .compliance-summary { font-size: 13px; margin-bottom: 14px; font-weight: 500; }
-.compliance-fw-card { margin-bottom: 14px; }
+.compliance-fw-card { margin-bottom: 16px; }   /* 8.0.2: 16px like every card stack (it was 14px) */
 .compliance-fw-head { display: flex; align-items: center; justify-content: space-between; }
 .compliance-score { font-size: 28px; font-weight: 700; }
 
@@ -4859,6 +4860,10 @@ body.sidebar-collapsed.sidebar-alert-pinned .sidebar .nav-fav-empty { display: b
 .meta-sm { font-size: 11px; color: var(--muted); margin-top: 4px; }
 .hint-mb { font-size: 12px; color: var(--muted); margin-bottom: 8px; }
 .meta-sm-nm { font-size: 11px; color: var(--muted); }
+/* 8.0.2: the help line under a field, in a dialog or a Settings card, is a hint: 12px like .hint. At 11px it was dozens of sentences, some of
+   25 words, below the size a hint has everywhere else (the sentence rule of tests/test_v430_typography.py found them). Short meta lines in
+   tables and lists keep the 11px. */
+.modal .meta-sm, .modal .meta-sm-nm, .settings-section .meta-sm, .settings-section .meta-sm-nm, .form-group > .meta-sm, .form-group > .meta-sm-nm { font-size: 12px; }
 .meta-amber { font-size: 11px; color: var(--amber-ink); }
 .hint { font-size: 12px; color: var(--muted); }
 .decl-detail { font-size: 12px; color: var(--muted); margin-left: 16px; }
@@ -4998,7 +5003,7 @@ label.form-label:has(> input[type="radio"]) > .hint { display: block; margin: 3p
 /* A search box with its magnifier: .input-search leaves 34px for the icon, which this wrapper draws. */
 .search-box { position: relative; flex: 1 1 100%; min-width: 0; }
 .input-search { padding: 8px 12px 8px 34px; font-size: 13px; }
-.select-sm { padding: 8px; background: var(--surface2); border: 1px solid var(--border); border-radius: 6px; color: var(--text); font-size: 13px; min-width: 160px; }
+.select-sm { padding: 8px; background: var(--surface2); border: 1px solid var(--border); border-radius: 7px; color: var(--text); font-size: 13px; min-width: 160px; }
 .icon-btn { width: 14px; height: 14px; margin-right: 4px; display: inline-block; vertical-align: -2px; }
 /* v6.4.3 (SPACING): `.icon-btn` is set on the <svg> itself and predates flex
    `gap`. Inside a button that now provides its own gap the margin STACKS on
@@ -5204,7 +5209,7 @@ td.row-6 > .btn-icon + .btn-icon { margin-left: 0; margin-inline-start: 0; }
 .isl-120 { height:60px; min-width:90px }
 .isl-121 { margin-top:6px; font-size:11px; color:var(--muted) }
 .isl-122 { display:flex; gap:8px; margin-bottom:16px; flex-wrap:wrap }
-.isl-123 { display:flex; flex-direction:column; gap:14px }
+.isl-123 { display:flex; flex-direction:column; gap:0 }   /* 8.0.2: each .dash-card carries its own 16px margin; the 14px gap stacked on it (cards 30px apart, the rest of the product 16px) */
 .isl-124 { max-width:600px }
 .isl-125 { display:flex; align-items:center; gap:16px; margin-bottom:24px }
 .isl-126 { width:52px; height:52px; border-radius:12px; display:block; object-fit:contain }
@@ -5256,11 +5261,11 @@ td.row-6 > .btn-icon + .btn-icon { margin-left: 0; margin-inline-start: 0; }
 .isl-155 { display:flex; justify-content:space-between; align-items:center; margin-bottom:16px; gap:12px; flex-wrap:wrap }
 .isl-156 { display:flex; align-items:center; gap:8px; flex-wrap:wrap }
 .isl-157 { font-size: 13px; font-weight:620; min-width:180px; text-align:center }
-.isl-158 { margin-left:8px; font-size:12px }
+.isl-158 { margin-left:8px; font-size:12px; min-height:34px }   /* 8.0.2: the 34px of the buttons beside it (calendar toolbar) */
 .isl-159 { display:grid; grid-template-columns:repeat(7,1fr); gap:4px; font-size:11px; color:var(--muted); text-transform:uppercase; letter-spacing:0.5px; padding:0 4px 8px }
 .isl-160 { display:grid; grid-template-columns:repeat(7,1fr); gap:4px; min-height:500px }
 .isl-161 { display:flex; justify-content:space-between; align-items:center; margin-bottom:16px; flex-wrap:wrap; gap:10px }
-.isl-162 { padding:8px; background:var(--surface2); border:1px solid var(--border); border-radius:6px; color:var(--text); font-size:13px; min-width:180px }
+.isl-162 { padding:8px; background:var(--surface2); border:1px solid var(--border); border-radius:7px; color:var(--text); font-size:13px; min-width:180px }   /* 8.0.2: 7px like every input and select */
 .isl-163 { display:grid; grid-template-columns:repeat(4,1fr); gap:12px; min-height:500px }
 .isl-164 { color: var(--accent-ink) }
 .isl-165 { color: var(--purple-ink) }
@@ -5294,7 +5299,7 @@ td.row-6 > .btn-icon + .btn-icon { margin-left: 0; margin-inline-start: 0; }
 .isl-178 { display:flex; align-items:flex-end; justify-content:space-between; flex-wrap:wrap; gap:12px; margin-bottom:8px }
 .isl-180 { margin-bottom:0 }
 .isl-181 { display:flex; gap:8px; flex-wrap:wrap; align-items:center }
-.isl-182 { font-weight:500 }
+.isl-182 { font-weight:500; min-height:34px }   /* 8.0.2: the 34px of the buttons beside it (ACME toolbar) */
 .isl-183 { display:none; padding:24px; background:var(--surface); border:1px solid var(--border); border-radius:8px; text-align:center; color:var(--muted); font-size:13px }
 .isl-184 { display:none; font-size:12px; color:var(--muted); padding:6px 12px; font-style:italic }
 .isl-185 { display:flex; flex-direction:column; gap:24px }
@@ -5312,7 +5317,7 @@ td.row-6 > .btn-icon + .btn-icon { margin-left: 0; margin-inline-start: 0; }
 .isl-197 { display:grid; grid-template-columns:1fr 1fr 1fr; gap:8px; margin-bottom:14px; align-items:center }
 .isl-198 { border-top:1px solid var(--border); padding-top:12px; margin-bottom:8px }
 .isl-199 { font-size:13px; font-weight:600; margin-bottom:6px }
-.isl-200 { font-size:11px; color:var(--muted); margin-bottom:8px }
+.isl-200 { font-size:12px; color:var(--muted); margin-bottom:8px }   /* 8.0.2: help text of the thresholds dialog, a sentence of up to 60 words: hint size (12px), not the 11px of a badge */
 .isl-201 { display:flex; flex-direction:column; gap:6px }
 .isl-202 { color:var(--red-ink); font-size:13px; margin:8px 0; display:none }
 .isl-203 { max-width:500px }
@@ -5328,7 +5333,7 @@ td.row-6 > .btn-icon + .btn-icon { margin-left: 0; margin-inline-start: 0; }
 .isl-213 { font-family: var(--font-mono); min-height:240px; resize:vertical; white-space:pre }
 .isl-214 { display:none; font-size:12px; padding:10px 12px; border-radius:6px; margin-bottom:8px; font-family: var(--font-mono); white-space:pre-wrap; word-break:break-word }
 .isl-215 { display:flex; gap:8px; flex-wrap:wrap; margin-bottom:10px; align-items:center; padding:10px; background:var(--surface2); border:1px solid var(--border); border-radius:6px }
-.isl-216 { font-size:11px; color:var(--muted); margin-left:auto }
+.isl-216 { font-size:12px; color:var(--muted); margin-left:auto }   /* 8.0.2: a sentence under the script editor: hint size */
 .isl-217 { margin-right:auto }
 .isl-218 { display:none; font-size:12px; color:var(--amber-ink); margin-bottom:8px; cursor:pointer }
 .isl-219 { margin-right:6px }
@@ -5338,7 +5343,7 @@ td.row-6 > .btn-icon + .btn-icon { margin-left: 0; margin-inline-start: 0; }
 .isl-223 { min-height:120px; max-height:calc(70vh / var(--rp-zoom, 1)); overflow-y:auto }
 .isl-224 { font-size:13px; color:var(--muted); margin-bottom:12px }
 .isl-225 { display:flex; align-items:center; gap:8px; margin:6px 0; cursor:pointer; font-size:13px }
-.isl-226 { width:100%; font-family: var(--font-mono); font-size:13px; background:var(--surface2); border:1px solid var(--border); color:var(--text); padding:10px; border-radius:6px; resize:vertical }
+.isl-226 { width:100%; font-family: var(--font-mono); font-size:13px; background:var(--surface2); border:1px solid var(--border); color:var(--text); padding:10px; border-radius:7px; resize:vertical }
 .isl-227 { display:flex; gap:6px; margin-bottom:14px; border-bottom:1px solid var(--border); padding-bottom:0 }
 .isl-228 { display:flex; justify-content:space-between; align-items:center; margin-bottom:10px }
 .isl-229 { font-weight:600; font-size: 13px }
@@ -5354,7 +5359,7 @@ td.row-6 > .btn-icon + .btn-icon { margin-left: 0; margin-inline-start: 0; }
 .isl-239 { padding:10px; background:var(--surface2); border:1px solid var(--border); border-radius:6px; font-family: var(--font-mono); word-break:break-all }
 .isl-240 { padding:10px; background:var(--surface2); border:1px solid var(--border); border-radius:6px; font-size:13px; color:var(--muted) }
 .isl-241 { display:grid; grid-template-columns:1fr 1fr 1fr; gap:10px }
-.isl-242 { font-size:11px; color:var(--muted); margin-top:4px; padding-left:24px }
+.isl-242 { font-size:12px; color:var(--muted); margin-top:4px; padding-left:24px }   /* 8.0.2: help text of the TLS target dialog: hint size */
 .isl-243 { display:flex; gap:6px; margin:8px 0 18px 0; font-size:11px; color:var(--muted); text-transform:uppercase; letter-spacing:.5px }
 .isl-244 { color:var(--muted); font-weight:400; font-size:11px }
 .isl-245 { display:flex; align-items:center; gap:8px; cursor:pointer; font-size:13px }
@@ -8853,6 +8858,24 @@ td:has(> .btn-icon + .btn-icon) { white-space: nowrap; }
 .btn-update, .btn-upgrade, .btn-shutdown, .btn-reboot { padding-top: 8px; padding-bottom: 8px; }
 @media (min-width: 721px) {
   .btn-primary, .btn-secondary, .enroll-btn, .btn-xs { padding-left: 12px; padding-right: 12px; }
+}
+
+/* 8.0.2: three sizes of the same button, measured in a browser on the seeded demo at 1440px (the phone block above keeps its own).
+   - A standard button is 34px, the height the toolbar rules give a button beside an input. Outside those rows it was the 32px of its
+     padding and line height: 201 of 541 standard buttons on 28 kinds of row (the pager, "Add rule", "Scan now", "Customize", the
+     blueprint and automation rows), so "Refresh" was 34px on Alerts and 32px on Self. A button that names its own size (.btn-xs,
+     .btn-sm, .cell-sm, a .dash-size chip or an `isl-` override) keeps it, and so does one in a table row or a pager.
+   - A button in a table row is one size, the 24px of .cell-sm. Half the tables (21 pages, about 1,100 buttons) set it, the other half
+     (25 pages, 565: Users, API keys, Tags & Groups, Patches, Containers, Contacts ...) left the toolbar button at 32px and 40px wide, so
+     their rows were 8px taller and a `.cell-sm` neighbour in the same cell was stretched to match.
+   - The pager is one row of 24px controls: its buttons were 32px beside a 24px rows-per-page select (8px apart on every paginated table). */
+@media (min-width: 721px) {
+  .btn-primary:not(.btn-sm):not(.btn-xs):not([class*="isl-"]):not(td *):not(.table-pager *),
+  .btn-secondary:not(.btn-sm):not(.btn-xs):not([class*="isl-"]):not(td *):not(.table-pager *),
+  .enroll-btn:not(.btn-sm):not(.btn-xs):not([class*="isl-"]):not(td *),
+  .btn-icon:not(.btn-sm):not(.btn-xs):not(.cell-sm):not(.dash-size):not([class*="isl-"]):not(td *):not(.table-pager *) { min-height: 34px; }
+  td .btn-icon:not(.btn-sm):not(.btn-xs):not(.cell-sm):not([class*="isl-"]) { padding: 4px 8px; font-size: 11px; }
+  .table-pager .btn-icon { padding: 4px 8px; font-size: 11px; }
 }
 
 /* An icon and its label inside one inline element were separated by the width of a space (2.8 to 3.6 px) where a button has 5 px:

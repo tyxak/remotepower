@@ -348,7 +348,7 @@ class TestTagsAndGroupsPage(PageShellMixin, unittest.TestCase):
     PAGE_ID = "page-taxonomy"
     NAV_PAGE = "taxonomy"
     NAV_GROUP = "fleet"
-    DOC = "docs/sites.md#the-groups-tab"   # 8.0.2: fleet-management.md never mentions tags or groups in use; sites.md describes groups, smart groups and tags
+    DOC = "docs/tags-and-groups.md"   # 8.0.2: the guide of the page (fleet-management.md never mentions tags or groups in use)
     THEADS = (
         ("taxonomy-tags-thead", ("name", "device_count")),
         ("taxonomy-groups-thead", ("name", "device_count")),

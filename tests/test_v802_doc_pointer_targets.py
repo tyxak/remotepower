@@ -37,19 +37,19 @@ _DOCS = _ROOT / 'docs'
 
 # ── what a page's pointer is held to ─────────────────────────────────────────────────────────────────────────────────────────────────
 # page id -> (documents the page's subtitle may point at, why). A page not listed here is held only by holds 1 and 3.
-# The documents named in brackets are planned for 8.0.2 by the documentation work (users-and-roles, tags-and-groups, ssh-keys,
-# iac-generator, audit-log, approvals, command-history): they are allowed here so that pointing a page at one is not a second edit.
+# The eight guides written for 8.0.2 (users-and-roles, tags-and-groups, ssh-keys, iac-generator, audit-log, approvals, command-history, environment-variables)
+# are the pointers of the pages they describe.
 PAGE_POINTERS = {
     'files': ({'remote-access.md'}, 'its section "Remote file manager" describes this page; host-config.md is the desired-state editor'),
-    'iac': ({'ai.md', 'iac-generator.md'}, 'the generator needs the AI provider and says what it masks; terraform-api.md is about driving RemotePower from Terraform and says it is not about this page'),
-    'history': ({'bulk-operations.md', 'command-history.md'}, 'bulk-operations.md#audit-trail is the one place that describes the rows of the Recent commands list; agent-commands.md is the agent command line'),
-    'cmdqueue': ({'fleet-management.md'}, 'its section "Command queue" is this page'),
-    'ssh-keys': ({'remote-access.md', 'ssh-keys.md'}, 'revoking a key found by the audit is the drawer action that remote-access.md describes; security.md does not mention the audit'),
+    'iac': ({'iac-generator.md'}, 'the guide of the page; terraform-api.md is about driving RemotePower from Terraform and says it is not about this page'),
+    'history': ({'command-history.md'}, 'the guide of the page; agent-commands.md is the agent command line'),
+    'cmdqueue': ({'command-history.md'}, 'the guide holds the queue and the history together'),
+    'ssh-keys': ({'ssh-keys.md'}, 'the guide of the page, with how to revoke a key found by the audit'),
     'signing': ({'fleet-management.md'}, 'its section "Release signing" is this page; signed commands are linked from the card that explains them'),
-    'confirmations': ({'mcp.md', 'approvals.md'}, 'mcp.md "Approving a request" is the page'),
-    'taxonomy': ({'sites.md', 'tags-and-groups.md'}, 'sites.md describes groups, smart groups and tags in use; fleet-management.md does not'),
-    'users': ({'access-review.md', 'users-and-roles.md'}, 'access-review.md reads the Users page row by row; admin-guide.md has one sentence about roles'),
-    'audit': ({'security.md', 'audit-log.md'}, 'security.md names the hash-chained audit log and the posture check of this page; no better document exists until audit-log.md'),
+    'confirmations': ({'approvals.md'}, 'the guide of change approval, whose requests wait on this page'),
+    'taxonomy': ({'tags-and-groups.md'}, 'the guide of the page'),
+    'users': ({'users-and-roles.md'}, 'the guide of the page: accounts, roles, custom roles, timesheet watchers'),
+    'audit': ({'audit-log.md'}, 'the guide of the page: what an entry holds, the hash chain, retention'),
     'scripts': ({'scripts.md'}, 'the Script library; custom-scripts.md is the monitoring scripts of the Monitoring page'),
 }
 
@@ -65,6 +65,10 @@ SECTION_POINTERS = {
     'Debug logging': ({'settings.md'}, 'the only document that mentions it (Backups); troubleshooting.md does not'),
     'Process thresholds': ({'settings.md'}, 'the only document that mentions them (Alerting)'),
     'GitOps (config from Git)': ({'settings.md'}, 'the only document that mentions it (Integrations)'),
+    'Change approval (maker-checker)': ({'approvals.md'}, 'the guide starts with this card ("Turn it on")'),
+    'Audit log': ({'audit-log.md'}, 'the guide names this card and says where the settings are'),
+    'Audit log forwarding': ({'audit-log.md'}, '"Keep a second copy"'),
+    'Audit log retention': ({'audit-log.md'}, '"How long entries are kept"'),
 }
 
 # (where, title, document) -> why a pointer whose document uses no word of the title is right anyway. `where` is `page` for a
@@ -134,12 +138,15 @@ class _Points(HTMLParser):
         if tag == 'div' and 'page-title' in cls:
             self.cap, self.buf = 'page', ''
         if tag == 'div' and 'settings-section' in cls:
-            self.card = {'title': '', 'depth': len(self.stack)}
+            self.card = {'title': '', 'depth': len(self.stack), 'n': 0, 'page': self.page, 'text': '', 'docs': []}
         if tag == 'div' and 'section-title' in cls and self.card is not None and not self.card['title']:
             self.cap, self.buf = 'card', ''
         if tag == 'a' and (a.get('href') or '').startswith('docs/'):
             m = re.match(r'docs/([A-Za-z0-9._-]+\.md)(?:#([^"]*))?$', a['href'])
             if m:
+                if self.card is not None:
+                    self.card['n'] += 1
+                    self.card['docs'].append(m.group(1))
                 self.points.append({'page': self.page, 'page_title': self.page_title, 'in_subtitle': any(s[2] for s in self.stack),
                                     'card': self.card['title'] if self.card else None, 'doc': m.group(1), 'frag': m.group(2) or '',
                                     'line': self.getpos()[0]})
@@ -159,17 +166,24 @@ class _Points(HTMLParser):
                 del self.stack[i:]
                 break
         if self.card is not None and depth <= self.card['depth']:
+            self.cards.append(self.card)
             self.card = None
 
     def handle_data(self, data):
         if self.cap:
             self.buf += data
+        if self.card is not None:
+            self.card['text'] += data
+
+
+def _read_all():
+    p = _Points()
+    p.feed(_HTML.read_text(encoding='utf-8'))
+    return p.points, p.cards
 
 
 def _read():
-    p = _Points()
-    p.feed(_HTML.read_text(encoding='utf-8'))
-    return p.points
+    return _read_all()[0]
 
 
 def _title_words_found(title, doc, frag):
@@ -192,6 +206,31 @@ class TestDocPointerTargets(unittest.TestCase):
         self.assertGreater(sum(1 for p in self.points if p['in_subtitle']), 80)
         self.assertGreater(sum(1 for p in self.points if p['card']), 120)
         self.assertGreater(sum(1 for p in self.points if p['frag']), 30)
+
+    def test_every_settings_card_carries_its_own_pointer(self):
+        """142 cards at 8.0.2. One of the 28 of the Alert parameters pane ("Forecast & CVE tuning") had none while its 27 neighbours
+        linked their own section of alert-parameters.md: a rule the markup applied in all but one place."""
+        _, cards = _read_all()
+        settings = [c for c in cards if c['page'] == 'settings' and c['title']]
+        self.assertGreater(len(settings), 130, 'the reader found %d Settings cards' % len(settings))
+        self.assertEqual([c['title'] for c in settings if not c['n']], [], 'Settings cards with no Documentation pointer inside them')
+
+    def test_a_settings_card_that_names_a_variable_links_a_guide_that_documents_it(self):
+        """RP_SMTP_PASSWORD, RP_LDAP_BIND_PASSWORD, RP_PROXMOX_TOKEN_SECRET, the backup variables, RP_CLIENT_CERT and the satellite's two are named by the card that
+        has the field or the step they belong to. A reader who is told to set one needs the page that says what it does: every variable a Settings card names
+        is documented in a guide the card links (environment-variables.md for most; satellites.md has its own two). The population is read from the markup:
+        a card whose text holds an RP_ name. 6 cards at 8.0.2; two of them (Relay satellites, Agent mutual TLS) had a link to a guide that did not hold the
+        variable until this rule listed them."""
+        _, cards = _read_all()
+        named = [c for c in cards if c['page'] == 'settings' and c['title'] and re.search(r'\bRP_[A-Z0-9_]{4,}\b', c['text'])]
+        self.assertGreaterEqual(len(named), 6, 'the reader found %d Settings cards that name a variable' % len(named))
+        bad = []
+        for c in named:
+            docs = {d: (_DOCS / d).read_text(encoding='utf-8', errors='replace') for d in set(c['docs']) if (_DOCS / d).exists()}
+            for var in sorted(set(re.findall(r'\bRP_[A-Z0-9_]{4,}\b', c['text']))):
+                if not any(var in body for body in docs.values()):
+                    bad.append('%s: %s is in no guide the card links (%s)' % (c['title'], var, ', '.join(sorted(docs)) or 'no link'))
+        self.assertEqual(bad, [], 'a variable that a Settings card names and no linked guide documents')
 
     def test_every_section_a_pointer_names_is_a_heading(self):
         bad = []

@@ -287,7 +287,7 @@ async function renderTicketHours(tid) {
       `<button class="btn-icon cell-sm" data-action="editTimeEntry" data-arg="${escAttr(e.id)}" data-arg2="${escHtml(ej)}" title="Edit">${_bIcon('edit', 13)}</button>
        <button class="btn-icon cell-sm c-danger-outline" data-action="deleteTimeEntry" data-arg="${escAttr(e.id)}" data-arg2="${escAttr(tid)}" title="Delete">${_bIcon('trash', 13)}</button>`;
     return `<div class="row-6 tk-hours-row"><span class="fw-600">${_bHours(e.hours)}h</span> ${b}
-      <span class="meta-sm-nm">${escHtml(e.user || '')} · ${escHtml(e.date || '')}${e.note ? ' · ' + escHtml(e.note) : ''}</span>${lock}
+      <span class="fs-12 c-muted">${escHtml(e.user || '')} · ${escHtml(e.date || '')}${e.note ? ' · ' + escHtml(e.note) : ''}</span>${lock}
       <span class="ml-auto">${actions}</span></div>`;
   }).join('') : '<div class="meta-sm-nm">No hours logged yet — use "Log hours" on the ticket.</div>';
   box.innerHTML = `<div class="row-6 mb-6"><span class="fw-600">Total ${_bHours(r.total_hours)}h</span>
@@ -364,7 +364,7 @@ async function loadTimesheet() {
         `<button class="btn-icon cell-sm" data-action="editTimeEntry" data-arg="${escAttr(e.id)}" data-arg2="${escHtml(ej)}" title="Edit">${_bIcon('edit', 12)}</button>
          <button class="btn-icon cell-sm c-danger-outline" data-action="deleteTimeEntry" data-arg="${escAttr(e.id)}" title="Delete">${_bIcon('trash', 12)}</button>`;
       return `<div class="row-6 ts-entry"><span class="fw-600">${_bHours(e.hours)}h</span> ${b}
-        <span class="meta-sm-nm">${where}${tk}${e.note ? ' · ' + escHtml(e.note) : ''}</span>${lock}
+        <span class="fs-12 c-muted">${where}${tk}${e.note ? ' · ' + escHtml(e.note) : ''}</span>${lock}
         <span class="ml-auto">${act}</span></div>`;
     }).join('') || '<div class="meta-sm-nm">—</div>';
     return `<div class="dash-card ts-day">

@@ -39,7 +39,7 @@ async function loadMonitoringProfiles() {
   el.innerHTML = profiles.map(p => {
     const names = (p.script_ids || []).map(id => nameById[id] || id).join(', ');
     return `<div class="row-8-center mb-6 flex-between">
-      <div><strong>${escHtml(p.name)}</strong> <span class="meta-sm-nm">${plural((p.script_ids||[]).length, 'script', 'scripts')}: ${escHtml(names)}</span></div>
+      <div><strong>${escHtml(p.name)}</strong> <span class="fs-12 c-muted">${plural((p.script_ids||[]).length, 'script', 'scripts')}: ${escHtml(names)}</span></div>
       <div class="row-6">
         <button class="btn-icon cell-sm" data-action="openProfileApply" data-arg="${escAttr(p.id)}" data-arg2="${escAttr(p.name)}">Apply</button>
         <button class="btn-icon cell-sm c-danger-outline" data-action="deleteProfile" data-arg="${escAttr(p.id)}" data-arg2="${escAttr(p.name)}">Delete</button>

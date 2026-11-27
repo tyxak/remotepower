@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <!-- The translation dictionary, loaded on demand by app.js (_ensureI18n). Its URL
      lives here so the cache-bust tools stamp it like every other asset. -->
-<meta name="rp-i18n" content="static/js/i18n.js?v=8.0.2-64">
+<meta name="rp-i18n" content="static/js/i18n.js?v=8.0.2-65">
 <!-- v2.0: real favicon. v2.4.4: favicon.ico restored — browsers
      auto-request /favicon.ico, so it must exist as a real file. -->
 <link rel="icon" type="image/x-icon" href="favicon.ico">
@@ -28,7 +28,7 @@
 <!-- (v6.0.0: the self-hosted Inter/JetBrains/IBM Plex/Space Grotesk sheets are
      no longer loaded — the design uses the system font stacks. The vendored
      files stay on disk until the final industrial cleanup.) -->
-<link rel="stylesheet" href="static/css/styles.css?v=8.0.2-64">
+<link rel="stylesheet" href="static/css/styles.css?v=8.0.2-65">
 
 </head>
 <body>
@@ -1269,7 +1269,7 @@
             <div class="section-title">Monitoring profiles</div>
             <button class="btn-icon" data-action="openProfileCreate">New profile</button>
           </div>
-          <div class="meta-sm-nm mb-8">A named bundle of scripts you can apply to many assets at once.</div>
+          <div class="fs-12 c-muted mb-8">A named bundle of scripts you can apply to many assets at once.</div>
           <div id="cs-profiles-list" class="scroll-cap"></div>
         </div>
 
@@ -1329,7 +1329,7 @@
       <!-- ── Users page (unchanged) ───────────────────────────────────────── -->
       <div id="page-users" class="page">
         <div class="page-title">Users &amp; Roles</div>
-        <div class="page-subtitle">Manage who can access this dashboard and what they can do. Built-in roles: <strong>admin</strong> (full control) and <strong>viewer</strong> (read-only). Define custom roles to grant specific actions on specific host groups/tags. <a href="docs/access-review.md#1-pull-the-roster" class="c-accent">Documentation</a></div>
+        <div class="page-subtitle">Manage who can access this dashboard and what they can do. Built-in roles: <strong>admin</strong> (full control) and <strong>viewer</strong> (read-only). Define custom roles to grant specific actions on specific host groups/tags. <a href="docs/users-and-roles.md" class="c-accent">Documentation</a></div>
         <div class="section-header"><div class="section-title">Accounts</div><div class="row-8-center"><button class="btn-icon" data-action="aiInsight" data-arg="access_review" title="AI: access &amp; credential review — over-privileged accounts, stale keys"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="14" height="14" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l1.4 4.6L18 9l-4.6 1.4L12 15l-1.4-4.6L6 9z"/></svg> AI review</button><button class="enroll-btn" data-action="openUserAdd" ><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><use href="#ic-8a2aac00"/></svg> Add user</button></div></div>
         <!-- v1.11.6: filter -->
         <div class="mb-16"><input type="text" id="users-filter" class="form-input input-wide-sm" placeholder="Filter by username or role…" aria-label="Filter by username or role"></div>
@@ -1973,7 +1973,7 @@
               <div class="form-group flex-1">
                 <label for="cfg-smtp-password" class="form-label">Password <span id="cfg-smtp-pw-set-badge" class="isl-36 d-none"> · saved</span></label>
                 <form autocomplete="off" data-csp-pw-form><input type="password" id="cfg-smtp-password" class="form-input" autocomplete="new-password" placeholder="Leave blank to keep existing"></form>
-                <p class="hint meta-sm"><strong>More secure option:</strong> set <code>RP_SMTP_PASSWORD</code> in the systemd unit or container env. The env var takes precedence, keeps the secret out of <code>config.json</code>, and is excluded from the backup export.</p>
+                <p class="hint meta-sm"><strong>More secure option:</strong> set <code>RP_SMTP_PASSWORD</code> in the systemd unit or container env. The env var takes precedence, keeps the secret out of <code>config.json</code>, and is excluded from the backup export. <a href="docs/environment-variables.md#secrets-that-stay-out-of-the-data-directory" class="c-accent">Documentation</a></p>
                 <p class="hint isl-37" id="smtp-env-hint">✓ Password is currently being read from <code>RP_SMTP_PASSWORD</code>. The field above is ignored.</p>
               </div>
             </div>
@@ -2426,7 +2426,7 @@
             <div class="form-group">
               <label for="cfg-ldap-bind-password" class="form-label">Service account password <span id="cfg-ldap-pw-set-badge" class="isl-36 d-none"> · saved</span></label>
               <form autocomplete="off" data-csp-pw-form><input type="password" id="cfg-ldap-bind-password" class="form-input" autocomplete="new-password" placeholder="Leave blank to keep existing"></form>
-              <p class="hint meta-sm"><strong>More secure option:</strong> set <code>RP_LDAP_BIND_PASSWORD</code> in the systemd unit or container env. The env var takes precedence, keeps the secret out of <code>config.json</code>, and is excluded from the backup export.</p>
+              <p class="hint meta-sm"><strong>More secure option:</strong> set <code>RP_LDAP_BIND_PASSWORD</code> in the systemd unit or container env. The env var takes precedence, keeps the secret out of <code>config.json</code>, and is excluded from the backup export. <a href="docs/environment-variables.md#secrets-that-stay-out-of-the-data-directory" class="c-accent">Documentation</a></p>
               <p class="hint isl-37" id="ldap-env-hint">✓ Bind password is currently being read from <code>RP_LDAP_BIND_PASSWORD</code>. The field above is ignored.</p>
             </div>
 
@@ -2576,7 +2576,7 @@
           <!-- v3.7.0 (moved to Security in v3.8.0): change approval (maker-checker) -->
           <div class="settings-section">
             <div class="section-title">Change approval (maker-checker)</div>
-            <p class="hint">When enabled, the selected command kinds are parked as a pending approval instead of executing immediately. A second admin approves them on the <a href="#" data-action-btn="_homeNavAction" data-home-act="confirmations" data-prevent-default class="c-accent">Confirmations</a> page. <a href="docs/security.md" class="c-accent">Documentation</a></p>
+            <p class="hint">When enabled, the selected command kinds are parked as a pending approval instead of executing immediately. A second admin approves them on the <a href="#" data-action-btn="_homeNavAction" data-home-act="confirmations" data-prevent-default class="c-accent">Confirmations</a> page. <a href="docs/approvals.md#turn-it-on" class="c-accent">Documentation</a></p>
             <div class="settings-row"><label class="form-label"><input type="checkbox" id="cfg-change-approval-enabled"> Require approval for risky actions</label></div>
             <div class="settings-row"><label class="form-label"><input type="checkbox" id="cfg-change-approval-no-self" checked> Requester cannot approve their own change</label></div>
             <!-- v5.8.0 (B3.4): which command kinds require a second approver -->
@@ -2784,7 +2784,7 @@
           <!-- v3.7.0 (moved to Security in v3.8.0): audit log forwarding to a SIEM / syslog -->
           <div class="settings-section">
             <div class="section-title">Audit log forwarding</div>
-            <p class="hint">Mirror every audit entry to an external SIEM (HTTP JSON POST) or a syslog collector (RFC 5424 over UDP/TCP). Best-effort and non-blocking — a forwarding outage never affects local logging. <a href="docs/security.md" class="c-accent">Documentation</a></p>
+            <p class="hint">Mirror every audit entry to an external SIEM (HTTP JSON POST) or a syslog collector (RFC 5424 over UDP/TCP). Best-effort and non-blocking — a forwarding outage never affects local logging. <a href="docs/audit-log.md#keep-a-second-copy" class="c-accent">Documentation</a></p>
             <div class="settings-row"><label class="form-label" for="cfg-audit-worm-path">Append-only (WORM) sink — absolute file path (each audit entry is appended; make it immutable with <code>chattr +a</code> or a WORM mount for a tamper-resistant copy)</label>
               <input type="text" id="cfg-audit-worm-path" class="form-input mw-380" placeholder="/var/log/remotepower-audit.jsonl (blank = off)"></div>
             <div class="settings-row"><label class="form-label"><input type="checkbox" id="cfg-audit-forward-enabled"> Enable forwarding</label></div>
@@ -2877,7 +2877,7 @@
           <!-- ── v5.0.0 (#C1): mutual TLS for agents ─────────────────────────── -->
           <div class="settings-section">
             <div class="section-title">Agent mutual TLS (mTLS)</div>
-            <p class="hint">Require every agent to present a client certificate signed by your RemotePower CA — defence-in-depth on top of the per-host token, so a stolen token alone can't impersonate a host. <strong>Enable the nginx <code>ssl_verify_client optional</code> block first</strong> (see <code>deploy/nginx/remotepower.conf</code>) and run agents with <code>RP_CLIENT_CERT</code>/<code>RP_CLIENT_KEY</code>, or healthy agents will be locked out. <a href="docs/security.md" class="c-accent">Documentation</a></p>
+            <p class="hint">Require every agent to present a client certificate signed by your RemotePower CA — defence-in-depth on top of the per-host token, so a stolen token alone can't impersonate a host. <strong>Enable the nginx <code>ssl_verify_client optional</code> block first</strong> (see <code>deploy/nginx/remotepower.conf</code>) and run agents with <code>RP_CLIENT_CERT</code>/<code>RP_CLIENT_KEY</code>, or healthy agents will be locked out. <a href="docs/environment-variables.md#agents" class="c-accent">Documentation</a></p>
             <label class="isl-33">
               <input type="checkbox" id="cfg-require-agent-mtls" class="isl-34">
               <span>Require a verified client certificate on agent requests</span>
@@ -2993,7 +2993,7 @@
 
           <div class="settings-section">
             <div class="section-title">Audit log</div>
-            <p class="hint">Records every login, command, settings change, and CSP report. Live entries persist in <code>audit_log.json</code>; entries older than the retention window roll into the gzipped archive next to it. Retention is set in <strong>Settings → Advanced</strong>. <a href="docs/data-retention.md" class="c-accent">Documentation</a></p>
+            <p class="hint">Records every login, command, settings change, and CSP report. Live entries persist in <code>audit_log.json</code>; entries older than the retention window roll into the gzipped archive next to it. Retention is set in <strong>Settings → Advanced</strong>. <a href="docs/audit-log.md" class="c-accent">Documentation</a></p>
             <div class="hint">Live entries: <span id="cfg-audit-entries">—</span></div>
             <div class="hint">Archive on disk: <span id="cfg-audit-archive">—</span></div>
             <div class="hint">Retention window: <span id="cfg-audit-retention">—</span> days</div>
@@ -3146,7 +3146,7 @@
           <!-- v3.0.2: audit log retention -->
           <div class="settings-section">
             <div class="section-title">Audit log retention</div>
-            <p class="hint">Entries older than this many days are moved to <code>audit_log_archive.jsonl.gz</code> and kept indefinitely (gzipped, append-only). The live <code>audit_log.json</code> only holds recent entries — keeps the loaded-into-memory file small. Default 90 days. Set to 0 to disable age-based eviction (legacy count-only cap still applies). <a href="docs/data-retention.md" class="c-accent">Documentation</a></p>
+            <p class="hint">Entries older than this many days are moved to <code>audit_log_archive.jsonl.gz</code> and kept indefinitely (gzipped, append-only). The live <code>audit_log.json</code> only holds recent entries — keeps the loaded-into-memory file small. Default 90 days. Set to 0 to disable age-based eviction (legacy count-only cap still applies). <a href="docs/audit-log.md#how-long-entries-are-kept" class="c-accent">Documentation</a></p>
             <div class="settings-row">
               <label class="form-label" for="audit-retention-days">Retention (days)</label>
               <input type="number" id="audit-retention-days" class="form-input mw-160" min="0" max="3650" placeholder="90">
@@ -3348,7 +3348,7 @@
             </div>
             <div class="settings-row">
               <label class="click-row"><input type="checkbox" id="backup-s3-enabled"> <span class="form-label">Also copy each backup to an S3-compatible bucket</span></label>
-              <div class="hint">AWS S3, MinIO, Backblaze B2, Wasabi, Cloudflare R2 or any store that speaks S3. The archive has to be encrypted (set RP_BACKUP_PASSPHRASE). The secret access key is read from the server's environment as RP_BACKUP_S3_SECRET_KEY, or from the command in RP_BACKUP_S3_SECRET_KEY_CMD, so it is never stored in the data directory or in an archive.</div>
+              <div class="hint">AWS S3, MinIO, Backblaze B2, Wasabi, Cloudflare R2 or any store that speaks S3. The archive has to be encrypted (set RP_BACKUP_PASSPHRASE). The secret access key is read from the server's environment as RP_BACKUP_S3_SECRET_KEY, or from the command in RP_BACKUP_S3_SECRET_KEY_CMD, so it is never stored in the data directory or in an archive. <a href="docs/environment-variables.md#secrets-that-stay-out-of-the-data-directory" class="c-accent">Documentation</a></div>
             </div>
             <div class="settings-row">
               <label class="form-label" for="backup-s3-endpoint">S3 endpoint</label>
@@ -3436,7 +3436,7 @@
             <div class="section-title">Proxmox VE connection</div>
             <p class="hint">Connect a single Proxmox VE node. The RemotePower server calls the Proxmox API directly to list QEMU VMs (Virtualization page) and LXC containers (Containers page), and to start / shut them down. Authentication uses a Proxmox API token — create one under Datacenter → Permissions → API Tokens. <a href="docs/virtualization.md" class="c-accent">Documentation</a></p>
             <p class="hint c-amber"><strong>Note:</strong> the API token secret is stored in the server's <code>config.json</code> (file mode 600). It is not encrypted at rest. Use an API token scoped to only the permissions it needs (VM.PowerMgmt, VM.Audit), not a full-access token.</p>
-            <p class="hint"><strong>More secure option:</strong> set the token secret in the environment variable <code>RP_PROXMOX_TOKEN_SECRET</code> (in the systemd unit or container env) instead of here. When that variable is set it takes precedence, the secret stays out of <code>config.json</code>, and it is not included in the backup export.</p>
+            <p class="hint"><strong>More secure option:</strong> set the token secret in the environment variable <code>RP_PROXMOX_TOKEN_SECRET</code> (in the systemd unit or container env) instead of here. When that variable is set it takes precedence, the secret stays out of <code>config.json</code>, and it is not included in the backup export. <a href="docs/environment-variables.md#secrets-that-stay-out-of-the-data-directory" class="c-accent">Documentation</a></p>
             <p class="hint isl-56" id="proxmox-env-hint">✓ The token secret is currently being read from the <code>RP_PROXMOX_TOKEN_SECRET</code> environment variable. The field below is ignored.</p>
             <div class="settings-row isl-57">
               <div class="form-group isl-58">
@@ -4941,7 +4941,7 @@
 
         <div class="settings-section">
           <div class="section-title" data-i18n="Forecast &amp; CVE tuning">Forecast &amp; CVE tuning</div>
-          <p class="hint">Float thresholds: the R² floor below which a disk-fill date is not projected, the disk/health reliability trend cutoffs, and the CVSS base-score bands that classify a CVE as critical / high / medium. Blank uses the built-in default.</p>
+          <p class="hint">Float thresholds: the R² floor below which a disk-fill date is not projected, the disk/health reliability trend cutoffs, and the CVSS base-score bands that classify a CVE as critical / high / medium. Blank uses the built-in default. <a href="docs/alert-parameters.md#forecast--cve-tuning" class="c-accent">Documentation</a></p>
           <div class="settings-row isl-57">
             <div class="form-group">
               <label for="ap-forecast-min-r2" class="form-label">Disk-fill R² floor</label>
@@ -5050,7 +5050,7 @@
           managed host. Server collects live state on demand, then the configured AI
           provider transforms it into IaC. Sensitive env vars and SSH keys are masked
           before leaving the host.
-         <a href="docs/ai.md" class="c-accent">Documentation</a></div>
+         <a href="docs/iac-generator.md" class="c-accent">Documentation</a></div>
 
         <div class="iac-layout">
           <!-- LEFT panel: input controls -->
@@ -5127,7 +5127,7 @@
       </div>
 
       <div id="page-history" class="page">
-        <div class="page-title">Command History</div><div class="page-subtitle">Log of all commands sent to hosts <a href="docs/bulk-operations.md#audit-trail" class="c-accent">Documentation</a></div>
+        <div class="page-title">Command History</div><div class="page-subtitle">Log of all commands sent to hosts <a href="docs/command-history.md#history" class="c-accent">Documentation</a></div>
         <div class="section-header"><div class="section-title">Recent commands</div><div class="row-8"><button class="btn-icon" data-action="loadHistory" ><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><use href="#ic-ce8e1447"/></svg> Refresh</button><button class="btn-icon c-danger-outline" data-action="clearHistory"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="14" height="14"><use href="#ic-a93e5032"/></svg> Clear</button></div></div>
         <!-- v1.11.5: filter + sortable headers via tableCtl -->
         <div class="mb-16"><input type="text" id="history-filter" class="form-input input-wide" placeholder="Filter by actor, host, or command…" aria-label="Filter by actor, host, or command"></div>
@@ -7082,7 +7082,7 @@ curl -X PATCH -H "X-Token: $T" -H "Content-Type: application/json" \
       <!-- Command Queue: what's waiting to be delivered to each agent -->
       <div id="page-cmdqueue" class="page">
         <div class="page-title">Command Queue</div>
-        <div class="page-subtitle">Commands waiting to be picked up by each agent on its next heartbeat — handy when a host is offline and you want to see (or cancel) what's pending before it comes back. Anything already delivered to the agent has left the queue. <a href="docs/fleet-management.md#command-queue-whats-waiting-for-an-agent" class="c-accent">Documentation</a></div>
+        <div class="page-subtitle">Commands waiting to be picked up by each agent on its next heartbeat — handy when a host is offline and you want to see (or cancel) what's pending before it comes back. Anything already delivered to the agent has left the queue. <a href="docs/command-history.md#command-queue" class="c-accent">Documentation</a></div>
         <div class="dash-card">
           <div class="section-header"><div class="section-title">Pending per host</div>
             <button class="btn-icon" data-action="loadCommandQueue"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="13" height="13"><use href="#ic-ce8e1447"/></svg> Refresh</button>
@@ -8027,7 +8027,7 @@ curl -X PATCH -H "X-Token: $T" -H "Content-Type: application/json" \
            invisible until it silently shrank a targeted rollout. -->
       <div id="page-taxonomy" class="page">
         <div class="page-title">Tags &amp; Groups</div>
-        <div class="page-subtitle">Every tag and group actually in use, with the number of hosts carrying it. Rename a tag across the whole fleet, merge two that drifted apart, or delete one that stopped meaning anything. <a href="docs/sites.md#the-groups-tab" class="c-accent">Documentation</a></div>
+        <div class="page-subtitle">Every tag and group actually in use, with the number of hosts carrying it. Rename a tag across the whole fleet, merge two that drifted apart, or delete one that stopped meaning anything. <a href="docs/tags-and-groups.md" class="c-accent">Documentation</a></div>
         <div class="toolbar">
           <button class="btn-icon" data-action="loadTaxonomy"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="14" height="14"><use href="#ic-ce8e1447"/></svg> Refresh</button>
           <span id="taxonomy-summary" class="isl-100"></span>
@@ -8213,14 +8213,14 @@ curl -X PATCH -H "X-Token: $T" -H "Content-Type: application/json" \
             <button class="btn-secondary" data-action="runHold" title="Pin the named packages so an upgrade-all won't move them (apt-mark hold / versionlock / zypper lock)">Hold</button>
             <button class="btn-secondary" data-action="runUnhold" title="Release a previously held/pinned package">Unhold</button>
           </div>
-          <div class="fs-11 c-muted">Package names only (no shell). Space- or comma-separated, up to 30. <strong>Uninstall</strong> removes the named packages (no dependency auto-removal or config purge). <strong>Hold/Unhold</strong> pins a package at its current version so a fleet upgrade skips it.</div>
-          <div class="fs-11 c-muted mt-6">A Windows host takes package ids (letters, digits and . + _ -) through winget, or through Chocolatey when it is installed there; the choice beside the names is for Windows hosts, and a Linux host uses its own package manager. Hold and Unhold are for Linux hosts. A macOS host is skipped.</div>
+          <div class="fs-12 c-muted">Package names only (no shell). Space- or comma-separated, up to 30. <strong>Uninstall</strong> removes the named packages (no dependency auto-removal or config purge). <strong>Hold/Unhold</strong> pins a package at its current version so a fleet upgrade skips it.</div>
+          <div class="fs-12 c-muted mt-6">A Windows host takes package ids (letters, digits and . + _ -) through winget, or through Chocolatey when it is installed there; the choice beside the names is for Windows hosts, and a Linux host uses its own package manager. Hold and Unhold are for Linux hosts. A macOS host is skipped.</div>
           <div class="row-8-center mt-12" id="install-file-row">
             <input type="url" id="install-file-url" class="form-input" placeholder="https://files.example.com/app.msi" aria-label="Address of an MSI file" autocomplete="off" spellcheck="false">
             <input type="text" id="install-file-sha" class="form-input" placeholder="SHA-256 of the file" aria-label="SHA-256 of the MSI file" maxlength="64" autocomplete="off" spellcheck="false">
             <button class="btn-secondary" data-action="runInstallFile" title="A Windows host downloads the file, checks its SHA-256 and runs it silently">Install MSI file</button>
           </div>
-          <div class="fs-11 c-muted mt-6">An MSI file that no package manager carries goes to the Windows hosts of the target. The server does not hold the file: it sends the address and the SHA-256. Each host downloads the file over https, refuses it unless its SHA-256 is the one given, and runs it silently with nothing else passed to the installer. The address has no query and no user name.</div>
+          <div class="fs-12 c-muted mt-6">An MSI file that no package manager carries goes to the Windows hosts of the target. The server does not hold the file: it sends the address and the SHA-256. Each host downloads the file over https, refuses it unless its SHA-256 is the one given, and runs it silently with nothing else passed to the installer. The address has no query and no user name.</div>
         </div>
       </div>
 
@@ -9906,7 +9906,7 @@ nextcloud mem=95 sustain=6</pre>
       <!-- ── v3.14.0: SSH key audit ─────────────────────────────────────── -->
       <div id="page-ssh-keys" class="page">
         <div class="page-title">SSH key audit</div>
-        <div class="page-subtitle">Every <code>authorized_keys</code> entry across the fleet, with OpenSSH SHA256 fingerprints. Weak key types and keys reused across multiple hosts are listed first. <a href="docs/remote-access.md#host-accounts-ssh-keys--firewall" class="c-accent">Documentation</a>.</div>
+        <div class="page-subtitle">Every <code>authorized_keys</code> entry across the fleet, with OpenSSH SHA256 fingerprints. Weak key types and keys reused across multiple hosts are listed first. <a href="docs/ssh-keys.md" class="c-accent">Documentation</a>.</div>
         <div class="toolbar">
           <button class="btn-icon" data-action="loadSshKeys" ><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="14" height="14"><use href="#ic-ce8e1447"/></svg> Refresh</button>
           <input type="text" class="form-input page-filter" placeholder="Filter host / user / key…" data-input="filterRows" data-input-el="1" data-filter-target="#ssh-keys-tbody tr" aria-label="Filter host / user / key">
@@ -10544,7 +10544,7 @@ nextcloud mem=95 sustain=6</pre>
       <!-- v3.2.0 (A1): MCP Confirmations queue -->
       <div id="page-confirmations" class="page">
         <div class="page-title">MCP Confirmations</div>
-        <div class="page-subtitle">Pending write actions queued by MCP clients against hosts with <code>require_confirmation=true</code>. Each entry shows the originating AI host and the natural-language prompt that led to the action. Approve to run, reject to discard. Pending entries expire after 1 hour. <a href="docs/mcp.md#approving-a-request" class="c-accent">Documentation</a></div>
+        <div class="page-subtitle">Pending write actions queued by MCP clients against hosts with <code>require_confirmation=true</code>. Each entry shows the originating AI host and the natural-language prompt that led to the action. Approve to run, reject to discard. Pending entries expire after 1 hour. <a href="docs/approvals.md#approve-or-reject" class="c-accent">Documentation</a></div>
         <div class="isl-186">
           <button class="btn-icon" data-action="loadConfirmations"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="14" height="14"><use href="#ic-ce8e1447"/></svg> Refresh</button>
           <button class="btn-icon c-danger-outline" data-action="clearConfirmations"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="14" height="14"><use href="#ic-a93e5032"/></svg> Clear resolved</button>
@@ -10575,7 +10575,7 @@ nextcloud mem=95 sustain=6</pre>
       </div>
 
       <div id="page-audit" class="page">
-        <div class="page-title">Audit Log</div><div class="page-subtitle">Security audit trail — logins, commands, session revocations <a href="docs/security.md" class="c-accent">Documentation</a></div>
+        <div class="page-title">Audit Log</div><div class="page-subtitle">Security audit trail — logins, commands, session revocations <a href="docs/audit-log.md" class="c-accent">Documentation</a></div>
         <!-- v6.4.2: fleet-wide privileged-command search. GET /api/sudo-search
              has existed (admin/auditor, tenant-scoped) with no caller in the SPA —
              the only human path was opening each device drawer in turn. -->
@@ -13843,39 +13843,39 @@ nextcloud mem=95 sustain=6</pre>
      /api/me reports one, and when the Settings language picker is opened.
      Every RPi18n call site in app.js is already `window.RPi18n && ...`-guarded,
      so its absence degrades to English rather than breaking. -->
-<script defer src="static/js/app.js?v=8.0.2-64"></script>
+<script defer src="static/js/app.js?v=8.0.2-65"></script>
 <!-- v3.4.0: feature modules split out of app.js (plain classic scripts, shared
      global scope, loaded after app.js; page init is DOMContentLoaded-deferred). -->
-<script defer src="static/js/app-calendar.js?v=8.0.2-64"></script>
-<script defer src="static/js/app-cmdb.js?v=8.0.2-64"></script>
-<script defer src="static/js/app-containers.js?v=8.0.2-64"></script>
-<script defer src="static/js/app-network.js?v=8.0.2-64"></script>
+<script defer src="static/js/app-calendar.js?v=8.0.2-65"></script>
+<script defer src="static/js/app-cmdb.js?v=8.0.2-65"></script>
+<script defer src="static/js/app-containers.js?v=8.0.2-65"></script>
+<script defer src="static/js/app-network.js?v=8.0.2-65"></script>
 <!-- v3.13.0: further app.js split (classic scripts, shared global scope, after app.js) -->
-<script defer src="static/js/app-hostconfig.js?v=8.0.2-64"></script>
-<script defer src="static/js/app-compliance.js?v=8.0.2-64"></script>
+<script defer src="static/js/app-hostconfig.js?v=8.0.2-65"></script>
+<script defer src="static/js/app-compliance.js?v=8.0.2-65"></script>
 <!-- v5.1.0: page modules split out of app.js (classic scripts, shared global
      scope, loaded after app.js; renderers are called at runtime via showPage /
      the data-action dispatcher, so declaration order among these is irrelevant). -->
-<script defer src="static/js/app-ai.js?v=8.0.2-64"></script>
-<script defer src="static/js/app-dns.js?v=8.0.2-64"></script>
-<script defer src="static/js/app-drift.js?v=8.0.2-64"></script>
-<script defer src="static/js/app-cve.js?v=8.0.2-64"></script>
-<script defer src="static/js/app-firewall.js?v=8.0.2-64"></script>
-<script defer src="static/js/app-backups.js?v=8.0.2-64"></script>
-<script defer src="static/js/app-iac.js?v=8.0.2-64"></script>
-<script defer src="static/js/app-proxmox.js?v=8.0.2-64"></script>
-<script defer src="static/js/app-virt.js?v=8.0.2-64"></script>
+<script defer src="static/js/app-ai.js?v=8.0.2-65"></script>
+<script defer src="static/js/app-dns.js?v=8.0.2-65"></script>
+<script defer src="static/js/app-drift.js?v=8.0.2-65"></script>
+<script defer src="static/js/app-cve.js?v=8.0.2-65"></script>
+<script defer src="static/js/app-firewall.js?v=8.0.2-65"></script>
+<script defer src="static/js/app-backups.js?v=8.0.2-65"></script>
+<script defer src="static/js/app-iac.js?v=8.0.2-65"></script>
+<script defer src="static/js/app-proxmox.js?v=8.0.2-65"></script>
+<script defer src="static/js/app-virt.js?v=8.0.2-65"></script>
 <!-- v5.6.0: further page modules split out of app.js (same pattern) -->
-<script defer src="static/js/app-logs.js?v=8.0.2-64"></script>
-<script defer src="static/js/app-remote.js?v=8.0.2-64"></script>
-<script defer src="static/js/app-tickets.js?v=8.0.2-64"></script>
+<script defer src="static/js/app-logs.js?v=8.0.2-65"></script>
+<script defer src="static/js/app-remote.js?v=8.0.2-65"></script>
+<script defer src="static/js/app-tickets.js?v=8.0.2-65"></script>
 <!-- v6.4.1: app.js split. app-self.js is EAGER on purpose — app-backups.js
      calls loadSelfStatus()/_selfFmtBytes() from the Backups page, so it cannot
      be keyed on navigating to `self`. The other extracted modules are lazy. -->
-<script defer src="static/js/app-self.js?v=8.0.2-64"></script>
+<script defer src="static/js/app-self.js?v=8.0.2-65"></script>
 <!-- v7.4.0: the shared tooltip. Eager because it listens at the document from the
      first hover; it has no page and no entry in the lazy map. -->
-<script defer src="static/js/app-tooltip.js?v=8.0.2-64"></script>
+<script defer src="static/js/app-tooltip.js?v=8.0.2-65"></script>
 <!-- v6.2.2: LAZY page modules — not loaded at boot. app.js's
      _LAZY_PAGE_MODULES map injects each on first navigation to its page (the
      data-action dispatcher has a load-and-replay fallback for stray cross-page
@@ -13885,6 +13885,6 @@ nextcloud mem=95 sustain=6</pre>
      with this comment; a module BOTH here and there loads twice. -->
 
 
-<script defer src="static/js/sw-register.js?v=8.0.2-64"></script>
+<script defer src="static/js/sw-register.js?v=8.0.2-65"></script>
 </body>
 </html>

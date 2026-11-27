@@ -105,7 +105,7 @@ async function pollLogsTail(initial) {
       // "none match the current filter" here, which sent people to clear a filter that was not there.
       msg = `<div class="empty-state">`
           + `${plural(data.stats.total_lines, 'line', 'lines')} in the buffer, but none from the last 10 minutes.<br>`
-          + `<span class="fs-11">The live tail shows the last 10 minutes. Search looks further back.</span></div>`;
+          + `<span class="fs-12">The live tail shows the last 10 minutes. Search looks further back.</span></div>`;
     }
     document.getElementById('logs-viewer').innerHTML = msg;
   }

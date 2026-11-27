@@ -12238,7 +12238,7 @@ async function loadEnrolRules() {
 function _renderEnrolRules() {
   const box = document.getElementById('enrol-rules-list');
   if (!box) return;
-  if (!_enrolRules.length) { box.innerHTML = '<div class="meta-sm-nm">No rules — new hosts keep their token defaults.</div>'; return; }
+  if (!_enrolRules.length) { box.innerHTML = '<div class="fs-12 c-muted">No rules — new hosts keep their token defaults.</div>'; return; }
   box.innerHTML = _enrolRules.map((r, i) => {
     const dest = [r.group && `group ${r.group}`, r.site && `site ${r.site}`,
       (r.tags && r.tags.length) && `tags ${r.tags.join(', ')}`].filter(Boolean).join(' · ') || '(no placement)';
@@ -13211,7 +13211,7 @@ function _renderPatchSlaStatus(rows) {
   if (!box) return;
   const bad = rows.filter(r => r.breached);
   if (!rows.length) { box.innerHTML = ''; return; }
-  if (!bad.length) { box.innerHTML = `<div class="meta-sm-nm">${plural(rows.length, 'host', 'hosts')} in scope — all within SLA.</div>`; return; }
+  if (!bad.length) { box.innerHTML = `<div class="fs-12 c-muted">${plural(rows.length, 'host', 'hosts')} in scope — all within SLA.</div>`; return; }
   box.innerHTML = `<div class="fw-500 mb-6 c-red">${plural(bad.length, 'host', 'hosts')} breaching patch SLA</div>`
     + '<div class="scrollable-table-wrap audit-scroll"><table class="data-table"><thead><tr><th>Host</th><th>Group</th><th>Detail</th></tr></thead><tbody>'
     + bad.map(r => `<tr><td>${escHtml(r.name)}</td><td>${escHtml(r.group || '—')}</td><td class="fs-12">${escHtml(r.detail || '')}</td></tr>`).join('')
@@ -29621,7 +29621,7 @@ async function loadReportsMetering() {
     : '';
   out.innerHTML = `<div class="table-card"><table><thead id="metering-thead"><tr>${head}</tr></thead><tbody>${rows}</tbody></table></div>`
     + totals
-    + `<div class="fs-11 c-muted mt-4">Reclaimable = installed but not seen in running processes / listening ports. Syntax: <code>name = limit @ cost | alias1, alias2</code> (the cost of one licence and the aliases are optional; aliases map name variants onto one entry).</div>`;
+    + `<div class="fs-12 c-muted mt-4">Reclaimable = installed but not seen in running processes / listening ports. Syntax: <code>name = limit @ cost | alias1, alias2</code> (the cost of one licence and the aliases are optional; aliases map name variants onto one entry).</div>`;
   tableCtl.wireSortOnly('metering-thead', 'metering', loadReportsMetering);
 }
 
@@ -34310,7 +34310,7 @@ async function openBulkActions() {
 
       <div class="mb-14">
         <div class="hint-mb6">FILTER</div>
-        <div id="bulk-filter-options" class="row-6-wrap">
+        <div id="bulk-filter-options" class="row-6-wrap scroll-cap-sm">
           <label class="isl-731">
             <input type="radio" name="bulk-filter" value="all" checked autofocus> All monitored (${devs.length})
           </label>

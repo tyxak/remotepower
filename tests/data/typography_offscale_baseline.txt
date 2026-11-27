@@ -1,0 +1,82 @@
+# Text that sets its own size and is not 13px, measured on every page and in every dialog of the seeded demo (tests/test_v430_typography.py).
+# A line is `size|element  # reason`; the element is the one that SETS the size (the nearest ancestor whose size differs from its parent).
+# Frozen at 8.0.2: a NEW group fails the test, and this file only shrinks. A hint, a label or a mono chip belongs on a size utility
+# (.hint, .fs-12, .mono-12, .meta-sm ...), which needs no line here. A sentence of six words or more is never below 12px.
+#
+10px|span.gpu-vendor.gpu-vendor-amd  # vendor tag on a GPU card
+10px|span.gpu-vendor.gpu-vendor-nvidia  # vendor tag on a GPU card
+10px|span.isl-320  # tag "unmon" beside a host in the Hosts table
+10px|span.isl-372  # tag "Reboot" in the patch table
+10px|span.isl-450  # tag "STALE" on a container row
+10px|span.isl-474  # tag on a TLS target (smtp)
+10px|span.isl-493  # tag "Internal" on a link
+10px|span.isl-602  # age note ("changed 3h ago") under a check status
+10px|span.kanban-card-device  # host name on a task card
+10px|span.up-kind.*  # kind tag of an upcoming item on Home (maintenance, job, ...: the kind is a class of the tag)
+11px|div.bp-folder  # folder path under a blueprint name
+11px|div.cal-event.color-blue  # event text in a calendar cell, which is 90px wide
+11px|div.cal-event.color-red  # event text in a calendar cell, which is 90px wide
+11px|div.isl-159  # weekday heads of the calendar, uppercase like a table head
+11px|div.isl-195  # column heads of the thresholds dialog grid, uppercase like a table head
+11px|div.isl-499  # monospace link target under a link name
+11px|div.isl-560  # status text at the right of a roster row on Home
+11px|div.isl-766  # monospace host name under a link title on Home
+11px|div.isl-768  # group label above a list of links, an uppercase eyebrow
+11px|div.kanban-card-meta  # author and age on a task card
+11px|div.pin-label  # caption of the enrolment PIN
+11px|span.acme-wildcard-glyph  # star that marks a wildcard certificate
+11px|span.adv-rank  # rank number of a finding in the advisory
+11px|span.bp-kind  # kind tag of a blueprint
+11px|span.gpu-stat-l  # label of a GPU reading
+11px|span.gpu-trend-l  # label of a GPU trend row
+11px|span.integ-row-meta  # version and age of an integration instance
+11px|span.isl-289  # note after a TLS target name
+11px|span.isl-327  # monospace kind chip of a check
+11px|span.isl-349  # mount and usage chip
+11px|span.isl-400  # unit chip in a service list
+11px|span.isl-490  # count beside a link group
+11px|span.kanban-count  # card count of a task column
+11px|span.meta-label  # label of a figure on the board and the network metrics
+11px|span.tl-kind  # event kind of a timeline entry
+11px|span.ts  # time of a line in a feed
+11px|td.isl-417  # address in the audit table
+11px|td.isl-603  # output line of a check: machine text in a table cell
+11px|td.isl-604  # latency of a check in a table cell
+12px|a.c-accent-12  # link at hint size beside a value
+12px|div.adv-tile-lbl  # label of a summary tile
+12px|div.autonomy-act-group  # group heading in the list of permitted actions
+12px|div.cal-day-num  # day number in a calendar cell
+12px|div.enroll-or  # divider text of the enrolment dialog
+12px|div.gpu-meter-h  # heading of a GPU meter
+12px|div.hh-why-item  # reason line of the health card on Home
+12px|div.hint-mb  # hint of the host configuration dialog
+12px|div.host-list-items.scroll-cap-sm  # host names under a finding of the advisory
+12px|div.isl-184  # note under the TLS table
+12px|div.isl-200  # help text of the thresholds dialog (a sentence, hint size)
+12px|div.isl-22  # range and default under a setting
+12px|div.isl-222  # hint of the compose dialog
+12px|div.isl-242  # help text of the TLS target dialog (a sentence, hint size)
+12px|div.isl-356  # caption of a chart
+12px|div.isl-500  # description under a link group
+12px|div.isl-712  # size of a file in the Self page lists
+12px|div.journal-wrap.isl-145  # log lines of the journal view
+12px|div.metering-totals  # totals line of the software metering card
+12px|div.pin-timer  # countdown of the enrolment PIN
+12px|div.rep-k  # label of a figure of the posture report
+12px|div.tl-time  # age of a timeline entry
+12px|label.iac-label  # field label of the IaC form
+12px|label.iac-label.isl-42  # field label of the IaC form
+12px|label.isl-144  # checkbox label of the log toolbar
+12px|label.wiz-switch  # switch label of a wizard
+12px|span.board-tile-count  # count on a board tile
+12px|span.heatmap-opt  # label of a heat map option
+12px|span.isl-216  # sentence under the script editor (hint size)
+12px|span.isl-292  # loading note in a dialog
+12px|span.table-pager-info  # range text of a table pager
+12px|summary.isl-715  # summary line of a collapsed list
+12px|td.isl-110  # distribution name in a CVE row
+12px|td.isl-328  # target of a check (an address or a URL) in a table cell
+12px|td.isl-345  # time in a history or audit row
+12px|td.isl-358  # command text in the library table
+12px|td.isl-415  # scope text in the maintenance table
+12px|td.isl-427  # detail text of an audit row

@@ -55,6 +55,7 @@ if str(_HERE) not in sys.path:
     sys.path.insert(0, str(_HERE))
 
 import browser_required
+import rendered_walk
 
 try:
     from playwright.sync_api import sync_playwright
@@ -463,6 +464,9 @@ class TestDialogsOpenedByRealClicksAreCapped(_ModalBase):
             'almost nothing and pass while measuring almost nothing')
         ctx = self.browser.new_context(viewport={'width': 1440, 'height': 900})
         ctx.add_init_script("try { localStorage.setItem('rp_pagetabs', 'stacked'); } catch (e) {}")  # one long page: every card is in this walk
+        # 8.0.2: every list the handlers fetch has 40 rows (rendered_walk.extend_route), because a picker that is capped at the seeded
+        # 18 hosts and uncapped at 40 passes with the seed and runs away in a real fleet. The same clicks, the same dialogs, longer lists.
+        ctx.route('**/api/**', rendered_walk.extend_route)
         page = ctx.new_page()
         page.add_init_script(self._INSTRUMENT)
         findings, opened, clicked = {}, 0, 0
@@ -572,7 +576,7 @@ class TestDialogsOpenedByRealClicksAreCapped(_ModalBase):
                            'proved nothing')
         self.assertEqual(findings, {},
                          'These boxes inside dialogs render past the ~15-line cap '
-                         'once REAL data is loaded into them:\n'
+                         'once real data of 40 rows is loaded into them:\n'
                          + json.dumps(findings, indent=2))
 
 
