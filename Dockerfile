@@ -18,8 +18,10 @@ RUN apt-get update -qq && \
         nginx procps xmlsec1 openssl iputils-ping && \
     # websockets (v7.0.2): the push daemon docker/entrypoint.sh starts by
     # default exits 2 without it — the image shipped without it entirely.
-    # asyncssh (v7.1.0): only the opt-in SSH gateway (RP_WITH_SSHGW=1) imports it.
-    pip install --no-cache-dir bcrypt reportlab 'cryptography>=44.0.1' dnspython webauthn pysaml2 gunicorn flask pydantic 'psycopg[binary]' websockets 'asyncssh>=2.14.2' && \
+    # asyncssh (v7.1.0): only the opt-in SSH gateway (RP_WITH_SSHGW=1) and the web terminal import it. The floors are the first releases without a known advisory
+    # (asyncssh 2.24.0: CVE-2026-62949, an event loop freeze; cryptography 50.0.0: the PKCS#7 decryption oracle CVE-2026-69247 and the certificate path-building and
+    # bundled-OpenSSL advisories of 46.0.5 to 49.0.0). A build resolves the newest release anyway; a floor keeps a pinned index or a build cache from handing back an older one.
+    pip install --no-cache-dir bcrypt reportlab 'cryptography>=50.0.0' dnspython webauthn pysaml2 gunicorn flask pydantic 'psycopg[binary]' websockets 'asyncssh>=2.24.0' && \
     apt-get clean && rm -rf /var/lib/apt/lists/*
 
 # Directories

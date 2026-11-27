@@ -83,7 +83,9 @@ function Install-PythonIfMissing {
     & $refresh
     if (Get-Command python -ErrorAction SilentlyContinue) { Write-Host 'Python installed (winget).' -ForegroundColor Green; return }
   }
-  $ver = '3.12.7'
+  # 3.12.10 is the last 3.12 release python.org built a Windows installer for (3.12.11 and later are source only), and the one winget installs above. 3.12.7 carried the
+  # security fixes of three later releases. The installer's signature is checked below before it is run.
+  $ver = '3.12.10'
   $exe = Join-Path $env:TEMP "python-$ver-amd64.exe"
   Write-Host "Downloading Python $ver ..."
   Invoke-WebRequest -Uri "https://www.python.org/ftp/python/$ver/python-$ver-amd64.exe" -OutFile $exe -UseBasicParsing

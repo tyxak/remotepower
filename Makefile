@@ -198,7 +198,7 @@ scan-demo:
 # previous version formatted — which is exactly how `make lint` silently
 # broke between v4.2.0 and v4.3.0.
 install-dev:
-	$(PIP) install $(PIP_FLAGS) 'black==26.10.1' 'isort==9.0.2' 'mypy==2.4.0' 'ruff==0.17.0'
+	$(PIP) install $(PIP_FLAGS) 'black==26.10.1' 'isort==9.0.2' 'mypy==2.4.1' 'ruff==0.17.6'
 
 test:
 	$(PY) -m unittest discover -s tests -v

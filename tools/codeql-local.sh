@@ -34,18 +34,37 @@ else
 fi
 CODEQL="$CACHE/codeql/codeql"
 LANGS="${LANGS:-${1:-python javascript}}"
-BUNDLE_URL="https://github.com/github/codeql-action/releases/latest/download/codeql-bundle-linux64.tar.gz"
+# The bundle is the one the pinned github/codeql-action runs on prod: the action's src/defaults.json at its tag names it ("bundleVersion"), and a local scan on another
+# engine predicts a different result than prod gives. The newest bundle that was published is not that engine once the action pin waits out its cooldown.
+# When tools/pin-actions.py moves the action in .github/workflows/codeql.yml, move both lines (tests/test_v802_codeql_bundle_pin.py holds the pair).
+CODEQL_ACTION_TAG="v4.39.3"
+CODEQL_BUNDLE_TAG="codeql-bundle-v2.27.4"
+BUNDLE_BASE="https://github.com/github/codeql-action/releases/download/${CODEQL_BUNDLE_TAG}"
+BUNDLE_URL="${BUNDLE_BASE}/codeql-bundle-linux64.tar.gz"
 
 mkdir -p "$CACHE" "$DBDIR" "$OUT"
 
 if [[ ! -x "$CODEQL" ]]; then
-  echo "→ Downloading the CodeQL bundle (CLI + query packs) — first run only…"
+  echo "→ Downloading the CodeQL bundle ${CODEQL_BUNDLE_TAG} (CLI + query packs) — first run only…"
   curl -fL --retry 3 -o "$CACHE/bundle.tar.gz" "$BUNDLE_URL"
+  # The release publishes the checksum of the archive beside it; check it before anything is unpacked.
+  curl -fsSL --retry 3 -o "$CACHE/bundle.checksum" "${BUNDLE_URL}.checksum.txt"
+  want="$(awk '{print $1; exit}' "$CACHE/bundle.checksum")"
+  got="$(sha256sum "$CACHE/bundle.tar.gz" | awk '{print $1}')"
+  if [[ -z "$want" || "$want" != "$got" ]]; then
+    rm -f "$CACHE/bundle.tar.gz" "$CACHE/bundle.checksum"
+    echo "✗ the CodeQL bundle does not match its published checksum (want '${want}', got '${got}') — nothing was unpacked" >&2
+    exit 1
+  fi
   echo "→ Extracting…"
   tar -xzf "$CACHE/bundle.tar.gz" -C "$CACHE"
-  rm -f "$CACHE/bundle.tar.gz"
+  rm -f "$CACHE/bundle.tar.gz" "$CACHE/bundle.checksum"
 fi
-echo "→ CodeQL: $("$CODEQL" version --format=terse 2>/dev/null || echo '?')"
+HAVE="$("$CODEQL" version --format=terse 2>/dev/null || echo '?')"
+echo "→ CodeQL: ${HAVE}"
+if [[ "$HAVE" != "${CODEQL_BUNDLE_TAG#codeql-bundle-v}" ]]; then
+  echo "  ⚠ the pinned action ${CODEQL_ACTION_TAG} runs ${CODEQL_BUNDLE_TAG#codeql-bundle-v}; this cache holds ${HAVE}. Delete .codeql-cache/codeql to fetch the pinned one." >&2
+fi
 
 rc=0
 for lang in $LANGS; do

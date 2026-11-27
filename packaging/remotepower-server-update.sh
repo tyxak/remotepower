@@ -77,9 +77,13 @@ elif [ -d "$INSTALL_DIR/.git" ]; then
   git -C "$INSTALL_DIR" fetch --tags --force --prune origin
   ref="$UPDATE_REF"
   if [ -z "$ref" ]; then
-    # Default to the latest RELEASE tag, NOT a branch tip: resetting to a branch
-    # like origin/main can land UNRELEASED code on a production server.
-    ref="$(git -C "$INSTALL_DIR" describe --tags --abbrev=0 --match 'v[0-9]*' 2>/dev/null || true)"
+    # Default to the newest RELEASE tag, NOT a branch tip: resetting to a branch
+    # like origin/main can land UNRELEASED code on a production server. "Newest" is by version
+    # among the tags that are exactly vMAJOR.MINOR.PATCH (git sorts v8.0.10 after v8.0.2, and a
+    # pre-release such as v8.0.3-rc1 is not a release). `git describe --tags` is not this: it names
+    # the tag nearest the checkout's own HEAD, which is the release it already runs, so the update
+    # reset to the version it had and reported success.
+    ref="$(git -C "$INSTALL_DIR" tag --list 'v[0-9]*.[0-9]*.[0-9]*' --sort=-v:refname 2>/dev/null | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | head -n 1 || true)"
     [ -n "$ref" ] || die "no release tag found — set RP_UPDATE_REF to a tag (e.g. v5.0.0) or a branch explicitly"
   fi
   prev="$(git -C "$INSTALL_DIR" rev-parse HEAD)"

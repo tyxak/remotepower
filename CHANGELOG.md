@@ -983,6 +983,45 @@ what it can see and reports the kernel it runs. The release page is [docs/v8.0.2
   names (read back with the GitHub API). Dependabot opened the group on production as #62 and again as #63; production takes changes only by a fast-forward from this branch, so the pins landed here and both
   pull requests were closed there. `tools/pin-actions.py --check` passes.
 
+### Components and dependencies
+
+- **Swagger UI 5.34.1 → 5.35.1.** The API reference page runs on the new release (5.35.0 adds JSON Schema rendering that stays off unless a spec asks for it; 5.35.1 changes nothing in the
+  bundle but its version stamp). Neither release has an advisory. The files come from the npm tarball with its checksums checked, both integrity pins in `swagger.html` were recomputed, and the
+  page is now held by a browser test of its own (`tests/test_v802_vendored_swagger_boots.py`): the real page draws a spec, opens an operation and sends the session token, and with the new
+  files and the old pins it fails, which is how an unchecked swap once left the page blank. 5.36.0 is three days old and waits out the seven-day cooldown.
+- **The vendored libraries carry their licence texts.** Swagger UI (Apache-2.0, with its notice and the list of what the bundle contains), xterm.js and its fit addon (MIT) and
+  qrcode-generator (MIT) had none beside their files. `tests/test_v802_vendored_record.py` pins the texts, wants one in every vendored folder, and holds the table in
+  `static/vendor/VENDORED.md` to the versions the files name: it said Swagger UI 5.33.1 for three releases after the bundle was 5.34.1.
+- **The SSH gateway, the web terminal and the Docker image ask for asyncssh 2.24.0 and cryptography 50.0.0.** Before 2.24.0 asyncssh freezes its whole event loop when the other end of a
+  channel open sends a maximum packet size of 0 (CVE-2026-62949): a signed-in user could do that to the SSH gateway, and a managed host could do it to the web terminal, which stops every open
+  session with it. cryptography 50.0.0 closes the PKCS#7 decryption oracle (CVE-2026-69247) and carries the fixes for the certificate path-building and bundled OpenSSL advisories of the
+  releases before it. RemotePower calls neither the PKCS#7 decryption nor the path builder, so for cryptography the floor only keeps a build from taking an old wheel with an old bundled
+  OpenSSL. The installers used `asyncssh>=2.14.2`, which pip treats as met by whatever is already installed, so an older asyncssh stayed; they upgrade it now (`pip install -U`).
+  A host on Python 3.9, which cannot install 2.24.0, keeps working on what it can get and is warned. The two daemons still start on 2.14.2, so an older distribution package is a warning and not an outage.
+  `tests/test_v802_asyncssh_floor.py` runs each installer's version check against stand-in libraries of eight versions.
+- **The Windows installer fetches Python 3.12.10, in both copies.** When winget is missing, the script downloads Python from python.org, and it asked for 3.12.7, three security releases behind.
+  3.12.10 is the last 3.12 release python.org built a Windows installer for, and the one winget installs. The script exists twice (`install-windows.ps1` and the one-line install the server serves
+  at `/install.ps1`); a first change reached only the file, so `tests/test_v802_windows_python_pin.py` holds the two to the same version and parses both.
+- **The code that is copied into RemotePower's own files has its licence texts.** The Lucide icon markup the pages carry (ISC, and MIT for the icons Lucide took from Feather), the port of
+  Nayuki's QR Code generator in `wg-access.js` (MIT: the header named the holder but not the permission text) and the X25519 arithmetic adapted from TweetNaCl.js (public domain) had no notice
+  beside them. The texts are in `static/vendor/embedded/`, and `tests/test_v802_vendored_record.py` pins them and fails for a script that says it carries licensed code and is not listed.
+- **The pinned development tools move to mypy 2.4.1 and ruff 0.17.6, and the type check passes with them.** `make install-dev` pinned mypy 2.4.0 and ruff 0.17.0 (black 26.10.1 and isort 9.0.2 are
+  still the newest). Run with the pinned versions, `make lint` was red: mypy 2.4 rejects two lines of `detections.py` that older mypy accepts (`compact()` built its result as a dict with a narrower
+  key type than it returns). It is annotated now. The tools on a developer machine can be older than the pins, which hides this: run `make install-dev` to get the versions the gate is written for.
+- **The end-of-life table knows today's releases, and a RHEL-family host gets its verdict.** The table stopped at Ubuntu 24.04, Debian 12, RHEL 9, Fedora 41 and Rocky and AlmaLinux 9, so a host on a
+  later release was never flagged, Ubuntu 25.04 (out of support since January 2026) included. It was refreshed from endoflife.date on 2026-11-26 (Ubuntu to 26.10, Debian 13, CentOS Stream 9 and 10,
+  RHEL, Rocky and AlmaLinux 10, Fedora 42 to 45), a few dates were corrected, and Amazon Linux and Oracle Linux were added. A second fault sat under it: os-release writes `9.4` for RHEL, Rocky Linux,
+  AlmaLinux and Oracle Linux, the table is by release (`9`), and the exact lookup missed every such host whose package scan had run, so only a host found by its name was ever flagged. The version is cut
+  one part at a time now, and the verdict names a release as people write it (`RHEL 9`, not `Rhel 9`). SUSE and Alpine are not listed: that is a decision of its own. `tests/test_v802_os_eol.py`.
+- **"Run update now" moves a git checkout to the newest release.** The server's update script resolved the release to move to with `git describe --tags`, which names the tag nearest the checkout's
+  own commit: the release it already runs. On a server that is a git checkout it reported "updating to v8.0.1" while on v8.0.1, ran the deploy, restarted the service and answered success, whatever
+  was published since. It takes the newest tag of the form `vX.Y.Z` by version now (a pre-release such as `v8.0.3-rc1` is not one, and `v8.0.10` is newer than `v8.0.2`). A release whose deploy fails is
+  rolled back, as before, and that is now covered. The package branches (pacman, apt) were not affected. `tests/test_v802_server_update_script.py` runs the script against a fake origin.
+- **The local CodeQL scan runs the engine of the pinned action.** `make pre-release` scans with CodeQL so that a finding shows up before production's code scanning shows it, but the script fetched
+  whatever bundle was published last, while the action pin waits out its cooldown behind it (today the action carries 2.27.4 and the newest bundle is 2.27.6). It fetches the bundle of the pinned action now,
+  checks the archive against the checksum its release publishes before it unpacks anything, and says so when a cache holds another engine. `tests/test_v802_codeql_bundle_pin.py` holds the action tag and the
+  bundle tag of the script to the workflow's pin, so a bump of the action cannot leave the local scan behind unseen.
+
 ## v8.0.1 — "L0gMatters" — 2026-11-16 (pre-release on dev; no standalone release)
 
 A release about what Threat Intel tells you and what it does about it. **Clear** empties the table now, even with the Edge blocklist on. A service that

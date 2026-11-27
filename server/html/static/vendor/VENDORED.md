@@ -6,6 +6,38 @@ this table in the same commit.** Where the bundled files carry no version
 marker the version is recorded as the best evidence available — pin it
 properly on the next update.
 
+## v8.0.2 — 2026-11-26
+
+- **swagger-ui 5.34.1 → 5.35.1 — DONE.** Two upstream releases. 5.35.0 adds JSON Schema rendering features that are off unless a spec asks for them; 5.35.1
+  changes only the upstream Docker image, and its bundle differs from 5.35.0's in 17 bytes (the embedded version, commit and build time). Taken from the npm
+  `swagger-ui-dist@5.35.1` tarball with its sha512 and sha1 checked against the registry before anything was unpacked. The package depends on `@scarf/scarf`,
+  which has an install script, so nothing here was installed with npm: the tarball was unpacked with tar's data filter and only files were read. Control: the files
+  that were here are byte-identical to `swagger-ui-dist@5.34.1`'s. `swagger-ui-bundle.js` was copied as `swagger-ui-bundle.min.js` (1,685,697 → 1,732,839 bytes)
+  and `swagger-ui.css` as `swagger-ui.min.css` (187,576 → 187,956); both SRI pins in `swagger.html` were recomputed and the asset stamp moved. The bundle holds
+  DOMPurify 3.4.17, which closes every DOMPurify advisory that OSV lists, and React 18.3.1. `npm audit --omit=dev` on swagger-ui's own lockfile at v5.35.1 reports one
+  moderate finding (minimatch, through `swagger-client` and `@swagger-api/apidom-reference`); minimatch is not in the shipped bundle (it contains no `globstar`).
+  5.36.0 (published 2026-11-23) is inside the seven-day cooldown and can be taken from 2026-11-30.
+  `tests/test_v802_vendored_swagger_boots.py` is the browser check that every earlier swap did by hand: the real page with its own pins draws the spec, opens an
+  operation and sends the session token with Try it out. It passes on the 5.34.1 files and on these, and with the new files and the old pins seven of its eight tests
+  fail (the first attempt at 5.32.13 failed that way).
+- **Licence texts added** where there were none: Swagger UI (Apache-2.0: `LICENSE.txt`, `NOTICE.txt` and `swagger-ui-bundle.js.LICENSE.txt`, the file the bundle's own
+  first line points at), xterm.js and its fit addon (MIT, `LICENSE.txt` of each npm package) and qrcode-generator (MIT; its npm package has no licence file, so the text is the
+  repository's `LICENSE` at the tag `js2.0.4`). `tests/test_v802_vendored_record.py` pins their sha256, requires a licence text in every vendored folder, and holds each row of the
+  table below to the version the files name: the table said Swagger UI 5.33.1 after three bumps.
+- **Code copied into RemotePower's own files now has its licence texts too (`embedded/`).** Three pieces of third-party code are not files of their own, so no vendor folder held their notices:
+  the Lucide icon markup that the pages and scripts carry inline (ISC, and MIT for the icons Lucide took from Feather: both licences ask that the notice travels with copies),
+  the JavaScript port of Nayuki's QR Code generator in `wg-access.js` (MIT: the file's header named the holder and the licence but did not carry the permission text) and the
+  field arithmetic adapted from TweetNaCl.js in the same file (public domain, kept for the record). The texts are the upstream repositories' own, read on 2026-11-26: Lucide's `LICENSE` on
+  `main`, the licence section of Nayuki's `Readme.markdown` (markdown line breaks and the link syntax removed, the words unchanged) and TweetNaCl's `LICENSE`. The Lucide path data has no version marker (it
+  was copied icon by icon since 3.3.0), so no version is recorded for it. `tests/test_v802_vendored_record.py` pins the three texts and requires one for every library the sources say they copied.
+- **Everything else was compared with its upstream tarball.** xterm.js 6.0.0 and addon-fit 0.11.0: the script is the npm file after the jsDelivr banner; the stylesheet is
+  clean-css's minification of `css/xterm.css` (`outline:0` for `none`, `#fff` for `#FFF`, `.1s` for `100ms`, nothing else). noVNC 1.7.0: all 56 files of `core/` and `vendor/` and
+  `LICENSE.txt` are identical; its `vendor/pako` is noVNC's own ES-module copy "based on pako 1.0.3" and moves with noVNC, not with the pako releases on npm. The 94 font files are
+  identical to `@fontsource/inter`, `jetbrains-mono` and `b612` 5.3.0. Each tarball's sha512 and sha1 matched the registry first.
+- **OSV, 2026-11-26:** no advisory for `@xterm/xterm`, `@xterm/addon-fit`, `qrcode-generator` or `pako`; the one for `@novnc/novnc` is from 2017 (fixed in 0.6.2); the two for
+  `swagger-ui-dist` are from 2021 (fixed in 4.1.3). Newest on npm the same day: `@xterm/xterm` 6.0.0, `@xterm/addon-fit` 0.11.0, `@novnc/novnc` 1.7.0, `qrcode-generator` 2.0.4 and the three
+  `@fontsource` packages 5.3.0.
+
 ## v8.0.0 — 2026-11-09
 
 - **Version check — nothing to update (2026-11-09).** Against the npm registry on this date `swagger-ui-dist` 5.34.1, `@xterm/xterm` 6.0.0,
@@ -222,14 +254,15 @@ also holds continuously. The check is recorded rather than left implicit because
 a deferred verification with nothing asserting it becomes the permanent state —
 the same reason the AUR publication now has `tools/aur-status.sh`.
 
-| Directory | Library | Version | Upstream | Used by |
-|---|---|---|---|---|
-| `novnc/` | noVNC | 1.7.0 (see `novnc/VENDORED.md`) | https://github.com/novnc/noVNC | VNC console (device drawer) |
-| `swagger-ui/` | Swagger UI | 5.33.1 (SRI-pinned in `swagger.html`) | https://github.com/swagger-api/swagger-ui | API Reference page |
-| `qrcode-generator/` | qrcode-generator | 2.0.4 (minified from `dist/qrcode.js`; SRI-pinned in `app.js`) | https://github.com/kazuhikoarase/qrcode-generator | 2FA enrollment QR |
-| `xterm/` | xterm.js | 6.0.0 (`@xterm/xterm@6.0.0`; SRI-pinned in `app-remote.js`) | https://github.com/xtermjs/xterm.js | Web terminal |
-| `xterm-addon-fit/` | xterm fit addon | 0.11.0 (`@xterm/addon-fit@0.11.0`) | https://github.com/xtermjs/xterm.js | Web terminal resize |
-| `fonts/` | Inter + JetBrains Mono + B612 | `@fontsource/inter` 5.3.0, `@fontsource/jetbrains-mono` 5.3.0, `@fontsource/b612` 5.3.0 (Regular and Bold, Latin; licence in `fonts/b612-OFL.txt`) | https://rsms.me/inter/ · https://www.jetbrains.com/lp/mono/ · https://github.com/polarsys/b612 | UI / mono typography; B612 for the Typeface option |
+| Directory | Library | Version | Licence (text in the folder) | Upstream | Used by |
+|---|---|---|---|---|---|
+| `novnc/` | noVNC | 1.7.0 (see `novnc/VENDORED.md`) | MPL-2.0 (`LICENSE.txt`; `vendor/pako/LICENSE`, MIT) | https://github.com/novnc/noVNC | VNC console (device drawer) |
+| `swagger-ui/` | Swagger UI | 5.35.1 (SRI-pinned in `swagger.html`) | Apache-2.0 (`LICENSE.txt`, `NOTICE.txt`, `swagger-ui-bundle.js.LICENSE.txt` for what the bundle contains) | https://github.com/swagger-api/swagger-ui | API Reference page |
+| `qrcode-generator/` | qrcode-generator | 2.0.4 (minified from `dist/qrcode.js`; SRI-pinned in `app.js`) | MIT (`LICENSE.txt`) | https://github.com/kazuhikoarase/qrcode-generator | 2FA enrollment QR |
+| `xterm/` | xterm.js | 6.0.0 (`@xterm/xterm@6.0.0`; SRI-pinned in `app-remote.js`) | MIT (`LICENSE.txt`) | https://github.com/xtermjs/xterm.js | Web terminal |
+| `xterm-addon-fit/` | xterm fit addon | 0.11.0 (`@xterm/addon-fit@0.11.0`) | MIT (`LICENSE.txt`) | https://github.com/xtermjs/xterm.js | Web terminal resize |
+| `embedded/` | Lucide icons, Nayuki's QR Code generator, TweetNaCl.js | no files: copied into RemotePower's own files (Lucide path data in `index.html`, `app.js`, `status.js` and other `app-*.js` files, no version marker; the QR and X25519 code in `wg-access.js`, ports) | ISC with Feather's MIT text (`LICENSE-lucide.txt`), MIT (`LICENSE-qr-code-generator-nayuki.txt`), public domain (`LICENSE-tweetnacl.txt`) | https://lucide.dev · https://www.nayuki.io/page/qr-code-generator-library · https://github.com/dchest/tweetnacl-js | Icons; WireGuard client QR and keys |
+| `fonts/` | Inter + JetBrains Mono + B612 | `@fontsource/inter` 5.3.0, `@fontsource/jetbrains-mono` 5.3.0, `@fontsource/b612` 5.3.0 (Regular and Bold, Latin) | OFL-1.1 (`inter-OFL.txt`, `jetbrains-mono-OFL.txt`, `b612-OFL.txt`) | https://rsms.me/inter/ · https://www.jetbrains.com/lp/mono/ · https://github.com/polarsys/b612 | UI / mono typography; B612 for the Typeface option |
 
 ## Optional Python dependencies (server)
 
@@ -248,5 +281,5 @@ hidden, never an error:
 | `psutil` | richer server-status metrics |
 
 Dev-only tooling is pinned in `pyproject.toml` / `make install-dev`
-(black 26.10.1, isort 9.0.2, mypy 2.4.0, ruff 0.17.0) and `playwright` powers the
+(black 26.10.1, isort 9.0.2, mypy 2.4.1, ruff 0.17.6) and `playwright` powers the
 optional `make e2e` browser smoke suite.

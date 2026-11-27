@@ -603,7 +603,7 @@ def evaluate(
 
 def compact(f: dict[str, Any]) -> dict[str, Any]:
     """A finding as it is stored and shown: the facts a person reads, the text cut and no repeat interval."""
-    out = {
+    out: dict[str, Any] = {
         k: f[k] for k in ("rule", "key", "severity", "detail", "ip", "port", "process") if k in f
     }
     ev = f.get("evidence")

@@ -46,15 +46,18 @@ class TestTheWebTerminalRefusesAVulnerableSshClient(unittest.TestCase):
             self.skipTest('excluded from dist tree')
 
     def test_the_printed_pip_line_names_a_safe_floor(self):
+        """2.14.2 closed Terrapin and the rogue-session flaws; 2.24.0 closes CVE-2026-62949 (a host can freeze the client's event loop). The printed line names
+        the newer one, and nothing may print the vulnerable ones."""
         self.assertNotIn("asyncssh>=2.10", self.sh)
-        self.assertIn("asyncssh>=2.14.2", self.sh)
+        self.assertNotIn("asyncssh>=2.14.2", self.sh)
+        self.assertIn("asyncssh>=2.24.0", self.sh)
 
     def test_the_installer_asserts_the_version_it_got(self):
         """Printing a floor is advice. The distro branches install whatever the
         distro has, so the check has to run against what is actually
         importable."""
         self.assertIn('asyncssh.__version__', self.sh)
-        self.assertIn('(2,14,2)', self.sh)
+        self.assertIn('(2,24,0)', self.sh)
 
     def test_the_gate_accepts_and_rejects_the_right_versions(self):
         """Run the same comparison the installer runs. A version gate that is
@@ -62,16 +65,17 @@ class TestTheWebTerminalRefusesAVulnerableSshClient(unittest.TestCase):
         current distro package, too loose is the bug."""
         def ok(v):
             t = tuple(int(x) for x in v.split('.')[:3])
-            return t >= (2, 14, 2)
-        for bad in ('2.10.0', '2.13.2', '2.14.0', '2.14.1'):
+            return t >= (2, 24, 0)
+        for bad in ('2.10.0', '2.13.2', '2.14.1', '2.14.2', '2.21.1', '2.23.1'):
             self.assertFalse(ok(bad), bad)
-        for good in ('2.14.2', '2.15.0', '2.21.0', '3.0.0'):
+        for good in ('2.24.0', '2.24.1', '2.25.0', '3.0.0'):
             self.assertTrue(ok(good), good)
 
     def test_the_failure_message_says_why(self):
         # From the version comparison to the end of the dependency step.
-        i = self.sh.index('(2,14,2)')
+        i = self.sh.index('(2,24,0)')
         seg = self.sh[i:self.sh.index('echo "  \u2192 ok"', i)]
+        self.assertIn('CVE-2026-62949', seg)
         self.assertIn('CVE-2023-46445', seg)
 
     def test_it_warns_rather_than_refusing_to_install(self):

@@ -151,7 +151,7 @@ elif command -v zypper &>/dev/null; then
   run zypper -n install python3-websockets python3-asyncssh
 else
   echo "  ⚠  Unknown package manager. Install python3-websockets and python3-asyncssh manually."
-  echo "      pip install --break-system-packages 'websockets>=10' 'asyncssh>=2.14.2'"
+  echo "      pip install --break-system-packages 'websockets>=10' 'asyncssh>=2.24.0'"
 fi
 
 # Sanity check the imports (skip in dry-run since the deps haven't actually
@@ -161,10 +161,16 @@ if [[ "$DRY_RUN" -eq 0 ]]; then
   if ! python3 -c 'import websockets, asyncssh' 2>/dev/null; then
     die "Couldn't import websockets/asyncssh. Install manually then re-run this script."
   fi
-  # asyncssh below 2.14.2 is an SSH CLIENT with known session-hijack and
-  # algorithm-downgrade flaws (CVE-2023-46445, CVE-2023-46446 "Rogue Session",
-  # and Terrapin prefix truncation). remotepower-webterm IS that client, and it
-  # is the operator's interactive gateway into every managed host.
+  # asyncssh below 2.24.0 has known advisories, and remotepower-webterm IS an SSH
+  # client: the operator's interactive gateway into every managed host.
+  #   * CVE-2026-62949 (fixed in 2.24.0): a host that answers a channel open with a
+  #     maximum packet size of 0 freezes the daemon's event loop for good, and every
+  #     open terminal and file-manager session stops with it. No credentials are
+  #     needed: a compromised or spoofed host is enough.
+  #   * Below 2.14.2 the client also has the session-hijack and algorithm-downgrade
+  #     flaws (CVE-2023-46445, CVE-2023-46446 "Rogue Session", and Terrapin prefix
+  #     truncation). An attacker already on the network path to a host can use them.
+  # 2.24.0 needs Python 3.10 or newer; on 3.9 the newest pip can install is 2.21.1.
   #
   # TRY to upgrade, then WARN — do not die. Debian 12 packages 2.11, and the
   # first version of this check refused to install (and its runtime twin
@@ -172,20 +178,21 @@ if [[ "$DRY_RUN" -eq 0 ]]; then
   # warns on every start too, so this is visible either way, and a gateway that
   # runs and complains beats one that will not run at all.
   _asyncssh_ok() {
-    python3 -c 'import asyncssh,sys; v=tuple(int(x) for x in asyncssh.__version__.split(".")[:3]); sys.exit(0 if v >= (2,14,2) else 1)' 2>/dev/null
+    python3 -c 'import asyncssh,sys; v=tuple(int(x) for x in asyncssh.__version__.split(".")[:3]); sys.exit(0 if v >= (2,24,0) else 1)' 2>/dev/null
   }
   if ! _asyncssh_ok; then
-    echo "── asyncssh is older than 2.14.2 — trying to upgrade…"
-    pip3 install --break-system-packages -U 'asyncssh>=2.14.2' 2>/dev/null \
-      || pip3 install -U 'asyncssh>=2.14.2' 2>/dev/null || true
+    echo "── asyncssh is older than 2.24.0 — trying to upgrade…"
+    pip3 install --break-system-packages -U 'asyncssh>=2.24.0' 2>/dev/null \
+      || pip3 install -U 'asyncssh>=2.24.0' 2>/dev/null || true
   fi
   if ! _asyncssh_ok; then
     _av="$(python3 -c 'import asyncssh; print(asyncssh.__version__)' 2>/dev/null || echo unknown)"
-    warn "asyncssh ${_av} is older than 2.14.2 (CVE-2023-46445/46446 affect the"
-    warn "  SSH client this gateway is — an attacker already on the network path"
-    warn "  to a target host can hijack or downgrade a session). Installing"
-    warn "  anyway; upgrade when your distro packages it, or with:"
-    warn "    pip install --break-system-packages -U 'asyncssh>=2.14.2'"
+    warn "asyncssh ${_av} is older than 2.24.0. CVE-2026-62949 lets a managed host"
+    warn "  freeze this daemon's event loop, and below 2.14.2 CVE-2023-46445/46446 and"
+    warn "  Terrapin let an attacker on the network path to a host hijack or downgrade"
+    warn "  a session. Installing anyway; upgrade when your distro packages it (2.24.0"
+    warn "  needs Python 3.10 or newer), or with:"
+    warn "    pip install --break-system-packages -U 'asyncssh>=2.24.0'"
   fi
   echo "  → ok"
 fi

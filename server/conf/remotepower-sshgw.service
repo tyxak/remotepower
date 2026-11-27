@@ -7,7 +7,7 @@
 # login and channel is decided by the RemotePower API. See docs/sshgw.md.
 #
 # Manual install (install-server.sh --with-sshgw does all of this):
-#   pip3 install 'asyncssh>=2.14.2' 'websockets>=10'
+#   pip3 install -U 'asyncssh>=2.24.0' 'websockets>=10'
 #   install -m0755 server/sshgw/remotepower-sshgw.py /usr/local/bin/remotepower-sshgw
 #   (umask 077; openssl rand -hex 32 > /etc/remotepower/sshgw-secret)
 #   echo "RP_SSHGW_SECRET=$(cat /etc/remotepower/sshgw-secret)" >> /etc/remotepower/api.env

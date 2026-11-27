@@ -779,17 +779,27 @@ fi
 # api.env. Nobody has to paste it anywhere. See docs/sshgw.md.
 if [[ "$WITH_SSHGW" == "1" ]]; then
     info "Installing the SSH gateway..."
-    if ! python3 -c "import asyncssh, websockets" 2>/dev/null; then
-        case $PKG_MGR in
-          apt)    pip3 install 'asyncssh>=2.14.2' websockets --break-system-packages 2>/dev/null \
-                    || pip3 install 'asyncssh>=2.14.2' websockets || true ;;
-          *)      pip3 install 'asyncssh>=2.14.2' websockets || true ;;
-        esac
+    # asyncssh 2.24.0 is the first release without the 2026 advisories: the gateway is an SSH server on a public port, and CVE-2026-62949 lets any signed-in user
+    # freeze its event loop (and every connection with it). It needs Python 3.10 or newer; 2.14.2 is the least the daemon starts on (it refuses anything older) and is what a
+    # Python 3.9 host can still get. -U, because an older asyncssh that is already installed satisfies a bare '>=' and stays.
+    _asyncssh_fixed() {
+        python3 -c 'import asyncssh, websockets, sys; sys.exit(0 if tuple(int(x) for x in asyncssh.__version__.split(".")[:3]) >= (2, 24, 0) else 1)' 2>/dev/null
+    }
+    if ! _asyncssh_fixed; then
+        # The flag is tried first on every distro: pip refuses a system-wide install where the Python is marked as externally managed (Debian, Ubuntu, Arch),
+        # and a pip too old to know the flag fails on it, so each spec is also tried without it.
+        pip3 install -U 'asyncssh>=2.24.0' websockets --break-system-packages 2>/dev/null \
+            || pip3 install -U 'asyncssh>=2.24.0' websockets 2>/dev/null \
+            || pip3 install 'asyncssh>=2.14.2' websockets --break-system-packages 2>/dev/null \
+            || pip3 install 'asyncssh>=2.14.2' websockets || true
     fi
     if ! python3 -c "import asyncssh, websockets" 2>/dev/null; then
         warn "asyncssh/websockets unavailable — skipping the SSH gateway."
-        warn "  Install them (pip3 install 'asyncssh>=2.14.2' websockets) and re-run with --with-sshgw."
+        warn "  Install them (pip3 install -U 'asyncssh>=2.24.0' websockets) and re-run with --with-sshgw."
         WITH_SSHGW=0
+    elif ! _asyncssh_fixed; then
+        warn "asyncssh $(python3 -c 'import asyncssh; print(asyncssh.__version__)' 2>/dev/null) is older than 2.24.0: CVE-2026-62949 lets any signed-in user freeze the gateway."
+        warn "  Upgrade with: pip3 install -U 'asyncssh>=2.24.0'  (it needs Python 3.10 or newer)"
     fi
 fi
 if [[ "$WITH_SSHGW" == "1" ]]; then

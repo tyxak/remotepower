@@ -1,0 +1,17 @@
+Licence texts for code that is copied into RemotePower's own files
+
+Nothing in this folder is loaded by a page. Each text belongs to code that sits inside a file of RemotePower itself, where there is no folder of its own to hold it:
+
+  LICENSE-lucide.txt
+      Lucide (ISC, with the MIT text of the icons it took from Feather). The inline SVG icons of the pages and scripts (index.html, app.js and the other
+      app-*.js files, status.js) are path data taken from https://lucide.dev/icons/. The file is the repository's LICENSE as read on 2026-11-26.
+
+  LICENSE-qr-code-generator-nayuki.txt
+      Nayuki's QR Code generator library (MIT). static/js/wg-access.js draws the QR code of a WireGuard client configuration with a JavaScript port of it. The text
+      is the licence section of the library's Readme as read on 2026-11-26.
+
+  LICENSE-tweetnacl.txt
+      TweetNaCl.js (public domain, the Unlicense). static/js/wg-access.js derives X25519 public keys with field arithmetic adapted from it. No notice is required;
+      the text is kept so that the origin and the terms are on record.
+
+static/vendor/VENDORED.md lists the libraries that are shipped as files.

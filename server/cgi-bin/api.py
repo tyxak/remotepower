@@ -39344,7 +39344,9 @@ function Install-PythonIfMissing {
     } catch {}
     if (Get-MachinePython) { Write-Host 'Python installed (winget, all-users).' -ForegroundColor Green; return }
   }
-  $ver = '3.12.7'
+  # 3.12.10 is the last 3.12 release python.org built a Windows installer for (3.12.11 and later are source only), and the one winget installs above. 3.12.7 carried the
+  # security fixes of three later releases. The installer's signature is checked below before it is run.
+  $ver = '3.12.10'
   $dl  = Join-Path $env:TEMP "python-$ver-amd64.exe"
   Write-Host "Downloading Python $ver ..."
   Invoke-WebRequest -Uri "https://www.python.org/ftp/python/$ver/python-$ver-amd64.exe" -OutFile $dl -UseBasicParsing
@@ -54742,18 +54744,29 @@ _ATTN_RANK = {'critical': 3, 'warning': 2, 'info': 1}
 # Dates are the end of *standard* vendor support (ESM/paid extensions ignored —
 # the point is "no more free security patches"). Approximate by design; this is
 # a nudge, not an SLA. Unknown distro/version → no signal (fail-quiet).
+# 8.0.2: refreshed from endoflife.date on 2026-11-26 (the table stopped at Ubuntu 24.04, Debian 12, RHEL 9, Fedora 41 and Rocky/Alma 9, so a host on any later release got no verdict
+# at all), with Amazon Linux and Oracle Linux added. Debian dates are the end of LTS, the other distributions' the end of standard support. CentOS Stream 9 and 10 share the key
+# `centos` (os-release calls them `centos` too). A distribution or release that is not listed gives no verdict: listing SUSE and Alpine is a decision of its own (see CHANGELOG).
 _OS_EOL = {
-    'ubuntu':    {'16.04': '2021-04-30', '18.04': '2023-05-31', '20.04': '2025-05-29',
-                  '22.04': '2027-06-01', '23.04': '2024-01-25', '23.10': '2024-07-11',
-                  '24.04': '2029-05-31'},
-    'debian':    {'9': '2022-06-30', '10': '2024-06-30', '11': '2026-08-15',
-                  '12': '2028-06-30'},
-    'centos':    {'7': '2024-06-30', '8': '2021-12-31'},
-    'rhel':      {'7': '2024-06-30', '8': '2029-05-31', '9': '2032-05-31'},
-    'fedora':    {'37': '2023-12-05', '38': '2024-05-21', '39': '2024-11-12',
-                  '40': '2025-05-13', '41': '2025-11-01'},
-    'rocky':     {'8': '2029-05-31', '9': '2032-05-31'},
-    'almalinux': {'8': '2029-05-31', '9': '2032-05-31'},
+    'ubuntu':         {'16.04': '2021-04-02', '16.10': '2017-07-20', '17.04': '2018-01-13', '17.10': '2018-07-19', '18.04': '2023-05-31', '18.10': '2019-07-18',
+                       '19.04': '2020-01-23', '19.10': '2020-07-06', '20.04': '2025-05-31', '20.10': '2021-07-22', '21.04': '2022-01-20', '21.10': '2022-07-14',
+                       '22.04': '2027-06-01', '22.10': '2023-07-20', '23.04': '2024-01-20', '23.10': '2024-07-12', '24.04': '2029-05-31', '24.10': '2025-07-10',
+                       '25.04': '2026-01-17', '25.10': '2026-07-01', '26.04': '2031-05-29', '26.10': '2027-07-15'},
+    'debian':         {'9': '2022-07-01', '10': '2024-06-30', '11': '2026-08-31', '12': '2028-06-30', '13': '2030-06-30'},
+    'centos':         {'7': '2024-06-30', '8': '2021-12-31', '9': '2027-05-31', '10': '2030-05-31'},
+    'rhel':           {'7': '2024-06-30', '8': '2029-05-31', '9': '2032-05-31', '10': '2035-05-31'},
+    'fedora':         {'37': '2023-12-05', '38': '2024-05-21', '39': '2024-11-26', '40': '2025-05-13', '41': '2025-12-15', '42': '2026-05-27', '43': '2026-12-01',
+                       '44': '2027-06-02', '45': '2027-12-08'},
+    'rocky':          {'8': '2029-05-31', '9': '2032-05-31', '10': '2035-05-31'},
+    'almalinux':      {'8': '2029-05-31', '9': '2032-05-31', '10': '2035-05-31'},
+    'amzn':           {'2': '2026-06-30', '2018.03': '2023-12-31', '2023': '2029-06-30'},
+    'ol':             {'7': '2024-12-31', '8': '2029-07-31', '9': '2032-06-30', '10': '2035-06-30'},
+}
+
+# How a verdict names the distribution (the keys are os-release IDs).
+_OS_EOL_LABELS = {
+    'ubuntu': 'Ubuntu', 'debian': 'Debian', 'centos': 'CentOS', 'rhel': 'RHEL', 'fedora': 'Fedora', 'rocky': 'Rocky Linux',
+    'almalinux': 'AlmaLinux', 'amzn': 'Amazon Linux', 'ol': 'Oracle Linux',
 }
 
 # Map common PRETTY_NAME words → our _OS_EOL keys, for the fallback parse path.
@@ -54761,6 +54774,7 @@ _OS_EOL_NAME_HINTS = (
     ('ubuntu', 'ubuntu'), ('debian', 'debian'), ('centos', 'centos'),
     ('red hat', 'rhel'), ('rhel', 'rhel'), ('rocky', 'rocky'),
     ('almalinux', 'almalinux'), ('alma', 'almalinux'), ('fedora', 'fedora'),
+    ('amazon linux', 'amzn'), ('oracle linux', 'ol'),
 )
 
 
@@ -54796,7 +54810,17 @@ def _device_os_eol(dev, pkg_entry):
     distro, version = _device_distro_version(dev, pkg_entry)
     if not distro or not version:
         return None
-    eol_date = (_OS_EOL.get(distro) or {}).get(version)
+    table = _OS_EOL.get(distro) or {}
+    eol_date = table.get(version)
+    if not eol_date and '.' in version:
+        # 8.0.2: os-release writes the minor release of a RHEL-family system into VERSION_ID ("9.4" on RHEL, Rocky Linux, AlmaLinux and Oracle Linux) and the table is by the
+        # release the vendor supports ("9"), so a host whose package scan had reported its os-release never got a verdict (only the name fallback below matched). The version is cut one part at a time.
+        parts = version.split('.')
+        while len(parts) > 1 and not eol_date:
+            parts.pop()
+            eol_date = table.get('.'.join(parts))
+        if eol_date:
+            version = '.'.join(parts)
     if not eol_date:
         return None
     import datetime as _dt
@@ -54805,7 +54829,7 @@ def _device_os_eol(dev, pkg_entry):
     except ValueError:
         return None
     days = (eol_dt - _dt.date.today()).days
-    label = f"{distro.capitalize()} {version}"
+    label = f"{_OS_EOL_LABELS.get(distro, distro.capitalize())} {version}"
     # v6.2.2: EOL "soon" window is operator-configurable (Settings → Alert
     # parameters → Lifecycle); 90 days stays the default.
     _eol_soon = int(_config_ro().get('os_eol_soon_days', 90))

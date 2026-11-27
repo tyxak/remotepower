@@ -89,7 +89,7 @@ class TestEverySidecarTheImageCarriesIsShippedStartedAndRouted(unittest.TestCase
         pip = re.search(r"pip install --no-cache-dir ([^\n]+?)(?: && | \\\n)", DOCKERFILE)
         self.assertTrue(pip)
         self.assertIn("websockets", pip.group(1))
-        self.assertIn("asyncssh>=2.14.2", pip.group(1))
+        self.assertIn("asyncssh>=2.24.0", pip.group(1))
 
 
 class TestTheStartupOrderAndTheSwitch(unittest.TestCase):

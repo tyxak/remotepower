@@ -2,7 +2,7 @@
 # Used by `make lint`, `make format`, and `make typecheck`.
 #
 # Dev-tool versions are PINNED (installed by `make install-dev`):
-#   black 26.10.1 · isort 9.0.2 · mypy 2.4.0 · ruff 0.17.0
+#   black 26.10.1 · isort 9.0.2 · mypy 2.4.1 · ruff 0.17.6
 #
 # ruff is used for CORRECTNESS ONLY: the pyflakes family (F: undefined names,
 # unused imports and variables, repeated dict keys, a function or test class

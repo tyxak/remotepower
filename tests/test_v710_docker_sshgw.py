@@ -88,7 +88,8 @@ class TestImagePieces(unittest.TestCase):
 
     def test_dockerfile_carries_the_daemon_and_its_dependency(self):
         df = (_ROOT / 'Dockerfile').read_text()
-        self.assertRegex(df, r"asyncssh>=2\.14\.2")
+        # 2.24.0 is the first release without CVE-2026-62949 (one signed-in user could freeze the gateway); the daemon itself still starts on 2.14.2.
+        self.assertRegex(df, r"asyncssh>=2\.24\.0")
         self.assertIn('COPY server/sshgw/remotepower-sshgw.py /usr/local/bin/remotepower-sshgw', df)
         self.assertRegex(df, r'/usr/local/bin/remotepower-sshgw \\\n')   # in the chmod list
         self.assertIn('EXPOSE 2222', df)

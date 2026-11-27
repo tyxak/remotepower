@@ -88,27 +88,38 @@ CGI="$D$WEB/cgi-bin"
     || die "the installed server has no SSH gateway support. Update RemotePower to 7.1.0 or newer first, then run this again."
 
 # ── 2. python dependencies ────────────────────────────────────────────────────
-deps_ok() {
-    python3 - <<'PY' 2>/dev/null
+# Two floors. 2.14.2 is the least the daemon starts on (it refuses anything older: Terrapin and the "rogue session" flaws are fixed there). 2.24.0 is the first release
+# without the 2026 advisories: the gateway is an SSH server on a public port, and CVE-2026-62949 lets any signed-in user send a channel open with a maximum packet size
+# of 0 and freeze the event loop, and with it every connection. 2.24.0 needs Python 3.10 or newer; on 3.9 the newest pip can install is 2.21.1, which is allowed with a warning.
+asyncssh_at_least() {
+    python3 - "$1" <<'PY' 2>/dev/null
 import sys
 import websockets  # noqa: F401
 import asyncssh
-v = tuple(int(p) for p in asyncssh.__version__.split('.')[:2])
-sys.exit(0 if v >= (2, 14) else 1)
+want = tuple(int(p) for p in sys.argv[1].split('.'))
+have = tuple(int(p) for p in asyncssh.__version__.split('.')[:3])
+sys.exit(0 if have >= want else 1)
 PY
 }
-if [[ -z "$D" ]] && ! deps_ok; then
+deps_ok()  { asyncssh_at_least 2.14.2; }
+fixed_ok() { asyncssh_at_least 2.24.0; }
+if [[ -z "$D" ]] && ! fixed_ok; then
     info "Installing asyncssh and websockets..."
-    if   command -v pacman  &>/dev/null; then pacman -S --needed --noconfirm python-asyncssh python-websockets || true
-    elif command -v apt-get &>/dev/null; then apt-get install -y python3-asyncssh python3-websockets || true
-    elif command -v dnf     &>/dev/null; then dnf install -y python3-asyncssh python3-websockets || true
-    fi
     if ! deps_ok; then
-        # The distribution's package can be older than the 2.14 the gateway needs.
-        pip3 install 'asyncssh>=2.14.2' 'websockets>=10' --break-system-packages 2>/dev/null \
+        if   command -v pacman  &>/dev/null; then pacman -S --needed --noconfirm python-asyncssh python-websockets || true
+        elif command -v apt-get &>/dev/null; then apt-get install -y python3-asyncssh python3-websockets || true
+        elif command -v dnf     &>/dev/null; then dnf install -y python3-asyncssh python3-websockets || true
+        fi
+    fi
+    if ! fixed_ok; then
+        # The distribution's package can be older than the release the gateway should run on. -U, because an older asyncssh that is already here satisfies a bare '>='.
+        pip3 install -U 'asyncssh>=2.24.0' 'websockets>=10' --break-system-packages 2>/dev/null \
+            || pip3 install -U 'asyncssh>=2.24.0' 'websockets>=10' 2>/dev/null \
+            || pip3 install 'asyncssh>=2.14.2' 'websockets>=10' --break-system-packages 2>/dev/null \
             || pip3 install 'asyncssh>=2.14.2' 'websockets>=10' || true
     fi
-    deps_ok || die "asyncssh (2.14 or newer) and websockets are not importable. Install them and run this again: pip3 install 'asyncssh>=2.14.2' websockets"
+    deps_ok || die "asyncssh (2.14.2 or newer) and websockets are not importable. Install them and run this again: pip3 install -U 'asyncssh>=2.24.0' websockets"
+    fixed_ok || warn "asyncssh $(python3 -c 'import asyncssh; print(asyncssh.__version__)' 2>/dev/null) is older than 2.24.0: CVE-2026-62949 lets any signed-in user freeze the gateway. Upgrade with: pip3 install -U 'asyncssh>=2.24.0' (it needs Python 3.10 or newer)"
 fi
 
 # ── 3. the daemon and its unit ────────────────────────────────────────────────
