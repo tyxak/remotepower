@@ -88,8 +88,8 @@ class TestTheVerdictOfTheOperatingSystem(_Fleet):
         got = {n: (r['os_support'], r['os_eol_date']) for n, r in rows.items()}
         self.assertEqual(got['u2404'], ('supported', '2029-05-31'))
         self.assertEqual(got['u2410'], ('ended', '2025-07-10'))
-        self.assertEqual(got['deb13'], ('supported', '2028-08-09'))
-        self.assertEqual(got['deb11'], ('ended', '2026-08-15'))
+        self.assertEqual(got['deb13'], ('supported', '2030-06-30'))   # the end of the long-term support: the last day a security update comes
+        self.assertEqual(got['deb11'], ('ended', '2026-08-31'))
         self.assertEqual(got['w10'], ('ended', '2025-10-14'))
         for name in ('gentoo', 'bare'):
             self.assertEqual((rows[name]['os_support'], rows[name]['os_eol_date'], rows[name]['os_eol_days']), ('unknown', '', None), name)
@@ -130,7 +130,7 @@ class TestTheVerdictOfTheOperatingSystem(_Fleet):
         self.api.save(self.api.PACKAGES_FILE, {'pk': {'os_id': 'ubuntu', 'version_id': '25.04', 'packages': []}})
         self.api._LOAD_CACHE.clear()
         (row,) = self.rows()
-        self.assertEqual((row['os_support'], row['os_eol_date']), ('ended', '2026-01-15'))
+        self.assertEqual((row['os_support'], row['os_eol_date']), ('ended', '2026-01-17'))
 
     def test_a_package_store_of_the_wrong_kind_changes_nothing(self):
         self.api.save(self.api.PACKAGES_FILE, {'u2410': 5, 'w10': ['x'], 'deb11': None})

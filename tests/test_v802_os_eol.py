@@ -49,7 +49,7 @@ class TestEveryListedReleaseIsFound(unittest.TestCase):
     def test_the_table_is_not_empty_and_its_dates_are_dates(self):
         self.assertGreaterEqual(len(api._OS_EOL), 9)
         for distro, rows in api._OS_EOL.items():
-            self.assertGreaterEqual(len(rows), 3, distro)
+            self.assertGreaterEqual(len(rows), 2, distro)   # openSUSE Leap lists the two releases still in the field; every other family has three or more
             for version, day in rows.items():
                 with self.subTest(distro=distro, version=version):
                     datetime.date.fromisoformat(day)
@@ -133,13 +133,15 @@ class TestTheNameAloneStillWorks(unittest.TestCase):
 class TestWhatTheTableDoesNotListGivesNoVerdict(unittest.TestCase):
     def test_no_verdict_where_there_is_nothing_to_say(self):
         for distro, version in (("ubuntu", "99.04"), ("ubuntu", "22"), ("ubuntu", "22.4"), ("debian", "99"), ("fedora", "9"), ("rhel", "99.1"), ("arch", "2026.11.01"), ("kali", "2025.4"),
-                                ("alpine", "3.20.3"), ("sles", "15.5"), ("opensuse-leap", "15.6"), ("", "12"), ("debian", "")):
+                                ("alpine", "3.20.3"), ("sles", "15.5"), ("opensuse-leap", "16.0"), ("", "12"), ("debian", "")):
             with self.subTest(distro=distro, version=version):
                 self.assertIsNone(_verdict(distro, version))
 
     def test_windows_and_macos_are_not_in_the_table(self):
         self.assertFalse([d for d in api._OS_EOL if "win" in d.lower() or "mac" in d.lower() or "darwin" in d.lower()])
-        self.assertIsNone(api._device_os_eol({"os": "Windows 11 (Build 22631)"}, {}))
+        # a Windows host is judged by its build (windows_host.lifecycle), never by this table; macOS has no verdict at all
+        windows = api._device_os_eol({"os": "Windows 11 (Build 22631)"}, {})
+        self.assertEqual(windows["distro"], "windows")
         self.assertIsNone(api._device_os_eol({"os": "macOS 15.1"}, {}))
 
 

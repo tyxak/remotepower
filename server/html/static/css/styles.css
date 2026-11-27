@@ -2155,7 +2155,7 @@ html { zoom: var(--rp-zoom, 1); }
     text-align: left; padding: 10px 12px;
     font-size: 11px; color: var(--muted);
     text-transform: uppercase;
-    /* 8.0.2: 600 and .05em, the values `.table-card thead th` always set. A head outside a .table-card
+    /* 8.0.2: 600 and .05em, the values the head rule of a table card always set. A head outside a .table-card
        (the data-table in a dash-card, the Settings matrices) fell back to the UA's bold 700 and 0.5px:
        166 heads on 16 pages next to 513 at 600 on 47 pages. */
     font-weight: 600; letter-spacing: 0.05em;

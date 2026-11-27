@@ -91,7 +91,7 @@ triage an alert through a bounded read-only investigation and write a verdict
 with its evidence.
 
 Each host runs a small Python agent that polls the server over outbound HTTPS.
-Nothing opens on the client. Enrolment uses a one-time token or a 6-digit PIN. The agent runs
+Nothing opens on the client. Enrolment uses a token made for one host or for as many as you set, or a 6-digit PIN. The agent runs
 supervised on every platform: a systemd service on Linux, a launchd agent on
 macOS, and a Windows service that auto-restarts, installed by one elevated
 command. See [docs/windows-client.md](docs/windows-client.md) for the Windows

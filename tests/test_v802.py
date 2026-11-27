@@ -180,7 +180,7 @@ class TestTheSecurityReview(unittest.TestCase):
         self.assertIn("fourteen High issues, twenty-three Medium issues and twelve Low issues in the first run", text)
         self.assertIn("seven Medium and two Low issues more in the second", text)
         index = re.sub(r"\s+", " ", (_ROOT / "docs/README.md").read_text())
-        self.assertIn("Fourteen high, thirty medium and fourteen low findings", index)
+        self.assertIn("Every High, Medium and Low finding is fixed", index)   # the index quotes no count: the review's table grows with each round
         rows = re.findall(r"^\| (?:API surface|Pages|Threat Intel|Agents|Vulnerability pages|Stores|The second run) \| (\d+) / (\d+) / (\d+) \|", (_ROOT / self.DOC).read_text(), re.M)
         self.assertEqual(len(rows), 7)
         self.assertEqual([sum(int(r[i]) for r in rows) for i in range(3)], [14, 30, 14])
