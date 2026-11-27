@@ -9,7 +9,6 @@ Tags & Groups: the hint states the limits of the server, and a tag over the limi
 
 Self-skips without playwright / Chromium / gunicorn, and runs under the default storage backend only.
 """
-import json
 import os
 import subprocess
 import sys

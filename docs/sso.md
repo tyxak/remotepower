@@ -317,7 +317,7 @@ Practical consequences for a federated multi-tenant deployment:
   time it is used, the server ties it to the tenant of the account its user label names
   and stores that, so deleting or re-creating the account later does not move the key. On
   a multi-tenant install a key whose label names no account (the default label `api`
-  never did) is switched off, with the reason on its row in **Admin → API keys**. Make a
+  never did) is switched off, with the reason on its row in **Admin → API Keys**. Make a
   new key to replace it.
 - **Audit it periodically.** `GET /api/tenants` returns a `user_count` per
   tenant; anything in `default` that is not your own platform staff is an
