@@ -129,6 +129,11 @@ The last test drove the product as someone who holds an administrator's session 
 against a seeded copy of the product, behind the nginx files that ship with it, on one machine. Nothing else was touched. It found two High issues, three Medium and two Low so far. All
 are fixed, and each has a test that fails on the code without the fix.
 
+The places that make a credential are found by reading the source, and a test holds the list. A handler that draws 16 or more random bytes, or calls a function that does, either asks for
+the fresh sign-in or is on a short list with the reason it does not: a sign-in, an enrolment token, an address that only takes events in, a ping, a proof the owner places, a key for
+another system. A new handler of that kind fails the test until its author says which it is. The sign-in factors, the API keys, and the passwords and roles of accounts have lists of
+their own, held the same way.
+
 ### High
 
 - **A stolen administrator session could make itself the second factor, and then an administrator.** The step-up asks for the account's password or a code of its authenticator.
@@ -183,6 +188,9 @@ Nothing that is an attack. The remainders are in the next sections.
   open a connection to such an address at most, and close it before they send anything. The mail, mailbox and directory tests speak SMTP, IMAP and LDAP to the address typed, only the platform
   operator may press them, and the SMTP and IMAP tests do not refuse a link-local address (the directory test does). Advice: with tenants, turn `webhook_allow_loopback` off, and give the
   server's user an outbound filter for what it should not reach.
+- **Two administrator actions that make no credential ask for no fresh sign-in.** Moving an account into another tenant (platform operator only) keeps its role, and the operator's
+  session reaches every tenant already. Rotating the key that signs exports shows nobody the new key; it makes earlier signatures, and the one-click links in mails already sent, stop
+  verifying. Both are in the audit log. Advice: none.
 - **Ten wrong passwords lock an account for a while, so someone who knows a name can keep its owner out.** The lock grows from ten seconds to two hours as it repeats, it is the same for a
   name that does not exist (so it says nothing about which names do), and it is what stops a second factor being guessed past the lockout. Advice: an IP allow-list, or single sign-on, for
   the accounts that matter; `remotepower-passwd` on the server resets a password.
@@ -225,7 +233,8 @@ agents' new readers were fed hostile registry values, task XML, event text, plis
 
 ## Not run for this review
 
-- The shipped nginx snippets were checked as text and against a model of nginx's location rules, not on a running nginx: there is none on the machine the review ran on.
+- The shipped nginx snippets were checked as text and against a model of nginx's location rules by the first part of the review, not on a running nginx: none is installed on the machine. The
+  penetration test ran them on a real nginx (1.30, unpacked from the distribution's package and run as an ordinary user) in front of the application.
 - The full release gate was not run on this tree. The modules of the areas above, the guards that cover the whole product (the ratchets, the shape registry, the host purge,
   the translations, the JavaScript budget) and the reproductions were.
 - The agents were exercised against stand-ins for the registry, the event log, `wevtutil`, plists and Homebrew, not against a Windows or macOS machine.
