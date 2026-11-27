@@ -32,7 +32,10 @@ Data retention & maintenance**:
   first. When more than 500 lines match, the 500 are the first the search finds
   (host by host, unit by unit), not the newest 500, so pick a host or tighten the
   pattern. **Clear** goes back to the live tail. The unit menu filters the live
-  tail and the exports, not a search.
+  tail and the exports, not a search. A pattern that takes more than about two seconds of processor
+  time on the lines (several wildcards in a row, or a group that repeats itself, can take
+  minutes) is stopped, and the page says so: write a simpler one. A search reads up to
+  200,000 lines; when the buffer holds more, the answer of the API carries `cut: true`.
 - **Export.** **Export CSV** and **Export NDJSON** download exactly the lines the
   current host, unit and search describe, not the whole buffer, up to 50,000
   lines. CSV has the columns Timestamp, Host, Host ID, Unit and Line. Log content
@@ -54,7 +57,7 @@ rules for one host, and the installation holds at most 50 fleet-wide rules.
 | Field | Notes |
 |---|---|
 | **Source** | A systemd unit, an absolute file path (the agent tails the file), or on a Windows host an [event log unit](#windows-event-rules) such as `eventlog.Security.4625`. A fleet-wide rule can use `*` for any unit on any host, except an event log unit, the kernel log, `apt.history` and the web access logs. A per-host rule names one unit or file. A rule matches the unit name exactly. Lines that arrive by [syslog](syslog.md) are the unit `syslog`. |
-| **Pattern** | A regular expression, up to 128 characters. It is case-sensitive: start it with `(?i)` to ignore case. A pattern with nested unbounded quantifiers such as `(a+)+` is refused, because a crafted line could make it very slow. |
+| **Pattern** | A regular expression, up to 128 characters. It is case-sensitive: start it with `(?i)` to ignore case. A pattern that a crafted line could make very slow is refused with the reason: a repeat inside a repeat such as `(a+)+`, three wildcards in a row such as `.*.*.*`, or an alternation that fits one text in two ways such as `(a|aa)+$`. A rule for one host is refused the same way, and the same goes for the ignore patterns in the settings. |
 | **Threshold** | 1 to 100. The rule fires when at least this many matching lines arrive in one delivery from the agent. |
 | **Severity** | `OK`, `WARN` or `CRIT`. An `OK` rule raises nothing. Use it to mark a pattern as expected. |
 | **Exclude pattern** | Lines that match this one do not count. |
@@ -247,8 +250,8 @@ lines in one post. See [Syslog ingestion](syslog.md) and
 |---|---|
 | A host has no lines | The agent has not delivered any since the window started, or the unit writes nothing. Lines older than the window are dropped. |
 | A rule never fires | The unit name must match exactly (or use `*` on a fleet-wide rule). The threshold counts lines in one delivery. The exclude pattern or a cleared line may be removing the matches. |
-| The rule is refused when you save it | The pattern is not a valid regular expression, or it has nested unbounded quantifiers. Simplify it. |
-| A per-host rule you added is not in the list | The dialog saves 10 rules for a host. A pattern that is not a valid expression or has nested unbounded quantifiers, a threshold outside 1 to 100, or the unit `*` is not saved either. Use a fleet-wide rule for `*`. |
+| The rule is refused when you save it | The pattern is not a valid regular expression, or it is one that a crafted line could make very slow (see the **Pattern** row). The message says which. Simplify it. |
+| A per-host rule you added is not in the list | The dialog saves 10 rules for a host. A threshold outside 1 to 100, or the unit `*`, is not saved either. Use a fleet-wide rule for `*`. A pattern that is not a valid expression, or that could be very slow, is refused with the reason instead. |
 | A rule with capital letters never fires | A rule is case-sensitive. Start the pattern with `(?i)` to ignore case. |
 | An alert fires with severity `OK` | It does not. An `OK` rule is a marker only. |
 | A Windows event rule never fires | The event may not be logged: check the audit policy in the table above. Run `wevtutil qe Security /c:1 /rd:true /f:text` on the host as an administrator to see that the log is readable. The rule's unit must be exactly `eventlog.<Channel>.<id>`, and the threshold counts events in one report. |

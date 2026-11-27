@@ -32,6 +32,12 @@ import re
 
 MAX_PREDICATE_DEPTH = 6
 MAX_PREDICATE_NODES = 100
+# What a value may cost (8.0.2). A condition is tried on every row of the entity, and `in` asks every value of its list about every row, so a list of 900,000 numbers in a 1.8 MB body
+# kept a worker for 150 seconds on 3,600 package rows (and a longer one on a larger fleet), for any signed-in account. A list is 200 values at most, all lists of one predicate
+# 500, and a text 512 characters: more than a person types into a box, and a cost that grows with the fleet as much as the rest of the query does.
+MAX_IN_VALUES = 200
+MAX_IN_TOTAL = 500
+MAX_VALUE_CHARS = 512
 
 # Text that is only a decimal number, as a person types one: ASCII digits, an optional sign, a point and an exponent. Not "nan", "inf", "0x10", "1_000" or a digit of another script
 # (float() reads some of those), and not longer than a number a person types.
@@ -138,7 +144,9 @@ def validate_predicate(node, fields, depth=0, count=None):
     shallow predicate with 10,000 leaf conditions is as much a cost risk as
     a deep one)."""
     if count is None:
-        count = [0]
+        count = [0, 0]              # nodes seen, values of `in` lists seen
+    while len(count) < 2:
+        count.append(0)
     count[0] += 1
     if count[0] > MAX_PREDICATE_NODES:
         raise QueryError(f'predicate has more than {MAX_PREDICATE_NODES} nodes')
@@ -165,6 +173,16 @@ def validate_predicate(node, fields, depth=0, count=None):
         raise QueryError(f'unknown op: {op!r} (choose from {sorted(_OPS)})')
     if op != 'exists' and 'value' not in node:
         raise QueryError(f'op {op!r} requires a "value"')
+    value = node.get('value')
+    if op == 'in' and isinstance(value, list):
+        if len(value) > MAX_IN_VALUES:
+            raise QueryError(f'an "in" condition takes at most {MAX_IN_VALUES} values (got {len(value)})')
+        count[1] += len(value)
+        if count[1] > MAX_IN_TOTAL:
+            raise QueryError(f'the "in" conditions of one query take at most {MAX_IN_TOTAL} values in all')
+    for item in (value if isinstance(value, list) else (value,)):
+        if isinstance(item, str) and len(item) > MAX_VALUE_CHARS:
+            raise QueryError(f'a value is longer than {MAX_VALUE_CHARS} characters')
 
 
 def _eval(node, row, fields):

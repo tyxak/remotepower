@@ -459,10 +459,12 @@ def _clean_trap_rule(raw, existing_id=''):
     if vm:
         # Compile now so a bad regex is the operator's problem at save time,
         # not a silently non-matching rule discovered during an outage.
-        try:
-            re.compile(vm)
-        except Exception as e:
-            A.respond(400, {'error': f'value_match is not a valid regex: {str(e)[:120]}'})
+        # 8.0.2: it is tried on the value of every trap that arrives, which the sender of the trap chooses: the same screen as every saved pattern
+        kind, why = A._saved_pattern_problem(vm)
+        if kind == 'invalid':
+            A.respond(400, {'error': f'value_match is not a valid regex: {why[:120]}'})
+        if kind:
+            A.respond(400, {'error': why, 'pattern': vm[:80]})
     dev = A._sanitize_str(str(raw.get('device_id', '')), 64)
     if dev and not A._validate_id(dev):
         A.respond(400, {'error': 'device_id is not a valid host id'})

@@ -174,7 +174,7 @@ Six agent-side types back the Protect set and can be used in any check:
 - **`file_contains`** — a regex content match across a subtree (`path` or
   `path::glob` plus `pattern`), so a file whose *contents* turn malicious is
   caught, not just one appearing. It reads the first 256 KB of up to 2,000 files, and a match
-  is critical.
+  is critical. A pattern that a crafted file could make very slow is refused when you save the check.
 - **`egress_flagged`** — alerts on an active outbound connection to an address
   in your flagged IP/CIDR list.
 - **`egress_baseline`** — learns the external destinations the host normally

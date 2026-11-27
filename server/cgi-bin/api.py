@@ -948,6 +948,7 @@ import browser_extensions as browser_extensions_mod   # the browser extensions o
 import service_restarts as service_restarts_mod   # the services that still run code an update replaced: what a host's report may hold (pure)
 import sql_server as sql_server_mod   # the SQL Server instances of a Windows host: release, edition, build and whether Microsoft still patches it (pure)
 import explorer_rows as explorer_rows_mod   # the rows of the Data Explorer that are lists a host stores with its system information (pure)
+import user_regex   # a pattern a person typed, tried on many lines of text with a limit on what it may cost (pure; 8.0.2)
 import persistence as persistence_mod   # the autostart inventory of a Windows host and what changed in it (pure)
 import repo_inventory as repo_inventory_mod   # the package repositories of a Linux host and what is wrong with them (pure)
 import news_watch as news_watch_mod   # the security news watch: its settings and the words it reads (pure)
@@ -23700,7 +23701,8 @@ def _apply_enrol_rules(hostname, ip, group, tags):
                 if ipaddress.ip_address(ip) not in ipaddress.ip_network(pat, strict=False):
                     continue
             elif mtype == 'hostname' and hostname:
-                if not re.search(pat, hostname):
+                rx = user_regex.compiled(pat)       # 8.0.2: None for a pattern that is not one, or that the engine can take far too long on
+                if rx is None or not rx.search(hostname):
                     continue
             else:
                 continue
@@ -29863,10 +29865,15 @@ def _run_one_monitor_check(mtype, target, label, m):
                                 ok = False; detail = f'{status} · matched "{val[:40]}"'
                         elif mode == 'regex':
                             # W1-12: regex assertion (compile-validated at save; guard anyway).
+                            # 8.0.2: the page is up to 512 KB and the site chooses it, so a long page is searched in a child process with a limit on its time (user_regex.found_in)
                             try:
-                                if val and not re.search(val, body_txt):
+                                if val and not user_regex.found_in(val, body_txt):
                                     ok = False; detail = f'{status} · regex "{val[:40]}" not matched'
-                            except re.error:
+                            except user_regex.TooSlow:
+                                ok = False; detail = 'the body regex took too long on this page'
+                            except user_regex.Risky:
+                                ok = False; detail = 'the body regex is one that can take far too long'
+                            except user_regex.PatternError:
                                 ok = False; detail = 'invalid body regex'
                         else:
                             if val and val not in body_txt:
@@ -30037,11 +30044,14 @@ def _run_http_flow(m):
         ex = step.get('extract')
         if isinstance(ex, dict) and ex.get('name') and ex.get('regex'):
             try:
-                mo = re.search(str(ex['regex']), body_txt)
-                if mo:
-                    variables[str(ex['name'])] = mo.group(mo.lastindex or 0)
-            except re.error:
+                # 8.0.2: the page of a step is up to 512 KB and the site chooses it: a long page is searched in a child process with a limit on its time (user_regex.extract)
+                got = user_regex.extract(str(ex['regex']), body_txt)
+                if got is not None:
+                    variables[str(ex['name'])] = got
+            except user_regex.PatternError:
                 pass
+            except user_regex.TooSlow:
+                return False, f'step {i}: the extract regex took too long on this page'
     return True, f'{len(steps)} steps ok · {total_lat}ms'
 
 
@@ -34130,13 +34140,16 @@ def handle_config_save():
                         st['expect_contains'] = _sanitize_str(str(s['expect_contains']), 200)
                     ex = s.get('extract')
                     if isinstance(ex, dict) and ex.get('name') and ex.get('regex'):
-                        try:
-                            re.compile(str(ex['regex']))
+                        # 8.0.2: the page of a step is tried against it (up to 512 KB that the site controls): same screen as every saved pattern
+                        _kind, _why = _saved_pattern_problem(str(ex['regex'])[:200])
+                        if _kind == 'invalid':
+                            _bad_extract = ('a step\'s extract regex does not '
+                                            f'compile ({_why})')
+                        elif _kind:
+                            _bad_extract = _why
+                        else:
                             st['extract'] = {'name': re.sub(r'[^A-Za-z0-9_]', '', str(ex['name']))[:32],
                                              'regex': str(ex['regex'])[:200]}
-                        except re.error as _ex_err:
-                            _bad_extract = ('a step\'s extract regex does not '
-                                            f'compile ({_ex_err})')
                     steps.append(st)
                 if _bad_extract:
                     _mon_reject(_mon_name, _bad_extract, m)
@@ -34212,12 +34225,11 @@ def handle_config_save():
                 if mode == 'regex':
                     # W1-12: regex assertion — must compile NOW, not at probe time.
                     val = _sanitize_str(str(bm.get('value', '')), 200)
-                    try:
-                        re.compile(val)
-                    except re.error as _re_err:
+                    # 8.0.2: it is tried on the page the monitor fetches (up to 512 KB that the site controls): the engine must not be able to take far too long on it
+                    _kind, _why = _saved_pattern_problem(val)
+                    if _kind:
                         _mon_reject(_mon_name,
-                                    f'the body-match regex does not compile '
-                                    f'({_re_err})', m)
+                                    f'the body-match regex does not compile ({_why})' if _kind == 'invalid' else _why, m)
                         continue
                     entry['body_match'] = {'mode': 'regex', 'value': val}
                 else:
@@ -35149,11 +35161,15 @@ def handle_config_save():
         clean_pats = []
         for p in raw_pats[:100]:
             p = _sanitize_str(str(p), 256)
-            try:
-                re.compile(p)   # validate regex
-                clean_pats.append(p)
-            except re.error:
+            if not p:
+                continue        # an empty pattern matches every line, so it would drop them all
+            # 8.0.2: run on every line any host submits; the engine must not be able to take far too long on it (user_regex.saved)
+            _kind, _why = _saved_pattern_problem(p)
+            if _kind == 'invalid':
                 respond(400, {'error': f'Invalid regex: {p}'})
+            if _kind:
+                respond(400, {'error': _why, 'pattern': p[:80]})
+            clean_pats.append(p)
         cfg['log_ignore_patterns'] = clean_pats
 
     # v2.9.1: debug logging flag
@@ -35486,10 +35502,12 @@ def handle_config_save():
             if mtype not in ('hostname', 'cidr') or not pat:
                 continue
             if mtype == 'hostname':
-                try:
-                    re.compile(pat)
-                except re.error:
+                # 8.0.2: tried on the host name that an enrolling host sends, which that host chooses: same screen as every saved pattern
+                _kind, _why = _saved_pattern_problem(pat)
+                if _kind == 'invalid':
                     respond(400, {'error': f'enrol_rules: invalid hostname regex "{pat[:40]}"'})
+                if _kind:
+                    respond(400, {'error': _why, 'pattern': pat[:40]})
             else:
                 try:
                     import ipaddress
@@ -55751,10 +55769,12 @@ def handle_custom_checks_save():
         pat = re.sub(r'[\x00-\x1f\x7f]', '', str(body.get('pattern', '')))[:256].strip()
         if not pat:
             respond(400, {'error': 'a search pattern is required'})
-        try:
-            re.compile(pat)
-        except re.error as _e:
-            respond(400, {'error': f'invalid pattern: {_e}'})
+        # 8.0.2: the agent tries it on every line of the file it reads; the same screen as every saved pattern
+        _kind, _why = _saved_pattern_problem(pat)
+        if _kind == 'invalid':
+            respond(400, {'error': f'invalid pattern: {_why}'})
+        if _kind:
+            respond(400, {'error': _why, 'pattern': pat[:80]})
         extras['pattern'] = pat
     cid = _sanitize_str(str(body.get('id', '')), 64).strip()
     with _LockedUpdate(CONFIG_FILE) as cfg:
@@ -55987,9 +56007,8 @@ def _log_alert_evidence(payload, buf_cache):
     lines = (((buf_cache[0].get(did) or {}).get('units') or {}).get(unit) or [])
     if not lines:
         return [], False
-    try:
-        rx = re.compile(pattern)
-    except re.error:
+    rx = user_regex.compiled(pattern)       # 8.0.2: None for a pattern that is not one, or that the engine can take far too long on
+    if rx is None:
         return [], False
     ts = int(payload.get('ts') or 0)
 
@@ -69481,17 +69500,11 @@ def _eval_syslog_rules(dev_id, dev, new_lines):
             key = (scope, 'syslog', pattern)
             if key in fired_keys:
                 continue
-            try:
-                rx = re.compile(pattern)
-            except re.error:
+            rx = user_regex.compiled(pattern)       # 8.0.2: None for a pattern that is not one, or that the engine can take far too long on
+            if rx is None:
                 continue
             ex_pat = rule.get('exclude_pattern', '')
-            ex_rx = None
-            if ex_pat:
-                try:
-                    ex_rx = re.compile(ex_pat)
-                except re.error:
-                    pass
+            ex_rx = user_regex.compiled(ex_pat) if ex_pat else None
             if rule_acked(dev_id, 'syslog', pattern):
                 continue          # operator silenced this whole rule here
             matches = [ln for ln in new_lines
@@ -69705,13 +69718,12 @@ def _snmp_trap_rule_match(oid, value, dev_id, rules):
             continue
         vm = r.get('value_match') or ''
         if vm:
-            try:
-                if not re.search(vm, str(value or '')):
-                    continue
-            except re.error:
-                # A regex that no longer compiles must not silently swallow the
-                # trap — skip the rule and let a broader one (or the default)
-                # take it.
+            # A regex that no longer compiles must not silently swallow the
+            # trap — skip the rule and let a broader one (or the default)
+            # take it. 8.0.2: so does one that the engine can take far too long on
+            # for the value that a sender chose (user_regex.compiled gives None).
+            vm_rx = user_regex.compiled(vm)
+            if vm_rx is None or not vm_rx.search(str(value or '')):
                 continue
         if len(pre) > best_len:
             best, best_len = r, len(pre)
@@ -78249,11 +78261,6 @@ def handle_services_config(dev_id):
                 if unit and win_events_mod.is_event_unit(unit) and not win_events_mod.parse_unit(unit):
                     respond(400, {'error': win_events_mod.BAD_UNIT})    # dropped quietly like a bad pattern, the rule would look saved and never fire
             pat  = _sanitize_str(r.get('pattern', ''), 128, allow_empty=False)
-            # v6.4.0 (SEC): drop a rule whose pattern is a ReDoS shape (nested
-            # unbounded quantifiers) — the agent + server both run it against
-            # log lines and a pathological one could wedge a worker.
-            if pat and _regex_redos_risky(pat):
-                continue
             try:
                 thr = int(r.get('threshold', 1) or 1)
             except (TypeError, ValueError, OverflowError):
@@ -78267,16 +78274,14 @@ def handle_services_config(dev_id):
             tmpl, _tmpl_err = _validate_log_template(
                 _sanitize_str(str(r.get('display_template', '')), 256, allow_empty=True))
             if unit and pat and 1 <= thr <= 100:
-                # Sanity-check the regex compiles
-                try:
-                    re.compile(pat)
-                except re.error:
-                    continue
-                if ex_pat:
-                    try:
-                        re.compile(ex_pat)
-                    except re.error:
-                        ex_pat = ''
+                # v6.4.0 (SEC): the server runs the pattern on every line this host submits, and a pathological one could wedge a worker.
+                # 8.0.2: a pattern that is not a regular expression, or that the engine can take far too long on (user_regex.saved), is
+                # refused with the reason; it used to be left out of the list without a word, so the rule looked saved and never fired.
+                for _pat in (pat, ex_pat):
+                    if _pat:
+                        _kind, _why = _saved_pattern_problem(_pat)
+                        if _kind:
+                            respond(400, {'error': _why if _kind == 'risky' else f'invalid regex: {_why}', 'pattern': _pat[:80]})
                 rule_clean = {'unit': unit, 'pattern': pat,
                               'threshold': thr, 'severity': sev}
                 if file_path:
@@ -78311,10 +78316,9 @@ def _compiled_patterns_cached(patterns, flags=0):
     (hashable) for lru_cache, not a list. master-improvement-scoping #9."""
     out = []
     for pat in patterns:
-        try:
-            out.append(re.compile(pat, flags))
-        except re.error:
-            pass
+        rx = user_regex.compiled(pat, flags)        # 8.0.2: None for a pattern that is not one, or that the engine can take far too long on
+        if rx is not None:
+            out.append(rx)
     return out
 
 
@@ -78513,17 +78517,11 @@ def handle_log_submit():
                         continue
                     if rule_acked(dev_id, unit, pattern):
                         continue      # operator silenced this whole rule here
-                    try:
-                        rx = re.compile(pattern)
-                    except re.error:
+                    rx = user_regex.compiled(pattern)       # 8.0.2: None for a pattern that is not one, or that the engine can take far too long on
+                    if rx is None:
                         continue
                     ex_pat = rule.get('exclude_pattern', '')
-                    ex_rx = None
-                    if ex_pat:
-                        try:
-                            ex_rx = re.compile(ex_pat)
-                        except re.error:
-                            pass
+                    ex_rx = user_regex.compiled(ex_pat) if ex_pat else None
                     matches = [e['line'] for e in clean_lines
                                if rx.search(e['line']) and (not ex_rx or not ex_rx.search(e['line']))]
                     # v6.3.1: lines the operator has already cleared stop counting
@@ -78608,8 +78606,8 @@ def handle_log_search():
         respond(400, {'error': 'q parameter is required'})
 
     try:
-        rx = re.compile(q, re.IGNORECASE)
-    except re.error as e:
+        user_regex.check(q)
+    except user_regex.PatternError as e:
         respond(400, {'error': f'invalid regex: {e}'})
 
     log_store = load(LOG_WATCH_FILE)
@@ -78618,8 +78616,8 @@ def handle_log_search():
     # here makes an out-of-scope `?device=<id>` return an empty result set
     # (never other scopes'/tenants' log lines). No-op for a single-org admin.
     devices = _scope_filter_devices(_load_ro(DEVICES_FILE))
-    results = []
-
+    rows = []                       # (device id, host name, unit, entry) of every line the caller may search
+    cut = False                     # more lines than one search reads
     target_devs = [device] if device else list(log_store.keys())
     for dev_id in target_devs:
         if dev_id not in devices:
@@ -78629,23 +78627,36 @@ def handle_log_search():
         dev_name = devices[dev_id].get('name', dev_id)
         for unit, lines in units.items():
             for entry in lines:
-                if rx.search(entry.get('line', '')):
-                    results.append({
-                        'device_id': dev_id,
-                        'name':      dev_name,
-                        'unit':      unit,
-                        'ts':        entry.get('ts', 0),
-                        'line':      entry.get('line', ''),
-                    })
-                    if len(results) >= limit:
-                        break
-            if len(results) >= limit:
+                if len(rows) >= user_regex.MAX_LINES:
+                    cut = True
+                    break
+                rows.append((dev_id, dev_name, unit, entry))
+            if cut:
                 break
-        if len(results) >= limit:
+        if cut:
             break
 
+    # 8.0.2: the pattern is the caller's, and every signed-in account may search. It runs where it can be stopped (see user_regex): a pattern of plain characters in
+    # this process, any other in a child with a CPU allowance, so a few wildcards cannot hold a worker of the server until gunicorn kills it
+    try:
+        found = user_regex.matching(q, [str(r[3].get('line', '')) for r in rows], limit)
+    except user_regex.PatternError as e:
+        respond(400, {'error': f'invalid regex: {e}'})
+    except user_regex.TooSlow:
+        respond(400, {'error': 'the pattern takes too long on these lines; write a simpler one'})
+    results = [{
+        'device_id': rows[i][0],
+        'name':      rows[i][1],
+        'unit':      rows[i][2],
+        'ts':        rows[i][3].get('ts', 0),
+        'line':      rows[i][3].get('line', ''),
+    } for i in found]
+
     results.sort(key=lambda r: -r['ts'])
-    respond(200, {'query': q, 'count': len(results), 'results': results})
+    answer = {'query': q, 'count': len(results), 'results': results}
+    if cut:
+        answer['cut'] = True        # the buffer held more lines than one search reads: the first ones were searched
+    respond(200, answer)
 
 
 def handle_log_device(dev_id):
@@ -78698,10 +78709,36 @@ def _regex_redos_risky(pattern):
     quantifier (+, *, or {n,}) — (a+)+, (.*)+, (?:x+)*, (\\d+)+, (a+){2,}.
     Ordinary patterns (keywords, alternations, a single quantifier, bounded
     {n,m}) pass. Bounds a token holder's ability to wedge a worker with a
-    pathological rule + a crafted line. Returns True if the pattern looks unsafe."""
+    pathological rule + a crafted line. Returns True if the pattern looks unsafe.
+    8.0.2: the shape check of user_regex (which reads the parse and knows a repeat inside a
+    repeat whose parts can split a text two ways, and three overlapping wildcards in a row) is
+    applied as well; a pattern this function refused before is still refused."""
     if not isinstance(pattern, str) or not pattern:
         return False
-    return bool(re.search(r'\([^()]*[+*][^()]*\)\s*(?:[+*]|\{\d*,\})', pattern))
+    if re.search(r'\([^()]*[+*][^()]*\)\s*(?:[+*]|\{\d*,\})', pattern):
+        return True
+    try:
+        user_regex.screen(pattern)
+    except user_regex.Risky:
+        return True
+    except user_regex.PatternError:
+        return False        # not a pattern at all: the compile of the caller says so
+    return False
+
+
+def _saved_pattern_problem(pattern):
+    """What is wrong with a pattern that an administrator is about to save, as (kind, words): (None, '') when nothing, ('invalid', <the engine's words>) when the text is not a
+    regular expression, ('risky', <the sentence>) when the engine can take far too long on it for some text (user_regex.saved: the shape check, then one run over crafted text in a
+    child process). 8.0.2: the one place every save of a pattern asks, so that a pattern that is run on the text of a host or of a remote server is screened the same way everywhere."""
+    if _regex_redos_risky(pattern):
+        return 'risky', user_regex.RISKY
+    try:
+        user_regex.saved(pattern)
+    except user_regex.Risky:
+        return 'risky', user_regex.RISKY
+    except user_regex.PatternError as e:
+        return 'invalid', str(e)
+    return None, ''
 
 
 def _validate_global_rule(body):
@@ -78748,21 +78785,18 @@ def _validate_global_rule(body):
         return None, 'pattern is required'
     if not (1 <= threshold <= 100):
         return None, 'threshold must be 1..100'
-    try:
-        re.compile(pattern)
-    except re.error as e:
-        return None, f'invalid regex: {e}'
-    if _regex_redos_risky(pattern):
-        return None, ('pattern has nested unbounded quantifiers (e.g. (a+)+) — a '
-                      'ReDoS risk against long log lines; simplify it')
+    kind, why = _saved_pattern_problem(pattern)
+    if kind == 'invalid':
+        return None, f'invalid regex: {why}'
+    if kind:
+        return None, why
     exclude_pattern = _sanitize_str(body.get('exclude_pattern', ''), 128, allow_empty=True)
     if exclude_pattern:
-        try:
-            re.compile(exclude_pattern)
-        except re.error as e:
-            return None, f'invalid exclude regex: {e}'
-        if _regex_redos_risky(exclude_pattern):
-            return None, 'exclude pattern has nested unbounded quantifiers (ReDoS risk); simplify it'
+        kind, why = _saved_pattern_problem(exclude_pattern)
+        if kind == 'invalid':
+            return None, f'invalid exclude regex: {why}'
+        if kind:
+            return None, why
     # v3.2.3 (#3): optional per-rule display template — strict allowlist
     # of placeholders, validated at save.
     template_raw = body.get('display_template', '')

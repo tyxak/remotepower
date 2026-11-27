@@ -469,7 +469,10 @@ authentication.
 
 A predicate is capped at 100 nodes and six levels of nesting. Both are cost
 guards: a wide shallow tree with thousands of leaves is as expensive as a deep
-one.
+one. The same goes for what a condition carries: an `in` list takes 200 values at most and
+all the lists of one query 500, and a text value takes 512 characters. Every condition is
+tried on every row of the entity, so a list of hundreds of thousands of values would keep the
+server busy for minutes. A query over the limit is refused and the answer says which limit.
 
 There is no raw SQL. Every entity's rows are fetched through the
 same path every other page uses, so the tenant and role scoping that applies to

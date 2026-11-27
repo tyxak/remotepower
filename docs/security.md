@@ -333,6 +333,21 @@ defences in place (kept current):
   `allow_internal_monitors` is set; RFC1918 LAN stays allowed by design. See
   the latest `docs/security-review-*.md`.
 
+### Patterns you save
+
+Several settings take a regular expression that the server then runs on text someone else chooses: the log rules and the ignore patterns (the lines a host sends), the body regex
+of a monitor and the extract regex of a flow step (the page a site returns), the enrolment rules (the name a host enrols with), the trap rules (the value a trap carries) and the
+file check. The regular expression engine cannot be interrupted, so a pattern that backtracks without end would hold a worker until the application server ends it.
+
+- Every place that saves such a pattern checks it first, and refuses it with the reason when it repeats a group that already repeats (`(a+)+`), when three wildcards that share
+  characters follow each other (`.*.*.*`), or when it does not finish on a short run over crafted text (`(a|aa)+$`). The run happens in a separate process with a limit on its
+  processor time.
+- A rule for one host is refused the same way. A rule that is not a valid expression used to be left out of the list without a message; you now get the error.
+- A pattern saved before 8.0.2 is checked for the first two shapes when it runs, and is left out when it fails. Save it again to see the reason.
+- A page that a monitor fetches is searched in a separate process with a time limit when it is longer than 1,000 characters. A pattern that is fine on a log line can still be
+  slow on a page of 500 KB.
+- The log search, the log export and the log search of the AI assistant take a pattern from the person who types it, so they always run it in the separate process.
+
 ### CMDB vault
 
 - AES-GCM with PBKDF2-HMAC-SHA256 600 000 iterations, 256-bit salts,

@@ -53,6 +53,12 @@ first failure) waits for several failed checks in a row before it alerts, and
 **Max latency ms** (HTTP and ICMP) and **Max packet loss %** (ICMP) turn a slow
 answer into a failure.
 
+A body regex on an `http` check, and the `extract` regex of a flow step, are refused when
+they could take far too long on a crafted page (see
+[Patterns you save](security.md#patterns-you-save)). A page longer than 1,000 characters is
+searched in a separate process with a time limit, and a check that runs out of time fails
+with the message "the body regex took too long on this page".
+
 A `ping`, `icmp` or `tcp` check can target **every host with a tag** or **every
 host in a group** instead of one address. The server fans it out into one check
 per host. A tag or group `tcp` check needs a port.
@@ -270,6 +276,8 @@ start with `rpwi_`, managed as inbound webhooks):
 **Settings → Integrations → SNMP trap rules** decides what a trap *means*. A
 rule matches an **OID prefix** — and optionally a regex against the value — and
 sets the alert severity, or `ignore` to drop the trap without alerting at all.
+A regex that a crafted value could make very slow is refused when you save the rule
+(see [Patterns you save](security.md#patterns-you-save)).
 
 - **Longest prefix wins.** A rule on `1.3.6.1.4.1.318.0.5` (upsOnBattery) beats
   a broad `1.3.6.1.4.1.318` rule added later, so you never have to reorder.

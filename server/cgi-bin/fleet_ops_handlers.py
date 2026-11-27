@@ -776,11 +776,10 @@ def handle_logs_export():
         limit = _LOG_EXPORT_MAX_LINES
     limit = max(1, min(_LOG_EXPORT_MAX_LINES, limit))
 
-    rx = None
     if q:
         try:
-            rx = A.re.compile(q, A.re.IGNORECASE)
-        except A.re.error as e:
+            A.user_regex.check(q)
+        except A.user_regex.PatternError as e:
             A.respond(400, {'error': f'invalid regex: {e}'})
 
     devices = A._visible_devices()          # SEC: role scope AND tenant
@@ -794,6 +793,9 @@ def handle_logs_export():
 
     store = A.load(A.LOG_WATCH_FILE) or {}
     rows = []
+    # without a pattern the first `limit` lines are the answer; with one, every line the caller may read (up to what one search reads) is a candidate, and the pattern
+    # is run once over them (8.0.2: it is the caller's, so it runs where it can be stopped: see user_regex)
+    want = limit if not q else A.user_regex.MAX_LINES
     for dev_id in targets:
         buf = store.get(dev_id) or {}
         units = buf.get('units') or {}
@@ -810,15 +812,21 @@ def handle_logs_export():
                 if since and ts < since:
                     continue
                 line = str(entry.get('line') or '')
-                if rx is not None and not rx.search(line):
-                    continue
                 rows.append((ts, name, dev_id, unit, line))
-                if len(rows) >= limit:
+                if len(rows) >= want:
                     break
-            if len(rows) >= limit:
+            if len(rows) >= want:
                 break
-        if len(rows) >= limit:
+        if len(rows) >= want:
             break
+    if q:
+        try:
+            found = A.user_regex.matching(q, [r[4] for r in rows], limit)
+        except A.user_regex.PatternError as e:
+            A.respond(400, {'error': f'invalid regex: {e}'})
+        except A.user_regex.TooSlow:
+            A.respond(400, {'error': 'the pattern takes too long on these lines; write a simpler one'})
+        rows = [rows[i] for i in found]
     rows.sort(key=lambda r: -r[0])
 
     ts_label = A.time.strftime('%Y%m%d-%H%M%S')

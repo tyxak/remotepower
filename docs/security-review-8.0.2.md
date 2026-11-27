@@ -126,7 +126,7 @@ of items, and the fleet view worked out again on every call). The two matrices a
 ## The penetration test
 
 The last test drove the product as someone who holds an administrator's session and not their password, which is the person the fresh sign-in (the step-up) exists to stop. It ran
-against a seeded copy of the product, behind the nginx files that ship with it, on one machine. Nothing else was touched. It found two High issues, three Medium and two Low so far. All
+against a seeded copy of the product, behind the nginx files that ship with it, on one machine. Nothing else was touched. It found two High issues, six Medium and two Low so far. All
 are fixed, and each has a test that fails on the code without the fix.
 
 The places that make a credential are found by reading the source, and a test holds the list. A handler that draws 16 or more random bytes, or calls a function that does, either asks for
@@ -164,6 +164,29 @@ their own, held the same way.
   own back, reset the server or empty its activity log. Each of those asks for the step-up now, on the page as well, and an API key cannot do them. Showing the lists, revoking a client
   and clearing the rows of keys that are already destroyed ask nothing: they give nothing out or only take access away. In 8.0.0.
 
+- **Any signed-in account could keep the server busy for minutes with a pattern in the log search.** The search takes a regular expression, and every account may use it, a role with no
+  permissions included. The pattern went straight to Python's engine, which cannot be interrupted: twenty characters (a few wildcards in a row, or a group that repeats itself) took 98
+  seconds on the 36 lines of the test instance, and longer ones until the application server ended the worker after two minutes, with every other request that worker was serving.
+  The check the log rules have for nested repetition does not catch these. The log export and the log search of the AI assistant take a pattern the same way. A pattern of plain
+  characters runs as before. Any other runs in a child process with a limit on its processor time, its memory and the clock, and a pattern that does not finish is answered with a
+  request to write a simpler one. A search reads up to 200,000 lines. In 8.0.0.
+
+- **A list in a query could be as long as the request.** The `in` condition of a query asks every value of its list about every row, and the list had no limit: 200,000 values in a
+  request of 1.8 MB took 150 seconds on the 3,615 package rows of the test instance, for any signed-in account, and the cost grows with the fleet. A list takes 200 values now, all
+  the lists of one query 500, and a text 512 characters. A query over a limit is refused, and so is a saved query. In 8.0.0.
+
+- **A pattern an administrator saves could keep the server busy for minutes, and a tenant administrator could do it to the other tenants.** The log rules, the ignore patterns of the
+  log buffer, the regular expression of a monitor and of a step of an HTTP flow, the rules that sort a host by its name when it enrols, the trap rules and the file check run in the
+  server, in the process that answers requests, on text that someone else chooses: the lines a host sends, the page a monitored site returns (up to 512 KB), the name a host enrols
+  with, the value a trap carries. The engine cannot be interrupted, so `(a|aa)+$` or `.*.*.*x` holds a worker until the application server ends it, with the requests that worker was
+  serving. Only the log rules were checked, and for one shape. The rule for one host was checked for that shape too, and was then left out of the list without a message when it failed,
+  so it looked saved; an alternation or a row of wildcards was saved and run. A tenant administrator may save a rule for a host of her own, and a host she runs chooses its lines, so one
+  tenant could keep the server from answering the others. One check runs now at every place that saves such a pattern. It reads the structure of the pattern and refuses a repeat
+  inside a repeat whose parts can split a text two ways, and three wildcards in a row that share characters. Then it runs the pattern once over crafted text in a child process with a
+  limit on its processor time, which finds an alternation that fits a text two ways. A pattern that fails is refused with the reason, and a rule for one host is refused instead of
+  dropped. A pattern saved earlier is checked for its structure when it runs and is left out when it fails: save it again to see why. A page that a monitor fetches is searched in a
+  child process with a time limit. In 8.0.0.
+
 ### Low
 
 - **A one-time code worked for 90 seconds, and more than once.** A code that was read over a shoulder or kept in a log could be used again by anyone until its window closed. The
@@ -188,6 +211,9 @@ Nothing that is an attack. The remainders are in the next sections.
   open a connection to such an address at most, and close it before they send anything. The mail, mailbox and directory tests speak SMTP, IMAP and LDAP to the address typed, only the platform
   operator may press them, and the SMTP and IMAP tests do not refuse a link-local address (the directory test does). Advice: with tenants, turn `webhook_allow_loopback` off, and give the
   server's user an outbound filter for what it should not reach.
+- **A pattern that passes the check can still take time that grows with the text.** The check refuses the shapes that grow without bound: exponential time, or a power of three or more.
+  A pattern with one wildcard, such as `<title>.*</title>`, still costs about the square of the text in the worst case, 0.9 seconds on a page of 112 KB that is nothing but `<title>`. A
+  log line is cut at 1,024 characters, where that worst case is a few milliseconds, and a page that a monitor fetches is searched in a child process with a time limit. Advice: none.
 - **Two administrator actions that make no credential ask for no fresh sign-in.** Moving an account into another tenant (platform operator only) keeps its role, and the operator's
   session reaches every tenant already. Rotating the key that signs exports shows nobody the new key; it makes earlier signatures, and the one-click links in mails already sent, stop
   verifying. Both are in the audit log. Advice: none.

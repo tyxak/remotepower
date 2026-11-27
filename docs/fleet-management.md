@@ -217,7 +217,8 @@ group that would otherwise be empty and *adds* tags, and it freely sets the site
 (tokens have no site). Rules run **only at first enrolment**; they never
 re-place an already-known host (re-enrolment preserves its group/site/tags).
 The server keeps up to 100 rules in config (`enrol_rules`); each pattern holds up to 200
-characters, and hostname regexes and CIDRs are validated when you save.
+characters, and hostname regexes and CIDRs are validated when you save. A hostname regex that a
+crafted name could make very slow is refused too (see [Patterns you save](security.md#patterns-you-save)).
 
 ## Quarantine
 

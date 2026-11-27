@@ -367,19 +367,16 @@ def _triage_tools(dev_id, dev, alert=None):
         pat = str(args.get('pattern') or '')[:128]
         if not pat:
             return '(log_search needs a "pattern" arg)'
-        try:
-            rx = re.compile(pat, re.IGNORECASE)
-        except re.error as e:
-            return f'(invalid pattern: {e})'
         units = ((A.load(A.LOG_WATCH_FILE) or {}).get(dev_id) or {}).get('units') or {}
-        hits = []
-        for unit, entries in units.items():
-            for e in entries:
-                line = e.get('line', '')
-                if rx.search(line):
-                    hits.append(f"{unit}: {A._redact_log_line(line)[:300]}")
-                    if len(hits) >= 40:
-                        return '\n'.join(hits)
+        rows = [(unit, str(e.get('line', ''))) for unit, entries in units.items() for e in entries][:A.user_regex.MAX_LINES]
+        # the pattern is the model's, and the model reads what the hosts wrote: it runs where it can be stopped (see user_regex), not in this process
+        try:
+            found = A.user_regex.matching(pat, [r[1] for r in rows], 40)
+        except A.user_regex.PatternError as e:
+            return f'(invalid pattern: {e})'
+        except A.user_regex.TooSlow:
+            return '(the pattern takes too long on these lines; write a simpler one)'
+        hits = [f"{rows[i][0]}: {A._redact_log_line(rows[i][1])[:300]}" for i in found]
         return '\n'.join(hits) or '(no matches in the 6h log buffer)'
 
     def _request_fresh_sweep():
