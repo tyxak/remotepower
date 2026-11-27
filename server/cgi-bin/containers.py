@@ -36,6 +36,7 @@ well, but the server enforces it again as a defence in depth.
 
 from __future__ import annotations
 
+import re
 from typing import Any
 
 import container_audit
@@ -179,6 +180,50 @@ def _normalize_runtime(runtime: Any) -> str:
     return "unknown"
 
 
+_HEALTH_IN_STATUS = re.compile(r"\((healthy|unhealthy|health: starting)\)")
+
+
+def _from_docker_row(item: dict) -> dict:
+    """A row of ``docker ps --format '{{json .}}'`` in the keys of a normalised record.
+
+    The Linux agent reshapes each row before it sends it (``_docker_listing``); the Windows agent sends the rows as the
+    docker CLI prints them, with capitalised keys (``Names``, ``Image``, ``Status``, ``Ports``, ``Labels``). Until 8.0.2
+    those rows were read for lowercase keys, found no name and were dropped, so a Windows host never listed a container.
+    This is the one place that reads the capitalised spelling, and it follows what ``_docker_listing`` does: the image
+    splits at its last colon when that colon is not part of a registry port, the ports are the comma separated text
+    split up, the health is the word in brackets in the status, and the compose folder comes from the project label."""
+    image_full = str(item.get("Image") or "")
+    if ":" in image_full and "/" not in image_full.rsplit(":", 1)[1]:
+        image, tag = image_full.rsplit(":", 1)
+    else:
+        image, tag = image_full, ""
+    status = str(item.get("Status") or item.get("State") or "")
+    found = _HEALTH_IN_STATUS.search(status)
+    labels: dict[str, str] = {}
+    for pair in str(item.get("Labels") or "").split(","):
+        key, eq, value = pair.partition("=")
+        if eq and key.strip():
+            labels[key.strip()] = value
+    return {
+        "name": item.get("Names") or item.get("Name") or "",
+        "image": image,
+        "tag": tag,
+        "status": status,
+        "health": found.group(1).replace("health: ", "") if found else "",
+        "runtime": "docker",
+        "compose_dir": labels.get("com.docker.compose.project.working_dir", ""),
+        "ports": [p.strip() for p in str(item.get("Ports") or "").split(",") if p.strip()][:MAX_PORTS_PER_CONTAINER],
+    }
+
+
+def _canonical(item: dict) -> dict:
+    """The record with the keys a normalised container has: a raw ``docker ps`` row is converted, anything else is left as it is.
+    A key that is already in the normalised spelling wins over the one converted from the row."""
+    if item.get("name") or not (item.get("Names") or item.get("Name")):
+        return item
+    return {**_from_docker_row(item), **{k: v for k, v in item.items() if isinstance(k, str) and k[:1].islower()}}
+
+
 def normalize_container(item: Any) -> dict | None:
     """Validate and normalise a single container record from a heartbeat.
 
@@ -193,6 +238,7 @@ def normalize_container(item: Any) -> dict | None:
     """
     if not isinstance(item, dict):
         return None
+    item = _canonical(item)
     name = _str(item.get("name"), MAX_CONTAINER_NAME_LEN)
     if not name:
         return None

@@ -139,6 +139,7 @@ async function catalogDeploy(appId) {
   try {
     const r = await api('POST', '/app-catalog/deploy', { device_id: _catalogDev.id, app_id: appId });
     if (!r || r.error) { failToast(r); return; }
+    if (parkedForApproval(r)) return;     // 8.0.2: held for a second admin, not queued
     toast(`${label} ${r.action === 'redeploy' ? 'redeploy' : 'deploy'} queued`, 'success');
   } catch (e) { toast(String(e), 'error'); }
 }

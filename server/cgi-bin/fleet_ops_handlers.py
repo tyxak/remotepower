@@ -792,33 +792,31 @@ def handle_logs_export():
         targets = sorted(devices)
 
     store = A.load(A.LOG_WATCH_FILE) or {}
-    rows = []
-    # without a pattern the first `limit` lines are the answer; with one, every line the caller may read (up to what one search reads) is a candidate, and the pattern
-    # is run once over them (8.0.2: it is the caller's, so it runs where it can be stopped: see user_regex)
-    want = limit if not q else A.user_regex.MAX_LINES
-    for dev_id in targets:
-        buf = store.get(dev_id) or {}
-        units = buf.get('units') or {}
-        if not isinstance(units, dict):
-            continue
-        name = (devices.get(dev_id) or {}).get('name', dev_id)
-        for unit, lines in units.items():
-            if unit_f and unit != unit_f:
+
+    def _rows():
+        for dev_id in targets:
+            buf = store.get(dev_id) or {}
+            units = buf.get('units') or {}
+            if not isinstance(units, dict):
                 continue
-            for entry in (lines or []):
-                if not isinstance(entry, dict):
+            name = (devices.get(dev_id) or {}).get('name', dev_id)
+            for unit, lines in units.items():
+                if unit_f and unit != unit_f:
                     continue
-                ts = int(entry.get('ts') or 0)
-                if since and ts < since:
-                    continue
-                line = str(entry.get('line') or '')
-                rows.append((ts, name, dev_id, unit, line))
-                if len(rows) >= want:
-                    break
-            if len(rows) >= want:
-                break
-        if len(rows) >= want:
-            break
+                for entry in (lines or []):
+                    if not isinstance(entry, dict):
+                        continue
+                    ts = int(entry.get('ts') or 0)
+                    if since and ts < since:
+                        continue
+                    line = str(entry.get('line') or '')
+                    yield (ts, name, dev_id, unit, line)
+
+    # 8.0.2: the NEWEST lines, newest first (the loop used to stop at the limit and sort afterwards, so the answer was the first lines it met). Without a pattern the
+    # newest `limit` lines are the answer. With one, the newest lines the caller may read (up to what one search reads) are the candidates and the pattern, which is the
+    # caller's, runs once over them where it can be stopped (see user_regex), so the matches are the newest matches.
+    want = limit if not q else A.user_regex.MAX_LINES
+    rows = A.heapq.nlargest(want, _rows(), key=lambda r: r[0])
     if q:
         try:
             found = A.user_regex.matching(q, [r[4] for r in rows], limit)
@@ -827,7 +825,6 @@ def handle_logs_export():
         except A.user_regex.TooSlow:
             A.respond(400, {'error': 'the pattern takes too long on these lines; write a simpler one'})
         rows = [rows[i] for i in found]
-    rows.sort(key=lambda r: -r[0])
 
     ts_label = A.time.strftime('%Y%m%d-%H%M%S')
     if fmt == 'ndjson':

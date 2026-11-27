@@ -522,12 +522,14 @@ Platform support:
 |---|---|---|---|
 | Linux (Docker, Podman) | yes | yes | yes |
 | Linux (Kubernetes pods) | yes | no | no |
-| Windows | no | no | no |
+| Windows (Docker Desktop) | yes | yes | no |
 | macOS | no | no | no |
 
-The Windows and macOS agents do not list containers, and the server refuses a container
-action for them rather than queue one that cannot run. Manage containers on those hosts from
-the host.
+The Windows agent lists the containers that `docker ps` shows and runs start, stop, restart,
+pause, unpause and logs. It cannot pull and recreate a container, and the server refuses
+**Update** for a Windows host. The macOS agent has no container code, and the server refuses
+a container action for a Mac rather than queue one that cannot run. Manage containers on a
+Mac from the host.
 
 ---
 
@@ -923,9 +925,9 @@ the stale-notified flag.
 ## Troubleshooting
 
 **Containers page shows old data that never refreshes.** Check the agent on that host: it
-reports containers every five polls while a runtime is installed. If the host runs Windows, it
-shows no containers at all (see [Container actions](#container-actions)). If the host's
-poll interval is long, the stale limit may be shorter than five polls.
+reports containers every five polls while a runtime is installed (a Windows host with Docker Desktop
+reports with its system information, about every twelve polls). If the host's
+poll interval is long, the stale limit may be shorter than that.
 
 **Containers page is empty.** The agent reports every five polls, so wait about five minutes
 after enrolling or updating the agent. Check the agent journal:

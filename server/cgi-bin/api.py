@@ -16,6 +16,7 @@ import json
 import time
 import fnmatch
 import hashlib
+import heapq
 import hmac
 import ipaddress
 import secrets
@@ -1024,6 +1025,7 @@ import upgrade_mode as upgrade_mode_mod   # a host's apt upgrade mode, Standard 
 import pkg_refresh as pkg_refresh_mod   # the state of a host's package-list refresh: {at, status, source, error_class} (pure)
 import agent_capabilities as agent_capabilities_mod   # what a Linux agent can see on its host: the cleaning of its report and the panel (pure)
 import zfs_stats as zfs_stats_mod   # 7.4.9: a host's ZFS cache counters and datasets, validated (pure)
+import secret_mask as secret_mask_mod   # 8.0.2: the one masking of secrets in host configuration (IaC, the host config export); the Linux agent carries a copy (pure)
 import peer_direction as peer_direction_mod   # v7.4.6 (#58): which way an observed TCP connection runs (pure)
 import thermal_sensors as thermal_sensors_mod   # a temperature history for every sensor, not only the hottest (pure)
 import disk_mounts as disk_mounts_mod   # which mounts of a host are one filesystem (pure)
@@ -25769,6 +25771,8 @@ def handle_heartbeat():
 
     if _iac_doc is not None:
         try:
+            # the record at rest holds no secret, even when the host runs an agent that masks nothing (8.0.2)
+            _iac_doc['data'] = _iac_mask_secrets(_iac_doc['data'])
             IAC_COLLECTION_DIR.mkdir(parents=True, exist_ok=True)
             save(IAC_COLLECTION_DIR / f"{_iac_doc['request_id']}.json", _iac_doc)
         except Exception as _iac_e:
@@ -43004,7 +43008,7 @@ def handle_device_containers(dev_id: str) -> None:
         'is_stale':  containers_mod.is_stale(reported_at, now, ttl),
         'stale_ttl': ttl,
         'items':     items,
-        'summary':   containers_mod.summarise(items, int(_config_ro().get('container_restarting_min', 5))),
+        'summary':   _containers_summary(items),
         # v6.1.2: `docker system df` — the footprint breakdown + per-volume
         # sizes, so "which volume is eating 200 GB" is answerable here rather
         # than by SSHing in.
@@ -45163,7 +45167,6 @@ def handle_containers_overview() -> None:
     ignored_stale = _ignored_keys('stale_containers')
     # v6.4.0 PERF: hoist the config read out of the per-device loop (it returned
     # the same value every iteration, deepcopy-free but still a dict walk).
-    _restart_min = int(_config_ro().get('container_restarting_min', 5))
     # v6.4.2: per-container mutes. The counts here stay HONEST — this is the
     # inventory view, and the unmonitored-data-visibility principle says an
     # inventory shows everything and flags what is suppressed. So a muted
@@ -45191,7 +45194,7 @@ def handle_containers_overview() -> None:
             'os':          devices[dev_id].get('os', ''),
             'reported_at': ts,
             'is_stale':    is_stale,
-            'summary':     containers_mod.summarise(items, _restart_min),
+            'summary':     _containers_summary(items),
             'muted':       sum(1 for c in items
                                if isinstance(c, dict)
                                and (dev_id, str(c.get('name') or '')) in _cmutes),
@@ -50076,7 +50079,7 @@ def _rag_fleet_rollups():
         for did in monitored:
             ent = cstore.get(did)
             if isinstance(ent, dict):
-                summ = containers_mod.summarise(ent.get('items') or [])
+                summ = _containers_summary(ent.get('items') or [])
                 if summ.get('stopped'):    add('stopped containers', did, str(summ['stopped']))
                 if summ.get('restarting'): add('restarting containers', did)
     except Exception:
@@ -56429,7 +56432,7 @@ def _compute_attention():
             its = [c for c in its
                    if not (isinstance(c, dict)
                            and c_excl(c.get('name'), c.get('image'), c.get('tag')))]
-            summary = containers_mod.summarise(its) if its else {}
+            summary = _containers_summary(its) if its else {}
             stopped    = (summary or {}).get('stopped', 0)
             restarting = (summary or {}).get('restarting', 0)
             is_stale   = bool(ts) and (c_now - ts) > c_ttl
@@ -64212,7 +64215,7 @@ def handle_fleet_query():
         # v4.1.0: container state (stopped / restarting), from the containers store.
         if cstopped_q or crestart_q:
             entry = cstore.get(did) if isinstance(cstore, dict) else None
-            summ = (containers_mod.summarise((entry or {}).get('items') or [])
+            summ = (_containers_summary((entry or {}).get('items') or [])
                     if isinstance(entry, dict) else {})
             if cstopped_q and not (summ.get('stopped') or 0):
                 continue
@@ -67300,7 +67303,8 @@ def _fire_ack_webhooks(alert, user):
         # Clear the normal filters — on_ack is an explicit opt-in.
         d = {**dest, 'events': None, 'min_priority': None}
         try:
-            res = _dispatch_one_webhook('alert_acked', d, payload, message, title, 1)
+            # priority 2 is "low" on the 2 to 5 scale the events use; the 1 that stood here was a 0 to 2 value, which ntfy read as high
+            res = _dispatch_one_webhook('alert_acked', d, payload, message, title, 2)
             # v5.0.0: first ITSM destination that opened a ticket wins the link.
             if res and isinstance(res, dict) and res.get('ticket_ref') and not ticket:
                 ticket = {**res, '_dest_id': dest.get('id')}
@@ -78080,6 +78084,18 @@ def process_container_report(dev_id, normalised, now, state=None):
     return sorted((prev_restarting | restarting_now) - recovered_names)
 
 
+def _containers_summary(items):
+    """containers_mod.summarise with the restart line the administrator set (Settings, Alert parameters: container_restarting_min).
+
+    The overview and the host list read the setting, and the Needs attention digest, the AI context and the fleet query summarised with the default of 5, so
+    with the line changed they disagreed about which hosts have restarting containers. This is the one reader (8.0.2); a test fails on a call that passes no line."""
+    try:
+        line = int(_config_ro().get('container_restarting_min', 5))
+    except (TypeError, ValueError, OverflowError):
+        line = 5
+    return containers_mod.summarise(items, line)
+
+
 def get_container_stale_ttl():
     """Effective container-staleness TTL in seconds, clamped to a sane minimum.
 
@@ -78700,46 +78716,46 @@ def handle_log_search():
     # here makes an out-of-scope `?device=<id>` return an empty result set
     # (never other scopes'/tenants' log lines). No-op for a single-org admin.
     devices = _scope_filter_devices(_load_ro(DEVICES_FILE))
-    rows = []                       # (device id, host name, unit, entry) of every line the caller may search
-    cut = False                     # more lines than one search reads
     target_devs = [device] if device else list(log_store.keys())
-    for dev_id in target_devs:
-        if dev_id not in devices:
-            continue
-        buf = log_store.get(dev_id) or {}
-        units = buf.get('units') or {}
-        dev_name = devices[dev_id].get('name', dev_id)
-        for unit, lines in units.items():
-            for entry in lines:
-                if len(rows) >= user_regex.MAX_LINES:
-                    cut = True
-                    break
-                rows.append((dev_id, dev_name, unit, entry))
-            if cut:
-                break
-        if cut:
-            break
+    seen = [0]                      # lines the caller may search, whatever one search reads
+
+    def _lines():
+        for dev_id in target_devs:
+            if dev_id not in devices:
+                continue
+            buf = log_store.get(dev_id) or {}
+            units = buf.get('units') or {}
+            dev_name = devices[dev_id].get('name', dev_id)
+            for unit, lines in units.items():
+                for entry in lines:
+                    seen[0] += 1
+                    yield (entry.get('ts', 0), dev_id, dev_name, unit, entry)
+
+    # 8.0.2: the NEWEST lines the caller may search, newest first. The loop used to stop at the limit and sort afterwards, so above it the page showed the oldest lines of
+    # the first host and unit it read, and said "newest first". One search reads at most user_regex.MAX_LINES lines, and they are the newest ones.
+    rows = heapq.nlargest(user_regex.MAX_LINES, _lines(), key=lambda r: r[0])
+    cut = seen[0] > user_regex.MAX_LINES    # more lines than one search reads
 
     # 8.0.2: the pattern is the caller's, and every signed-in account may search. It runs where it can be stopped (see user_regex): a pattern of plain characters in
-    # this process, any other in a child with a CPU allowance, so a few wildcards cannot hold a worker of the server until gunicorn kills it
+    # this process, any other in a child with a CPU allowance, so a few wildcards cannot hold a worker of the server until gunicorn kills it. The lines are newest
+    # first, so the first `limit` matches are the newest `limit` matches.
     try:
-        found = user_regex.matching(q, [str(r[3].get('line', '')) for r in rows], limit)
+        found = user_regex.matching(q, [str(r[4].get('line', '')) for r in rows], limit)
     except user_regex.PatternError as e:
         respond(400, {'error': f'invalid regex: {e}'})
     except user_regex.TooSlow:
         respond(400, {'error': 'the pattern takes too long on these lines; write a simpler one'})
     results = [{
-        'device_id': rows[i][0],
-        'name':      rows[i][1],
-        'unit':      rows[i][2],
-        'ts':        rows[i][3].get('ts', 0),
-        'line':      rows[i][3].get('line', ''),
+        'device_id': rows[i][1],
+        'name':      rows[i][2],
+        'unit':      rows[i][3],
+        'ts':        rows[i][4].get('ts', 0),
+        'line':      rows[i][4].get('line', ''),
     } for i in found]
 
-    results.sort(key=lambda r: -r['ts'])
     answer = {'query': q, 'count': len(results), 'results': results}
     if cut:
-        answer['cut'] = True        # the buffer held more lines than one search reads: the first ones were searched
+        answer['cut'] = True        # the buffer held more lines than one search reads: the newest ones were searched
     respond(200, answer)
 
 
@@ -82992,7 +83008,9 @@ def handle_host_config_collect_all():
 
 def handle_host_config_export():
     """GET /api/host-config/export — one JSON bundle of every (in-scope) device's
-    desired + current host config and drift. For audit / backup / diffing."""
+    desired + current host config and drift. For audit / backup / diffing.
+    Passwords, tokens, credentials in URLs and private keys are masked (secret_mask.py);
+    the public SSH keys stay, so a changed key shows in a diff."""
     require_auth()
     devices = _scope_filter_devices(load(DEVICES_FILE) or {})
     out = []
@@ -83015,8 +83033,9 @@ def handle_host_config_export():
             'device_id':   dev_id,
             'name':        dev.get('name', dev_id),
             'group':       dev.get('group', ''),
-            'desired':     hc.get('desired', {}),
-            'current':     current_data,
+            # 8.0.2: a file that leaves the box carries no password, token, credential in a URL or private key; the SSH public keys stay, so a changed key still shows in a diff
+            'desired':     secret_mask_mod.mask_secrets_in_tree(hc.get('desired', {}), ssh_keys=False),
+            'current':     secret_mask_mod.mask_secrets_in_tree(current_data, ssh_keys=False),
             'drift':       hc.get('drift', {}),
             'collected_at': collected_at,
             'apply_enabled': bool(hc.get('apply_enabled', False)),
@@ -83146,13 +83165,6 @@ _IAC_AGENT_CATEGORIES  = {
 
 _IAC_ALL_CATEGORIES = _IAC_SERVER_CATEGORIES | _IAC_AGENT_CATEGORIES
 
-# Sensitive env-var key regex (masked before sending to LLM)
-_IAC_SECRET_PATTERN = re.compile(
-    r'(PASSWORD|SECRET|TOKEN|KEY|PASS|AUTH|CRED|API_?KEY|PRIVATE)',
-    re.IGNORECASE,
-)
-
-
 def handle_iac_request():
     """POST /api/iac/request — operator clicks Generate IaC.
 
@@ -83257,14 +83269,16 @@ def _iac_collect_server_side(dev_id, dev, requested):
     """Collect data for categories that don't need an agent fetch."""
     out = {}
     if 'remotepower' in requested:
-        # Read scheduled custom scripts assigned to this device
+        # The custom scripts assigned to this host. 8.0.2: the store is one record per script id, each with `assigned_devices`; this read a `scripts` key and an
+        # `assignments` list that no record has, so the category never held a script.
         cs_all = load(CUSTOM_SCRIPTS_FILE) or {}
         assigned = []
-        for sid, script in (cs_all.get('scripts') or {}).items():
-            if dev_id in (script.get('assignments') or []):
+        for sid, script in cs_all.items():
+            if isinstance(script, dict) and dev_id in (script.get('assigned_devices') or []):
                 assigned.append({
                     'id': sid, 'name': script.get('name', ''),
-                    'schedule': script.get('schedule', ''),
+                    'description': script.get('description', ''),
+                    'mode': script.get('mode', ''),
                     'body_preview': str(script.get('body') or '')[:500],
                 })
         out['remotepower'] = {
@@ -83279,35 +83293,21 @@ def _iac_collect_server_side(dev_id, dev, requested):
             'drift_files':      dev.get('watched_files', []),
             'cmd_allowlist':    dev.get('allowed_commands', []),
             'custom_scripts':   assigned,
-            'host_config_desired': dev.get('host_config_desired'),
+            # 8.0.2: the desired configuration is stored under host_config.desired; `host_config_desired` is only the name of the key in a heartbeat answer, so this was always empty
+            'host_config_desired': (dev.get('host_config') or {}).get('desired'),
         }
     return out
 
 
 def _iac_mask_secrets(data):
-    """Walk the data tree, masking env-var-style key/value pairs whose KEY
-    matches the SECRET_PATTERN. Containers' env arrays look like 'NAME=value';
-    plain key/value dicts also work.
+    """The collected state with its secrets masked, by the one helper (secret_mask.py).
 
-    v3.0.1: depth-bounded — guards against pathological JSON nesting from
-    an adversarial agent. Beyond MAX_DEPTH, we stop recursing (returning the
-    raw node) rather than risk a RecursionError that would 500 the request.
+    Until 8.0.2 this read each string as one NAME=value and masked it when the name was a secret's, so a whole environment file or crontab (one string, judged by its
+    first name), a plain dict with a password in it, a YAML line, a URL with credentials and a private key all went on as they were. Now every shape is masked; the
+    body of an SSH public key too, as the page promises. The agent masks as it collects, and this runs again when the answer is stored and when the request for the
+    AI provider is built, so a host that still runs an older agent is covered. A node nested deeper than 50 levels is withheld.
     """
-    MAX_DEPTH = 50
-    def visit(obj, depth=0):
-        if depth > MAX_DEPTH:
-            return obj
-        if isinstance(obj, dict):
-            return {k: visit(v, depth+1) for k, v in obj.items()}
-        if isinstance(obj, list):
-            return [visit(x, depth+1) for x in obj]
-        if isinstance(obj, str) and '=' in obj:
-            # Container env strings like "DB_PASSWORD=secret123"
-            name, _, _ = obj.partition('=')
-            if _IAC_SECRET_PATTERN.search(name):
-                return f'{name}=<REDACTED_BY_REMOTEPOWER>'
-        return obj
-    return visit(data)
+    return secret_mask_mod.mask_secrets_in_tree(data)
 
 
 def _iac_strip_fences(code):

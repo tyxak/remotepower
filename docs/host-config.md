@@ -315,7 +315,9 @@ configs** downloads `host-configs.json`: for each host that has a desired
 config or a reported one, its desired config, current config, drift, and
 whether **Enforce on host** and **Correct on drift** are on. Use it to keep a
 copy outside RemotePower or to diff hosts. The export has the config text
-in it, so keep the file as private as the hosts.
+in it, with passwords, tokens, credentials in URLs and private keys replaced by
+`<REDACTED_BY_REMOTEPOWER>`. SSH public keys stay, so a changed key shows in a diff. Keep
+the file as private as the hosts anyway.
 
 ### PUT body shape
 

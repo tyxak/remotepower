@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <!-- The translation dictionary, loaded on demand by app.js (_ensureI18n). Its URL
      lives here so the cache-bust tools stamp it like every other asset. -->
-<meta name="rp-i18n" content="static/js/i18n.js?v=8.0.2-80">
+<meta name="rp-i18n" content="static/js/i18n.js?v=8.0.2-81">
 <!-- v2.0: real favicon. v2.4.4: favicon.ico restored — browsers
      auto-request /favicon.ico, so it must exist as a real file. -->
 <link rel="icon" type="image/x-icon" href="favicon.ico">
@@ -28,7 +28,7 @@
 <!-- (v6.0.0: the self-hosted Inter/JetBrains/IBM Plex/Space Grotesk sheets are
      no longer loaded — the design uses the system font stacks. The vendored
      files stay on disk until the final industrial cleanup.) -->
-<link rel="stylesheet" href="static/css/styles.css?v=8.0.2-80">
+<link rel="stylesheet" href="static/css/styles.css?v=8.0.2-81">
 
 </head>
 <body>
@@ -2714,8 +2714,9 @@
             <p class="hint">Scan the images of running containers for known vulnerabilities with <code>trivy</code>. Findings feed the CVE views alongside package CVEs. Off by default; the feature is invisible on hosts without <code>trivy</code> installed. <a href="docs/containers.md" class="c-accent">Documentation</a></p>
             <div class="settings-row"><label class="form-label"><input type="checkbox" id="cfg-image-scan-enabled"> Scan container images for CVEs with <code>trivy</code> (running-container images only)</label></div>
             <div class="hint">Linux agents only — Windows and macOS agents ignore this, whether or not <code>trivy</code> is installed there.</div>
-            <div class="settings-row"><label class="form-label" for="cfg-image-scan-hours">Image CVE scan cadence (hours)</label><input type="number" id="cfg-image-scan-hours" class="form-input input-auto" min="1" max="168" placeholder="12" aria-label="Image CVE scan cadence in hours"></div>
+            <div class="hint">Each host scans its images with <code>trivy</code> about once a day.</div>
             <div class="settings-row"><label class="form-label"><input type="checkbox" id="cfg-image-updates-enabled"> Check registries for newer image digests (update-available badges; untick to keep the server fully offline from registries)</label></div>
+            <div class="settings-row"><label class="form-label" for="cfg-image-scan-hours">Registry check cadence (hours)</label><input type="number" id="cfg-image-scan-hours" class="form-input input-auto" min="1" max="168" placeholder="12" aria-label="Registry check cadence in hours"></div>
           </div>
 
           <!-- v6.1.1: agent push channel moved to Advanced -- it's a
@@ -4060,7 +4061,7 @@
             </div>
             <div class="form-group">
               <label for="ap-container-stale" class="form-label">Container data stale (s)</label>
-              <input type="number" id="ap-container-stale" class="form-input isl-80" min="60" max="86400" placeholder="900">
+              <input type="number" id="ap-container-stale" class="form-input isl-80" min="300" max="86400" placeholder="900">
             </div>
           </div>
           <p class="hint">Failed SNMP polls before <code>snmp_unreachable</code>, then <code>snmp_dead</code> (critical); breaches before a metric alert; and seconds without a container report before <code>containers_stale</code>.</p>
@@ -5047,9 +5048,9 @@
         <div class="page-title">IaC Generator</div>
         <div class="page-subtitle">
           Generate Infrastructure-as-Code (Terraform, Ansible, Pulumi, Cloud-init) for any
-          managed host. Server collects live state on demand, then the configured AI
-          provider transforms it into IaC. Sensitive env vars and SSH keys are masked
-          before leaving the host.
+          managed host. The agent collects the live state on demand and masks passwords,
+          tokens, private keys, credentials in URLs and SSH keys on the host before it sends
+          it; the server masks again before the configured AI provider turns it into IaC.
          <a href="docs/iac-generator.md" class="c-accent">Documentation</a></div>
 
         <div class="iac-layout">
@@ -8663,7 +8664,7 @@ curl -X PATCH -H "X-Token: $T" -H "Content-Type: application/json" \
              The examples sit in a <pre> (the translator skips it, and they are data). -->
         <div class="dash-card mt-16" data-pg-tab="containers" id="container-excludes-card">
           <div class="section-header"><div class="section-title" id="container-excludes-title">Container exclude list</div></div>
-          <p class="hint">Containers that match an entry raise no stopped or restart alert, and stay out of Needs attention and the stopped-containers widget.</p>
+          <p class="hint">Containers that match an entry raise no stopped, restart, health or CPU and memory alert, and stay out of Needs attention and the stopped-containers widget.</p>
           <p class="hint">One entry per line, up to 200 entries of 128 characters. An entry matches part of a container's name. Start it with image: to match part of the image instead, which suits helper containers that exit by design and get a random name each run.</p>
           <pre class="ff-mono fs-12 mt-8">pause
 k8s_POD
@@ -9063,7 +9064,7 @@ nextcloud mem=95 sustain=6</pre>
           <div data-pg-tab="compose">
           <!-- ── v3.3.4: compose stacks (upload + deploy) ──────────────── -->
           <div class="subsection-title mt-32">Compose stacks</div>
-          <div class="page-subtitle">Upload a docker-compose file and deploy it to a host — up / down / redeploy. Admin-only and audited, and only to hosts where you've turned on compose deploys. RemotePower runs the file as-is on the host; it doesn't sandbox it.</div>
+          <div class="page-subtitle">Upload a docker-compose file and deploy it to a host — up / down / redeploy. Creating, opening and deleting a stack and turning on compose deploys are for administrators; running up, down or redeploy needs the containers permission. Everything is audited, and only hosts where you've turned on compose deploys can be targeted. RemotePower runs the file as-is on the host; it doesn't sandbox it.</div>
           <div class="toolbar">
             <button class="btn-icon" data-action="loadComposeStacks"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="14" height="14" stroke-linecap="round" stroke-linejoin="round"><use href="#ic-ce8e1447"/></svg> Refresh</button>
             <button class="btn-icon" data-action="openComposeCreate"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="14" height="14" stroke-linecap="round" stroke-linejoin="round"><use href="#ic-8a2aac00"/></svg> New stack</button>
@@ -13106,7 +13107,7 @@ nextcloud mem=95 sustain=6</pre>
     <input type="text" id="log-rule-path" placeholder="/var/log/myapp/application.log" maxlength="512" class="ff-mono" aria-label="File path">
     <div class="meta-sm">Absolute path on the host. The agent will tail this file and submit new lines as the synthetic unit <code>file:&lt;path&gt;</code>. Handles log rotation and truncation automatically. First-time setup skips existing content — only new lines from then on are sent.</div>
   </div>
-  <div class="form-group"><label>Pattern (regex, case-insensitive)</label><input type="text" id="log-rule-pattern" placeholder="error|critical|FATAL" maxlength="128" class="ff-mono" aria-label="Pattern (regex, case-insensitive)"></div>
+  <div class="form-group"><label>Pattern (regex, case-sensitive; start with (?i) to ignore case)</label><input type="text" id="log-rule-pattern" placeholder="error|critical|FATAL" maxlength="128" class="ff-mono" aria-label="Pattern (regex, case-sensitive; start with (?i) to ignore case)"></div>
   <div class="form-group"><label>Threshold (min matches to fire)</label><input type="number" id="log-rule-threshold" value="1" min="1" max="100" aria-label="Threshold (min matches to fire)"></div>
   <div class="form-group"><label>Severity</label>
     <select id="log-rule-severity" class="form-input" aria-label="Severity">
@@ -13843,39 +13844,39 @@ nextcloud mem=95 sustain=6</pre>
      /api/me reports one, and when the Settings language picker is opened.
      Every RPi18n call site in app.js is already `window.RPi18n && ...`-guarded,
      so its absence degrades to English rather than breaking. -->
-<script defer src="static/js/app.js?v=8.0.2-80"></script>
+<script defer src="static/js/app.js?v=8.0.2-81"></script>
 <!-- v3.4.0: feature modules split out of app.js (plain classic scripts, shared
      global scope, loaded after app.js; page init is DOMContentLoaded-deferred). -->
-<script defer src="static/js/app-calendar.js?v=8.0.2-80"></script>
-<script defer src="static/js/app-cmdb.js?v=8.0.2-80"></script>
-<script defer src="static/js/app-containers.js?v=8.0.2-80"></script>
-<script defer src="static/js/app-network.js?v=8.0.2-80"></script>
+<script defer src="static/js/app-calendar.js?v=8.0.2-81"></script>
+<script defer src="static/js/app-cmdb.js?v=8.0.2-81"></script>
+<script defer src="static/js/app-containers.js?v=8.0.2-81"></script>
+<script defer src="static/js/app-network.js?v=8.0.2-81"></script>
 <!-- v3.13.0: further app.js split (classic scripts, shared global scope, after app.js) -->
-<script defer src="static/js/app-hostconfig.js?v=8.0.2-80"></script>
-<script defer src="static/js/app-compliance.js?v=8.0.2-80"></script>
+<script defer src="static/js/app-hostconfig.js?v=8.0.2-81"></script>
+<script defer src="static/js/app-compliance.js?v=8.0.2-81"></script>
 <!-- v5.1.0: page modules split out of app.js (classic scripts, shared global
      scope, loaded after app.js; renderers are called at runtime via showPage /
      the data-action dispatcher, so declaration order among these is irrelevant). -->
-<script defer src="static/js/app-ai.js?v=8.0.2-80"></script>
-<script defer src="static/js/app-dns.js?v=8.0.2-80"></script>
-<script defer src="static/js/app-drift.js?v=8.0.2-80"></script>
-<script defer src="static/js/app-cve.js?v=8.0.2-80"></script>
-<script defer src="static/js/app-firewall.js?v=8.0.2-80"></script>
-<script defer src="static/js/app-backups.js?v=8.0.2-80"></script>
-<script defer src="static/js/app-iac.js?v=8.0.2-80"></script>
-<script defer src="static/js/app-proxmox.js?v=8.0.2-80"></script>
-<script defer src="static/js/app-virt.js?v=8.0.2-80"></script>
+<script defer src="static/js/app-ai.js?v=8.0.2-81"></script>
+<script defer src="static/js/app-dns.js?v=8.0.2-81"></script>
+<script defer src="static/js/app-drift.js?v=8.0.2-81"></script>
+<script defer src="static/js/app-cve.js?v=8.0.2-81"></script>
+<script defer src="static/js/app-firewall.js?v=8.0.2-81"></script>
+<script defer src="static/js/app-backups.js?v=8.0.2-81"></script>
+<script defer src="static/js/app-iac.js?v=8.0.2-81"></script>
+<script defer src="static/js/app-proxmox.js?v=8.0.2-81"></script>
+<script defer src="static/js/app-virt.js?v=8.0.2-81"></script>
 <!-- v5.6.0: further page modules split out of app.js (same pattern) -->
-<script defer src="static/js/app-logs.js?v=8.0.2-80"></script>
-<script defer src="static/js/app-remote.js?v=8.0.2-80"></script>
-<script defer src="static/js/app-tickets.js?v=8.0.2-80"></script>
+<script defer src="static/js/app-logs.js?v=8.0.2-81"></script>
+<script defer src="static/js/app-remote.js?v=8.0.2-81"></script>
+<script defer src="static/js/app-tickets.js?v=8.0.2-81"></script>
 <!-- v6.4.1: app.js split. app-self.js is EAGER on purpose — app-backups.js
      calls loadSelfStatus()/_selfFmtBytes() from the Backups page, so it cannot
      be keyed on navigating to `self`. The other extracted modules are lazy. -->
-<script defer src="static/js/app-self.js?v=8.0.2-80"></script>
+<script defer src="static/js/app-self.js?v=8.0.2-81"></script>
 <!-- v7.4.0: the shared tooltip. Eager because it listens at the document from the
      first hover; it has no page and no entry in the lazy map. -->
-<script defer src="static/js/app-tooltip.js?v=8.0.2-80"></script>
+<script defer src="static/js/app-tooltip.js?v=8.0.2-81"></script>
 <!-- v6.2.2: LAZY page modules — not loaded at boot. app.js's
      _LAZY_PAGE_MODULES map injects each on first navigation to its page (the
      data-action dispatcher has a load-and-replay fallback for stray cross-page
@@ -13885,6 +13886,6 @@ nextcloud mem=95 sustain=6</pre>
      with this comment; a module BOTH here and there loads twice. -->
 
 
-<script defer src="static/js/sw-register.js?v=8.0.2-80"></script>
+<script defer src="static/js/sw-register.js?v=8.0.2-81"></script>
 </body>
 </html>

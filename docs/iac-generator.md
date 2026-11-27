@@ -49,14 +49,14 @@ see exactly what would leave the server, or to feed the state to another tool.
 | Installed packages | The installed packages |
 | Systemd services (enabled) | The enabled services |
 | Local users, Groups | Accounts and groups with an ID of 1000 or higher |
-| SSH authorized_keys | The keys of each account, which the model is told to turn into variables |
+| SSH authorized_keys | The keys of each account, with the body of each key masked: the model sees the type and the comment and is told to use a variable |
 | Network configuration, Mounts (fstab) | Addresses, routes, config files and mounts |
 | Containers (Docker/Podman) | Containers and their settings |
 | Custom repos, Snaps, Kernel modules, Sysctl parameters | Repositories, snaps, persistent modules and non-default sysctl values |
 | Firewall, Cron jobs | The firewall rules and the crontabs |
 | TLS certificates | Paths only: certificate contents are never sent |
 | System environment | Non-default environment settings |
-| RemotePower-specific | Group, tags, scripts and the desired host configuration that RemotePower holds for the host |
+| RemotePower-specific | Group, tags, the custom scripts assigned to the host (the first 500 characters of each) and the desired host configuration that RemotePower holds for the host |
 
 The agent collects every category except **RemotePower-specific**, which the server reads
 from its own records. The agent can do it on Linux hosts only. On a Windows or macOS host
@@ -66,20 +66,37 @@ you can generate only the **RemotePower-specific** category, and the page tells 
 
 The data goes to the AI provider that you set up, so decide what you are willing to send.
 
-- Before the request, the server masks the value of a container environment variable whose
-  name contains `PASSWORD`, `SECRET`, `TOKEN`, `KEY`, `PASS`, `AUTH`, `CRED` or `PRIVATE`
-  (`DB_PASSWORD=...` becomes `DB_PASSWORD=<REDACTED_BY_REMOTEPOWER>`). It reads each
-  `NAME=value` string on its own. A whole file, such as an environment file or a crontab,
-  is one string, and it is masked only when its first name is a secret name.
+- The agent masks what it collects on the host, before it sends anything. The server masks
+  the data again when it stores the answer and when it builds the request, so a host with an
+  older agent is covered too. Both use the same rules, which read an environment file, a
+  crontab or a configuration file line by line:
+  - A private key block (`-----BEGIN ... PRIVATE KEY-----`) is replaced as a whole.
+  - The value of `NAME=value` is masked when the name contains `pass`, `pwd`, `secret`,
+    `token`, `key`, `auth`, `cred`, `private`, `bearer`, `community`, `psk`, `cookie` or
+    `signature`: `DB_PASSWORD=...`, `--api-key=...`, `PGPASSWORD=... pg_dump`. It works in an
+    environment file, a crontab line, a command line and a container's environment.
+  - The value of a `key: value` line in YAML and of a `"key": "value"` pair in JSON text is
+    masked by the same rule. In the collected data, every value under a key with such a name
+    is masked, whatever it holds.
+  - The password in a URL such as `https://user:password@host/` is masked, and so is a token
+    in the place of the user name.
+  - `Authorization` and API key headers, the password of `sshpass -p`, `mysql -p`,
+    `docker login -p`, `redis-cli -a` and `curl -u user:password`, and the shapes of GitHub,
+    GitLab, Slack, AWS and Stripe tokens and of JSON Web Tokens are masked.
+  - The body of an SSH public key is masked. The type, the options and the comment stay, so
+    the model sees that the key exists and is told to use a variable for it.
+
+  A masked value reads `<REDACTED_BY_REMOTEPOWER>` and its name stays. Names that mean a
+  public thing are left alone: `gpgkey`, `signed-by`, `authorized_keys`, key ids and key types.
 - The AI provider layer then always replaces bearer tokens, AWS access keys and long
   hexadecimal strings. It also replaces host names and IP addresses with placeholders such
   as `<HOST>` and `<IP>`, unless you allow them under **Settings → AI assistant → Privacy**.
   The generated code then holds the placeholders.
 - Certificates are sent as paths, never as contents.
 
-Because the masking is pattern-based, press **Gather RAW JSON** first when a host holds
-secrets in files, read what it would send and leave out the categories that carry them (the
-environment and cron categories are the usual ones).
+The masking is pattern-based, so a secret in an unusual shape can pass. Press **Gather RAW
+JSON** first when a host holds secrets in files, read what it would send and leave out the
+categories that carry them (the environment and cron categories are the usual ones).
 
 The request is cut at 120,000 characters. A reply is limited to 8,000 tokens unless you change
 the limits of the **IaC Generator** prompt under **Settings → AI assistant → Prompt

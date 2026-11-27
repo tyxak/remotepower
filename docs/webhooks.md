@@ -21,7 +21,7 @@ The legacy single `webhook_url` field is still honoured — operators with one D
 | `apprise` | explicit | `POST /notify/<key>` on an Apprise API server with title, body, type and format. A normal alert goes out as `info`, a high one as `warning`, an urgent one as `failure` and a recovery as `success`; Apprise passes it on to whichever services you set up behind the key *(8.0.0)* |
 | `pushover` | `api.pushover.net` | Form-encoded with `token`, `user`, `title`, `message`, `priority` |
 | `teams` | `outlook.office.com`, `webhook.office.com` | MessageCard schema with theme colour |
-| `ntfy` | `ntfy.sh` | Plain-text body + `Title`/`Priority`/`Tags` headers. Normal, high and urgent alerts go out as ntfy priority 3, 4 and 5 |
+| `ntfy` | `ntfy.sh` | Plain-text body + `Title`/`Priority`/`Tags` headers. Low, normal, high and urgent alerts go out as ntfy priority 2, 3, 4 and 5 |
 | `github` | `api.github.com` | Opens a GitHub issue (PAT in the destination's credential field) |
 | `pagerduty` | `events.pagerduty.com` | Events API v2 — triggers an incident; recover events auto-resolve it |
 | `opsgenie` | `opsgenie.com` | Alerts API v2 — P1–P4 by severity |
@@ -104,7 +104,16 @@ could follow, but the email path covers the common case with zero new code.)
 
 The Pushover API needs an **app token** (from your app at pushover.net/apps) and a **user/group key** (under "Your User Key"). Both are stored in `config.json` (encrypted at rest when `RP_CONFIG_KEY` is set, see [environment-variables.md](environment-variables.md)), redacted from the GET response (the UI sees `pushover_token_set: true/false`), and redacted from the backup export tarball.
 
-Messages go to Pushover at its **normal priority** (0). RemotePower does not use Pushover's emergency tier (priority 2): that tier requires `retry` and `expire` parameters and demands user acknowledgment, which is not behaviour you want to opt into because RemotePower decided an event is critical. If you need it, set up your own Pushover integration outside RemotePower.
+RemotePower sends each event to Pushover at one of two priorities, by the event's own priority:
+
+| RemotePower priority | Pushover priority | What you get |
+|---|---|---|
+| 5 (urgent) | 1 | High priority: the message comes through your quiet hours |
+| 4 (high) | 1 | High priority: the message comes through your quiet hours |
+| 3 (normal) | 0 | A normal message |
+| 2 (low) | 0 | A normal message |
+
+RemotePower never uses Pushover's emergency priority (2). That tier needs `retry` and `expire` values and repeats until you acknowledge the message, which is not something you want because RemotePower decided an event is critical. If you need it, set up your own Pushover integration outside RemotePower.
 
 ## Per-destination filters
 

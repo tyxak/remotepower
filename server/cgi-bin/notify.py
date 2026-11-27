@@ -303,21 +303,17 @@ def _build_teams_body(event, title, message):
     return body, {}, "application/json"
 
 
-# The 0-2 scale an early release used. A value of 3 to 5 is the real scale (3 default, 4 high, 5 urgent) and ntfy
-# reads it the same way, so it goes through as it is. Until 7.4.9 the table was the only mapping, a 4 or a 5 fell to the
-# default 3, and ntfy never showed an alert as high or urgent.
-_NTFY_LEGACY_PRIORITY = {0: 3, 1: 4, 2: 5}
-
-
 def _build_ntfy_body(event, title, message, priority):
     """ntfy.sh takes a plain-text body + headers for title/priority/tags.
 
-    Priority: RemotePower's 3 (default), 4 (high) and 5 (urgent) are ntfy's own 3, 4 and 5 (1 min, 5 max).
+    Priority: RemotePower's scale is ntfy's own: 2 (low), 3 (default), 4 (high) and 5 (urgent). A value off that
+    scale goes out as the default. Until 8.0.2 a table for an early 0 to 2 scale sat in front of this, and the two
+    events that really carry priority 2 (the controller was upgraded, a flow export resumed) reached ntfy as urgent.
     """
     if isinstance(priority, bool) or not isinstance(priority, int):
         ntfy_prio = 3
     else:
-        ntfy_prio = _NTFY_LEGACY_PRIORITY.get(priority) or (priority if 1 <= priority <= 5 else 3)
+        ntfy_prio = priority if 2 <= priority <= 5 else 3
     body = (message or "").encode()
     headers = {
         "Title": _ascii_header(title),
@@ -439,30 +435,39 @@ def _build_opsgenie_body(event, title, message, priority, dest, safe_payload):
     return body, {"Authorization": f"GenieKey {key}"}, "application/json"
 
 
+# Pushover reads -2 to 2: 0 is a normal message, 1 is high priority (it comes through the user's quiet hours) and 2 is an
+# emergency, which needs a retry and an expire time and repeats until somebody acknowledges it. RemotePower's own scale
+# is 2 (low) to 5 (urgent), and nearly every event is 3 (normal), so urgent and high go out as 1 and everything else as
+# 0. Never 2: an event would page without end. Until 8.0.2 the table read a 0 to 2 scale no event uses, so every event
+# went out at 0 and a warning or a critical alert never came through the quiet hours.
+def _pushover_priority(priority):
+    if isinstance(priority, bool) or not isinstance(priority, int):
+        return 0
+    return 1 if priority >= 4 else 0
+
+
 def _build_pushover_body(event, title, message, priority, dest):
     """Pushover API: POST application/x-www-form-urlencoded with
     token + user + message + optional title/priority.
 
     Reference: https://pushover.net/api
 
-    Priority mapping (our 0-2 → Pushover -2..2):
-      0 (normal)   → 0
-      1 (warning)  → 1
-      2 (critical) → 1  (NOT 2 — Pushover priority=2 requires retry/expire and
-                         escalates to emergency tier with mandatory ack. Reserve
-                         that for caller-explicit configuration.)
+    Priority (RemotePower 2 to 5 -> Pushover 0 or 1, see _pushover_priority):
+      5 (urgent), 4 (high)   -> 1  (high: it comes through quiet hours)
+      3 (normal), 2 (low)    -> 0
+    Never 2: Pushover priority 2 needs retry/expire and escalates to the emergency tier with a mandatory
+    acknowledgement.
     """
     token = str(dest.get("pushover_token") or "").strip()
     user = str(dest.get("pushover_user") or "").strip()
     if not token or not user:
         return None, None, None
-    p_prio = {0: 0, 1: 1, 2: 1}.get(priority, 0)
     form = {
         "token": token,
         "user": user,
         "title": title[:250],
         "message": (message or title)[:1024],
-        "priority": str(p_prio),
+        "priority": str(_pushover_priority(priority)),
     }
     body = urllib.parse.urlencode(form).encode()
     return body, {}, "application/x-www-form-urlencoded"

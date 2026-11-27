@@ -32,6 +32,8 @@ import time
 _STACK_NAME_RE = re.compile(r'^[a-z0-9][a-z0-9_-]{0,63}$')
 COMPOSE_YAML_MAX = 128 * 1024
 _COMPOSE_ACTIONS = ('up', 'down', 'redeploy')
+# what an action writes to a stack before it is queued, and what is put back when the command was not queued (8.0.2)
+_STACK_FIELDS_OF_AN_ACTION = ('status', 'last_action', 'last_action_ts')
 
 # v5.1.0: app catalog — one-click deploy of curated compose templates.
 # A curated set of popular, self-contained homelab apps. "Deploy" instantiates
@@ -204,31 +206,68 @@ def handle_app_catalog_deploy():
     if not devices[device_id].get('compose_enabled', False):
         A.respond(403, {'error': 'compose deploys are disabled on this host — enable them first'})
     name, yaml = tpl['id'], tpl['yaml']
+    # 8.0.2: the queue's answer is read (see handle_compose_stack_action). A deploy that was refused used to leave a stack at "Deploying" that had never been
+    # deployed, and the page said the deploy was queued.
+    stamp = int(time.time())
+    before, before_yaml, created = {}, None, False
     with A._LockedUpdate(A.COMPOSE_STACKS_FILE) as stacks:
         existing = next((sid for sid, st in stacks.items()
                          if st.get('device_id') == device_id and st.get('name') == name), None)
         if existing:
             stack_id, action = existing, 'redeploy'
+            before = {k: stacks[stack_id][k] for k in _STACK_FIELDS_OF_AN_ACTION if k in stacks[stack_id]}
+            before_yaml = stacks[stack_id].get('yaml')
             stacks[stack_id].update({'yaml': yaml, 'status': 'deploying',
-                                     'last_action': action, 'last_action_ts': int(time.time())})
+                                     'last_action': action, 'last_action_ts': stamp})
         else:
-            stack_id, action = 's-' + os.urandom(6).hex(), 'up'
+            stack_id, action, created = 's-' + os.urandom(6).hex(), 'up', True
+            before = {'status': 'created', 'last_action': '', 'last_action_ts': 0}     # what a stack that was made and not deployed looks like
             stacks[stack_id] = {
                 'name': name, 'device_id': device_id, 'yaml': yaml, 'app_id': app_id,
-                'status': 'deploying', 'created_by': actor, 'created_ts': int(time.time()),
-                'last_action': action, 'last_action_ts': int(time.time()),
+                'status': 'deploying', 'created_by': actor, 'created_ts': stamp,
+                'last_action': action, 'last_action_ts': stamp,
                 'last_rc': None, 'last_output': '',
             }
-    A.audit_log(actor, 'app_catalog_deploy', f'{app_id} dev={device_id} ({action})')
     # v7.0.2: bind the PAYLOAD into the command, not just the stack id.
     # require-signed-commands signs the command string, and the agent then
     # FETCHES the yaml separately — so signing the id alone left the one
     # thing that actually executes unsigned. The agent re-hashes what it
     # fetched and refuses a mismatch.
     _yh = A.hashlib.sha256((yaml or '').encode('utf-8')).hexdigest()[:32]
-    A._queue_command_batch([device_id],
-                           f'compose_deploy:{action}:{stack_id}:{_yh}', actor)
+    command = f'compose_deploy:{action}:{stack_id}:{_yh}'
+    try:
+        # answers a refusal, or parks the command for a second administrator, and does not return
+        A._preflight_command(device_id, devices[device_id], command, actor, body=body)
+        answer = (A._queue_command_batch([device_id], command, actor) or {}).get(device_id) or {}
+    except Exception as e:      # an HTTPError of the pre-flight or the maintenance gate (respond() raises it), or anything else that stopped the queueing
+        # a refusal takes the stack back; a parked command (202) keeps it (the approval queues the deploy), but it is not "Deploying" before then
+        _catalog_undo(stack_id, stamp, created, before, before_yaml, keep=(getattr(e, 'status', None) == 202))
+        raise
+    if not answer.get('ok'):
+        _catalog_undo(stack_id, stamp, created, before, before_yaml)
+        A.respond(409, {'error': answer.get('error') or 'the command was not queued'})
+    A.audit_log(actor, 'app_catalog_deploy', f'{app_id} dev={device_id} ({action})')
     A.respond(200, {'ok': True, 'id': stack_id, 'action': action})
+
+
+def _catalog_undo(stack_id, stamp, created, before, before_yaml, keep=False):
+    """A catalog deploy that was not queued. A stack this request made is dropped and one that was there is put back as it was, its file included.
+    With keep (the deploy is parked for approval, and the approved command fetches the file of this stack) the stack and its file stay, and only
+    the status goes back."""
+    with A._LockedUpdate(A.COMPOSE_STACKS_FILE) as stacks:
+        s = stacks.get(stack_id)
+        if not s or s.get('last_action_ts') != stamp or s.get('status') != 'deploying':
+            return
+        if created and not keep:
+            del stacks[stack_id]
+            return
+        for key in _STACK_FIELDS_OF_AN_ACTION:
+            if key in before:
+                s[key] = before[key]
+            else:
+                s.pop(key, None)
+        if before_yaml is not None and not keep:
+            s['yaml'] = before_yaml
 
 
 def handle_compose_stacks_list():
@@ -330,8 +369,27 @@ def handle_compose_stack_delete(stack_id):
     A.respond(200, {'ok': True})
 
 
+def _stack_put_back(stack_id, stamp, before):
+    """Take a stack back to what it was before an action that was not queued after all. Nothing is written when another request has changed
+    the stack since: its status is no longer 'deploying' or the time of its last action is not ours."""
+    with A._LockedUpdate(A.COMPOSE_STACKS_FILE) as stacks:
+        s = stacks.get(stack_id)
+        if not s or s.get('status') != 'deploying' or s.get('last_action_ts') != stamp:
+            return
+        for key in _STACK_FIELDS_OF_AN_ACTION:
+            if key in before:
+                s[key] = before[key]
+            else:
+                s.pop(key, None)
+
+
 def handle_compose_stack_action(stack_id):
-    """POST /api/compose/stacks/<id>/action {action} — queue up/down/redeploy."""
+    """POST /api/compose/stacks/<id>/action {action} — queue up/down/redeploy.
+
+    8.0.2: the queue's answer is read. The stack went to "Deploying" first and the answer of the queue was thrown away, so a host that was
+    quarantined, in audit mode, under maintenance or of a platform that cannot run the verb left the stack at "Deploying" for good while
+    the page said it was queued. The same pre-flight as the per-host compose action runs first (it answers the refusal, or parks the command
+    for a second administrator), and a refusal of the queue itself (it is full) puts the stack back and is answered."""
     actor = A.require_perm('containers')   # v3.12.0 RBAC: was admin-only
     body = A._read_valid(A.request_models.ComposeStackActionRequest)
     action = A._sanitize_str(body.get('action', ''), 16).lower()
@@ -348,23 +406,33 @@ def handle_compose_stack_action(stack_id):
         A.respond(404, {'error': 'target host not found'})
     if not dev.get('compose_enabled', False):
         A.respond(403, {'error': 'compose deploys are disabled on this host — enable them first'})
-    with A._LockedUpdate(A.COMPOSE_STACKS_FILE) as locked:      # 8.0.2: the whole store was saved from the copy read above
-        s = locked.get(stack_id)
-        if not s:
-            A.respond(404, {'error': 'stack not found'})
-        s['status'] = 'deploying'
-        s['last_action'] = action
-        s['last_action_ts'] = int(time.time())
-    # _queue_command_batch queues without responding (unlike _queue_command);
-    # the agent fetches the YAML itself via /api/compose/fetch.
     # v7.0.2: bind the PAYLOAD into the command, not just the stack id.
     # require-signed-commands signs the command string, and the agent then
     # FETCHES the yaml separately — so signing the id alone left the one
     # thing that actually executes unsigned. The agent re-hashes what it
     # fetched and refuses a mismatch.
     _yh = A.hashlib.sha256(str(s.get('yaml') or '').encode('utf-8')).hexdigest()[:32]
-    A._queue_command_batch([device_id],
-                           f'compose_deploy:{action}:{stack_id}:{_yh}', actor)
+    command = f'compose_deploy:{action}:{stack_id}:{_yh}'
+    A._preflight_command(device_id, dev, command, actor, body=body)     # answers a refusal, or parks the command, and does not return
+    stamp = int(time.time())
+    with A._LockedUpdate(A.COMPOSE_STACKS_FILE) as locked:      # 8.0.2: the whole store was saved from the copy read above
+        s = locked.get(stack_id)
+        if not s:
+            A.respond(404, {'error': 'stack not found'})
+        before = {k: s[k] for k in _STACK_FIELDS_OF_AN_ACTION if k in s}
+        s['status'] = 'deploying'
+        s['last_action'] = action
+        s['last_action_ts'] = stamp
+    # _queue_command_batch queues without responding (unlike _queue_command);
+    # the agent fetches the YAML itself via /api/compose/fetch.
+    try:
+        answer = (A._queue_command_batch([device_id], command, actor) or {}).get(device_id) or {}
+    except Exception:      # the maintenance gate answers 503 here, before anything is queued
+        _stack_put_back(stack_id, stamp, before)
+        raise
+    if not answer.get('ok'):
+        _stack_put_back(stack_id, stamp, before)
+        A.respond(409, {'error': answer.get('error') or 'the command was not queued'})
     A.audit_log(actor, 'compose_stack_action', f'{action} {s.get("name")} dev={device_id}')
     A.respond(200, {'ok': True, 'queued': action})
 

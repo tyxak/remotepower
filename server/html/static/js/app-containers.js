@@ -309,8 +309,9 @@ async function submitComposeStack() {
 async function composeStackAction(stackId, action) {
   if (action === 'down' && !await uiConfirm('Run `docker compose down` for this stack?')) return;
   const r = await api('POST', `/compose/stacks/${encodeURIComponent(stackId)}/action`, { action });
+  if (parkedForApproval(r)) { loadComposeStacks(); return; }     // 8.0.2: held for a second admin, not queued
   if (r && r.ok) { toast(`${action} queued — runs on the host's next heartbeat (~60s)`, 'success'); loadComposeStacks(); }
-  else failToast(r);
+  else { failToast(r); loadComposeStacks(); }     // a refusal puts the stack back as it was, so the row is read again
 }
 
 async function deleteComposeStack(stackId, name) {

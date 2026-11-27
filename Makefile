@@ -65,6 +65,7 @@ LINT_SRC := server/cgi-bin/safe_opener.py \
             server/cgi-bin/win_events.py \
             server/cgi-bin/persistence.py \
             server/cgi-bin/host_purge.py \
+            server/cgi-bin/secret_mask.py \
             tests/test_v190.py \
             tests/test_v1100.py \
             tests/test_wsgi_entrypoint.py \
@@ -123,6 +124,7 @@ TYPECHECK_SRC := server/cgi-bin/safe_opener.py \
                  server/cgi-bin/win_events.py \
                  server/cgi-bin/persistence.py \
                  server/cgi-bin/host_purge.py \
+                 server/cgi-bin/secret_mask.py \
                  server/cgi-bin/importers.py
 PIP_FLAGS ?= --break-system-packages
 

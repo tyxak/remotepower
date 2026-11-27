@@ -101,10 +101,14 @@ class TestNtfyPriority(unittest.TestCase):
         return notify._build_ntfy_body("device_offline", "T", "M", p)[1]["Priority"]
 
     def test_the_real_scale_goes_through(self):
-        self.assertEqual([self.prio(p) for p in (3, 4, 5)], ["3", "4", "5"])
+        # 8.0.2: 2 (low) is on the scale too; the events server_upgraded and flow_export_resumed carry it
+        self.assertEqual([self.prio(p) for p in (2, 3, 4, 5)], ["2", "3", "4", "5"])
 
-    def test_the_old_zero_to_two_scale_still_maps_as_it_did(self):
-        self.assertEqual([self.prio(p) for p in (0, 1, 2)], ["3", "4", "5"])
+    def test_the_old_zero_to_two_scale_is_gone(self):
+        # 7.4.9 kept a table for it (0, 1, 2 went out as 3, 4, 5). Its 2 collided with the real low priority 2, which
+        # reached ntfy as urgent, and nothing sends a 0 or a 1 any more: below the scale is the default
+        self.assertEqual([self.prio(p) for p in (0, 1)], ["3", "3"])
+        self.assertEqual(self.prio(2), "2")
 
     def test_junk_is_the_default(self):
         for junk in (None, "5", 99, -1, True, 4.5):

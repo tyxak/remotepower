@@ -6450,20 +6450,23 @@ def compute_drift_report(paths, patterns_out=None):
 
 # ── v6.2.0: containers via the docker CLI (parity) ────────────────────────────
 def get_containers():
-    """`docker ps` listing (Docker Desktop / Windows containers), or []. The
-    server's containers.normalize_listing consumes the raw `{{json .}}` lines, so
-    this just needs to produce them. Feature-invisible when docker isn't present."""
+    """`docker ps` listing (Docker Desktop / Windows containers): a list of the raw `{{json .}}` rows,
+    which the server's containers.normalize_listing reads (8.0.2: it used to read lowercase keys only and
+    dropped every row). `[]` is an answer: docker ran and no container is up, so the server clears the
+    old list. `None` is no answer: docker is not installed, or it did not run (the daemon is stopped),
+    and the heartbeat then sends no list, so the last one stays until it goes stale.
+    Feature-invisible when docker isn't present."""
     docker = _winshell_which('docker')
     if not docker:
-        return []
+        return None
     try:
         r = subprocess.run([docker, 'ps', '--no-trunc', '--format', '{{json .}}'],
                            capture_output=True, text=True, timeout=15,
                            creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0))
     except Exception:
-        return []
+        return None
     if r.returncode != 0:
-        return []
+        return None
     out = []
     for line in r.stdout.splitlines():
         line = line.strip()
@@ -6641,7 +6644,7 @@ def build_heartbeat(creds, poll_count, pending_output=None):
         # v6.2.0: containers (Docker Desktop / Windows containers), if present.
         try:
             containers = get_containers()
-            if containers:
+            if containers is not None:   # an empty list is sent: the last container stopped, and the server clears the old list
                 payload['containers'] = containers
         except Exception:
             pass

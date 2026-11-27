@@ -137,8 +137,9 @@ class TestMultiWebhook(_ApiTestBase):
             'pushover_token': 'apTEST',
             'pushover_user':  'uTEST',
         }
+        # device_offline is priority 4 (high) on the 2 to 5 scale the events use, which Pushover gets as its high priority 1
         body, headers, ct = self.api._build_pushover_body(
-            'device_offline', 'Title', 'Message body', 1, dest)
+            'device_offline', 'Title', 'Message body', 4, dest)
         self.assertIsNotNone(body)
         self.assertEqual(ct, 'application/x-www-form-urlencoded')
         decoded = body.decode()
@@ -154,12 +155,15 @@ class TestMultiWebhook(_ApiTestBase):
 
     def test_pushover_critical_caps_at_priority_1(self):
         """Pushover priority=2 requires retry+expire and triggers the emergency
-        tier — must be operator-explicit. Our internal critical (priority=2)
-        maps to Pushover 1 (high), not 2 (emergency)."""
+        tier — must be operator-explicit. Our urgent events (priority 5 on the
+        2 to 5 scale the events use; this pin read 2 when the scale was 0 to 2,
+        and 2 is now a LOW event) map to Pushover 1 (high), not 2 (emergency)."""
         dest = {'format': 'pushover', 'url': 'x', 'pushover_token': 'a', 'pushover_user': 'b'}
-        body, _, _ = self.api._build_pushover_body('event', 'T', 'M', 2, dest)
+        body, _, _ = self.api._build_pushover_body('event', 'T', 'M', 5, dest)
         self.assertIn('priority=1', body.decode())
         self.assertNotIn('priority=2', body.decode())
+        low, _, _ = self.api._build_pushover_body('event', 'T', 'M', 2, dest)
+        self.assertIn('priority=0', low.decode())
 
     def test_discord_body_has_embed_with_severity_color(self):
         body, _, _ = self.api._build_discord_body('device_offline', 'Title', 'Msg')
@@ -176,11 +180,11 @@ class TestMultiWebhook(_ApiTestBase):
         self.assertEqual(payload['title'], 'CVEs')
 
     def test_ntfy_body_is_plain_text_with_headers(self):
-        body, headers, ct = self.api._build_ntfy_body('monitor_down', 'Mon', 'Down!', 2)
+        body, headers, ct = self.api._build_ntfy_body('monitor_down', 'Mon', 'Down!', 4)
         self.assertEqual(ct, 'text/plain; charset=utf-8')
         self.assertEqual(body, b'Down!')
         self.assertEqual(headers['Title'], 'Mon')
-        self.assertEqual(headers['Priority'], '5')   # internal 2 → ntfy 5
+        self.assertEqual(headers['Priority'], '4')   # monitor_down is priority 4 (high) → ntfy 4, the same scale
 
     def test_generic_body_includes_event_payload(self):
         body, headers, ct = self.api._build_generic_body(

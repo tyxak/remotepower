@@ -33,8 +33,8 @@ Excluded subdirs (prune list): `.git`, `node_modules`, `.cache`,
 
 The scan has a **5 s timeout**. If `find` doesn't return in time
 (unlikely on the configured roots; possible on very large /home trees
-with millions of files), the report is empty for that heartbeat —
-heartbeats are not blocked.
+with millions of files), the agent sends no project list for that heartbeat and the
+server keeps the last one — heartbeats are not blocked.
 
 If `docker` isn't installed at all, the scan is skipped — there's no
 point reporting projects we can't act on.
@@ -68,8 +68,8 @@ The agent adds a top-level `compose_projects` key:
 overrides it, so matching the convention here keeps UI labels honest.
 
 The server accepts an empty list (`"compose_projects": []`) and stores it, which clears
-a stale entry. The Linux agent sends the field only when it finds at least one project, so a
-host whose last project was removed keeps its old list until a new project shows up.
+a stale entry. The Linux agent sends the list whenever docker is installed and the scan
+finished, so a host whose last project was removed shows no project at its next report.
 
 ## Server-side sanitisation
 
