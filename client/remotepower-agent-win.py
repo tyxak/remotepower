@@ -2402,9 +2402,9 @@ def _winevt_event(chunk):
     ev = {'rid': int(m_rid.group(1)), 'id': int(m_id.group(1)), 'ts': _winevt_ts_ms(m_ts.group(1) if m_ts else ''), 'provider': '', 'data': {}}
     if '<!' in chunk or len(chunk) > _WINEVT_PARSE_MAX:
         return ev
-    import xml.etree.ElementTree as ET
+    import xml.etree.ElementTree as ET  # nosec B405  # nosemgrep: use-defused-xml -- a chunk with a declaration (`<!`) returned above, so no entity can be defined or expanded
     try:
-        root = ET.fromstring(_WINEVT_BAD_REF.sub(_winevt_valid_ref, _WINEVT_BAD_CHAR.sub(' ', chunk)))
+        root = ET.fromstring(_WINEVT_BAD_REF.sub(_winevt_valid_ref, _WINEVT_BAD_CHAR.sub(' ', chunk)))  # nosec B314 -- no `<!` in the chunk (see above), the five built-in entities are all it can hold
     except ET.ParseError:
         return ev
 
@@ -5503,7 +5503,7 @@ def collect_backup_status(backup_monitors):
 #   a text value whose NAME looks like a password or a key is refused, so a check cannot put a stored secret into the Checks page; a number is not refused
 # What a name that holds a secret looks like. The registry check refuses to read a text value with such a name, and the persistence inventory replaces the value that follows such a
 # name in a command line; the server's persistence.py keeps the same list (a test holds the two equal).
-_SECRET_NAME_PATTERN = r'(?:pass(?:word|wd|phrase)?|pwd|secret|token|api[_-]?key|apikey|private[_-]?key|client[_-]?secret|access[_-]?key|credential|authorization|auth[_-]?(?:token|key|secret)|bearer|shared[_-]?key|signing[_-]?key)'
+_SECRET_NAME_PATTERN = r'(?:pass(?:word|wd|phrase)?|pwd|secret|token|api[_-]?key|apikey|private[_-]?key|client[_-]?secret|access[_-]?key|credential|authorization|auth[_-]?(?:token|key|secret)|bearer|shared[_-]?key|signing[_-]?key)'  # nosec B105 -- a pattern that finds secret names, not a secret
 _REG_HIVES = ('HKLM',)
 _REG_ROOTS = ('SOFTWARE', 'SYSTEM')
 _REG_OPS = ('equals', 'not_equals', 'at_least', 'at_most', 'exists', 'missing')
@@ -5887,9 +5887,9 @@ def _persist_task_fields(chunk):
     space first, and a declaration is never parsed); a task it cannot parse is still read, field by field, so a task written to be unreadable is not left out."""
     path, actions, enabled = '', [], True
     if '<!' not in chunk and len(chunk) <= _WINEVT_PARSE_MAX:
-        import xml.etree.ElementTree as ET
+        import xml.etree.ElementTree as ET  # nosec B405  # nosemgrep: use-defused-xml -- this branch runs only when the chunk holds no `<!`, so no entity can be defined or expanded
         try:
-            root = ET.fromstring(_WINEVT_BAD_REF.sub(_winevt_valid_ref, _WINEVT_BAD_CHAR.sub(' ', chunk)))
+            root = ET.fromstring(_WINEVT_BAD_REF.sub(_winevt_valid_ref, _WINEVT_BAD_CHAR.sub(' ', chunk)))  # nosec B314 -- guarded by the `<!` test above: only the five built-in entities can occur
         except ET.ParseError:
             root = None
         if root is not None:
@@ -5909,7 +5909,7 @@ def _persist_task_fields(chunk):
                     parts = {local(c.tag): (c.text or '') for c in el}
                     actions.append('COM handler ' + (parts.get('ClassId') or ''))
             return path.strip(), [a for a in actions if a], enabled
-    from xml.sax.saxutils import unescape
+    from xml.sax.saxutils import unescape  # nosec B406  # nosemgrep: use-defused-xml -- only the string helper: it replaces the five built-in entities and runs no parser
     m = re.search(r'<URI>([^<]{1,1000})</URI>', chunk)
     path = unescape(m.group(1)) if m else ''
     for m in re.finditer(r'<Command>([^<]{1,2000})</Command>(?:\s*<Arguments>([^<]{0,2000})</Arguments>)?', chunk):

@@ -349,8 +349,8 @@ def poll_once(now=None, fetch=None):
         else:
             try:
                 A.audit_log("news-watch", "news_watch_scan", f"hosts={hosts} items={len(alerts)}")
-            except Exception:
-                pass
+            except Exception as e:
+                sys.stderr.write(f"[remotepower] news watch: the audit entry of the scan could not be written: {type(e).__name__}\n")
     _fire_feed_events(feed_events)
     summary["follow_up"] = _follow_up_scan(cfg, now)
     for e in alerts:
@@ -401,8 +401,8 @@ def _follow_up_scan(cfg, now):
         if state == "started":
             try:
                 A.audit_log("news-watch", "news_watch_scan", f"hosts={hosts} items=0 follow_up=1")
-            except Exception:
-                pass
+            except Exception as e:
+                sys.stderr.write(f"[remotepower] news watch: the audit entry of the follow-up scan could not be written: {type(e).__name__}\n")
         return "started" if state == "started" else "none"
     except Exception as e:
         sys.stderr.write(f"[remotepower] news watch: the follow-up scan could not be worked out: {type(e).__name__}: {e}\n")

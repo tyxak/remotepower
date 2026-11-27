@@ -29,8 +29,10 @@ SAFE_INT = (
     10**15
 )  # a whole number of more than 15 digits loses digits as a number in a sheet, so it is written as text
 
-# a character that XML 1.0 cannot carry (the control characters except tab, newline and carriage return, lone surrogates and the two non-characters)
-_NOT_XML = re.compile("[\x00-\x08\x0b\x0c\x0e-\x1f\ud800-\udfff￾￿]")
+# a character that XML 1.0 cannot carry (the control characters except tab, newline and carriage return, lone surrogates and the two non-characters).
+# A raw string, so the class reads as escapes: written as a normal string the range holds real control characters, which CodeQL reports as
+# py/overly-large-range. The set is the same one (2,079 code points).
+_NOT_XML = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\ud800-\udfff￾￿]")
 
 
 def _xml_text(value):

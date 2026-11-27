@@ -278,7 +278,7 @@ def queue_fleet_scan(actor):
             with A._LockedUpdate(A.CVE_SCAN_STATUS_FILE, non_blocking=True) as held:
                 if held.get('run') == run:
                     held['running'] = False
-        except Exception:
+        except Exception:  # nosec B110 -- the error that stopped the scan is raised on the next line; a failed release of the slot must not replace it
             pass
         raise
     return 'started', total

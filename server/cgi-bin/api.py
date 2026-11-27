@@ -44688,10 +44688,14 @@ _BRUTE_PATTERNS = {
     ],
     'web': [
         # nginx/apache access log: POST to WordPress endpoints
-        re.compile(r'^(\S+).*"POST /wp-login\.php', re.I),
-        re.compile(r'^(\S+).*"POST /xmlrpc\.php', re.I),
+        # (8.0.2) `(?!\S)` after the address: the first word is the whole word. Without it a line of 1,024 characters that is one
+        # long word was tried again for each shorter word, which cost a host that chose its log lines 1.8 ms a line for each of
+        # these three. The two readings differ only for a line that glues the quoted request to the first word (`x"POST /...`),
+        # where the old one took the part before the quote as the address; no web server writes a line like that.
+        re.compile(r'^(\S+)(?!\S).*"POST /wp-login\.php', re.I),
+        re.compile(r'^(\S+)(?!\S).*"POST /xmlrpc\.php', re.I),
         # Generic 401/403 (broad — only relevant on auth endpoints)
-        re.compile(r'^(\S+).*" 40[13] '),
+        re.compile(r'^(\S+)(?!\S).*" 40[13] '),
     ],
     # A firewall's or router's own logins, as its syslog says them (RouterOS, the
     # OPNsense web interface). A failed RouterOS SSH login joins the SSH patterns so it

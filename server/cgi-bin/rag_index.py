@@ -2166,7 +2166,10 @@ _SCRIPT_SECRET_ASSIGN_RE = re.compile(
     # NOT matching the short ambiguous words auth/pat/pwd — they false-hit real
     # env vars (PATH, PWD, AUTHOR); the precise words below cover the real cases
     # (an AUTH_TOKEN is caught by 'token').
-    r'(?im)^(\s*(?:export\s+)?[A-Za-z0-9_]*'
+    # The indentation in front of the name is whitespace that is not a line break (8.0.2): `\s*` there also ran over the blank lines
+    # before the line, so each of the lines of a run of blank lines read the rest of the run again, and a ticket body of 8,000 line breaks
+    # (what an e-mail can carry) took 2.3 seconds. The text kept is the same: the first group is put back as it was.
+    r'(?im)^([^\S\n]*(?:export[^\S\n]+)?[A-Za-z0-9_]*'
     r'(?:password|passwd|secret|token|api[_-]?key|apikey|passphrase|'
     r'private[_-]?key|access[_-]?key|client[_-]?secret|bearer|credential)'
     r'[A-Za-z0-9_]*)\s*([:=])\s*\S.*$')

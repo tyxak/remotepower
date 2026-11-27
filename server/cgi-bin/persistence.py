@@ -64,7 +64,7 @@ PLACES = {
 _HIDDEN_EXTRA = frozenset(
     "\u034f\u115f\u1160\u17b4\u17b5\u3164\uffa0"
 )  # invisible, and not format characters: the grapheme joiner, the Hangul and Khmer fillers
-_SECRET_NAME = r"(?:pass(?:word|wd|phrase)?|pwd|secret|token|api[_-]?key|apikey|private[_-]?key|client[_-]?secret|access[_-]?key|credential|authorization|auth[_-]?(?:token|key|secret)|bearer|shared[_-]?key|signing[_-]?key)"
+_SECRET_NAME = r"(?:pass(?:word|wd|phrase)?|pwd|secret|token|api[_-]?key|apikey|private[_-]?key|client[_-]?secret|access[_-]?key|credential|authorization|auth[_-]?(?:token|key|secret)|bearer|shared[_-]?key|signing[_-]?key)"  # nosec B105 -- a pattern that finds secret names, not a secret
 # `--password hunter2`, `/token:abc`, `-ApiKey=abc` and `password=abc`: the value goes, the name stays.
 # Both patterns take time in proportion to the text. The first version led with `\b[\w.-]*` and kept `[\w.-]*` after the name, and on a run that holds the name many times
 # ("pwd.pwd.pwd.") it tried every start, every name after it and every length of the rest: doubling the text cost eight times as much, and a host chooses the text. A hostile

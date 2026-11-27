@@ -8,6 +8,8 @@
 #   tools/codeql-local.sh             # full scan (python + javascript)
 #   tools/codeql-local.sh python      # one language
 #   LANGS="javascript" tools/codeql-local.sh
+#   THREADS=3 tools/codeql-local.sh   # cap the analysis threads (0 = every core, the default)
+#   CODEQL_BIN=/path/to/codeql tools/codeql-local.sh   # use a bundle that lives elsewhere
 #   PARITY=1 tools/codeql-local.sh    # PROD-PARITY: simulate GitHub DEFAULT
 #                                     # setup (IGNORES the config → scans tests/,
 #                                     # fires the reviewed-FP rules). Run this
@@ -32,7 +34,10 @@ if [[ "$PARITY" == "1" ]]; then
 else
   DBDIR="$CACHE/dbs"; OUT="$CACHE/results"
 fi
-CODEQL="$CACHE/codeql/codeql"
+# CODEQL_BIN points a git worktree at the bundle of another checkout (the CLI
+# does not find its extractors through a symlinked folder, so name the real path);
+# the databases and results still go under this tree's own .codeql-cache.
+CODEQL="${CODEQL_BIN:-$CACHE/codeql/codeql}"
 LANGS="${LANGS:-${1:-python javascript}}"
 # The bundle is the one the pinned github/codeql-action runs on prod: the action's src/defaults.json at its tag names it ("bundleVersion"), and a local scan on another
 # engine predicts a different result than prod gives. The newest bundle that was published is not that engine once the action pin waits out its cooldown.
@@ -87,7 +92,7 @@ for lang in $LANGS; do
   # The DEFAULT code-scanning suite — exactly what GitHub's default setup runs.
   "$CODEQL" database analyze "$db" \
     "$lang-code-scanning.qls" \
-    --format=sarif-latest --output="$sarif" --threads=0 >/dev/null
+    --format=sarif-latest --output="$sarif" --threads="${THREADS:-0}" >/dev/null
   # Normal mode post-filters the reviewed-FP rule ids (advanced setup applies
   # the query-filters at analyze time). PARITY mode passes NO config path, so
   # nothing is filtered — the FP rules show, exactly as prod default setup does.

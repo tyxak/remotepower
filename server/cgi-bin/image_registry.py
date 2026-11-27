@@ -152,9 +152,15 @@ def _manifest_digest(url, headers, timeout, method="HEAD", opener=None):
     return None
 
 
+_CHALLENGE_MAX = 8192  # a real challenge is a few hundred bytes; the HTTP client keeps a header line up to 64 KB, and a registry is somebody else's server
+
+
 def _parse_challenge(header):
-    """Parse a ``Bearer realm="…",service="…",scope="…"`` challenge."""
-    return dict(re.findall(r'(\w+)="([^"]*)"', header or ""))
+    """Parse a ``Bearer realm="…",service="…",scope="…"`` challenge.
+
+    A name starts where a word starts (8.0.2): without that, each position of a long run of letters began a name that found no `="`, so a header of 64 KB cost the sweep
+    22 seconds. The header is read up to _CHALLENGE_MAX bytes, which holds any challenge a registry sends."""
+    return dict(re.findall(r'(?<!\w)(\w+)="([^"]*)"', (header or "")[:_CHALLENGE_MAX]))
 
 
 def _basic(creds):

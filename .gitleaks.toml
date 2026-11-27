@@ -91,4 +91,15 @@ regexes = [
   '''^abcdef123$''',
   '''^abcDEF123456$''',
   '''AKIA1234567890ABCDEF''',
+  # 8.0.2 test fixtures: made-up values that the tests below must see removed, masked or left out of a log line. Each is matched by its whole value, so
+  # a real secret in the same files is still reported. They are in commits already, so the working tree and the history scan both need the entry.
+  #   test_v802_audit_line_holds_no_destination.py: the secret part of a chat webhook URL and the topic of a push URL
+  '''^sk7Hq29LmZx4Tn8Vb3Wc6Dy1$''',
+  '''^topic-Zk41qWm90$''',
+  #   test_v802_blueprint_tenant.py: the default of a blueprint variable marked secret, which another tenant must not read
+  '''^OPERATOR-SECRET-7f3a$''',
+  #   test_v802_enrol_approval_review.py: a made-up enrolment token whose hash the copies of the token check compare
+  '''^tok-0123456789abcdef-0123456789abcdef$''',
+  #   test_v802_sample_token_segments.py: a made-up path segment that the threat samples must replace with ~token~
+  '''^Zm9vYmFyU2VjcmV0VG9rZW4xMjM0NTY3ODkw$''',
 ]

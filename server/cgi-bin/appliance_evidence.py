@@ -158,7 +158,25 @@ _ROS_PKT = re.compile(
     r"->(?P<dst>" + _ROS_ADDR + r")(?::(?P<dport>\d+))?"
 )
 _ROS_FLAG = {"SYN": "S", "ACK": "A", "FIN": "F", "RST": "R", "PSH": "P", "URG": "U"}
-_ROS_PREFIX = re.compile(r"^(?P<prefix>.*?)\s*(?P<chain>[A-Za-z0-9_.-]+): in:")
+_CHAIN_CHARS = frozenset("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_.-")
+
+
+def _ros_prefix(text):
+    """The log prefix of a RouterOS firewall message: what stands before `<chain>: in:`, the chain being a run of letters, digits and `_ . -` that ends where `: in:` starts. ''
+    when the text holds no chain. The caller strips the blanks that stand between the two.
+
+    This was the pattern `^(?P<prefix>.*?)\\s*(?P<chain>[A-Za-z0-9_.-]+): in:` (8.0.2): its lazy prefix and its `\\s*` both ran along a long run of blanks, so a line of 1,861 characters
+    took 19 ms and the 200 lines of one syslog post nearly 4 seconds. The text is read once here, and every message the pattern answered gives the same prefix (a test holds the two)."""
+    i = text.find(": in:")
+    while i != -1:
+        j = i
+        while j > 0 and text[j - 1] in _CHAIN_CHARS:
+            j -= 1
+        if j < i:
+            head = text[:j].rstrip()
+            return "" if "\n" in head else head   # the pattern's prefix did not cross a line break
+        i = text.find(": in:", i + 1)
+    return ""
 
 
 def _unbracket(a):
@@ -176,8 +194,7 @@ def parse_routeros_firewall(msg):
     p = _ROS_PKT.search(body)
     if not p:
         return None
-    head = _ROS_PREFIX.match(body[:p.start()] if p.start() else body)
-    prefix = (head.group("prefix") if head else "").strip().lower()
+    prefix = _ros_prefix(body[:p.start()] if p.start() else body).strip().lower()
     proto = p.group("proto").lower()
     rec: dict = {"kind": "fw", "origin": "routeros", "proto": proto, "dir": "in",
            "src": _unbracket(p.group("src")), "dst": _unbracket(p.group("dst")),
