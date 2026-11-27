@@ -57896,6 +57896,13 @@ _RISK_WEIGHTS = {
     'detections': 8,
     # 8.0.2: a SQL Server release Microsoft no longer issues security updates for, counted per release: the database holds the data, and every flaw found after the last day stays open.
     'sql_eol': 12,
+    # 8.0.2: a browser extension that can read every site together with its cookies, talk to a program on the host, control the browser's traffic or manage other extensions is a
+    # way into a person's accounts that no firewall sees. Counted per extension and capped low: a workstation with a password manager and an ad blocker has two, and the
+    # Checks row and the alert are where a person looks at them one by one.
+    'ext_risky': 2,
+    # 8.0.2: a service that still runs code an update replaced runs the flaw the update fixed. Every package update leaves some, and they clear at the next restart, so one point
+    # for each and a low cap: it nudges a host that has gone a long time without restarting and never decides a level on its own.
+    'restart_services': 1,
 }
 _RISK_CAPS = {'cve_critical': 30, 'cve_high': 15, 'pending_updates': 15,
               'exposed_world': 20, 'policy_violation': 18, 'expiry_expired': 20,
@@ -57910,7 +57917,9 @@ _RISK_CAPS = {'cve_critical': 30, 'cve_high': 15, 'pending_updates': 15,
               # v7.5.0
               'security_updates': 18, 'mac_protection_off': 12,
               'win_protection_off': 15, 'container_crashloop': 12, 'risky_accounts': 24,
-              'cert_file_expired': 20, 'detections': 24, 'sql_eol': 24}
+              'cert_file_expired': 20, 'detections': 24, 'sql_eol': 24,
+              # 8.0.2: three extensions and three services are the most a host can add: at most 9 points of the 100, below the lowest level (20)
+              'ext_risky': 6, 'restart_services': 3}
 # states (substring match) that mean a storage pool / RAID array is unhealthy
 _RISK_STORAGE_BAD = ('degraded', 'faulted', 'offline', 'unavail', 'removed',
                      'suspended', 'error', 'fail')
@@ -58209,6 +58218,16 @@ def _device_risk(dev_id, dev, cmdb_rec, cve_rec, sv_rec, now, ttl, hw_rec=None,
     if _sql_over:
         _add('sql_eol', min(_RISK_CAPS['sql_eol'], len(_sql_over) * w['sql_eol']),
              '; '.join(f"{r['product']} security updates ended {r['support_end']}" for r in _sql_over[:3]))
+    # 8.0.2: the browser extensions that deserve a look and the services that still run replaced code, counted the way the Checks rows, the digest and the Data Explorer count
+    # them (`counts` of each module). A host that never sent the list scores nothing, and neither does one that sent an empty one.
+    _ext = browser_extensions_mod.counts(si.get('browser_extensions'))
+    if _ext and _ext[1]:
+        _add('ext_risky', min(_RISK_CAPS['ext_risky'], _ext[1] * w['ext_risky']),
+             f"{plural(_ext[1], 'browser extension', 'browser extensions')} that {agree(_ext[1], 'deserves', 'deserve')} a look")
+    _restarts = service_restarts_mod.count(si.get('restart_services'))
+    if _restarts:
+        _add('restart_services', min(_RISK_CAPS['restart_services'], _restarts * w['restart_services']),
+             f"{plural(_restarts, 'service', 'services')} still running code an update replaced")
     # Overheating — board/disk/GPU sensors vs the thermal thresholds.
     # v6.2.2 batch 3: operator-configurable thermal thresholds (defaults mirror
     # the code constants). One _config_ro() read; never mutate the result.

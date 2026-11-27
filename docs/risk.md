@@ -45,6 +45,10 @@ custom checks, and whether the host is being attacked right now.
   brute-force alert and the Security Advisory name, so the three agree.
 - **A SQL Server release that Microsoft no longer patches counts.** Each release the host's instances run, once the last day of security updates has passed, adds points (12, capped at 24;
   the weight is yours to change). The Checks row, the Needs-attention digest and the advisory say the same *(8.0.2)*.
+- **Browser extensions that deserve a look count a little.** Each one adds 2 points, capped at 6, with the count in the detail: a workstation with a password manager and an ad
+  blocker has two, so the weight is low. The Checks row and the Data Explorer count the same extensions. A host that sent no list scores nothing *(8.0.2)*.
+- **Services that still run code an update replaced count a little too.** Each adds 1 point, capped at 3. Every package update leaves some until the next restart, so this nudges a
+  host that has gone a long time without one and never decides a level on its own *(8.0.2)*.
 - **Security updates count on their own.** The part of the pending count your
   distribution calls a security fix scores again, per update and capped, on top
   of the pending updates themselves, because a security fix that is waiting is

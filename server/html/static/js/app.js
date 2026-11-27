@@ -10699,6 +10699,7 @@ const _RISK_KIND_LABEL = {
   cert_file_expired: 'Expired certificate file',
   detections: 'Detections',   // 8.0.0
   sql_eol: 'SQL Server out of support',   // 8.0.2
+  ext_risky: 'Browser extensions that deserve a look', restart_services: 'Services to restart',   // 8.0.2
 };
 function _riskLevel(s) {
   const c = _RISK_CUTS;
@@ -19815,6 +19816,9 @@ const EVENT_CLASS = {
   'detection_found': 'critical',   // 8.0.0: a Detections rule found behaviour that looks like an attack
   'security_news_critical': 'warn',   // 8.0.2: a security news feed reports a critical flaw
   'security_news_feed_failing': 'warn', 'security_news_feed_recovered': 'ok',   // 8.0.2: a feed that keeps failing, and the first read that works
+  'os_support_ending': 'warn', 'os_support_ended': 'critical', 'os_support_restored': 'ok',   // 8.0.2: the vendor's security updates for an operating system end soon, have ended, and the host is back in line
+  'sql_support_ended': 'critical', 'sql_support_restored': 'ok',   // 8.0.2: an instance of SQL Server on a release that gets no more security updates, and none any more
+  'browser_extension_risky': 'warn', 'browser_extension_cleared': 'ok',   // 8.0.2: a browser extension that deserves a look appeared, and none does any more
   'business_service_down': 'critical', 'business_service_up': 'ok',   // 7.4.9
   'os_support_ending': 'warn', 'os_support_ended': 'critical', 'os_support_restored': 'ok',   // 8.0.2: the vendor's security updates for an operating system end soon, have ended, and the host is back in line
   'sql_support_ended': 'critical', 'sql_support_restored': 'ok',   // 8.0.2: an instance of SQL Server on a release that gets no more security updates, and none any more
@@ -22523,6 +22527,8 @@ function _renderHomeActivity(fleetEvents) {
     'detection_found',   // 8.0.0
     'security_news_critical',   // 8.0.2
     'security_news_feed_failing', 'security_news_feed_recovered',   // 8.0.2
+    'os_support_ending', 'os_support_ended', 'os_support_restored', 'sql_support_ended', 'sql_support_restored',   // 8.0.2: a host crosses a line of support
+    'browser_extension_risky', 'browser_extension_cleared',   // 8.0.2
     'metric_warning', 'metric_critical', 'metric_recovered', 'custom_metric_alert', 'custom_metric_recover',
     'os_support_ending', 'os_support_ended', 'os_support_restored', 'sql_support_ended', 'sql_support_restored',   // 8.0.2: a host crosses a line of support
     'browser_extension_risky', 'browser_extension_cleared',   // 8.0.2
@@ -22791,6 +22797,9 @@ function _homeActivityAttrs(event, p) {
     case 'mailbox_threshold': case 'mailbox_recovered': case 'reboot_required': case 'reboot_cleared':
     case 'new_port_detected': case 'ssh_key_added': case 'traffic_watch':   // 8.0.0: the host's page has the Traffic section
     case 'persistence_added': case 'persistence_unread':   // 8.0.2: the host's page has the Persistence section
+    case 'os_support_ending': case 'os_support_ended': case 'os_support_restored':   // 8.0.2: the host's page has the Checks row and the verdict
+    case 'sql_support_ended': case 'sql_support_restored':
+    case 'browser_extension_risky': case 'browser_extension_cleared':
     case 'backup_size_anomaly':
     case 'os_support_ending': case 'os_support_ended': case 'os_support_restored':   // 8.0.2: the host's page has the Checks row and the verdict
     case 'sql_support_ended': case 'sql_support_restored':
@@ -24795,6 +24804,7 @@ const _SCORE_WEIGHT_DEFAULTS = [
     brute_force: 4, known_attacker: 8,
     security_updates: 3, mac_protection_off: 6, win_protection_off: 5,
     container_crashloop: 4, risky_accounts: 12, cert_file_expired: 10, detections: 8, sql_eol: 12,
+    ext_risky: 2, restart_services: 1,
   }],
   ['ap-lw-', 'reliability_weight_', {
     smart_failing: 40, realloc_growing: 25, pending_sectors: 20, wear_high: 15,
