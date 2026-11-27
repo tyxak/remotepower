@@ -953,6 +953,7 @@ def _check_summary_for(dev_id, dev):
         scripts=A._load_custom_scripts(),
         exposure_mutes=cfg.get('exposure_mutes') or [],
         drift_rec=A._drift_state_ro().get(dev_id) or {},
+        os_eol=A._device_os_eol(dev, None),
         **A._checks_threshold_kwargs(cfg))
     sm = A._host_check_summary(checks) or {}
     # NORMALISE to the key the pure comparison reads. `_host_check_summary`

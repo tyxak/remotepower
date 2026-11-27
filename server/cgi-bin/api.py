@@ -37217,6 +37217,8 @@ _FQ_PARAMS = (
     'win_build', 'shares_gt', 'tpm',
     # 8.0.2: the hosts whose operating system loses its vendor's security updates within so many days (0: it has)
     'os_eol_within',
+    # 8.0.2: a browser extension that deserves a look, an instance of SQL Server out of support, a service on replaced code
+    'extensions_risky', 'sql_unsupported', 'restart_services',
 )
 _MX_PARAMS = ('devices', 'metrics', 'stat', 'tier', 'rel', 'from', 'to')
 
@@ -55654,6 +55656,7 @@ def handle_device_checks(dev_id):
                           cve_high=cve, disk_eta=eta, custom_defs=custom_defs,
                           scripts=scripts, exposure_mutes=exposure_mutes,
                           drift_rec=_drift_state_ro().get(dev_id) or {},
+                          os_eol=_device_os_eol(dev, None),
                           **_checks_threshold_kwargs(cfg))
     respond(200, {'device_id': dev_id, 'name': dev.get('name', dev_id),
                   'checks': checks, 'summary': _host_check_summary(checks)})
@@ -55693,7 +55696,8 @@ def _fleet_checks_fp(cfg, scripts):
     return hashlib.md5(json.dumps(
         [cfg.get('host_checks_disabled') or {}, cfg.get('custom_checks') or [],
          cfg.get('exposure_mutes') or [], scripts,
-         cfg.get('cve_count_fixable_only') is True, ignore_stamp],
+         cfg.get('cve_count_fixable_only') is True, ignore_stamp,
+         cfg.get('os_eol_soon_days')],      # 8.0.2: the window of the operating system's row (soon or not yet)
         sort_keys=True, default=str).encode(), usedforsecurity=False).hexdigest()
 
 
@@ -55740,7 +55744,8 @@ def _fleet_checks_rows(devices_all, cfg, scripts, fp):
                               cve_high=cve_all.get(did), disk_eta=eta_all.get(did),
                               custom_defs=custom_defs, scripts=scripts,
                               exposure_mutes=exposure_mutes,
-                              drift_rec=_drift_all.get(did) or {}, **_ck_thresh)
+                              drift_rec=_drift_all.get(did) or {},
+                              os_eol=_device_os_eol(dev, None), **_ck_thresh)
         summ = _host_check_summary(checks)
         hosts.append({'device_id': did, 'name': dev.get('name', did),
                       'group': dev.get('group', ''),
@@ -64036,6 +64041,8 @@ def handle_fleet_query():
       tpm=missing|present|ready|notready (a host that reported no TPM; one that reported a TPM; one whose TPM is ready; one whose TPM is present and not ready. A host that never said is not matched, and any other word filters nothing).
       os_eol_within=<days> (the vendor stops security updates for the host's operating system within that many days; 0 finds the hosts whose support has ended or ends today. A
       host whose release the table has no date for is not matched).
+      8.0.2: extensions_risky=1 (a browser extension that deserves a look), sql_unsupported=1 (an instance of SQL Server whose release gets no more security updates),
+      restart_services=1 (a service that still runs code an update replaced). A host that never sent the list is not matched.
       format=csv|xml downloads the filtered set (JSON otherwise; the print/PDF
       view fetches the JSON). Auth: require_auth (scoped to the caller's devices)."""
     require_auth()
@@ -64100,6 +64107,9 @@ def handle_fleet_query():
     winbuild_q = q('win_build').lower()
     shares_gt = qi('shares_gt')
     eol_within = qi('os_eol_within')
+    ext_risky_q = q('extensions_risky') in ('1', 'true')
+    sql_eol_q = q('sql_unsupported') in ('1', 'true')
+    restart_q = q('restart_services') in ('1', 'true')
     tpm_q = q('tpm').lower()
     ups_q = q('ups_on_battery') in ('1', 'true')
     temp_q = q('temp_high') in ('1', 'true')
@@ -64170,6 +64180,16 @@ def handle_fleet_query():
         if eol_within is not None:
             _eol_v = _device_os_eol(d, None)
             if not (_eol_v and _eol_v['days'] <= eol_within):
+                continue
+        if ext_risky_q or sql_eol_q or restart_q:
+            # 8.0.2: the counts the Checks rows, the cards and the Data Explorer's `devices` entity read (explorer_rows.host_counts). A host that never sent a list has None
+            # and is not matched, so the list holds hosts that said something.
+            _hc = explorer_rows_mod.host_counts(si, now)
+            if ext_risky_q and not (_hc['extensions_risky'] or 0) > 0:
+                continue
+            if sql_eol_q and not (_hc['sql_unsupported'] or 0) > 0:
+                continue
+            if restart_q and not (_hc['restart_services'] or 0) > 0:
                 continue
         if shares_gt is not None:
             n_shares = windows_host_mod.shares_count(si)

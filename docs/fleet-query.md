@@ -18,10 +18,10 @@ leaves the groups as they are.
 | --- | --- |
 | Identity | Group, Tag, OS contains, Kernel contains, Platform contains (for example `debian` or `arm64`), **Windows build contains** (for example `23H2` or `22631.3593`), Agent version contains, Pkg manager (`apt`, `dnf`, `pacman`), **Has package**, **Runs app**, **Talks to**, **Detection** |
 | State | Online, Monitored, Agentless, Quarantined, Offline for more than N days, Uptime over or under N days, Cores over or under N |
-| Patching | Pending updates over N, **Security updates** over N, **OS support ends within** N days, Reboot required, Kernel outdated, 3rd-party updates pending, Integrity (agent file verified, mismatch or unknown), **CVE (crit+high)** at least N |
+| Patching | Pending updates over N, **Security updates** over N, **OS support ends within** N days, **SQL Server out of support**, Reboot required, **Services to restart**, Kernel outdated, 3rd-party updates pending, Integrity (agent file verified, mismatch or unknown), **CVE (crit+high)** at least N |
 | Resources | Busiest disk %, Memory %, CPU %, Swap %, Load (1 minute), busiest Inode %, File descriptors %, Conntrack % |
 | Problems | Failed units, Timer failed, Config drift, Mount issue, Storage degraded, Clock skew (NTP), Gateway unreachable, Recent OOM kill, Container stopped, Container restarting, SMART failed, UPS on battery, Over temperature |
-| Security posture | World-exposed port, Brute-force active, No host firewall, Weak SSH config, Auto-updates off, **Disk not encrypted**, **Shares >** (file shares a Windows host exports, not counting the default administrative ones), **TPM** (no TPM, a TPM that is present, one that is ready, or one that is present and not ready) |
+| Security posture | World-exposed port, Brute-force active, No host firewall, Weak SSH config, Auto-updates off, **Disk not encrypted**, **Shares >** (file shares a Windows host exports, not counting the default administrative ones), **TPM** (no TPM, a TPM that is present, one that is ready, or one that is present and not ready), **Browser extensions that deserve a look** |
 
 Notes:
 
@@ -42,6 +42,10 @@ Notes:
 - **OS support ends within** finds the hosts whose operating system loses its vendor's security updates within that many days. **0** finds the hosts whose support has ended or ends
   today, and 90 adds the ones that end this quarter. It is the verdict the Needs-attention digest and the compliance report use, for Linux and Windows hosts. A host whose
   release RemotePower has no end date for does not match; the Data Explorer lists those with `os_support` set to `unknown`.
+- **SQL Server out of support**, **Services to restart** and **Browser extensions that deserve a look** match the hosts that have at least one such thing: an instance of SQL Server
+  whose release Microsoft no longer patches, a service that still runs code an update replaced (a Linux host with `needrestart`), or a browser extension that can read every site
+  with its cookies, talks to a program on the host, controls the browser's traffic or manages other extensions. They are the rows of the same names on the
+  [Checks](checks.md) page. A host that never sent the list does not match.
 - **No host firewall**, **Auto-updates off** and **Disk not encrypted** cover Linux, Windows and
   macOS hosts (LUKS, BitLocker and FileVault). **Weak SSH config** needs the host to report its
   sshd settings (Linux). A host that could not report the value does not match.
@@ -87,7 +91,7 @@ matching hosts.
 ## API
 
 `GET /api/fleet/query` takes the same criteria as query parameters (`group`, `tag`, `os`,
-`version`, `win_build`, `shares_gt`, `tpm` (`missing`, `present`, `ready` or `notready`), `has_package`, `app`, `online`, `pending_gt`, `security_gt`, `os_eol_within`, `cve_min`, `disk_gt`,
+`version`, `win_build`, `shares_gt`, `tpm` (`missing`, `present`, `ready` or `notready`), `has_package`, `app`, `online`, `pending_gt`, `security_gt`, `os_eol_within`, `sql_unsupported`, `restart_services`, `extensions_risky`, `cve_min`, `disk_gt`,
 `firewall_off`, `encryption_off`, `ssh_weak`, and so on). Add `format=csv` or `format=xml` to download instead of JSON. Saved
 queries are under `/api/query/templates`. See [api.md](api.md) for authentication.
 

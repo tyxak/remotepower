@@ -71,6 +71,8 @@ CHECK_FAMILY = {
     'disk': 'disk',
     'script': 'custom_script_fail',
     'services': 'failed_units',
+    # 8.0.2: the operating system's end of life has a Needs attention kind of its own (os_eol); its check joins it
+    'os_support': 'os_eol',
     # Problems that have a check and an alert but no Needs attention kind: the check joins the alerts of its event.
     'nic_errors': 'alert:nic_errors',
     'readonly_fs': 'alert:readonly_fs',

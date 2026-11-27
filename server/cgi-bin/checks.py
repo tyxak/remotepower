@@ -436,6 +436,34 @@ def _exposure_muted(process, proto, port, mutes, device_id=None):
     return False
 
 
+def os_support_row(verdict):
+    """(status, text) of the Checks row for the verdict on a host's operating system, or None when there is no verdict.
+
+    `verdict` is what api's `_device_os_eol` answers: {label, eol_date, days, status} with status "eol" (the vendor's security updates have ended), "soon" (they end within the
+    window the operator set, 90 days unless changed) or "ok". A release the table has no date for has no verdict and no row, as a host that sent no SQL Server report has none. Red
+    once support has ended, amber inside the window, green before it. The sentences are the ones the assistant's fleet knowledge holds, so a person reads one wording everywhere.
+    """
+    if not isinstance(verdict, dict):
+        return None
+    label, date, status = verdict.get("label"), verdict.get("eol_date"), verdict.get("status")
+    days = verdict.get("days")
+    if not (isinstance(label, str) and label and isinstance(date, str) and date):
+        return None
+    if status == "eol":
+        return (
+            "critical",
+            f"{label} reached end of life on {date}: its vendor issues no more security updates for it",
+        )
+    if status == "soon" and isinstance(days, int) and not isinstance(days, bool):
+        return (
+            "warning",
+            f"{label} reaches end of life on {date}, in {plural(days, 'day', 'days')}",
+        )
+    if status == "ok":
+        return ("ok", f"{label}, security updates until {date}")
+    return None
+
+
 def _host_checks(
     dev_id,
     dev,
@@ -461,6 +489,7 @@ def _host_checks(
     drift_rec=None,
     nic_drop_min=None,
     cert_file_days=posture_signals.CERT_FILE_DEFAULT_DAYS,
+    os_eol=None,
 ):
     """v4.1.0: unified per-host check list for the CheckMK-style Checks view.
 
@@ -468,6 +497,10 @@ def _host_checks(
     enabled}. Derived entirely from data RemotePower already collects (sysinfo,
     metric_state, hardware flags, drift) — no new probing. `disabled` is the set
     of check keys the operator turned off for this host.
+
+    `os_eol` is the verdict on the host's operating system (the dict of api's `_device_os_eol`, or None for a release the table has no date for). The table and
+    the "ends soon" window are api's, so the callers hand the verdict in, as they hand in the CVE count: every caller of this function passes it
+    (tests/test_v802_gaps_os_support_row.py reads the callers).
     """
     hw_rec = hw_rec or {}
     disabled = set(disabled or [])
@@ -623,6 +656,11 @@ def _host_checks(
         )
     if si.get("reboot_required"):
         add("reboot", "Reboot required", "patch", "warning", si.get("reboot_reason") or "pending")
+    # 8.0.2: whether the vendor still issues security updates for the host's operating system: the verdict the digest, the compliance report and the Data Explorer read, passed in by
+    # the caller (the release table is api's). A release the table has no date for has no row.
+    os_row = os_support_row(os_eol)
+    if os_row is not None:
+        add("os_support", "Operating system support", "patch", os_row[0], os_row[1])
     # 8.0.2: the services that still run code an update replaced (needrestart on the host). A host that sent no report has no row.
     restarts = service_restarts.row(si)
     if restarts is not None:

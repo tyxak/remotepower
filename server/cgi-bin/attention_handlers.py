@@ -850,7 +850,8 @@ def _preview_check_map(devices, cfg, scripts, hw_all, cve_all, eta_all, now, ttl
                               disabled_all.get(did) or [], now, ttl,
                               cve_high=cve_all.get(did), disk_eta=eta_all.get(did),
                               custom_defs=custom_defs, scripts=scripts,
-                              exposure_mutes=exposure_mutes, **kwargs)
+                              exposure_mutes=exposure_mutes,
+                              os_eol=A._device_os_eol(dev, None), **kwargs)
         out[did] = {r.get('key'): r.get('status') for r in rows
                     if isinstance(r, dict) and r.get('enabled', True)}
     return out

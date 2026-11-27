@@ -30062,6 +30062,8 @@ const _FQ_FIELDS = {
   app: 'fq-app', talks: 'fq-talks', detected: 'fq-detected',
   // 8.0.2: the operating system loses its vendor's security updates within so many days
   os_eol_within: 'fq-oseol',
+  // 8.0.2: SQL Server out of support, services on code an update replaced, browser extensions that deserve a look
+  sql_unsupported: 'fq-sqleol', restart_services: 'fq-svcrestart', extensions_risky: 'fq-extrisky',
 };
 function _fqFields() {
   const out = {};
