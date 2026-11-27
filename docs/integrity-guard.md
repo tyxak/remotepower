@@ -51,7 +51,8 @@ is there the first time it runs.
     param:  /etc/systemd/system
 
 Records `{path → size:mtime}` for a subtree on first run, then alerts on any
-file **added, changed or removed**. Bounded to 5,000 files; the noise
+file **added, changed or removed**. A file whose time changed but whose content did
+not (an installer or a configuration tool rewrote it) is not reported. Bounded to 5,000 files; the noise
 directories `cache`, `tmp`, `temp`, `log`, `logs`, `.git`, `.cache`,
 `node_modules` and `vendor` are skipped, and so are file names that change by
 design: `snap-*.mount` and `snap.*.service`, whose names carry the snap revision.
@@ -79,8 +80,9 @@ seen, which is exactly what a packed web shell is. Files under the path/glob are
 scanned for the regex and any match is **critical**.
 
 Bounded on every axis: the first 256 KB of each file, at most 2,000 files and 50
-hits per run, the same noise directories skipped. Binary files are decoded
-leniently rather than raising.
+hits per run, 20 seconds of run time, the same noise directories skipped. A pattern
+that does not finish in 20 seconds ends the check as `unknown` with "pattern too
+slow", so simplify the regex. Binary files are decoded leniently rather than raising.
 
 Unlike an antivirus scan this needs no daemon, no signature database and no file
 ownership assumptions — it is just a bounded grep, so it keeps working when the
@@ -145,14 +147,15 @@ through the syslog receiver, which is a separate ingest path.
 ## Auto-quarantine
 
 A `dir_baseline` check can do more than alert. Tick **Auto-quarantine new
-files** on the check (or use the *Web root code integrity* template) and the
-agent will **move any new matching file into a vault on the host** instead of
-leaving it live.
+files** on the check and the agent will **move any new matching file into a vault
+on the host** instead of leaving it live. The *Web root code integrity* template
+creates the check without it, so apply the template, then edit the check and tick
+the box.
 
 - Vault: `/var/lib/remotepower/guard-quarantine/` (files stored `0600`).
 - Each file gets a `.meta` sidecar recording where it came from, so the vault is
   **self-describing** and a file stays restorable regardless of log rotation.
-- An append-only `guard-quarantine.log` is kept as the audit trail.
+- A ledger, `guard-quarantine.log`, keeps the last 500 entries as an audit trail.
 - **Only NEW files are ever moved.** Changed or removed files are reported and
   never touched — Guard will not delete or overwrite something you edited.
 - At most 25 new files per evaluation: a larger burst counts as a mass change and
@@ -191,7 +194,7 @@ degrade to report-only for the duration. A declared deploy is not an intrusion.
 **2. Mass change.** If more than **25** new files appear in a single
 evaluation, that's a rollout or a restore, not a dropped payload. The agent
 **refuses to quarantine**, leaves everything on disk, and reports
-`N new (mass change — NOT quarantined)` for a human to judge. This is the guard
+`N new (file names) — mass change, NOT quarantined` for a human to judge. This is the guard
 against the worst failure mode: vaulting an entire site.
 
 **3. Audit mode.** A host in read-only
@@ -219,11 +222,11 @@ to any scope. They're grouped by intent:
 | Hardening — Windows registry | six `HKLM` registry values on Windows hosts: SMBv1 off, NTLM level 5, UAC on, Defender real-time protection not turned off by policy, RDP network-level authentication, and at most 4 cached logons. See [Checks](checks.md#windows-registry-values) |
 | Hardening — must not listen | 17 ports that should not be reachable: FTP, rsh/rlogin, rpcbind, NFS, SMB/NetBIOS, VNC, RDP, the unauthenticated **Docker API (2375)**, MySQL, PostgreSQL, Redis, MongoDB, Elasticsearch, memcached, SNMP |
 | Integrity — critical files | `/etc/shadow`, `/etc/group`, `/etc/sudoers`, `sshd_config`, `hosts`, `nsswitch.conf`, PAM, `fstab`, `resolv.conf`, apt sources |
-| Integrity — persistence paths | `/etc/cron.d`, `cron.daily`, `cron.hourly`, `/etc/systemd/system`, `/etc/sudoers.d`, `/root/.ssh`, `/etc/profile.d`, `/usr/local/bin`, `sources.list.d`, `ld.so.conf.d` |
+| Integrity — persistence paths | `cron.daily`, `cron.hourly`, `/etc/systemd/system`, `/etc/sudoers.d`, `/root/.ssh`, `/etc/profile.d`, `/usr/local/bin`, `sources.list.d`, `ld.so.conf.d` |
 | Integrity — must not exist | `/etc/ld.so.preload` (userland-rootkit tell), `/root/.rhosts`, `/etc/hosts.equiv` |
-| Detection — log signals | auth-failure bursts, sudo misuse, AppArmor/SELinux denials, segfaults, filesystem/IO errors |
+| Detection — log signals | auth-failure bursts, sudo misuse, AppArmor/SELinux denials, segfaults, filesystem/IO errors, and an SSH login from a new network |
 | Freshness — scheduled jobs | apt index freshness, AV signature freshness |
-| Web / application security | web-root code integrity, **obfuscated-PHP-loader signature**, WordPress **mu-plugins** + `wp-config.php`, accounts/crontab/cron.d integrity, outbound-to-flagged |
+| Web / application security | web-root code integrity, **obfuscated-PHP-loader signature**, WordPress **mu-plugins** + `wp-config.php`, accounts/crontab/cron.d integrity, new outbound destinations, outbound-to-flagged |
 
 Params suit Debian/Ubuntu and are **editable after applying** (e.g.
 `sshd.service` instead of `ssh.service` on RHEL). Applying is **idempotent** —
@@ -331,7 +334,7 @@ logs the exact reason.
 | Method | Path | Purpose |
 |---|---|---|
 | `GET` | `/api/guard/quarantine` | The fleet vault — scope- and tenant-filtered |
-| `POST` | `/api/guard/action` | `{device_id, id, op: restore\|delete}` |
+| `POST` | `/api/guard/action` | `{device_id, id, op: restore\|delete\|rebaseline}`. `rebaseline` is **Reset baseline**; with no `device_id`, `id` is a check id and the reset goes to every Linux host the check covers |
 | `GET` | `/api/checks/baseline-catalog` | Templates, each labelled `kind: ops\|protect` |
 | `POST` | `/api/checks/baseline-apply` | `{ids[], target_kind: all\|host\|tag\|group, target}` |
 | `GET`/`POST` | `/api/checks/custom` | List / define a check (incl. `protect: quarantine`) |

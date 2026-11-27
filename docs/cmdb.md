@@ -1,7 +1,5 @@
 # CMDB & Credential Vault
 
-*Introduced in v1.9.0.*
-
 This is the documentation for the CMDB feature: per-asset metadata,
 Markdown documentation, and an encrypted credential vault. If you came
 here because you forgot the vault passphrase, jump to
@@ -33,9 +31,11 @@ there, ready to fill in.
 
 ## The metadata layer
 
-Open the **CMDB** tab in the sidebar. Every enrolled host appears in
+Open **Fleet → CMDB**. Every enrolled host appears in
 the table, even ones with nothing filled in yet. Click **Open** on a
-row to edit:
+row to edit. The dialog has six tabs: **Properties**, **Documentation**,
+**Credentials**, **Hardware**, **Contracts & contacts** and **SNMP**. The
+**Properties** tab holds:
 
 - **Asset ID** — free text, max 64 chars, charset `[A-Za-z0-9_-]`.
   Whatever your inventory system calls this box.
@@ -48,29 +48,43 @@ row to edit:
 - **Hypervisor URL** — optional. Must start with `http://` or
   `https://`. Rendered as a click-through link in the asset table so
   you can jump straight to the VM console.
-- **SSH port** *(v1.10.0)* — defaults to 22. Used by the SSH-link
+- **SSH port** — defaults to 22. Used by the SSH-link
   buttons that appear next to each credential in the Credentials
   tab. Validated 1–65535. Empty or 0 resets to the default.
-- **Environment** *(v3.12.0)* — `dev` / `test` / `staging` / `prod` (or
+- **Environment** — `dev` / `test` / `staging` / `prod` (or
   blank). Drives colour-coding in the asset table.
-- **Business function** *(v5.0.0)* — a coarse operational-ownership bucket:
+- **Business criticality** — `low`, `normal`, `high`, `critical` (or blank, which counts as
+  normal). It weights the host's place in **Exposure priority** on the CVE page, so a critical
+  CVE on a world-exposed, business-critical host ranks first. See
+  [Exposure priority](cve.md#exposure-priority).
+- **Business function** — a coarse operational-ownership bucket:
   `Application Operation`, `OS Operation`, `Server Camp`, or blank. A fixed
   allowlist (not free text) so it groups cleanly for reporting — "who runs this
   box" rather than "what does it do" (that's Server function).
-- **VLAN** *(v3.12.0)* — free text: a single ID, a comma-separated list
+- **VLAN** — free text: a single ID, a comma-separated list
   for a trunk, or a label like `100 (DMZ)`.
-- **Network interfaces & NAT** *(v5.0.0)* — record the host's NICs, one row
+- **Network interfaces & NAT** — record the host's NICs, one row
   per interface, each with an optional **local IP** and an optional **NAT /
   public IP** (for a host behind 1:1 NAT). A host can have several NICs and
   several NATs. Star one row as the **primary**. The editor is an add/remove
   row list with a live preview tree, and in the CMDB table every NAT address
   shows nested under the asset as a child (`iface → NAT`). The legacy single
   primary-interface/NAT fields stay in sync with the primary row.
-- **Lifecycle dates** *(v3.5.0)* — `warranty_expiry`, `license_expiry`,
-  `support_contract_expiry` (ISO `YYYY-MM-DD`). Surface as attention items as
-  they approach.
-- **Contracts / contacts / licenses** *(v3.12.0)* — business-metadata lists
-  on the **Contracts & contacts** tab.
+- **Rack**, **Rack unit (bottom U)** and **Height (U)** — place the asset in a rack. The racks
+  themselves are managed under **Fleet → Sites → Racks**.
+- **Lifecycle dates** — `warranty_expiry`, `license_expiry`,
+  `support_contract_expiry` (ISO `YYYY-MM-DD`). An expired date, or one within
+  **Contract expiry warn (days)** (30 by default), is a warning on **Needs Attention**.
+  One within **Contract expiry soon (days)** (90) is an information item. Both are under
+  **Settings → Alert parameters → Lifecycle**.
+- **Contracts / contacts / licenses** — business-metadata lists
+  on the **Contracts & contacts** tab: **Support contracts**, **Customer contacts
+  (escalation)** and **Licenses**.
+- **Hardware** — the CPU, core count, memory, disk size, mounts and network interfaces the agent
+  reports. It is read-only.
+- **SNMP** — polling settings for a host without an agent: **Enable SNMP polling**,
+  the community string (kept secret and never shown again), the UDP port, **Save SNMP
+  config** and **Poll now**. See [agentless-devices.md](agentless-devices.md).
 - **Documentation** — on the asset's **Documentation** tab, **+ Add document**
   adds a titled Markdown document. An asset holds up to 50 of them, each up to
   64 KB, and the editor has Edit and Preview tabs. Headings (`#`, `##`, `###`),
@@ -80,7 +94,7 @@ row to edit:
   `documentation` text written by an older version shows as one document titled
   "Documentation".
 
-### Decommissioning an asset *(v5.0.0)*
+### Decommissioning an asset
 
 Tick **Decommissioned** on the asset (or `PATCH /api/devices/{id}/decommissioned
 {"decommissioned": true}`) when a host is retired. It greys out across the host
@@ -123,8 +137,9 @@ key gets rejected before it ever touches a real credential.
 
 ### What the threat model actually covers
 
-Stop me if you've heard this one: someone gets read access to
-`/var/lib/remotepower/cmdb.json`. Maybe a backup leaked, maybe a
+Say someone gets read access to the CMDB store: the file `cmdb.json` in the
+data directory on the flat-file backend, or the `cmdb.json` row of the `kv`
+table on SQLite and PostgreSQL. Maybe a backup leaked, maybe a
 misconfigured Nginx alias served it as static content, maybe the
 filesystem was cloned. Without the passphrase, every password in that
 file is a sealed AES-GCM blob. The salt and KDF params are public —
@@ -195,7 +210,8 @@ log it.
 
 UI: open an asset, switch to the **Credentials** tab, click **+ Add
 credential**. Enter the label (`root`, `ipmi`, etc.), username,
-password, and an optional note. Save.
+password, and an optional note. **Rotate every (days, 0 = off)** (0 to 3,650)
+adds a Needs Attention item when the password is older than that. Save.
 
 Curl, assuming `$KEY` holds the hex key from unlock:
 
@@ -241,9 +257,10 @@ approval is good for 15 minutes and for one reveal, and only the requester can u
 press **Reveal** again. Each step is written to the audit log, and a `vault_break_glass`
 alert fires.
 
-### JIT credential checkout *(v6.2.0)*
+### JIT credential checkout
 
-Opt-in (`vault_checkout_required`, **default off**). When enabled, *"who **can**
+Opt-in (`vault_checkout_required`, **default off**; **Settings → Security → Require a
+checkout before a credential can be revealed**). When enabled, *"who **can**
 reveal this credential"* becomes *"who has **active, justified, expiring** access
 to it right now"* — the useful half of PAM without becoming a PAM.
 
@@ -252,7 +269,7 @@ reason. A grant is scoped to **one credential and one person**, bounded (15 min 
 24 h), and lapses on its own — expiry is evaluated at *read* time, so a lapsed
 grant is dead the moment it lapses, no sweep required. Who currently holds live
 access, and why, is visible to admins **and auditors** (`GET
-/api/cmdb/vault/checkouts`).
+/api/cmdb/vault/checkouts`, and the **Credential checkouts** card on the CMDB page).
 
 It is a **floor, not a ceiling**: a credential flagged `break_glass` still needs
 its two-person approval as well — the checkout gate sits *after* the break-glass
@@ -262,7 +279,7 @@ Note the server never holds the vault key (the browser supplies it on every
 operation), so a checkout is an **authorization** grant that gates the reveal
 handler — not a key lease. `POST /api/cmdb/vault/checkout`.
 
-### SSH from a credential *(v1.10.0)*
+### SSH from a credential
 
 Each credential row has two extra buttons: **SSH** opens an
 `ssh://user@host:port` URI in your default handler (PuTTY on
@@ -321,11 +338,12 @@ confirm. The server:
 
 1. Verifies the old passphrase against the canary.
 2. Derives a new key from the new passphrase.
-3. Walks every credential in `cmdb.json`, decrypts with the old key,
-   re-encrypts with the new key, in memory.
-4. Writes the new vault metadata first, then the new credential file.
-5. Records `cmdb_vault_change` in the audit log with the rotated
-   credential count.
+3. Decrypts every secret of every store that this passphrase protects with the old
+   key and re-encrypts it with the new key, in memory, before it writes anything.
+4. Rewrites each store, one at a time under that store's lock, and writes the new
+   vault metadata last.
+5. Records `cmdb_vault_change` in the audit log with the number of secrets and
+   stores it rotated.
 
 If a credential fails to decrypt during rotation (a corrupt entry — it
 shouldn't happen, but here we are), the whole rotation stops before anything is
@@ -334,23 +352,25 @@ written. You get a 409, the vault is exactly as it was, and a
 usually means an earlier rotation did not finish; restore the vault metadata
 from a backup before trying again.
 
-Rotation re-encrypts **every** store keyed by this passphrase — per-host
-credentials, scoped credentials, DNS provider tokens, and the KMIP CA and
-server-certificate private keys plus any stored key material. Before v7.0.0 it
-re-encrypted only the per-host credentials, so a completely successful
-rotation permanently orphaned the rest.
+Rotation re-encrypts **every** store keyed by this passphrase: per-host
+credentials, scoped credentials and DNS provider tokens. The KMIP key server keeps its keys
+under a master key of its own (see [the KMIP guide](kmip.md#security-model)), not under this
+passphrase. On a server where the KMIP server has been enabled, a rotation tries to open those
+keys with the old passphrase too and stops with the 409 described above. Nothing is changed
+when that happens.
 
 If any stored secret fails to decrypt under the old passphrase, the rotation
 **aborts and changes nothing** rather than dropping that secret. Add
 `"preview": true` to the request to see what a rotation would touch without
 performing it.
 
-What it is not: several stores cannot be written in a single transaction, so a
-crash *between* store writes still leaves a split state. Two things make that
-recoverable rather than terminal — the vault metadata is committed **last**,
-after every ciphertext has been written, and the previous salt and canary are
-retained under `previous` in the vault file so the old key can still be derived
-from the old passphrase.
+What it is not: several stores cannot be written in a single transaction. A
+process that stops between two store writes leaves the stores written so far under
+the new key, and that key exists only in memory until the new metadata is saved.
+Those stores cannot be opened again, so **take a backup before you rotate**. The
+window is the few milliseconds the writes take. The vault metadata is committed
+**last**, and the previous salt and canary stay under `previous` in the vault file.
+If two rotations meet, the one that finishes first stands and the other gets a 409.
 
 Curl:
 
@@ -365,8 +385,10 @@ curl -sSf -X POST https://your-server/api/cmdb/vault/change \
 
 ## Backups
 
-`/var/lib/remotepower/cmdb.json` and `/var/lib/remotepower/cmdb_vault.json`
-back up like everything else. Neither file contains the passphrase or
+The two stores `cmdb.json` and `cmdb_vault.json` back up like everything else.
+On the flat-file backend they are files in `/var/lib/remotepower`. On SQLite and
+PostgreSQL they are rows of the `kv` table, where `path` is the store name.
+Neither store contains the passphrase or
 the derived key — `cmdb_vault.json` is just KDF parameters and the
 canary blob, and `cmdb.json` is metadata plus AES-GCM ciphertexts.
 
@@ -378,7 +400,7 @@ passphrase in the documentation field of the asset that hosts the
 vault would be funny but unhelpful.
 
 The standard backup endpoints (`/api/backup/download` and
-`/api/backup/restore`) include both files.
+`/api/backup/restore`) include both stores.
 
 ---
 
@@ -393,14 +415,19 @@ server cannot decrypt without the passphrase, and we mean it.
 
 What you can do:
 
-1. Delete `cmdb_vault.json` and `cmdb.json`.
-2. Run `setup` again with a new passphrase.
+1. Stop the server and delete the two stores `cmdb_vault.json` and `cmdb.json`. On
+   the flat-file backend, remove the two files. On SQLite or PostgreSQL, run
+   `DELETE FROM kv WHERE path IN ('cmdb.json', 'cmdb_vault.json');` in the database.
+   Scoped credentials and DNS provider tokens are encrypted with the same passphrase
+   and cannot be opened without it either, so enter them again. The KMIP keys use their
+   own master key and are not affected.
+2. Start the server and run `setup` again with a new passphrase.
 3. Re-enter the credentials from your other source of truth (you do
    have one, right?).
 
 The asset metadata in `cmdb.json` (asset_id, server_function,
 hypervisor_url, documentation) is *not* encrypted. If you want to
-preserve that while resetting only the credentials, edit `cmdb.json`
+preserve that while resetting only the credentials, edit the `cmdb.json` store
 manually and remove just the `credentials` arrays from each record.
 Then re-setup the vault and re-enter passwords.
 
@@ -429,13 +456,22 @@ finance roles cannot.
 | GET    | `/cmdb/vault/status` | any | `{configured, kdf, iterations, created_at, created_by}`. |
 | POST   | `/cmdb/vault/setup` | admin | One-shot. 409 if already configured. Body: `{passphrase}`. Returns `{key}`. |
 | POST   | `/cmdb/vault/unlock` | any | Body: `{passphrase}`. Returns `{key}` on success, 403 on bad pass (with audit). |
-| POST   | `/cmdb/vault/change` | admin | Body: `{old_passphrase, new_passphrase}`. Returns `{key, rotated}`. |
+| POST   | `/cmdb/vault/change` | admin | Body: `{old_passphrase, new_passphrase}`, and `preview: true` to see what it would touch. Returns `{key, rotated, stores}`. |
+| POST   | `/cmdb/vault/checkout` | admin | Body: `{device_id, cred_id, reason, hours}`. Opens a checkout (15 minutes to 24 hours). |
+| GET    | `/cmdb/vault/checkouts` | admin or auditor | The checkouts that are live now. |
+| DELETE | `/cmdb/vault/checkouts/{id}` | admin | Ends a checkout early. |
+| GET    | `/cmdb/break-glass` | admin | The open break-glass requests. |
+| POST   | `/cmdb/break-glass/{id}/approve` | admin | Approves a request of another admin. |
 | GET    | `/cmdb/{device_id}/credentials` | any | Metadata only — never returns ciphertext or plaintext. |
 | GET    | `/cmdb/{device_id}/inherited-credentials` | any | The scoped credentials that apply to this host, metadata only. Reveal is `POST /scoped-credentials/{id}/reveal`. |
 | POST   | `/cmdb/{device_id}/credentials` | admin + key | Body: `{label, username, password, note}`. Returns `{id}`. |
 | PUT    | `/cmdb/{device_id}/credentials/{cred_id}` | admin (+ key if password changes) | Send only changed fields. |
 | DELETE | `/cmdb/{device_id}/credentials/{cred_id}` | admin | Hard delete. |
 | POST   | `/cmdb/{device_id}/credentials/{cred_id}/reveal` | admin + key | Returns plaintext. **Audit-logged.** |
+| GET    | `/scoped-credentials` | any | The scoped credentials your account may see, metadata only, with the number of hosts each applies to. |
+| POST   | `/scoped-credentials` | admin + key | Body: `{scope_type, scope_value, label, username, password, note}`, where `scope_type` is `site`, `group` or `tag`. |
+| POST   | `/scoped-credentials/{id}/reveal` | admin or an operator role whose scope covers it, + key | Returns plaintext. **Audit-logged.** |
+| DELETE | `/scoped-credentials/{id}` | admin | Removes one. |
 
 ### Status codes worth knowing
 
@@ -456,7 +492,7 @@ finance roles cannot.
 
 ## Audit log entries
 
-Searchable from the Audit page in the UI. The actions added by v1.9.0:
+Searchable from the Audit page in the UI. The actions are:
 
 | Action | Triggered by | Notable detail |
 |--------|--------------|----------------|
@@ -464,14 +500,19 @@ Searchable from the Audit page in the UI. The actions added by v1.9.0:
 | `cmdb_vault_setup` | vault creation | `kdf=pbkdf2-sha256` |
 | `cmdb_vault_unlock` | successful unlock | source IP recorded |
 | `cmdb_vault_unlock_failed` | bad passphrase | source IP recorded |
-| `cmdb_vault_change` | rotation | `rotated_credentials=N` |
+| `cmdb_vault_change` | rotation | `rotated_secrets=N stores=M` |
 | `cmdb_vault_change_failed` | bad old passphrase on rotate | — |
-| `cmdb_vault_change_aborted` | a secret would not decrypt; rotation stopped and the vault is unchanged | `undecryptable secret; vault unchanged: …` |
+| `cmdb_vault_change_aborted` | a secret would not decrypt, or another rotation finished first; this one stopped and the vault is unchanged | `undecryptable secret; vault unchanged: …` |
 | `cmdb_credential_add` | new cred | `device=… cred=… label=…` |
 | `cmdb_credential_update` | edit | `fields=label,password,…` |
 | `cmdb_credential_delete` | delete | — |
 | `cmdb_credential_reveal` | plaintext returned | label included; source IP recorded |
 | `cmdb_credential_reveal_failed` | decrypt failed despite valid key | usually means rotation desync |
+| `cmdb_credential_reveal_denied` | a reveal was refused because the credential needs a checkout and the caller has none | `reason=no_checkout` |
+| `cmdb_break_glass_requested`, `cmdb_break_glass_approved`, `cmdb_break_glass_reveal` | the three steps of a break-glass reveal | the request, the host and the credential |
+| `cmdb_vault_checkout`, `cmdb_vault_checkout_revoked` | a JIT checkout opened or ended early | credential, hours and reason |
+| `cmdb_doc_add`, `cmdb_doc_update`, `cmdb_doc_delete` | a document of an asset changed | — |
+| `scoped_credential_add`, `scoped_credential_delete`, `scoped_credential_reveal`, `scoped_credential_reveal_failed` | the same steps for a scoped credential | scope and label |
 
 The `_reveal` action is the one to grep for during incident response.
 
@@ -569,10 +610,7 @@ more secrets did not decrypt under the old passphrase, and **nothing was
 changed**. Either someone hand-edited a store, or an earlier rotation did not
 finish. Restore the vault metadata from backup before retrying.
 
-(Before v7.0.0 this case was reported as `dropped=N` and the offending secrets
-were DELETED, with a 200 and a success toast — so retrying after a failed
-rotation destroyed everything it could not read. If you are on an older version,
-do not retry a rotation that reported drops.) Check the
+Check the
 `cmdb_vault_change_aborted` audit entry to see which secret stopped it. If you
 have a backup from
 before the desync, restoring just those credentials from the old
@@ -610,6 +648,5 @@ Python stdlib via `cryptography.hazmat.primitives.kdf.pbkdf2`, which
 we already need for AES-GCM, and 600k iterations is the current OWASP
 baseline. Argon2id would be marginally better but pulls in
 `argon2-cffi` and the latency tradeoffs at homelab scale aren't
-meaningful. If a future version moves to Argon2id, the `kdf` field in
-`cmdb_vault.json` is there specifically so old vaults can still be
-opened — the field is not decorative.
+meaningful. The `kdf` field in `cmdb_vault.json` names the function, so a vault
+written with a different one can still be opened.

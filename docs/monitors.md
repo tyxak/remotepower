@@ -254,7 +254,8 @@ Hosts and appliances can push to tokenised, admin-created endpoints (tokens
 start with `rpwi_`, managed as inbound webhooks):
 
 - **Syslog** — `POST /api/syslog/in/{token}` accepts `{lines:[…]}`, a bare JSON
-  array, or plain newline-separated text, up to 200 lines a request. A syslog token
+  array, plain newline-separated text, or the JSON that CrowdSec's HTTP notification
+  posts (see [syslog.md](syslog.md)), up to 200 lines a request. A syslog token
   has to be pinned to one host (**Pin to host** in the dialog), and a request on an
   unpinned one is refused. Lines are parsed for severity and run through the log rules
   for the unit `syslog` (fires `log_alert`).

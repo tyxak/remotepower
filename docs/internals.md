@@ -45,7 +45,7 @@ By the numbers:
 | Server Python (`server/cgi-bin/`) | ~183,000 lines |
 | The main API module (`api.py`) | ~85,000 lines |
 | Focused sibling modules | ~175 |
-| HTTP routes (exact + templated) | ~544 exact, ~429 pattern |
+| HTTP routes (exact + templated) | ~544 exact, ~470 pattern |
 | Request handlers (`handle_*`) | ~930 |
 | Typed request-body models | ~290 |
 | Homelab integration connectors | 53 (+ a generic HTTP probe) |

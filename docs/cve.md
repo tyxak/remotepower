@@ -31,7 +31,7 @@ its view. After an upgrade the same line says how many scanned hosts it does not
 | **Ecosystem** | The OSV ecosystem found from `/etc/os-release` and the package manager (Ubuntu, Debian, Rocky Linux, AlmaLinux, Red Hat or Alpine). |
 | **KEV** | How many of the findings that count are in CISA's **Known Exploited Vulnerabilities** catalog, meaning attackers use them in the wild. A finding you accepted does not count. |
 | **Critical / High / Medium / Low** | Finding counts by severity. |
-| **Counted** | How many more known vulnerabilities the host's scan counted per package and did not list. Debian and Ubuntu only. |
+| **Counted** | How many more known vulnerabilities the host's scan counted per package and did not list. Debian and Ubuntu hosts have one. A host of another distribution has one only when it has more than 5,000 findings. |
 | **Last scan** | When the host was last scanned, or why it was not: **not scanned**, **no package list**, **unsupported** or **not checked**. |
 
 Rows sort by KEV count first, then by critical and high counts, then by the highest EPSS
@@ -321,7 +321,7 @@ Nothing is guessed from a package name.
 A kernel finding is only marked **Reboot to apply** for a package whose version order the server can read (Debian and
 Ubuntu, RPM and Alpine versions), and only a finding of the running kernel is: a package that is not a kernel never reads
 **Reboot to apply**, whatever kernel is installed beside the running one. The reboot signals the host already has (the
-reboot-required flag, **kernel_outdated**) are unchanged. The Windows and macOS agents report no kernel.
+reboot-required flag, **kernel_outdated**) are unchanged. The Windows and macOS agents send no kernel report with their software list.
 
 ## Fix status
 
@@ -336,7 +336,7 @@ is one of:
 | **Reboot to apply** | A kernel that is installed and not running already holds the fix, so there is nothing to install: a reboot clears it. The finding names that kernel. See [The kernel a host runs](#the-kernel-a-host-runs). |
 | **Fixed in a newer release** | The host's release has no fix, a newer release does. The finding names that release and version (for example `Debian:13 8.7.1-1`) and offers nothing to install. |
 | **No fix yet** | No release has a fix. |
-| **Fixed with Ubuntu Pro** | The fix for the host's release ships in Ubuntu Pro only, which is where every fix of a release past its standard support goes. The finding names the Pro version and offers nothing to install. On a host that has a package from Ubuntu Pro installed (its version ends in `+esm1` or `~esm1`), such a finding is **Fixed**. A kernel from Ubuntu Pro carries no such mark, so a host whose only Pro packages are kernels is not recognised. |
+| **Fixed with Ubuntu Pro** | The fix for the host's release ships in Ubuntu Pro only, which is where every fix of a release past its standard support goes. The finding names the Pro version and offers nothing to install. On a host that has a package from Ubuntu Pro installed (its version holds `+esm` or `~esm` and a number, such as `+esm1`), such a finding is **Fixed**. A kernel from Ubuntu Pro carries no such mark, so a host whose only Pro packages are kernels is not recognised. |
 | **Not checked** | Red Hat, and an Ubuntu derivative whose release is not known (its agent is older than 8.0.1), are scanned without a release, so their entries cannot be told apart. Rocky Linux and AlmaLinux publish an advisory per release together with its fix. In all of these a finding keeps the fixed version OSV lists and counts as fixable when it has one. |
 
 The six tiles under the severity counts count the listed findings that are not ignored
@@ -564,9 +564,10 @@ off by default.
    image scanning**.
 
 The agent runs `trivy` about once a day and sends a capped summary (the top findings per
-image). **Refresh** on the card queues a scan on every host that reports containers
-(`POST /api/image-cves/scan`); it runs at the host's next heartbeat. Hosts without `trivy`
-and Windows or macOS agents are skipped. The numbers feed the [risk score](risk.md).
+image). **Scan now** on the card queues a scan on every host that reports containers
+(`POST /api/image-cves/scan`, for an administrator or an operator role); it runs at the host's
+next heartbeat. **Refresh** reloads the list. Hosts without `trivy` and Windows or macOS agents
+are skipped. The numbers feed the [risk score](risk.md).
 
 The scan is read in more places than the card *(7.5.0)*:
 
@@ -699,7 +700,7 @@ Server, `httpd` or Apache 2 and not for Apache Roller, Tomcat or Kafka; `node` c
 
 - **Only list it here.**
 - **Raise an alert.** The alert is the event `security_news_critical`. It shows in the Alerts inbox and the activity feed, and it goes to the channels you
-  chose for **Security news** in Settings → Notifications. It is high when the item names software on your hosts and medium when it does not. It carries
+  chose for **Security news** under **Settings → Alerting → Channel routing**. It is high when the item names software on your hosts and medium when it does not. It carries
   the headline, the feed, the link and why the item counts, and it names the hosts: the inbox row has a **Hosts** line with up to ten names and how many more
   there are, the message ends its sentence with **Hosts: a, b and 4 more.**, and the webhook body carries `hosts`, `host_count`, `host_basis` (`running` or
   `installed`) and `host_ids`. A person who is confined to part of the fleet, by a role or by tenant isolation, is shown the alert only when every host it names is

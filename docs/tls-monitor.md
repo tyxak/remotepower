@@ -4,8 +4,10 @@ A lightweight watchlist of `(hostname, port)` pairs the server probes
 periodically. Each probe records cert expiry, issuer, subject, SAN
 list, DNS A/AAAA records, and any errors at the DNS / TLS / verify
 layers. Threshold-based alerting via the existing webhook plumbing.
-Stdlib-only — no extra dependency beyond what's already in
-RemotePower.
+It needs no package that RemotePower does not already install: the
+certificate is parsed with `cryptography`, and only the optional DANE check also
+needs `dnspython`. The same page lists the Let's Encrypt certificates that
+RemotePower issues on your hosts (see [acme.md](acme.md)).
 
 ---
 
@@ -13,14 +15,28 @@ RemotePower.
 
 On the TLS / DNS page, click **+ Add target**:
 
-- **Hostname** — required, normalised to lowercase
-- **Port** — defaults to 443
-- **Warn (days)** — show as amber when this close to expiry. Default 14.
+- **Hostname** — required, up to 255 characters, normalised to lowercase. It is
+  also the name sent as SNI in the handshake.
+- **Connect address** — optional, an IP or host name to connect to instead of the
+  hostname. Use it for an internal certificate that you reach by address, or to
+  probe one server behind a load balancer. The hostname is still sent as SNI.
+- **STARTTLS protocol** — **Auto-detect from port** (the default), **None / direct
+  TLS**, **SMTP STARTTLS**, **IMAP STARTTLS**, **POP3 STLS** or **LDAP StartTLS**.
+  Auto-detect treats ports 25, 587 and 2525 as SMTP, 143 as IMAP, 110 as POP3 and
+  389 as LDAP, and every other port as direct TLS.
+- **Port** — defaults to 443.
+- **Warn (days)** — show as amber when this close to expiry. Default 14, from 0 to 365.
 - **Critical (days)** — show as red. Default 3. Cannot exceed warn.
-- **Label** — optional, free text. Used in alert messages.
+- **Label** — optional, free text up to 128 characters. Used in alert messages.
+- **Check DANE / TLSA records** — optional, see [DANE](#dane-tlsa-records).
+
+The watchlist holds up to 200 targets. A hostname or connect address that is a
+loopback, link-local or cloud-metadata address is refused when you save it; LAN
+addresses are fine. Only administrators can add, edit, delete or scan. Click a row
+for the detail, the pencil to edit a target and the bin to delete it.
 
 The target gets an opaque `tls_<hex>` ID. Until the first probe
-runs, the row's status is "unknown" and most fields are blank.
+runs, the row reads "never scanned" and most fields are blank.
 
 Click **Scan now** to run a synchronous probe immediately, or wait
 for the next scheduled probe — the server re-probes each target
@@ -33,18 +49,29 @@ sweep pass, so large watchlists drain over a few passes).
 
 For each target, the server runs:
 
-1. **DNS lookup** — `getaddrinfo(host, None, SOCK_STREAM)`. The
-   resolved A/AAAA addresses are stored. Failures become
-   `dns_error` and stop further work for that target.
-2. **TCP connect** — to `host:port` with a 5s timeout.
-3. **TLS handshake** — wrapped socket with `check_hostname=False`,
+1. **DNS lookup** — `getaddrinfo` on the connect address, or on the hostname when
+   there is none. The resolved A/AAAA addresses are stored. Failures become
+   `dns_error` and stop further work for that target. The probe connects to the
+   first address that is not link-local, cloud-metadata, unspecified or multicast,
+   and a target that resolves only to such addresses ends as an error.
+2. **TCP connect** — to that address and the port, with a 5s timeout.
+3. **STARTTLS** — for an SMTP, IMAP, POP3 or LDAP target, the plain-text exchange
+   that upgrades the connection (SMTP: greeting, `EHLO`, `STARTTLS`; IMAP:
+   greeting, `STARTTLS`; POP3: `STLS`; LDAP: the StartTLS extended request). A
+   server that refuses it ends as `tls_error` with the server's reply.
+4. **TLS handshake** — wrapped socket with `check_hostname=False`,
    `verify_mode=CERT_NONE` so we get the cert even if it doesn't
    match the hostname or has a broken chain. 5s timeout.
-4. **Cert parsing** — extract notAfter, issuer, subject, SAN.
-5. **Verification pass** — separate handshake with the system
+5. **Cert parsing** — extract notAfter, issuer, subject, SAN, and the rest of the
+   chain when Python exposes it (3.13 and later).
+6. **Hostname match** — whether the hostname is in the SAN list, or in the CN when
+   there is no SAN. A wildcard covers exactly one label. The detail shows it as
+   *matches* or *no match*.
+7. **Verification pass** — separate handshake with the system
    trust store. Errors here become `verify_error` (rather than
    `tls_error`) so you can distinguish "cert is expired" from
    "cert is fine but issued by an internal CA."
+8. **DANE** — when the target has it switched on, see below.
 
 Each probe is bounded at ~10 seconds in the worst case (5s connect
 + 5s handshake) plus a separate verification pass of similar cost.
@@ -64,12 +91,33 @@ The page displays one of:
 - **● critical** (red) — within crit days
 - **● error** (red) — DNS failure, connection failure, or
   unparseable cert
+- **— never scanned** — no probe has run yet
+
+A line above the table counts the targets by status. The sparkles button
+(*AI: triage this cert*) on an amber or red row asks your AI assistant to triage it.
 
 The verification pass's outcome shows separately as a
 `verify_error` field in the detail modal but doesn't change the
 overall status — it's possible to have a perfectly valid
 self-signed cert with `verify_error: "self signed certificate"`,
 and that's fine if you're using internal CAs.
+
+## DANE (TLSA records)
+
+Tick **Check DANE / TLSA records** on a target and the probe also looks up the TLSA
+record of `_<port>._tcp.<hostname>` and compares it with the certificate it just
+read. It needs `dnspython` and a resolver that validates DNSSEC. Records without a
+validated answer are not trusted. The row carries a badge and the detail lists the
+records:
+
+| Badge | Meaning |
+|---|---|
+| **DANE ok** | A record was published, DNSSEC validated it, and one record matches the certificate |
+| **DANE mismatch** | Records are published and validated, but none matches the certificate |
+| **DANE insecure** | Records were found, but the resolver did not validate them with DNSSEC |
+| **DANE missing** | No TLSA records are published |
+| **DANE error** | The lookup failed, timed out, or `dnspython` is not installed |
+| **DANE pending** | The check is on and no probe has run yet |
 
 ---
 
@@ -86,6 +134,9 @@ and that's fine if you're using internal CAs.
     "label": "",
     "warn_days": 14,
     "crit_days": 3,
+    "connect_address": "",
+    "starttls": "none",
+    "dane_check": false,
     "last_check": 1714377550,
     "expires_at": 1722000000,
     "days_left": 88,
@@ -94,29 +145,39 @@ and that's fine if you're using internal CAs.
     "issuer": "CN=Let's Encrypt R3, O=Let's Encrypt, C=US",
     "subject": "CN=remotepower.example.com",
     "san": ["remotepower.example.com"],
+    "hostname_match": true,
     "dns_error": "",
     "tls_error": "",
-    "verify_error": ""
+    "verify_error": "",
+    "dane_status": "not_checked",
+    "dane_records": [],
+    "dane_error": ""
   }
 ]
 ```
 
-Sorted by status (critical / warning first), then alphabetically
-by host.
+Sorted by status (critical first, then warning), then alphabetically
+by host. Any signed-in user can read it. `status` is `ok`, `warning`, `critical`,
+`error` or `unknown`.
 
-`days_left` is `null` when the last probe failed or never ran —
-there is no expiry to report. (It used to be `0`, which reads as
-"expires today", so an unreachable host looked like an expired
-certificate.) `status` is `error` / `unknown` in that case, and
-the page shows `—`.
+`days_left` is `null` when the last probe failed or never ran — there is no
+expiry to report. `status` is `error` or `unknown` in that case, and the page
+shows `—`. It is negative once the certificate has expired.
 
-`POST /api/tls/targets`:
+`POST /api/tls/targets` (administrators):
 
 ```json
-{"host": "example.com", "port": 443, "warn_days": 14, "crit_days": 3, "label": ""}
+{"host": "example.com", "port": 443, "warn_days": 14, "crit_days": 3, "label": "",
+ "connect_address": "", "starttls": "auto", "dane_check": false}
 ```
 
-Returns `{"ok": true, "id": "tls_<hex>"}`.
+Returns `{"ok": true, "id": "tls_<hex>"}`. `starttls` is `auto`, `none`, `smtp`,
+`imap`, `pop3` or `ldap`. A body without a host, a port outside 1 to 65535, an
+unknown `starttls` value, a loopback, link-local or metadata address, or a
+201st target is a 400.
+
+`PUT /api/tls/targets/{id}` — change a target with the same body. The ID stays,
+and so does the last result.
 
 `DELETE /api/tls/targets/{id}` — removes from the watchlist and
 deletes any cached result for that ID.
@@ -135,7 +196,13 @@ same maintenance cadence as every other monitor (it runs opportunistically
 on request traffic, or from the out-of-band scheduler when that is
 enabled). Each target is re-probed once its last result is older than
 6 hours; threshold-crossing targets fire the `tls_expiry` webhook/alert
-edge-triggered, honouring the per-target warn/critical days.
+edge-triggered, honouring the per-target warn/critical days: it fires when a
+probe crosses a threshold, and also when the first probe of a target already finds
+the certificate inside one. A probe that fails (an unreachable host) says nothing
+about the certificate and raises no expiry alert. A DANE check that goes from ok, or
+from never checked, to a failing state raises it as a warning too. When a probe
+finds a certificate back above the warn window (it was renewed), `tls_renewed`
+closes the open alert.
 
 No cron entry is required.
 

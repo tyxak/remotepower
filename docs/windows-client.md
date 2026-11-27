@@ -18,11 +18,11 @@ By default the agent installs as a **Windows service** named `RemotePowerAgent`
 ("RemotePower Agent" in `services.msc`), running as **LocalSystem**, start type
 **Automatic**. This is the recommended and default mode:
 
-- The **Service Control Manager restarts it on any exit** — a crash, or a
-  self-update that simply exits — via configured failure actions (restart after
-  5 s). There is no window where the host silently stops reporting.
-- Self-update becomes trivial: the agent swaps its own file and lets the SCM
-  relaunch it with the new code.
+- The **Service Control Manager restarts it when it exits unexpectedly** — a
+  crash, say — via configured failure actions (restart after 5 s). There is no
+  window where the host silently stops reporting.
+- A self-update swaps the agent's own file and then stops and starts the service
+  through the SCM, so the new code runs.
 - It's visible and controllable in `services.msc` like any other service.
 
 If `pywin32` cannot be installed (e.g. an offline box with no PyPI mirror), the
@@ -86,6 +86,10 @@ powershell -ExecutionPolicy Bypass -File install-windows.ps1 `
 # remove everything:                      -Uninstall
 ```
 
+With `-CaFingerprint` the script fetches the CA from `http://<server host>/ca.crt`, checks it against the
+fingerprint and stops when they differ. `-Ca <address or file>` names another place to take the CA from. A CA
+that comes without a fingerprint is trusted unchecked, and the script warns you, so always give both.
+
 ### Enrollment credential: token vs PIN
 
 Two credentials enroll a host; **don't mix up the flags**:
@@ -95,7 +99,10 @@ Two credentials enroll a host; **don't mix up the flags**:
   (**Hosts that can use it**), which is how you run one command on many hosts from group policy or Intune. Pass with **`--token`** / `-Token`.
 - **PIN** — a **6-digit** code from **Enroll host**. Pass with **`--pin`** /
   `-Pin`. The agent also reads `REMOTEPOWER_ENROLL_PIN` and `REMOTEPOWER_ENROLL_TOKEN` from the
-  environment, and the installers use them, so neither shows up in the process list *(7.5.0)*.
+  environment. `install-windows.ps1` sets them for the agent and clears them afterwards, so neither
+  shows up in the process list. The one-liner hands its token to the agent as an argument, which
+  any account on the host can read in the process list for the seconds the enrollment takes. On a
+  host that other people use, run `install-windows.ps1` instead.
 
 A 6-digit value passed to `--token` is rejected by the server (tokens must be
 ≥16 chars); the agent catches this and tells you to use `--pin` instead.
@@ -409,7 +416,7 @@ ids is refused whole, an install of what is already there is not a failure, and 
 about. The server treats the verb as `exec` for approval, since it changes software as SYSTEM. Reboot-flagged policies/rollouts queue a
 **`reboot-if-required`** afterward — the agent consults its
 pending-reboot registry signals and reboots only when Windows actually asks
-for one, reporting "no reboot required — skipped" otherwise. (Windows agents
+for one, reporting "no reboot required (no pending-reboot signal) — skipped" otherwise. (Windows agents
 never reboot on their own; the explicit `reboot` command remains
 unconditional.)
 
@@ -439,9 +446,9 @@ The service/task runs as SYSTEM and can't read the credentials. Two causes:
    *virtualizes* filesystem writes, so `agent.json` landed in a per-user package
    cache, not the real `C:\ProgramData\RemotePower\`. **Fix:** re-enroll with the
    **machine** Python (`C:\Program Files\Python3xx\python.exe`).
-2. **The credential-file ACL locked SYSTEM out** (agents before the v6.2.0 fix).
-   Reading `agent.json` as an admin returns *Access Denied*. **Fix:** grant SYSTEM
-   + Administrators and restart:
+2. **The credential-file ACL locked SYSTEM out.** This happens only on a host that
+   a very old agent enrolled. Reading `agent.json` as an admin returns *Access Denied*.
+   **Fix:** grant SYSTEM + Administrators and restart:
    ```powershell
    takeown /F "C:\ProgramData\RemotePower\agent.json" | Out-Null
    icacls  "C:\ProgramData\RemotePower\agent.json" /inheritance:r /grant "*S-1-5-18:F" "*S-1-5-32-544:F"
@@ -475,10 +482,6 @@ Almost always one of:
   Stop-Process -Id $svc.ProcessId -Force        # kill the process; SCM marks it stopped
   Start-Service RemotePowerAgent
   ```
-- **Old agent build.** The prompt wait-hint + shutdown handling shipped in the
-  v6.2.0 hardening. If the box is on an older agent, reinstall the service with a
-  current agent (`--uninstall-service` then `--install-service`, or re-run the
-  installer).
 - **Stuck in STOP_PENDING / won't start again.** Delete and recreate:
   ```powershell
   sc.exe delete RemotePowerAgent
@@ -492,14 +495,6 @@ can't access (`ERROR_CANT_ACCESS_FILE`). `sc.exe qc RemotePowerAgent` (or the
 task's action) shows an `…\AppData\Local\Microsoft\WindowsApps\` or `C:\Users\…`
 path. **Fix:** install a machine-wide Python (all users) and re-run the installer,
 or re-point the task at `C:\Program Files\Python3xx\pythonw.exe`.
-
-### Went offline right after an agent update
-
-An agent older than 6.2.0 that ran as the scheduled task could stay offline after a
-self-update until the next reboot, because it relaunched itself by ending its own task.
-Bring it back with `schtasks /run /tn RemotePowerAgent`. Updating the agent fixes it, and
-running it as the service removes the failure mode (the SCM restarts the agent after
-any self-update exit).
 
 ### The host has no green "verified" badge
 

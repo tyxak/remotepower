@@ -10,8 +10,8 @@ On this page: [Before you start](#before-you-start) · [What it reads](#what-it-
 
 You need:
 
-- RemotePower 7.4.0 or later, and an administrator account. The card is hidden
-  from everyone else.
+- An administrator account (on a multi-tenant install, the platform operator).
+  The card is hidden from everyone else.
 - AbuseIPDB or SniffCat keys saved on **Security → Threat Intel → Settings** (the
   **Providers** card), with **Report attackers back to both services** ticked (see
   [Set it up](ip-intel.md#set-it-up)). Without them RemotePower still reads the
@@ -322,7 +322,7 @@ Both products log a failed sign-in with the address it came from:
 
 | Product | Line |
 |---|---|
-| RouterOS, any service | `login failure for user admin from 203.0.113.9 via ssh`, and `via winbox`, `web`, `telnet`, `ftp`, `api` |
+| RouterOS, any service | `login failure for user admin from 203.0.113.9 via ssh`, and `via winbox`, `web`, `www`, `telnet`, `ftp`, `api`, `api-ssl`, `romon` |
 | OPNsense, web interface | `Web GUI authentication error for 'root' from 203.0.113.9` |
 | OPNsense, SSH | `Failed password for root from 203.0.113.9 port 51234 ssh2` |
 
@@ -388,7 +388,8 @@ shown as `syslog`:
 
 For a firewall the three numbers are the day's totals since midnight UTC. **Lines
 read** counts every line of that kind, **Understood** those the reader could
-parse, and **Hostile** the scans, decoy hits and alerts it found. **Reading**
+parse, and **Hostile** the addresses it queued from them: scans, decoy hits and
+alerts. **Reading**
 means lines were understood. **Not understood** means lines of that kind arrived
 and none could be read, which is the sign of a format the reader does not know.
 **No alerts sent** is for intrusion detection: Suricata's own messages arrive (rule
@@ -433,7 +434,7 @@ when all it did was**. The evidence is still recorded and shown, and the address
 is looked up but never reported.
 
 **Forged syslog.** UDP source addresses can be forged by anything on the path,
-and RemotePower now acts on what the lines say, so a forged datagram from the
+and RemotePower acts on what the lines say, so a forged datagram from the
 firewall's address could name an address of its choosing. Let only the firewall's
 address reach the receiver's port, as described in
 [Inbound tokens](inbound-tokens.md#security).
@@ -456,7 +457,9 @@ signature names can appear in the text.
   [edge blocklist](ip-intel.md#the-edge-blocklist), these addresses are
   candidates for it like any other the server found.
 - **It does not raise an alert for a scan or a decoy hit.** They are reported and
-  shown on the Threat Intel page. Failed sign-ins do raise the brute-force alert.
+  shown on the Threat Intel page, and the **Addresses Reported** news item
+  names a reported address like any other. Failed sign-ins do raise the
+  brute-force alert.
 - **It does not read other formats.** A firewall whose lines are not pf
   `filterlog`, RouterOS, Suricata or CrowdSec lines is stored on the Logs tab and
   not read further.
@@ -467,7 +470,7 @@ signature names can appear in the text.
 
 | You see | Meaning |
 |---|---|
-| No **Firewalls and routers** card | The card is for administrators. |
+| No **Firewalls and routers** card | The card is for administrators, and on a multi-tenant install for the platform operator. |
 | The firewall is missing from **Log sources** | The switch is off, or no line of a kind in this guide has arrived since you turned it on. Check first that lines reach the host's Logs tab: [Reading the symptoms](inbound-tokens.md#reading-the-symptoms). |
 | Firewall log: **Not understood** | Lines arrived from `filterlog` or a RouterOS firewall rule and none could be read. Compare one with the examples above. |
 | Firewall log: **Reading**, but no attackers | Normal on a quiet network. A scan needs 10 ports or 25 refused packets within 30 minutes. |
