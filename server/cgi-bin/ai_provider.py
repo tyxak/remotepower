@@ -22,7 +22,7 @@ Provider config lives in CONFIG_FILE under cfg['ai']:
             'send_hostnames':    False,
             'send_ips':          False,
             'send_journal':      False,
-            'send_cmd_output':   True,
+            'send_cmd_output':   False,
         },
         'limits': {
             'max_tokens_per_response':  4000,
@@ -242,6 +242,37 @@ _BEARER_RE = re.compile(r'(?i)(Bearer\s+)[A-Za-z0-9._\-/+=]{16,}')
 _LONG_HEX_RE = re.compile(r'\b[0-9a-fA-F]{32,}\b')
 _AWS_KEY_RE = re.compile(r'\bAKIA[0-9A-Z]{16}\b')
 
+# ── what a prompt carries from a host's logs and from its commands (8.0.2) ──────────────────────────
+# The privacy switches `send_journal` and `send_cmd_output` were stored and read by nothing: a prompt is one block of text, and the server could not tell journal lines
+# or command output from the rest of it, so every button that carries them sent them. The places that put them in a prompt wrap each in a marked block (`mark`), and
+# `redact`, which `chat` runs on every message and on the system prompt, takes the block out when its switch is off (and only the markers when it is on). The page
+# cannot send the text past a switch that is off, and a person's own typing in the chat box is theirs, not a block. Both switches are off when nothing is stored.
+# Written out, one pattern per kind: an opening marker with no closing one takes everything after it (fail closed), and a match never reaches back, so the scan is linear in the text.
+_JOURNAL_BLOCK_RE = re.compile(r'\[\[rp:journal\]\](.*?)(?:\[\[/rp:journal\]\]|\Z)', re.S)
+_OUTPUT_BLOCK_RE = re.compile(r'\[\[rp:output\]\](.*?)(?:\[\[/rp:output\]\]|\Z)', re.S)
+_BLOCKS = ((_JOURNAL_BLOCK_RE, 'send_journal', 'journal and log content'), (_OUTPUT_BLOCK_RE, 'send_cmd_output', 'command output'))
+_MARK_RE = re.compile(r'\[\[/?rp:[a-z]+\]\]')
+
+
+def mark(kind, text):
+    """`text` as a marked block of `kind` ('journal' or 'output'). A marker that the text already holds is removed first: a log line that held the closing marker
+    would end the block early and leave the rest of the log outside it."""
+    return '[[rp:%s]]%s[[/rp:%s]]' % (kind, _MARK_RE.sub('', str(text)), kind)
+
+
+def strip_marks(text):
+    """`text` without the block markers (for a page that shows a stored chunk to a person; nothing is removed but the markers)."""
+    return _MARK_RE.sub('', text) if isinstance(text, str) else text
+
+
+def _apply_blocks(text, privacy):
+    for rx, key, what in _BLOCKS:
+        if privacy.get(key, False):
+            text = rx.sub(lambda m: m.group(1), text)
+        else:
+            text = rx.sub('[%s withheld by the privacy settings]' % what, text)
+    return _MARK_RE.sub('', text)
+
 
 def redact(text, privacy):
     """Apply privacy-toggle redaction to user-supplied text before it
@@ -252,7 +283,7 @@ def redact(text, privacy):
     """
     if not isinstance(text, str):
         return text
-    out = text
+    out = _apply_blocks(text, privacy)
     # Always-on safety: secret-shaped tokens. These should never reach
     # an AI provider even on a fully-opt-in deployment.
     out = _BEARER_RE.sub(r'\1<REDACTED>', out)

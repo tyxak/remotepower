@@ -436,9 +436,11 @@ class TestMcpWriteTools(_ApiTestBase):
 
         # MCP API key
         ak = self.api.load(self.api.APIKEYS_FILE)
+        # 8.0.2: a key made since 6.1.1 carries the tenant of its maker. This one did not, and some test methods of this class save `tenancy_enforced`
+        # and leave it on for the methods after them: a key with no stamp and a label that names no account is then refused (nothing says whose it is).
         ak['mcp1'] = {'name': 'mcp1', 'key': 'rpk_mcp_t', 'user': 'mcp1',
                        'role': 'mcp', 'created': int(time.time()),
-                       'active': True, 'expires_at': None}
+                       'active': True, 'expires_at': None, 'tenant_id': 'default'}
         self.api.save(self.api.APIKEYS_FILE, ak)
 
     def _respond_stub(self):
@@ -542,7 +544,7 @@ class TestMcpWriteTools(_ApiTestBase):
         ak = self.api.load(self.api.APIKEYS_FILE)
         ak['v'] = {'name': 'v', 'key': 'rpk_v', 'user': 'v',
                     'role': 'viewer', 'created': int(time.time()),
-                    'active': True, 'expires_at': None}
+                    'active': True, 'expires_at': None, 'tenant_id': 'default'}   # stamped, like every key since 6.1.1 (see setUp)
         self.api.save(self.api.APIKEYS_FILE, ak)
         os.environ['HTTP_X_TOKEN'] = 'rpk_v'
         r = self._call(self.api.handle_mcp_reboot_device,

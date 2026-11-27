@@ -276,6 +276,7 @@ def handle_log_sweep_diagnose(dev_id):
     if not rec.get('files'):
         A.respond(400, {'error': 'no sweep collected yet — run a log sweep first'})
         return
+    A._ai_require_privacy_switch('send_journal')    # 8.0.2: the sweep is log content; asked before the daily cap is debited
     # v6.3.1 cost cap — debit only once we're about to actually call the
     # provider, AFTER the 404/400 validation checks, so a request that makes no
     # AI call (bad id / device gone / no sweep yet) never spends the user's quota.
@@ -293,7 +294,7 @@ def handle_log_sweep_diagnose(dev_id):
         f"{A.plural(rec.get('file_count', 0), 'file', 'files')} kept of {rec.get('scanned', 0)} scanned, "
         f"{rec.get('skipped', 0)} skipped.\n"
         "Secret-looking values are already redacted.\n\n"
-        f"{excerpt}"
+        f"{A.ai_provider.mark('journal', excerpt)}"
     )
     try:
         ai_result = A._call_ai_with_prompts(system_prompt, user_prompt, 'log_sweep_rca')
@@ -325,7 +326,17 @@ def _triage_tools(dev_id, dev, alert=None):
     and returns a plain string (clipped by the loop). Adding a tool = one entry
     here + a line in _TRIAGE_TOOL_MENU below."""
     alert = alert or {}
+    # 8.0.2: the two privacy switches decide what a tool may hand to the model from a host's logs and commands (Settings, AI assistant, Privacy). They were
+    # stored and read by nothing, so an automatic triage sent the journal tail, the log lines and the output of the last commands whatever they said. A tool
+    # that is withheld says so in its result, which is also what the evidence trail shows the operator.
+    _privacy = A._ai_cfg().get('privacy') or {}
+
+    def _withheld(switch):
+        return f'(withheld: "{switch}" is off under Settings, AI assistant, Privacy)'
+
     def _journal(args):
+        if not _privacy.get('send_journal', False):
+            return _withheld('Send journal / log content')
         try:
             n = min(int(args.get('lines') or 40), 80)
         except (TypeError, ValueError, OverflowError):
@@ -356,6 +367,8 @@ def _triage_tools(dev_id, dev, alert=None):
             for a in rows[-25:]) or '(no other open alerts)'
 
     def _recent_commands(args):
+        if not _privacy.get('send_cmd_output', False):
+            return _withheld('Send command output')
         outs = (A.load(A.CMD_OUTPUT_FILE) or {}).get(dev_id) or []
         parts = []
         for o in outs[-5:]:
@@ -364,6 +377,8 @@ def _triage_tools(dev_id, dev, alert=None):
         return '\n---\n'.join(parts) or '(no recent command output)'
 
     def _log_search(args):
+        if not _privacy.get('send_journal', False):
+            return _withheld('Send journal / log content')
         pat = str(args.get('pattern') or '')[:128]
         if not pat:
             return '(log_search needs a "pattern" arg)'
@@ -398,6 +413,8 @@ def _triage_tools(dev_id, dev, alert=None):
             return False
 
     def _log_sweep(args):
+        if not _privacy.get('send_journal', False):
+            return _withheld('Send journal / log content')
         rec = (A.load(A.LOG_SWEEP_FILE) or {}).get(dev_id) or {}
         age_s = int(time.time()) - int(rec.get('ts') or 0)
         if not rec.get('files') or age_s > _SWEEP_STALE_FOR_TOOL_S:

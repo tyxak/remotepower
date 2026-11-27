@@ -199,11 +199,22 @@ class TestF5BillingGate(unittest.TestCase):
         self.assertNotIn('cfg-billing-enabled', html)
 
     def test_config_persists_flag(self):
-        # v6.0.0: the config-set wiring survives (inert; the gate helper is
-        # permanently True so old configs with the flag off stay enabled).
+        # v6.0.0: the config-set wiring survives. The helper used to be `return True` ("inert"), from the release that made billing always on. 6.1.2 brought
+        # the switch back as a module (`_MODULES['billing']`, Settings -> Advanced, off by default, the key reused on purpose), and 8.0.2 makes the helper follow
+        # it: the assistant's index read the invoices, quotes and time entries whatever the module said.
         src = _apisrc_combined()
         self.assertIn("cfg['billing_enabled'] = bool(body['billing_enabled'])", src)
-        self.assertTrue(api._billing_enabled())
+        saved = api.load(api.CONFIG_FILE)
+        try:
+            api.save(api.CONFIG_FILE, dict(saved, billing_enabled=True))
+            api._invalidate_load_cache(api.CONFIG_FILE)
+            self.assertTrue(api._billing_enabled())
+            api.save(api.CONFIG_FILE, dict(saved, billing_enabled=False))
+            api._invalidate_load_cache(api.CONFIG_FILE)
+            self.assertFalse(api._billing_enabled())
+        finally:
+            api.save(api.CONFIG_FILE, saved)
+            api._invalidate_load_cache(api.CONFIG_FILE)
 
 
 class TestF6DeviceTicketIcon(unittest.TestCase):

@@ -7289,30 +7289,33 @@ def _legacy_key_tenant(label):
     return DEFAULT_TENANT, not _tenancy_enforced()
 
 
+def _write_legacy_key_stamp(kid, tenant, allowed):
+    """8.0.2: store the tenant on an API key that has none, once and under the keys' lock. A key whose owner cannot be told (see `_legacy_key_tenant`) is
+    switched off with the reason on its record, and the audit log says so. Idempotent: a request that raced this one finds the stamp and changes nothing."""
+    changed = False
+    try:
+        with _LockedUpdate(APIKEYS_FILE) as store:
+            rec = store.get(kid)
+            if isinstance(rec, dict) and not rec.get('tenant_id'):
+                rec['tenant_id'] = tenant
+                if not allowed:
+                    rec['active'] = False
+                    rec['disabled_reason'] = 'tenant unknown: the key predates the tenant stamp and its user label names no account'
+                changed = True
+    except Exception:
+        return
+    if changed:
+        audit_log('system', 'apikey_tenant_stamped' if allowed else 'apikey_disabled_tenant_unknown',
+                  detail=f'id={kid} tenant={tenant}')
+
+
 def _stamp_legacy_apikey(kid, tenant, allowed):
-    """8.0.2: store the tenant on an API key that has none, once and under the keys' lock. A key whose owner cannot be told (see
-    `_legacy_key_tenant`) is switched off with the reason on its record, and the audit log says so. Deferred when the request already holds a
-    lock (a second lock of the keys' store would nest); idempotent, so a request that raced this one changes nothing."""
-    def _write_tenant_stamp():
-        changed = False
-        try:
-            with _LockedUpdate(APIKEYS_FILE) as store:
-                rec = store.get(kid)
-                if isinstance(rec, dict) and not rec.get('tenant_id'):
-                    rec['tenant_id'] = tenant
-                    if not allowed:
-                        rec['active'] = False
-                        rec['disabled_reason'] = 'tenant unknown: the key predates the tenant stamp and its user label names no account'
-                    changed = True
-        except Exception:
-            return
-        if changed:
-            audit_log('system', 'apikey_tenant_stamped' if allowed else 'apikey_disabled_tenant_unknown',
-                      detail=f'id={kid} tenant={tenant}')
+    """8.0.2: tie an API key that has no tenant to one (see `_write_legacy_key_stamp`). Deferred until the request's locks are released when it holds any: a second
+    lock of the keys' store would nest."""
     if _locks_held():
-        _defer_after_locks(_write_tenant_stamp)
+        _defer_after_locks(lambda: _write_legacy_key_stamp(kid, tenant, allowed))
     else:
-        _write_tenant_stamp()
+        _write_legacy_key_stamp(kid, tenant, allowed)
 
 
 def cleanup_tokens():
@@ -49345,7 +49348,8 @@ _AI_DEFAULTS = {
         'send_hostnames':  False,
         'send_ips':        False,
         'send_journal':    False,
-        'send_cmd_output': True,
+        # 8.0.2: off unless an administrator saved otherwise. The two switches act on what a prompt carries from a host's logs and commands (`ai_provider.redact`)
+        'send_cmd_output': False,
     },
     'limits': {
         'max_tokens_per_response':  4000,
@@ -49510,6 +49514,21 @@ def _ai_cfg():
     out['rag']['history_limits'] = dict(_AI_DEFAULTS['rag']['history_limits'])
     out['rag']['history_limits'].update((_rag_in.get('history_limits') or {}))
     return out
+
+
+def _ai_require_privacy_switch(switch):
+    """8.0.2: answer 409 when the privacy switch `switch` ('send_journal' or 'send_cmd_output', Settings, AI assistant, Privacy) is off and the request exists to
+    send what it covers (the sweep diagnosis sends log files, the mitigation analysis sends the output of a diagnostic). A prompt that only carries some of it goes
+    through `ai_provider.mark` instead and loses the block. Both switches are off when nothing is stored."""
+    if bool((_ai_cfg().get('privacy') or {}).get(switch, False)):
+        return
+    if switch == 'send_journal':
+        respond(409, {'error': 'The AI privacy setting “Send journal / log content” is off, so this is not sent to the AI provider. '
+                               'An administrator can turn it on under Settings → AI assistant → Privacy.',
+                      'code': 'ai_privacy_switch_off'})
+    respond(409, {'error': 'The AI privacy setting “Send command output” is off, so this is not sent to the AI provider. '
+                           'An administrator can turn it on under Settings → AI assistant → Privacy.',
+                  'code': 'ai_privacy_switch_off'})
 
 
 def _ai_cfg_for_display(cfg):
@@ -51103,7 +51122,7 @@ def handle_ai_rag_search():
         'type':   h.get('type'),
         'device': h.get('device'),
         'ts':     h.get('ts'),
-        'excerpt': str(h.get('text', '') or '')[:600],
+        'excerpt': ai_provider.strip_marks(str(h.get('text', '') or ''))[:600],
     } for h in hits]
     respond(200, {
         'ok': True,
@@ -52632,8 +52651,12 @@ def _build_runbook_snapshot(dev_id, devices):
             reverse=True,
         )[:5]
 
+    # 8.0.2: what a host's logs and commands put in the prompt follows the two privacy switches (Settings, AI assistant, Privacy). They were stored and
+    # read by nothing, so every runbook carried the journal and the output of the last commands.
+    _priv = _ai_cfg().get('privacy') or {}
+    _withheld = '(withheld by the privacy settings)'
     # Journal: 20 most recent lines (was 40)
-    journal = (dev.get('journal') or [])[-20:]
+    journal = (dev.get('journal') or [])[-20:] if _priv.get('send_journal', False) else []
     # Watched units and their CURRENT state. `services_watched_state` has no
     # writer anywhere and dev['services'] is the configured name list, so the
     # model used to be told which units are watched and never that one had
@@ -52669,7 +52692,7 @@ def _build_runbook_snapshot(dev_id, devices):
         'ts':     c.get('ts'),
         'cmd':    str(c.get('cmd') or '')[:120],
         'rc':     c.get('rc'),
-        'output': str(c.get('output') or '')[:200],
+        'output': str(c.get('output') or '')[:200] if _priv.get('send_cmd_output', False) else _withheld,
     } for c in recent_cmds]
 
     # CVE findings: top 10 (was 20), summary capped to 100 chars (was 200)
@@ -85705,6 +85728,7 @@ def handle_mitigate_ai(dev_id, action_id):
         respond(500, {'error': f'log read failed: {e}'}); return
     if meta.get('rc') is None:
         respond(400, {'error': 'diagnostic still running — try again in a moment'}); return
+    _ai_require_privacy_switch('send_cmd_output')   # 8.0.2: the diagnostic output is command output
     kind = meta.get('kind', 'unknown')
     target = meta.get('target', '')
     pb = _MITIGATE_PLAYBOOKS.get(kind) or {}
@@ -85716,7 +85740,7 @@ def handle_mitigate_ai(dev_id, action_id):
         f"Alert: {pb.get('label', kind)} on host {dev_name}\n"
         f"Target: {target or '(n/a)'}\n\n"
         f"Diagnostic output (rc={meta.get('rc')}):\n"
-        f"```\n{captured}\n```\n\n"
+        f"```\n{ai_provider.mark('output', captured)}\n```\n\n"
         "Identify the most likely root cause in 1–2 sentences. Then propose "
         "ONE specific shell command to address it. If no fix command is "
         "appropriate (read-only investigation, manual judgement needed), say "

@@ -2871,15 +2871,16 @@ class TestApiKeyTenantIsolation(_HandlerBase):
         self.assertTrue(api._caller_is_superadmin())
         self.assertEqual(api._caller_tenant(), 'default')
 
-    def test_legacy_key_with_no_tenant_id_documents_the_migration_gap(self):
-        # A key minted BEFORE this fix has no stored tenant_id and still
-        # falls through to the old (vulnerable) user-field resolution --
-        # this is the documented migration caveat, not a regression: such a
-        # key must be rotated (or deleted+recreated) to pick up the fix.
+    def test_legacy_key_with_no_tenant_id_is_not_a_superadmin_by_default(self):
+        # A key minted BEFORE the tenant stamp has no stored tenant_id. This test used to record that such a key fell through to the user-label resolution and
+        # became the platform operator's when no account bore the label ("rotate to fix"). 8.0.2 ties the key to a tenant at its first use, and when tenancy
+        # is enforced and no account has that name there is nothing to tie it to: the key is refused and switched off. The full matrix (an account that is
+        # deleted, made again elsewhere, an operator's own key, tenancy off) is tests/test_v802_authz_apikey_tenant.py.
         self._seed_key('k3', 'rawkey3', user='api')   # no tenant_id -- pre-fix shape
         self._as_real_apikey('rawkey3')
-        self.assertTrue(api._caller_is_superadmin(),
-                        'documents the known pre-fix-key migration gap -- rotate to fix')
+        self.assertFalse(api._caller_is_superadmin(),
+                         'a key of unknown owner became the platform operator\'s')
+        self.assertFalse(api.load(api.APIKEYS_FILE)['k3'].get('active', True))
 
     def test_rotate_preserves_original_tenant(self):
         self._seed_key('k4', 'rawkey4', user='api', tenant_id='acme')

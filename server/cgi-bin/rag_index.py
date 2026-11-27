@@ -51,6 +51,7 @@ import math
 import hashlib
 import time
 
+import ai_provider
 import app_catalog
 import checks
 import service_restarts
@@ -1199,6 +1200,11 @@ def build_live_state_corpus(devices, facets=None, now=0, drift_by_dev=None):
             body = _format_facet(fdata)
             if not body.strip():
                 continue
+            if fname == 'journal':
+                # 8.0.2: the journal lines are marked as a block, so that the privacy switch "Send journal / log content" decides at the moment of sending, both
+                # for the text of an answer (`ai_provider.chat`) and for the text that an embedding provider is given (`ai_provider.embed`), and a change of
+                # the switch takes effect at once and not at the next rebuild of the index.
+                body = ai_provider.mark('journal', body)
             docs.append(make_doc(
                 f"live/{dev_id}#{fname}", 'live_state', f'device_{fname}',
                 f"{name} {fname}:\n{body}",

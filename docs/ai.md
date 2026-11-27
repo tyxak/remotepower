@@ -182,14 +182,30 @@ Under **Settings → AI assistant → Privacy**.
 |---|---|---|
 | Send hostnames (FQDNs) | **Off** | Any FQDN-shaped token becomes `<HOST>` |
 | Send IP addresses | **Off** | IPv4 becomes `<IP>`, IPv6 becomes `<IPv6>` |
-| Send journal / log content | **Off** | Saved with your settings, but not applied (see below) |
-| Send command output | **On** | Saved with your settings, but not applied (see below) |
+| Send journal / log content | **Off** | The journal, log search and log sweep text that a button, a runbook or a triage would carry is left out |
+| Send command output | **Off** | The output of commands is left out; the command lines stay |
 
-The last two switches do not filter anything. A button that carries journal lines or
-command output (**Find the problem**, **Full investigation**, **AI diagnose**,
-**Explain output**) sends them when you click it, after the hostname, IP address and
-secret redaction on this page. To keep that text away from a provider, run the model
-locally.
+The server applies both switches, on every path that puts a host's logs or command output into a request:
+
+- A button that carries journal lines or command output (**Find the problem**, **Full investigation**,
+  **Diagnose service**, **Explain output**, **Explain container logs** and the remediation runbook of a
+  failing check) puts that text in a marked block. The server takes the block out of the request when the
+  switch for it is off, so the page cannot send either past a switch.
+- The runbook of a host and the triage tools ask the switches where they read. With them off, a triage
+  cannot read the journal tail, the log search, the sweep or the output of recent commands, and its
+  evidence trail says "withheld".
+- The journal lines of each host in the assistant's index are a marked block too. A change of the switch
+  applies the next time something is sent, and you do not have to rebuild the index.
+- Two actions exist to send that text, so with their switch off they refuse and say why: **Diagnose from logs**
+  in the host drawer needs **Send journal / log content**, and the AI analysis of a mitigation needs
+  **Send command output**. A refusal costs nothing of your daily cap.
+- Text that you type or paste into the chat box is yours and is sent as you wrote it.
+
+Both switches are off until you turn them on. A value that you saved earlier is kept. Before 8.0.2 the
+command output switch was on when you had saved nothing, and nothing applied either switch.
+
+The debug view of the chat (`"debug": true`) shows the request before the privacy settings are applied. A
+block of journal or command output sits between `[[rp:journal]]` or `[[rp:output]]` markers there.
 
 ### Always redacted (no toggle)
 
@@ -268,10 +284,10 @@ has **Diagnose from logs**:
    provider under the `log_sweep_rca` prompt and shows the verdict, per-file findings
    and next steps.
 
-**Consent.** Like the mitigate flow, this is an explicit action. Log content goes to the
-provider when you click Diagnose, and the dialog says so. An alert triage run can also
-read the latest sweep as evidence (see the next section), so a sweep reaches the provider
-that way too.
+**Privacy.** Like the mitigation analysis, this action sends text from the host, so it needs
+the switch for it under **Settings → AI assistant → Privacy**: **Send journal / log content**.
+With the switch off, **Diagnose** says so and sends nothing. An alert triage run reads the
+latest sweep as evidence only when the same switch is on (see the next section).
 
 Endpoints: `POST /api/devices/{id}/log-sweep/run` (admin),
 `GET /api/devices/{id}/log-sweep`, and `POST /api/devices/{id}/log-sweep/diagnose`

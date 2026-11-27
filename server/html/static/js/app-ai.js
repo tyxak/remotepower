@@ -44,7 +44,7 @@ async function loadAISettings() {
   document.getElementById('ai-priv-hostnames').checked  = !!p.send_hostnames;
   document.getElementById('ai-priv-ips').checked        = !!p.send_ips;
   document.getElementById('ai-priv-journal').checked    = !!p.send_journal;
-  document.getElementById('ai-priv-cmd-output').checked = p.send_cmd_output !== false;
+  document.getElementById('ai-priv-cmd-output').checked = !!p.send_cmd_output;     // 8.0.2: off unless it was saved on
   const lim = cfg.limits || {};
   document.getElementById('ai-max-tokens').value   = lim.max_tokens_per_response   ?? 4000;
   document.getElementById('ai-max-requests').value = lim.max_requests_per_user_day ?? 100;
@@ -571,9 +571,15 @@ async function openAIModal({title, system, userMsg, context, onResult, actionLab
   }
 }
 
+// 8.0.2: the text of a host's journal or of a command's output goes into a prompt inside a marked block. The server takes the block out of the prompt when the privacy switch
+// for it ("Send journal / log content", "Send command output") is off, so the page cannot send either past a switch.
+function aiMark(kind, text) {
+  return '[[rp:' + kind + ']]' + String(text == null ? '' : text).replace(/\[\[\/?rp:[a-z]+\]\]/g, '') + '[[/rp:' + kind + ']]';
+}
+
 function aiExplainOutput(deviceName, command, output) {
   if (!output || !output.trim()) { toast('Nothing to explain', 'info'); return; }
-  const userMsg = `Host: ${deviceName}\nCommand: ${command}\n\nOutput:\n${output}`;
+  const userMsg = `Host: ${deviceName}\nCommand: ${command}\n\nOutput:\n${aiMark('output', output)}`;
   openAIModal({
     title:    'Explain command output',
     system:   'explain_output',
@@ -600,7 +606,7 @@ function aiFindProblemInJournal(deviceName, journalLines) {
   openAIModal({
     title:    'Find the problem',
     system:   'find_problem',
-    userMsg:  `Host: ${deviceName}\n\nJournal slice:\n${userText}`,
+    userMsg:  `Host: ${deviceName}\n\nJournal slice:\n${aiMark('journal', userText)}`,
     context:  `device:${deviceName}`,
     maxTokens: 1500,
   });
@@ -655,7 +661,7 @@ function aiInvestigateDevice(devId, deviceName) {
     if (outputs.length) {
       recentCmds = outputs.slice(-10).map(o =>
         `[rc=${o.rc}] ${new Date(o.ts*1000).toISOString()} — ${o.cmd}\n` +
-        `${(o.output || '').slice(0, 400)}`
+        `${aiMark('output', (o.output || '').slice(0, 400))}`
       ).join('\n---\n');
     }
 
@@ -673,7 +679,7 @@ function aiInvestigateDevice(devId, deviceName) {
     const sections = [`Host: ${deviceName}`];
     if (hasFacts)   sections.push(facts.join('\n'));
     if (hasSysInfo) sections.push('Sysinfo:\n' + JSON.stringify(si, null, 2).slice(0, 3000));
-    if (hasJournal) sections.push(`Recent journal (last ${journal.slice(-30).length} lines):\n` + journal.slice(-30).join('\n').slice(0, 4000));
+    if (hasJournal) sections.push(`Recent journal (last ${journal.slice(-30).length} lines):\n` + aiMark('journal', journal.slice(-30).join('\n').slice(0, 4000)));
     if (hasCmds)    sections.push('Recent commands:\n' + recentCmds.slice(0, 4000));
 
     openAIModal({
@@ -1237,7 +1243,7 @@ function aiDiagnoseService(serviceName, deviceName, state, subState, recentLogs)
   openAIModal({
     title:    `Diagnose ${serviceName}`,
     system:   'diagnose_service',
-    userMsg:  `Service: ${serviceName}\nHost: ${deviceName}\nState: ${state || '?'}/${subState || '?'}\n\nRecent journal:\n${logs.slice(0, 6000)}`,
+    userMsg:  `Service: ${serviceName}\nHost: ${deviceName}\nState: ${state || '?'}/${subState || '?'}\n\nRecent journal:\n${aiMark('journal', logs.slice(0, 6000))}`,
     context:  `service:${serviceName}`,
     maxTokens: 1500,
   });
@@ -1319,7 +1325,7 @@ function aiExplainContainerLogs(containerName, image, logs) {
   openAIModal({
     title:    `Explain ${containerName} logs`,
     system:   'explain_container_logs',
-    userMsg:  `Container: ${containerName}\nImage: ${image || '?'}\n\nLogs:\n${logs.slice(0, 8000)}`,
+    userMsg:  `Container: ${containerName}\nImage: ${image || '?'}\n\nLogs:\n${aiMark('journal', logs.slice(0, 8000))}`,
     context:  `container:${containerName}`,
     maxTokens: 1500,
   });

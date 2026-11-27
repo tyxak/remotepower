@@ -130,7 +130,7 @@ function checkRemediate(arg) {
   openAIModal({
     title: `Remediate: ${r.check} on ${r.host}`,
     system: 'generate_runbook',
-    userMsg: `The health check "${r.check}" (${r.cgroup || 'general'}) on host "${r.host}" is in status ${r.status.toUpperCase()}. Check output: ${r.output || '(none)'}. Write a short, safe, step-by-step remediation runbook for an operator fixing this on that host, including verification steps.`,
+    userMsg: `The health check "${r.check}" (${r.cgroup || 'general'}) on host "${r.host}" is in status ${r.status.toUpperCase()}. Check output: ${aiMark('output', r.output || '(none)')}. Write a short, safe, step-by-step remediation runbook for an operator fixing this on that host, including verification steps.`,
     context: `device:${devId}`, maxTokens: 1800,
   });
 }

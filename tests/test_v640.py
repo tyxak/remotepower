@@ -382,8 +382,21 @@ class TestTriageParsing(unittest.TestCase):
         self.assertIsNone(api._parse_triage_json(None))
 
 
+
+def _open_the_ai_privacy_switches(test):
+    """8.0.2: the triage tools hand the model the journal, the log lines and the output of commands only when the two privacy switches are on (they are off when nothing is
+    stored). These tests are about what the tools return, so they turn the switches on and put the configuration back."""
+    before = api.load(api.CONFIG_FILE) or {}
+    ai = dict(before.get('ai') or {})
+    ai['privacy'] = dict(ai.get('privacy') or {}, send_journal=True, send_cmd_output=True)
+    api.save(api.CONFIG_FILE, dict(before, ai=ai))
+    api._invalidate_load_cache(api.CONFIG_FILE)
+    test.addCleanup(lambda: (api.save(api.CONFIG_FILE, before), api._invalidate_load_cache(api.CONFIG_FILE)))
+
+
 class TestTriageLoop(unittest.TestCase):
     def setUp(self):
+        _open_the_ai_privacy_switches(self)
         api.save(api.DEVICES_FILE, {"dev1": {
             "name": "web01", "journal": ["line one", "ERROR two"],
             "services": [{"name": "nginx", "status": "failed"}],
@@ -815,6 +828,7 @@ class TestTriageFeedback(unittest.TestCase):
 
 class TestWave2Tools(unittest.TestCase):
     def setUp(self):
+        _open_the_ai_privacy_switches(self)
         api.save(api.DEVICES_FILE, {"dev1": {"name": "web01"}})
         api.save(api.LOG_SWEEP_FILE, {})
         api.save(api.CVE_FINDINGS_FILE, {"dev1": {"findings": [

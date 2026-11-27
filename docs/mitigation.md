@@ -16,8 +16,10 @@ flow from any of these:
    two sentences) and one specific fix command wrapped in `BEGIN_FIX` /
    `END_FIX` markers. **Re-run AI** asks again, and **Use this as fix command**
    copies the suggestion to the next tab. This step needs the AI assistant to be
-   switched on under **Settings → AI assistant**. Without it the tab shows an
-   error, and you can still write your own fix on the next tab. The page waits up
+   switched on under **Settings → AI assistant**, and **Send command output**
+   under **Privacy** in the same place, because the diagnostic output is command
+   output. Without either the tab shows an error that says which, and you can
+   still write your own fix on the next tab. The page waits up
    to 4 minutes for the model and offers **Abort** after 30 seconds.
 3. **3 · Apply fix**: choose the pre-approved playbook fix, the AI-suggested fix,
    or your own command. A safety check runs before anything is queued.
@@ -131,7 +133,8 @@ reasoning effort) live on the same page, under each prompt's **Fine-tuning**.
 ### What the AI step sends
 
 The AI analysis sends the captured diagnostic output (up to 32 KB) to your AI provider after the same redaction as every other
-AI request. Bearer tokens, cloud access keys and long hexadecimal strings are always removed. Addresses and host names are
+AI request, and only while **Send command output** is on under **Settings → AI assistant → Privacy**. It is off until you turn it
+on. A value that you saved earlier is kept. Bearer tokens, cloud access keys and long hexadecimal strings are always removed. Addresses and host names are
 replaced by `<IP>` and `<HOST>` unless you allowed them under **Settings → AI assistant → Privacy**. The redaction works on
 patterns and is best effort, so a secret that does not look like one of those patterns can still be in the output. If the
 output must not leave your network, use a local model (Ollama or LocalAI) as the provider. See [AI assistant](ai.md).
