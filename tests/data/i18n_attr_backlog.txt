@@ -152,7 +152,7 @@ sshd.service remotepower-agent.service
 status.healthy / items.0.state
 status@example.com, ops@example.com
 store
-systemctl status *\nnginx -t
+systemctl status nginx\nnginx -t
 systemctl status nginx df -h free -m
 ups1
 vpn, wireguard

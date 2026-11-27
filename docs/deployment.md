@@ -26,10 +26,9 @@ sudo bash install.sh uninstall
 ```
 
 `install.sh` also has `update` (see [upgrading.md](upgrading.md)) and `doctor` (preflight
-checks only). `install.sh --help` lists `tls` and `passwd` as well, but they only print a note
-and change nothing. Use `certbot` or `make tls-selfsigned` for certificates (see
-[install.md](install.md)) and `remotepower-passwd` for admin accounts on the JSON backend.
-`install.sh uninstall` removes the server only. Remove an agent with
+checks only). It has no `tls` or `passwd` command. Use `certbot` or `make tls-selfsigned`
+for certificates (see [install.md](install.md)) and `remotepower-passwd` for admin accounts on
+any backend. `install.sh uninstall` removes the server only and lists what it leaves in place. Remove an agent with
 `wget -qO- https://your-server/install | sudo sh -s -- --uninstall` on its host, and a demo with
 `sudo bash packaging/install-demo.sh --uninstall`.
 

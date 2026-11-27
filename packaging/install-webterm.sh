@@ -42,7 +42,7 @@ usage() {
 Usage: sudo bash $0 [options]
 
 Options:
-  --cgi-user USER        User the CGI (fcgiwrap/php-fpm/etc.) runs as.
+  --cgi-user USER        User the app server (gunicorn behind nginx) runs as.
                          Auto-detected if not set: tries www-data, nginx,
                          http in that order, then errors out.
   --daemon-user USER     User to run the daemon as (default: rp-webterm).
@@ -110,7 +110,7 @@ if [[ -z "$CGI_USER" ]]; then
       # 'cgi' in its name.
       if pgrep -u "$candidate" -f '(fcgi|nginx|cgi|php-fpm)' &>/dev/null; then
         CGI_USER="$candidate"
-        echo "  → found $CGI_USER (running web/CGI processes)"
+        echo "  → found $CGI_USER (running web processes)"
         break
       fi
     fi
@@ -351,7 +351,7 @@ echo
 echo "── nginx config snippet ──────────────────────────────────────────"
 echo "Add this to your existing server { ... } block, ABOVE any catch-all"
 echo "'location /' or 'location ^~ /api/' rule. The exact-match (=) modifier"
-echo "ensures nginx routes /api/webterm/connect here rather than to fcgiwrap."
+echo "ensures nginx routes /api/webterm/connect here rather than to the app server."
 echo
 cat <<EOF
     location = /api/webterm/connect {

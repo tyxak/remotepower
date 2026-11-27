@@ -62,7 +62,7 @@ class TestEveryOptionIsDescribed(unittest.TestCase):
             with self.subTest(agent=name):
                 code, out, err = run(agent, '--help')
                 self.assertIn('--enroll --server https://', out)
-                self.assertIn('Add host', out, 'the help should name the dashboard button that gives the PIN')
+                self.assertIn('Enroll host', out, 'the help should name the dashboard button that gives the PIN')
 
     def test_the_scan_sees_an_undescribed_option(self):
         """Control: the reader must flag a bare option, or the test above passes for the wrong reason."""
@@ -144,12 +144,15 @@ class TestTheServerAddress(unittest.TestCase):
 
 class TestTheWindowsInstallerNamesTheRightButton(unittest.TestCase):
 
-    def test_the_dashboard_button_is_add_host(self):
+    def test_the_dashboard_button_is_enroll_host(self):
+        """The button on the Hosts page has been called Enroll host since the enrolment window took over from Add host; 8.0.2 moved the installers and the agents' help
+        to its name (they still said Add host, and the served installers said Add device) and this test with them."""
         text = (CLIENT / 'install-windows.ps1').read_text(encoding='utf-8')
         self.assertNotIn('Add device', text)
-        self.assertIn('Add host', text)
+        self.assertNotIn('Add host', text)
+        self.assertIn('Enroll host', text)
         html = (CLIENT.parent / 'server' / 'html' / 'index.html').read_text(encoding='utf-8')
-        self.assertIn('Add host', html, 'the installer points at a button that no longer exists')
+        self.assertIn('<span>Enroll host</span>', html, 'the installer points at a button that no longer exists')
 
 
 if __name__ == '__main__':

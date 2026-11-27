@@ -246,7 +246,7 @@ defences in place (kept current):
   Only the platform operator can change these settings: with tenancy on, a tenant administrator cannot. The change is on the
   audit log by setting name. A password change, an administrator's reset and a change refused because the password was used
   recently are on the audit log too, with the account's name and never the password. A refused change leaves the account as it
-  was. The offline `remotepower-passwd` tool is the break-glass route: it sets a password without these checks and without a
+  was. The offline `remotepower-passwd` tool is the break-glass route on every storage backend: it sets a password without these checks and without a
   history or a change date, so an account it changes keeps its old date and is asked to change at its next sign-in if that date
   is past the limit.
 - **Login rate limiting** uses an exponential backoff ladder

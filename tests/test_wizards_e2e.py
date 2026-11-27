@@ -3,7 +3,7 @@
 
 One browser session on the demo seed holds all three (the stack takes about a minute to start, so they share it).
 
-Add a host (8.0.0). Five kinds (Linux or macOS, Windows, Docker host, an interactive install with a PIN, a device that cannot run the agent),
+Add a host (8.0.0). Five kinds (Linux, Windows, Docker host, an interactive install with a PIN, a device that cannot run the agent),
 the group, tags, network limit and lifetime that the one-time token carries (the token endpoint took all four since 7.4.9 and no page used
 them), the command for the kind, and a wait that says when the host has checked in. The tests make the token through the page, read it
 back from the server's own list, enrol a host with it through the public endpoint and watch the page notice.

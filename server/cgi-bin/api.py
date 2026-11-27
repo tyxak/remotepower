@@ -39587,7 +39587,7 @@ def handle_win_agent_download():
 
 
 # v4.8.0: a one-line, self-hosted agent installer with THIS server's URL baked
-# in. The whole point of the rewrite — "Add device" hands the operator one line:
+# in. The whole point of the rewrite — "Enroll host" hands the operator one line:
 #     curl -fsSL <server>/install | sh -s -- --token <enrollment-token>
 # and SSH-push just runs that same line on a remote host. POSIX sh (dash-safe).
 # @@SERVER@@ is replaced per-request. No secret is embedded — the caller supplies
@@ -39633,7 +39633,7 @@ while [ $# -gt 0 ]; do
 done
 need_root
 [ -n "$TOKEN" ] || TOKEN="$RP_TOKEN"   # fall back to the baked token
-[ -n "$TOKEN" ] || die "no enrolment token — use a baked link (Add device → Quick install) or pass --token"
+[ -n "$TOKEN" ] || die "no enrolment token — use the link from Hosts → Enroll host → Quick install command, or pass --token"
 
 # The pinned CA, once there is one: every later download trusts it.
 CA_FILE=""
@@ -39748,7 +39748,7 @@ def _render_agent_install(environ):
     host = environ.get('HTTP_HOST') or environ.get('SERVER_NAME') or 'localhost'
     host = re.sub(r'[^A-Za-z0-9.:\[\]\-]', '', host)[:255]   # defensive
     proto = _scheme_of(environ.get)
-    # Baked token: "Add device" mints a token and links
+    # Baked token: "Enroll host" mints a token and links
     # <server>/install?t=<token>, so the operator runs a SINGLE wget|sh with NO
     # args — the device enrols itself and shows up by hostname. The token enrols
     # one host unless it was made for more (max_uses): this script does not count.
@@ -39803,7 +39803,7 @@ if (-not $admin) {
   return
 }
 if (-not $Token) {
-  Write-Host 'This install link has no enrollment token. Use "Add device -> Quick install" to get a fresh one.' -ForegroundColor Red
+  Write-Host 'This install link has no enrollment token. Use "Hosts -> Enroll host -> Quick install command" to get a fresh one.' -ForegroundColor Red
   return
 }
 # A machine-wide python the SYSTEM service can launch. The Microsoft Store /

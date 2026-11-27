@@ -1,16 +1,54 @@
 #!/usr/bin/env python3
-"""remotepower-passwd — Manage admin users for RemotePower"""
+"""remotepower-passwd — Manage admin users for RemotePower.
 
-import json
+Works on whichever storage backend the server uses (JSON files, SQLite or PostgreSQL): it opens the account store through the server's own storage layer
+(api.py, beside this tool), under the same lock the server takes. Until 8.0.2 it read and wrote /var/lib/remotepower/users.json, which only the JSON backend
+has, so on SQLite and PostgreSQL it stopped with "users file not found" or edited a file the server never reads.
+
+Run it as root (sudo) or as the account that owns the data folder. As root it acts as the owner of the data folder before it opens the store, so a file the
+storage layer creates (a SQLite -wal file) belongs to the server and not to root. RP_DATA_DIR names another data folder, RP_SERVER_DIR the folder with api.py.
+
+The server takes its settings from /etc/remotepower/api.env, and the storage backend and the PostgreSQL connection string can be set there. This tool reads the
+RP_* lines of that file too (RP_API_ENV names another file), so it opens the same store as the server. A value in the shell's own environment wins over the file.
+It says which backend it opened before it changes anything."""
+
 import hashlib
 import getpass
+import os
 import secrets
 import sys
 import time
 import re
 from pathlib import Path
 
-USERS_FILE = Path('/var/lib/remotepower/users.json')
+ENV_FILE = Path(os.environ.get('RP_API_ENV') or '/etc/remotepower/api.env')
+
+
+def _env_file_values(path):
+    """The RP_* settings of an environment file written as NAME=value lines (the EnvironmentFile of the server's unit): read as text, never run.
+    A value may be quoted, the last line for a name wins, and a file this account cannot read gives nothing."""
+    values = {}
+    try:
+        text = Path(path).read_text(encoding='utf-8', errors='replace')
+    except OSError:
+        return values
+    for line in text.splitlines():
+        m = re.match(r'\s*(RP_[A-Za-z0-9_]+)=\s*(.*?)\s*$', line)
+        if not m:
+            continue
+        value = m.group(2)
+        if len(value) >= 2 and value[0] == value[-1] and value[0] in '"\'':
+            value = value[1:-1]
+        values[m.group(1)] = value
+    return values
+
+
+# The file is read before anything else (the data folder is one of its settings) and as the account that started the tool, which can read a file
+# that only root may open; the shell's own environment wins over it.
+for _name, _value in _env_file_values(ENV_FILE).items():
+    os.environ.setdefault(_name, _value)
+
+DATA_DIR = Path(os.environ.get('RP_DATA_DIR') or '/var/lib/remotepower')
 
 try:
     import bcrypt as _bcrypt
@@ -49,15 +87,63 @@ def hash_type(stored: str) -> str:
         return 'pbkdf2'
     return 'sha256'    # legacy pre-2.3.2 hashes (still verified by the server)
 
-if not USERS_FILE.exists():
-    print("Error: users file not found. Is the server installed?")
-    sys.exit(1)
+api = None        # the server's module, set by open_store()
+
+
+def _server_dir():
+    here = Path(__file__).resolve().parent
+    for cand in (os.environ.get('RP_SERVER_DIR'), here, here / 'cgi-bin'):
+        if cand and (Path(cand) / 'api.py').is_file():
+            return Path(cand)
+    return None
+
+
+def _drop_to_data_owner():
+    """As root, become the account that owns the data folder before the store is opened (see the header)."""
+    if os.geteuid() != 0 or not DATA_DIR.is_dir():
+        return
+    st = DATA_DIR.stat()
+    if st.st_uid == 0:
+        return
+    os.setgroups([])
+    os.setgid(st.st_gid)
+    os.setuid(st.st_uid)
+
+
+def open_store():
+    """Import the server's storage layer. Stops with a message when there is no data folder or no server code to open it with."""
+    global api
+    if api is not None:
+        return
+    if not DATA_DIR.is_dir():
+        print(f"Error: the data folder {DATA_DIR} does not exist. Is the server installed?")
+        sys.exit(1)
+    server = _server_dir()
+    if server is None:
+        print("Error: cannot find the server code (api.py) next to this tool. Run the copy in the web folder (cgi-bin/remotepower-passwd) or set RP_SERVER_DIR.")
+        sys.exit(1)
+    _drop_to_data_owner()
+    os.environ.setdefault('RP_DATA_DIR', str(DATA_DIR))
+    sys.path.insert(0, str(server))
+    try:
+        import api as _api
+        backend = _api._storage_backend()
+    except Exception as exc:        # a missing database driver, a database that does not answer, a damaged install
+        print(f"Error: cannot open the account store: {exc}")
+        sys.exit(1)
+    api = _api
+    print(f"Account store: the {backend} backend, data folder {DATA_DIR}")
+
 
 def load():
-    return json.loads(USERS_FILE.read_text())
+    open_store()
+    return api.load(api.USERS_FILE) or {}
 
-def save(users):
-    USERS_FILE.write_text(json.dumps(users, indent=2))
+
+def update():
+    """The account store, locked for a change that is saved when the block ends (the same lock and the same write the server uses, on every backend)."""
+    open_store()
+    return api._LockedUpdate(api.USERS_FILE)
 
 def cmd_change():
     users = load()
@@ -90,9 +176,13 @@ def cmd_change():
         if pw == pw2:
             break
         print("Passwords don't match, try again.")
-    users[username]['password_hash'] = hash_password(pw)
-    save(users)
-    print(f"Password updated for '{username}' ({hash_type(users[username]['password_hash'])}).")
+    stored = hash_password(pw)
+    with update() as locked:
+        if username not in locked:
+            print(f"User '{username}' not found.")
+            sys.exit(1)
+        locked[username]['password_hash'] = stored
+    print(f"Password updated for '{username}' ({hash_type(stored)}).")
 
 def cmd_add():
     users = load()
@@ -109,8 +199,11 @@ def cmd_add():
         if pw == pw2:
             break
         print("Passwords don't match, try again.")
-    users[username] = {'password_hash': hash_password(pw), 'created': int(time.time())}
-    save(users)
+    with update() as locked:
+        if username in locked:
+            print(f"User '{username}' already exists. Use option 1 to change password.")
+            sys.exit(1)
+        locked[username] = {'password_hash': hash_password(pw), 'created': int(time.time())}
     print(f"User '{username}' created.")
 
 def cmd_delete():
@@ -124,8 +217,11 @@ def cmd_delete():
         sys.exit(1)
     confirm = input(f"Delete '{username}'? [y/N]: ").strip().lower()
     if confirm == 'y':
-        del users[username]
-        save(users)
+        with update() as locked:
+            if len(locked) <= 1:
+                print("Cannot delete the last admin user.")
+                sys.exit(1)
+            locked.pop(username, None)
         print(f"User '{username}' deleted.")
     else:
         print("Aborted.")

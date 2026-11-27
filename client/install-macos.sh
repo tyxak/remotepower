@@ -10,7 +10,7 @@
 #
 # Options:
 #   --server URL          RemotePower server address (https://...).
-#   --pin PIN             Enrollment PIN, from Add host in the dashboard.
+#   --pin PIN             Enrollment PIN, from Enroll host in the dashboard.
 #   --ca-fingerprint FP   SHA-256 fingerprint of your internal CA. The CA is fetched from
 #                         <server>/ca.crt (the server's own port) and verified against
 #                         it before it is trusted.

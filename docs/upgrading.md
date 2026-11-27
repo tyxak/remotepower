@@ -103,9 +103,11 @@ A ready-made, install-aware script ships at
 `packaging/remotepower-server-update.sh`. It auto-detects the install type
 (git checkout, pacman/AUR, or apt), pulls the new version, and restarts the
 app server and the other RemotePower daemons that are running. A git checkout is updated to the
-latest release tag, not to the branch tip. The script reads the checkout's location from
-`RP_INSTALL_DIR` (default `/var/www/remotepower`) and takes `RP_UPDATE_REF` to pin a tag; its header
-lists them. In a container it refuses and tells you to pull a new image. It assumes
+latest release tag, not to the branch tip. The script looks for the checkout in `RP_INSTALL_DIR`, then in the checkout that
+`install-server.sh` or `deploy-server.sh` recorded in `/etc/remotepower/rp.env` (when root owns it, because git refuses a
+checkout of another owner once root runs it), then in `/var/www/remotepower`. `RP_UPDATE_REF` pins a tag. It reads these
+settings from its environment and then from `/etc/remotepower/api.env`, and `remotepower-server-update --show-settings` prints
+what it would use without changing anything. Its header lists them. In a container it refuses and tells you to pull a new image. It assumes
 the app server is already on gunicorn and Flask; if `remotepower-wsgi.service` doesn't exist, it warns
 that nothing was restarted instead of guessing, since installing packages and rewriting nginx config
 unattended from a web-triggered button should need a human running `install.sh update` once. Because

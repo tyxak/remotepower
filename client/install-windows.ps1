@@ -9,8 +9,8 @@
 
   The agent is used from beside this script if present; otherwise it is
   downloaded from the server (and its checksum verified) — so this script works
-  standalone. The smoothest path is the one-liner from "Add host → Quick
-  install"; this script is the scripted / offline equivalent.
+  standalone. The smoothest path is the one-liner from "Hosts → Enroll host →
+  Quick install command"; this script is the scripted / offline equivalent.
 
   Run from an ELEVATED PowerShell:
     .\install-windows.ps1 -Server https://rp.example.com -Token <enrollment-token> [-Name MyHost]
@@ -66,7 +66,7 @@ if ($Uninstall) {
 
 Assert-Admin
 if (-not $Server) { throw 'Provide -Server https://<your-remotepower>' }
-if (-not $Pin -and -not $Token) { throw 'Provide -Token (from "Add host") or -Pin' }
+if (-not $Pin -and -not $Token) { throw 'Provide -Token (from "Enroll host") or -Pin' }
 
 function Install-PythonIfMissing {
   if (Get-Command python -ErrorAction SilentlyContinue) { return }

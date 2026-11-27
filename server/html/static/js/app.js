@@ -1266,7 +1266,7 @@ async function checkServerVersion() {
       <div id="update-steps" class="d-none">
         <div class="isl-309">
           Back up your data directory first, then on the server:</div>
-        <code>git pull &amp;&amp; sudo bash install-server.sh</code>
+        <code>git pull &amp;&amp; sudo bash install.sh update</code>
         <div class="isl-310">
           RemotePower does not update itself — you run this step when you choose to.</div>
       </div>`;
@@ -4476,13 +4476,13 @@ async function generateQuickInstall() {
     wrap.appendChild(h); wrap.appendChild(sub); wrap.appendChild(pre); wrap.appendChild(btn);
     return wrap;
   };
-  box.appendChild(block('Linux / macOS', 'Run on the target host as root.', linux, 0));
+  box.appendChild(block('Linux', 'Run on the target host as root.', linux, 0));
   if (linuxPinned) {
-    box.appendChild(block('Linux / macOS (self-signed certificate)',
+    box.appendChild(block('Linux (self-signed certificate)',
       'Use this one if your browser warned about the certificate. It checks the CA of the server against its fingerprint first, and trusts nothing from the server until they match.',
       linuxPinned, 2));
   }
-  box.appendChild(block('Windows', 'Run in an elevated PowerShell (Win+X → Terminal (Admin)). Needs Python 3.8+.', win, 1));
+  box.appendChild(block('Windows', 'Run in an elevated PowerShell (Win+X → Terminal (Admin)). Installs Python if the host has none.', win, 1));
   const foot = document.createElement('div');
   foot.className = 'hint mt-6';
   foot.textContent = uses > 1
@@ -26289,7 +26289,7 @@ function _renderDrawerSettings() {
     </div>
     <div class="drawer-setting-row isl-622">
       <span class="drawer-setting-label isl-623">Command allowlist</span>
-      <textarea class="form-input isl-624" id="ds-allowlist" rows="3" placeholder="systemctl status *\nnginx -t">${escHtml(allowList)}</textarea>
+      <textarea class="form-input isl-624" id="ds-allowlist" rows="3" placeholder="systemctl status nginx\nnginx -t">${escHtml(allowList)}</textarea>
     </div>
     ${isAgentless ? `
     <!-- v3.2.0 (B5): SNMP polling — agentless devices only -->

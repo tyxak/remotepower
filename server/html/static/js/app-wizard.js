@@ -308,7 +308,7 @@ function _wizEnrollType(st, body) {
   _wizChoices(body, {
     legend: 'What kind of host is it?', name: 'wiz-kind', value: st.kind, onPick: v => { st.kind = v; },
     items: [
-      { v: 'linux', t: 'Linux or macOS', d: 'One command, run as root.' },
+      { v: 'linux', t: 'Linux', d: 'One command, run as root. For a Mac, use the interactive install.' },
       { v: 'windows', t: 'Windows', d: 'One command in an elevated PowerShell.' },
       { v: 'docker', t: 'Docker host', d: 'Runs the agent as a container. Nothing to install.' },
       { v: 'pin', t: 'Interactive install (PIN)', d: 'The installer asks for a six-digit PIN. You get it on the next screens.' },
@@ -431,14 +431,14 @@ function _wizEnrollInstall(st, body) {
   } else {
     const lines = quickInstallLines(server, st.token, st.ca);
     if (st.kind === 'linux') {
-      _wizCommand(body, 'wiz-cmd-linux', 'Linux / macOS', 'Run on the target host as root.', lines.linux);
+      _wizCommand(body, 'wiz-cmd-linux', 'Linux', 'Run on the target host as root.', lines.linux);
       if (lines.linuxPinned) {
-        _wizCommand(body, 'wiz-cmd-pinned', 'Linux / macOS (self-signed certificate)',
+        _wizCommand(body, 'wiz-cmd-pinned', 'Linux (self-signed certificate)',
           'Use this one if your browser warned about the certificate. It checks the CA of the server against its fingerprint first, and trusts nothing from the server until they match.',
           lines.linuxPinned);
       }
     } else if (st.kind === 'windows') {
-      _wizCommand(body, 'wiz-cmd-windows', 'Windows', 'Run in an elevated PowerShell (Win+X → Terminal (Admin)). Needs Python 3.8+.', lines.win);
+      _wizCommand(body, 'wiz-cmd-windows', 'Windows', 'Run in an elevated PowerShell (Win+X → Terminal (Admin)). Installs Python if the host has none.', lines.win);
     } else {
       _wizCommand(body, 'wiz-cmd-docker', 'Docker host', 'Save as docker-compose.yml on the host, then run docker compose up -d.', dockerComposeText(server, st.token));
     }

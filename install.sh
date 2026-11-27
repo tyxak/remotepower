@@ -13,8 +13,8 @@
 #                             which one applies, including a demo vhost if present
 #     remotepower agent ...    print / SSH-push the host-enrol one-liner
 #     remotepower doctor      preflight / health check
-#   NOT YET WIRED: `tls` / `passwd` are stubs — for those today use
-#   tools/gen-ca.sh + `make tls-selfsigned`.
+#   There is no `tls` or `passwd` command: renew the self-signed certificate with
+#   tools/gen-ca.sh (docs/tls-selfsigned.md) and reset a password with remotepower-passwd.
 #
 # nginx stays the front door — the operator never edits an nginx file by hand;
 # this script writes the vhost + TLS for them. Heavy-fleet scaling (Postgres,
@@ -24,11 +24,11 @@
 # Modes:
 #   (no TTY) or --unattended   non-interactive; flags/env drive it, no eye candy
 #   --demo                     run the full visual flow WITHOUT touching the box
-#   --dry-run                  print each action instead of doing it
+#   --dry-run                  list what install or uninstall would do, change nothing
 #
 # The install / uninstall / update / agent flows are functional (they perform
 # real changes; use --dry-run to preview, or --demo to see the install flow
-# without touching the box). The tls/passwd subcommands are not yet wired.
+# without touching the box).
 set -euo pipefail
 
 VERSION="5.0.1"
@@ -99,8 +99,6 @@ ${B}RemotePower installer ${VERSION}${RST}
 Commands:
   install        Interactive setup wizard (default)
   uninstall      Remove the server (keeps data; --purge to wipe it too)
-  tls            (Re)issue or renew TLS certificates
-  passwd         Manage admin accounts
   update         Update an existing install in place — self-detects whether
                 to just deploy new code or convert a pre-6.1.0 CGI/SCGI
                 install to gunicorn+Flask, and upgrades a demo vhost too
@@ -112,13 +110,13 @@ Options:
   --tls MODE     self-signed | letsencrypt | byo | none
   --admin-user U Admin username (default: admin)
   --admin-pass P Admin password (else prompted, or generated)
-  --port N       HTTPS port (default: 443)
+  --port N       HTTPS port the nginx site listens on (default: 443; with --tls self-signed or byo)
   --with-scheduler  Run maintenance sweeps out-of-band (remotepower-scheduler)
   --with-postgres   Provision a PostgreSQL backend (packaging/postgres-setup.sh)
   --unattended   No prompts, no eye candy (CI / Ansible)
   --purge        (uninstall) also delete /var/lib/remotepower data
   --demo         Show the full visual flow without changing anything
-  --dry-run      Print actions instead of running them
+  --dry-run      List what install or uninstall would do, and change nothing
   -h, --help     This help
 EOF
 }
@@ -229,7 +227,8 @@ ask_admin() {
     fi
   fi
   if [ -z "$ADMIN_PASS" ]; then
-    ADMIN_PASS="$(_gen_secret 12)"; ADMIN_GENERATED=1
+    ADMIN_GENERATED=1
+    [ "$DRY" = 1 ] || ADMIN_PASS="$(_gen_secret 12)"      # a dry run makes and shows no password
   fi
 }
 _gen_secret() { # $1 = bytes-ish length
@@ -244,6 +243,9 @@ WWW="/var/www/remotepower"; DATA="/var/lib/remotepower"
 NGX="/etc/nginx"; RPETC="/etc/remotepower"
 _p() { printf '%s%s' "$PREFIX" "$1"; }
 _demo() { step_ok "$1"; note "would: $2"; }
+_plan() { step_wait "$1"; note "would: $2"; }      # a step of a dry run: planned, not done
+# a port the nginx site can listen on: a number, not 80 (the redirect site)
+_valid_port() { case "$1" in ''|*[!0-9]*) return 1;; esac; [ "${#1}" -le 5 ] && [ "$1" -ge 1 ] && [ "$1" -le 65535 ] && [ "$1" != 80 ]; }
 
 _detect_pkg() {
   if   command -v apt-get >/dev/null 2>&1; then PKG_MGR=apt;    NGINX_USER=www-data
@@ -340,10 +342,10 @@ server {
     listen 80; listen [::]:80;
     server_name ${HOST};
     location = /ca.crt { alias ${RPETC}/tls/ca.crt; default_type application/x-x509-ca-cert; }
-    location / { return 301 https://\$host\$request_uri; }
+    location / { return 301 https://\$host${PORT:+:$PORT}\$request_uri; }
 }
 server {
-    listen 443 ssl; listen [::]:443 ssl;
+    listen ${PORT:-443} ssl; listen [::]:${PORT:-443} ssl;
     http2 on;
     server_name ${HOST};
     root ${WWW}; index index.html;
@@ -454,6 +456,25 @@ run_install() {
     return
   fi
   _detect_pkg
+  if [ "$DRY" = 1 ]; then
+    # 8.0.2: --dry-run was parsed and ignored here, so it installed for real. It lists the steps now and changes nothing.
+    _plan "Dependencies" "${PKG_MGR:-the package manager}: nginx, python3, flask, gunicorn, pydantic (and the optional libraries)"
+    _plan "Directories" "create $(_p "$WWW"), $(_p "$DATA") (mode 700) and $(_p "$RPETC")"
+    _plan "Web + backend files" "copy server/, docs and the agent from $SRC into $(_p "$WWW")"
+    case "$TLS_MODE" in
+      self-signed) _plan "Self-signed CA + certificate" "tools/gen-ca.sh --host ${HOST} --dir $(_p "$RPETC")/tls";;
+      letsencrypt) _plan "TLS" "nothing: you run 'certbot --nginx -d ${HOST}' afterwards";;
+      byo)         _plan "TLS" "nothing: your certificate and key go to $(_p "$RPETC")/tls/server.{crt,key}";;
+      none)        _plan "TLS" "none (HTTP only)";;
+    esac
+    _plan "nginx site" "write $(_p "$NGX")/sites-available/remotepower for ${HOST}${PORT:+ on port $PORT}, enable it, nginx -t, reload"
+    _plan "Admin account" "write '${ADMIN_USER}' to $(_p "$DATA")/users.json (bcrypt, mode 600)"
+    _plan "Data directory" "give $(_p "$DATA") to ${NGINX_USER:-the web user}"
+    _plan "Services" "install and start remotepower-wsgi.service, reload nginx"
+    if [ "$WITH_POSTGRES" = 1 ]; then _plan "PostgreSQL" "packaging/postgres-setup.sh --install --write-marker $(_p "$DATA")"; fi
+    if [ "$WITH_SCHEDULER" = 1 ]; then _plan "Out-of-band scheduler" "install and start remotepower-scheduler.service"; fi
+    return 0
+  fi
   if [ "$SANDBOX" = 1 ]; then step_wait "Dependencies — skipped (sandbox)"
   else _install_deps && step_ok "Dependencies installed (${PKG_MGR})"; fi
 
@@ -476,7 +497,8 @@ run_install() {
   # root-owned dir is unreadable and every API call — including the admin login
   # just created — fails. (Code under $WWW stays root-owned; the web user only
   # reads it.) Also ensure /etc/remotepower exists for operator config/secrets.
-  install -d -m 755 -o root -g root "$(_p "$RPETC")"
+  if [ "$SANDBOX" = 1 ]; then install -d -m 755 "$(_p "$RPETC")"      # a sandbox run is not root, and cannot give the folder to root
+  else install -d -m 755 -o root -g root "$(_p "$RPETC")"; fi
   if [ "$SANDBOX" != 1 ] && [ -n "$NGINX_USER" ]; then
     chown -R "$NGINX_USER:$NGINX_USER" "$(_p "$DATA")"
     step_ok "Data dir owned by ${NGINX_USER}"
@@ -486,13 +508,17 @@ run_install() {
   else _enable_services "$SRC" && step_ok "Services started + health-checked"; fi
 
   # Opt-in scaling features (default OFF; only touch the box in real mode).
-  [ "$SANDBOX" != 1 ] && _apply_optins "$SRC"
+  if [ "$SANDBOX" != 1 ]; then _apply_optins "$SRC"; fi      # (as a bare && list the sandbox run ended with exit 1, the status of the false test)
 }
 
 scheme() { [ "$TLS_MODE" = "none" ] && echo "http" || echo "https"; }
 
 summary_card() {
   local url; url="$(scheme)://${HOST}${PORT:+:$PORT}"
+  if [ "$DRY" = 1 ]; then
+    echo; note "Dry run: nothing was changed. Run the same command without --dry-run to install."; echo
+    return
+  fi
   echo
   _titletop "RemotePower is live"
   _box ""
@@ -503,8 +529,9 @@ summary_card() {
     _box "Login    ${ADMIN_USER}  ·  (the password you set)"
   fi
   _box ""
-  _box "Add your first host — generate a token in the"
-  _box "dashboard (Add host), then run this on that host:"
+  _box "Add your first host: in the dashboard open"
+  _box "Hosts → Enroll host → Quick install command, then"
+  _box "run the command it shows on that host. It looks like:"
   _box ""
   _box "  curl -fsSL ${url}/install | sudo sh -s -- \\"
   _box "      --token <token>"
@@ -523,13 +550,38 @@ cmd_install() {
     echo; step_no "python3 is required. Install it and re-run."; exit 1
   fi
   ask_host; ask_tls; ask_admin
+  # 8.0.2: --port only changed the preflight and the printed URL. It sets the HTTPS port of the nginx site this installer writes now, which exists
+  # for --tls self-signed and byo; with the others the site is not ours to give a port.
+  if [ -n "$PORT" ] && [ "$TLS_MODE" != "self-signed" ] && [ "$TLS_MODE" != "byo" ]; then
+    echo; step_no "--port applies to the HTTPS site this installer writes (--tls self-signed or byo); with --tls ${TLS_MODE} leave the port as it is"
+    exit 2
+  fi
   run_install
   summary_card
 }
 
 # ── uninstall the server (data-safe by default) ──────────────────────────────
+# It removes what this installer wrote. The services that install-server.sh and the packaging scripts add are not touched, so say so instead of
+# ending on "uninstalled" while a push daemon still runs.
+_uninstall_leaves() {
+  note "Not removed: the push, scanner, web terminal, SSH gateway and receiver services, the update and restart path units,"
+  note "and the helper scripts under /usr/local (rp, remotepower-server-update and others). Stop a service you installed with"
+  note "systemctl disable --now <unit>, and delete the files you do not want."
+}
 cmd_uninstall() {
   banner; section "Uninstalling RemotePower server"
+  if [ "$DRY" = 1 ]; then
+    # 8.0.2: --dry-run was parsed and ignored here, so it uninstalled for real
+    _plan "Services" "stop and disable remotepower-wsgi and remotepower-scheduler"
+    _plan "nginx config" "remove the remotepower site and snippets under $(_p "$NGX"), reload nginx"
+    _plan "Service files" "remove remotepower-wsgi.service and remotepower-scheduler.service"
+    _plan "Web + backend" "remove $(_p "$WWW")"
+    _plan "TLS certificates" "remove $(_p "$RPETC")/tls"
+    if [ "$PURGE" = 1 ]; then _plan "Data" "DELETE $(_p "$DATA") (users, hosts, history)"
+    else _plan "Data" "keep $(_p "$DATA") (add --purge to delete it)"; fi
+    echo; _uninstall_leaves; note "Dry run: nothing was changed."; echo
+    return
+  fi
   if [ "$SANDBOX" = 0 ]; then
     systemctl disable --now remotepower-wsgi 2>/dev/null || true      # the app server
     systemctl disable --now remotepower-scheduler 2>/dev/null || true  # optional, no-op if absent
@@ -550,7 +602,7 @@ cmd_uninstall() {
   else
     step_wait "kept your data: ${DATA} (users / hosts / history) — re-run with --purge to wipe it"
   fi
-  echo; note "RemotePower server uninstalled."; echo
+  echo; _uninstall_leaves; note "RemotePower server uninstalled."; echo
 }
 
 # ── update: detect current state, dispatch to the right underlying tool ─────
@@ -676,11 +728,24 @@ while [ $# -gt 0 ]; do
   esac
 done
 
+if [ -n "$PORT" ]; then
+  if ! _valid_port "$PORT"; then
+    printf '%s--port must be a number from 1 to 65535, and not 80 (the redirect site listens there): %s%s\n' "$RED" "$PORT" "$RST"; exit 2
+  fi
+  PORT=$((10#$PORT))                      # 0443 is 443
+  if [ "$PORT" = 443 ]; then PORT=""; fi  # the default needs no port in the site or in the URL
+fi
+
 case "$CMD" in
   install) cmd_install;;
   uninstall) cmd_uninstall;;
   update) cmd_update;;
   doctor)  banner; preflight; echo;;
   tls|passwd)
-    banner; note "'$CMD' is part of the unified tool — wiring lands with the real install steps."; echo;;
+    printf "${RED}%s has no '%s' command.${RST}\n" "$SELF" "$CMD"
+    case "$CMD" in
+      tls)    note "Renew the self-signed certificate with tools/gen-ca.sh (docs/tls-selfsigned.md), or point nginx at your own certificate.";;
+      passwd) note "Reset an administrator's password with the remotepower-passwd tool (docs/security.md).";;
+    esac
+    exit 2;;
 esac

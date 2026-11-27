@@ -23,7 +23,7 @@ Only administrators can make install commands, PINs, notification destinations a
 
 The Enroll dialog shows a PIN, a one-line command and a Docker file on one screen. The wizard asks one thing at a time.
 
-1. **Type.** Linux or macOS, Windows, a Docker host, an interactive install that asks for a PIN, or a host that cannot run the agent.
+1. **Type.** Linux, Windows, a Docker host, an interactive install that asks for a PIN, or a host that cannot run the agent.
    The last one opens the **Add agentless host** form (a switch, printer, camera or UPS is added by address and checked without an agent).
 2. **Settings.** What the host gets when it joins:
    - **Group** and **Tags** are put on the host when it enrols. Groups that exist already are offered as you type.

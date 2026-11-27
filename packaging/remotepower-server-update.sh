@@ -31,15 +31,21 @@
 # a persistent process that must be restarted to pick up new code) and reloads
 # nginx.
 #
-# TUNE via the environment (e.g. in the API unit's EnvironmentFile,
-# /etc/remotepower/api.env). Defaults match a standard install:
-#   RP_INSTALL_DIR   install root for a git checkout   (default /var/www/remotepower)
+# TUNE with these settings. Each is read from the environment, then from a NAME=value
+# line in /etc/remotepower/api.env, then the default applies (the file is read here, as
+# root, because the API's own environment does not reach a script run through sudo or
+# through the update path unit). Defaults match a standard install:
+#   RP_INSTALL_DIR   the git checkout to update   (default: the checkout that install-server.sh
+#                    or deploy-server.sh recorded as RP_SRC in /etc/remotepower/rp.env, when root
+#                    owns it; else /var/www/remotepower, which holds a clone only if you made one)
 #   RP_API_SERVICE   systemd unit to restart           (default remotepower-wsgi)
 #   RP_UPDATE_REF    git ref to update to    (default: latest release TAG, not a
 #                    branch tip — set e.g. RP_UPDATE_REF=v5.0.0, or a branch only
 #                    if you want unreleased code)
 #   RP_PKG_NAME      OS package name                   (default remotepower-server)
 #   RP_API_USER      sudoers user (docs only)          (default www-data)
+# RP_API_ENV names another environment file. `--show-settings` prints what this script would use and
+# exits without changing anything (it needs no root).
 # ---------------------------------------------------------------------------
 
 # -h / --help prints the comment block above and exits, before anything is checked or changed (so it needs no root).
@@ -47,13 +53,42 @@ for _a in "$@"; do case "$_a" in -h|--help) [ -r "$0" ] && awk 'NR > 1 && /^#/ {
 
 set -euo pipefail
 
-INSTALL_DIR="${RP_INSTALL_DIR:-/var/www/remotepower}"
-API_SERVICE="${RP_API_SERVICE:-remotepower-wsgi}"
-UPDATE_REF="${RP_UPDATE_REF:-}"   # empty → resolve the latest release tag below
-PKG_NAME="${RP_PKG_NAME:-remotepower-server}"
-
 log() { printf '[remotepower-update] %s\n' "$*"; }
 die() { printf '[remotepower-update] ERROR: %s\n' "$*" >&2; exit 1; }
+
+# The value of the last NAME=value line of a file (quotes removed); nothing when the file or the line is missing. The file is read, never run.
+_file_value() {
+  [ -r "$1" ] || return 0
+  sed -n "s/^[[:space:]]*$2=[[:space:]]*//p" "$1" | tail -n 1 | sed -e 's/[[:space:]]*$//' -e 's/^"\(.*\)"$/\1/' -e "s/^'\\(.*\\)'\$/\\1/"
+}
+API_ENV="${RP_API_ENV:-/etc/remotepower/api.env}"
+# A setting: the environment, then api.env, then the default.
+_setting() {
+  local value="${!1:-}"
+  [ -n "$value" ] || value="$(_file_value "$API_ENV" "$1")"
+  printf '%s' "${value:-$2}"
+}
+
+INSTALL_DIR="$(_setting RP_INSTALL_DIR '')"
+if [ -z "$INSTALL_DIR" ]; then
+  # A standard install is copied out of the checkout it was installed from, and install-server.sh and deploy-server.sh record that checkout as RP_SRC in
+  # rp.env. The web root has no .git, so with its path as the only default the git branch below could not run on a standard install. Git refuses a
+  # checkout that another account owns once root runs it, so only a checkout that root owns is taken.
+  INSTALL_DIR="$(_file_value "$(dirname "$API_ENV")/rp.env" RP_SRC)"
+  if [ -z "$INSTALL_DIR" ] || [ ! -d "$INSTALL_DIR/.git" ] || [ "$(stat -c %u "$INSTALL_DIR" 2>/dev/null || echo 1)" != 0 ]; then
+    INSTALL_DIR="/var/www/remotepower"
+  fi
+fi
+API_SERVICE="$(_setting RP_API_SERVICE remotepower-wsgi)"
+UPDATE_REF="$(_setting RP_UPDATE_REF '')"   # empty → resolve the latest release tag below
+PKG_NAME="$(_setting RP_PKG_NAME remotepower-server)"
+
+for _a in "$@"; do
+  if [ "$_a" = "--show-settings" ]; then
+    printf 'install_dir=%s\napi_service=%s\nupdate_ref=%s\npkg_name=%s\nenv_file=%s\n' "$INSTALL_DIR" "$API_SERVICE" "${UPDATE_REF:-latest release tag}" "$PKG_NAME" "$API_ENV"
+    exit 0
+  fi
+done
 
 # ── Privilege escalation ────────────────────────────────────────────────────
 # The API runs us as its unprivileged user. Re-exec as root via passwordless

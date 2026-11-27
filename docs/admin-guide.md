@@ -47,6 +47,7 @@ none (`--tls self-signed|letsencrypt|byo|none`). For Let's Encrypt it writes the
 site and tells you to run `certbot --nginx -d <host>` afterwards. It stores state in
 files. Add `--with-postgres` to provision Postgres, and `--with-scheduler` to run the
 maintenance sweeps out of band. `sudo bash install.sh doctor` checks the host first
+without changing anything, `--dry-run` lists what an install or an uninstall would do
 without changing anything, and `--demo` walks through the install steps without
 changing anything. `--unattended` skips the questions (pass `--host`, `--tls`,
 `--admin-user` and `--admin-pass`).

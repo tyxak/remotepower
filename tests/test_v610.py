@@ -595,7 +595,8 @@ class TestInstallShUpdateCommand(unittest.TestCase):
         self.assertIn("update) cmd_update", dispatch)
         # The old stub case handled tls/passwd/update together; update must
         # no longer be one of the commands routed to that stub message.
-        stub_case = self.SRC[self.SRC.index("tls|passwd)") : self.SRC.index("is part of the unified tool")]
+        # 8.0.2: the case is the last thing in the script and answers with where to go (it said "is part of the unified tool" and did nothing).
+        stub_case = self.SRC[self.SRC.index("tls|passwd)") :]
         self.assertNotIn("update", stub_case)
 
     def test_detects_docker_and_refuses(self):

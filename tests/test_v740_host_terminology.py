@@ -108,7 +108,7 @@ def _script_files():
     files += sorted((ROOT / 'docker').glob('*.sh')) + sorted((ROOT / 'docker').glob('*.yml'))
     files += sorted((ROOT / 'packaging').glob('*.sh')) + sorted((ROOT / 'packaging').glob('*.service'))
     # The Windows and macOS installers and the agent's unit file sat outside this list, and "Add device" survived in
-    # the Windows one (the dashboard button is Add host).
+    # the Windows one (the dashboard button is Enroll host).
     files += [ROOT / 'client' / n for n in ('install-windows.ps1', 'install-macos.sh', 'remotepower-agent.service')]
     return [p for p in files if p.exists()]
 

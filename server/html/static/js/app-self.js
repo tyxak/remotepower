@@ -815,11 +815,10 @@ async function loadSelfStatus() {
           <summary class="pointer c-accent">How do I turn on backup encryption?</summary>
           <div class="mt-6">
             <div class="mb-6">There are two parts. <strong>For ongoing scheduled backups</strong>, set the <code>RP_BACKUP_PASSPHRASE</code> environment variable on the process that runs RemotePower (it's read at backup time and never written to disk), then restart. Pick the one that matches your install:</div>
-            <div class="mb-4"><strong>systemd</strong> (package / install.sh):</div>
-            <pre class="ff-mono fs-11 scroll-cap">sudo systemctl edit remotepower-api        # or your fcgiwrap unit
-# add under [Service]:
-Environment=RP_BACKUP_PASSPHRASE=choose-a-strong-passphrase
-sudo systemctl restart remotepower-api</pre>
+            <div class="mb-4"><strong>systemd</strong> (package / install.sh): the shipped unit reads <code>/etc/remotepower/api.env</code>, which only root can read. A value in the unit itself can be read by every local account.</div>
+            <pre class="ff-mono fs-11 scroll-cap">sudo touch /etc/remotepower/api.env &amp;&amp; sudo chmod 600 /etc/remotepower/api.env
+echo 'RP_BACKUP_PASSPHRASE=choose-a-strong-passphrase' | sudo tee -a /etc/remotepower/api.env
+sudo systemctl restart remotepower-wsgi</pre>
             <div class="mb-4 mt-6"><strong>Docker compose</strong>:</div>
             <pre class="ff-mono fs-11 scroll-cap">services:
   remotepower:

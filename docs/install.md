@@ -28,8 +28,10 @@ login. The TLS modes are:
 - **None.** HTTP only, for a server behind your own TLS proxy.
 
 For a run with no questions, add `--unattended` and pass `--host`, `--tls` (`self-signed`, `letsencrypt`, `byo` or `none`),
-`--admin-user` and `--admin-pass`. Without `--admin-pass` the wizard makes a password and prints it once. `--demo`
-walks through the steps and changes nothing. The wizard installs nginx, the app server and TLS. Add `--with-postgres` and
+`--admin-user` and `--admin-pass`. Without `--admin-pass` the wizard makes a password and prints it once. `--dry-run` lists
+what an install or an uninstall would do and changes nothing. `--demo` walks through the install steps and changes nothing.
+`--port N` sets the HTTPS port of the nginx site that the wizard writes for `--tls self-signed` and `--tls byo`; with `none` or
+`letsencrypt` it stops with an error, because the wizard does not write that site. The wizard installs nginx, the app server and TLS. Add `--with-postgres` and
 `--with-scheduler` for the PostgreSQL backend and the out-of-band scheduler that [`install-server.sh`](#server-script) sets up
 by default. Open the printed URL and log in.
 
@@ -276,15 +278,14 @@ Add, edit and remove users on the **Users** page (Admin group in the sidebar). S
 There is also a command-line tool:
 
 ```bash
-python3 /var/www/remotepower/cgi-bin/remotepower-passwd
+sudo python3 /var/www/remotepower/cgi-bin/remotepower-passwd
 ```
 
 It adds users, changes passwords, deletes accounts and lists them, with bcrypt hashes (or salted
-PBKDF2-HMAC-SHA256 when bcrypt is missing or the password is longer than 72 bytes). **It edits `/var/lib/remotepower/users.json`
-and nothing else, so it only works on the JSON storage backend.** On SQLite and Postgres the users live in the database.
-There the tool either stops with "users file not found", or, on an install that was moved from files to the database, finds the old
-`users.json` that the move left behind and changes that copy, which the app no longer reads. Use the Users page there, and keep a second
-admin account so you can reset the first.
+PBKDF2-HMAC-SHA256 when bcrypt is missing or the password is longer than 72 bytes). It works on the JSON, SQLite and PostgreSQL
+backends: it opens the account store through the server's own storage layer, reads the backend and the PostgreSQL connection string
+from `/etc/remotepower/api.env` as the server does, and tells you which backend it opened before it changes anything. Run it as root, or
+as the account that owns the data folder. It is the way back in when nobody can sign in, and it asks for no current password.
 
 #### The app server and the out-of-band scheduler
 
@@ -381,7 +382,7 @@ taken from `RP_WEBTERM_SECRET`.
 | `no enrolment token` | The link has no `?t=` part, or you ran the plain `/install` URL. Copy the line from **Quick install command**, or add `--token`. |
 | The PIN is refused | A PIN works once and expires after 10 minutes. Open **Enroll host** again for a new one. |
 | The host does not appear within a minute or two | Check that the host can reach the server on its HTTPS port, and read the agent log with `journalctl -u remotepower-agent`. |
-| I forgot the admin password | Another admin can reset it on the **Users** page. They are asked to confirm their own password first. On the JSON backend you can also use `remotepower-passwd` (see *User management*). It changes nothing the app reads on SQLite or Postgres. |
+| I forgot the admin password | Another admin can reset it on the **Users** page. They are asked to confirm their own password first. On the server you can also use `remotepower-passwd`, which works on every storage backend (see *User management*). |
 | An agent needs to be removed from a host | `wget -qO- https://your-server/install \| sudo sh -s -- --uninstall`, then delete the host in the dashboard. |
 
 ---

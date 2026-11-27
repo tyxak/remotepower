@@ -7222,8 +7222,8 @@ def main(argv=None):
     ap.add_argument('--enroll', action='store_true',
                     help='enroll this host with the server (needs --server and --pin or --token)')
     ap.add_argument('--server', help='RemotePower server address, for example https://rp.example.com (HTTPS only)')
-    ap.add_argument('--pin', help='6-digit enrollment PIN, from Add host in the dashboard')
-    ap.add_argument('--token', help='enrollment token, from Add host in the dashboard (a 6-digit PIN goes in --pin)')
+    ap.add_argument('--pin', help='6-digit enrollment PIN, from Enroll host in the dashboard')
+    ap.add_argument('--token', help='enrollment token, from Enroll host in the dashboard (a 6-digit PIN goes in --pin)')
     ap.add_argument('--name', help='display name for this host (default: its host name)')
     ap.add_argument('--run', action='store_true', help='run in this console: send heartbeats until stopped')
     ap.add_argument('--once', action='store_true', help="send one heartbeat, print the server's answer and exit")
