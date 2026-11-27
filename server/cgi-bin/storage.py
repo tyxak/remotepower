@@ -1030,6 +1030,15 @@ def device_get(path, dev_id, default=None):
     return json.loads(row['doc']) if row else default
 
 
+def device_ids(path):
+    """8.0.2 (perf): the id of every host (a row of the `devices` table), from the primary-key column alone.
+
+    The fleet caches fingerprint the SET of hosts (a host added or removed busts them at once, a heartbeat does not), and they used to build the
+    whole hosts document, 800 rows parsed one by one, to take its keys. This reads one column and parses nothing."""
+    conn = _connect(_dir(path))
+    return [r['id'] for r in conn.execute('SELECT id FROM devices')]
+
+
 def entity_get(path, key, default=None):
     conn = _connect(_dir(path))
     name = _name(path)

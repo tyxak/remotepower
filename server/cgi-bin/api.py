@@ -5302,6 +5302,29 @@ def _config_secrets_outbound(path, data):
     return out
 
 
+_JSON_LEAF = frozenset((str, int, float, bool, type(None)))
+
+
+def _copy_doc(doc):
+    """A deep copy of a stored document: the containers are copied and the immutable leaves are shared, which is what `copy.deepcopy` makes of a document that was read
+    from JSON, without its per-object memo and bookkeeping. Anything that is not a dict, a list or one of those leaves goes to `copy.deepcopy` as it is, so a type the
+    stores never hold is still copied exactly as before.
+
+    8.0.2 (perf): `copy.deepcopy` of the 800-host document took 86 ms and this takes 34 ms for the same document (CPU time, median of seven). A request copies a store
+    once per `load()` call and `/api/metrics` makes 91 of them, so the copy was the largest single cost of the GET routes. `deepcopy` keeps one copy of a container that
+    two paths reach, and this makes two; no store has one (the 231 stores of an 800-host fleet hold 2.9 million containers and none is reached twice, since each is built
+    by the JSON parser), so nothing differs."""
+    t = type(doc)
+    if t is dict:
+        return {k: (v if type(v) in _JSON_LEAF else _copy_doc(v)) for k, v in doc.items()}
+    if t is list:
+        return [(v if type(v) in _JSON_LEAF else _copy_doc(v)) for v in doc]
+    if t in _JSON_LEAF:
+        return doc
+    import copy as _copy
+    return _copy.deepcopy(doc)
+
+
 def load(path):
     """Robust load: try the canonical file, fall back to the rolling .bak.
 
@@ -5319,12 +5342,11 @@ def load(path):
     Within a handler though, files like CONFIG_FILE were being parsed 4×
     per heartbeat. Cache by path identity, invalidated on save().
     """
-    import copy as _copy
     # v6.4.3 (perf): every read goes through _load_uncached, and load() is
-    # exactly "that, deepcopied". The copy is what keeps a mutating caller
+    # exactly "that, copied". The copy is what keeps a mutating caller
     # (`d = load(p); d['x'] = v; save(p, d)`) from leaking into the cache, and
     # what keeps an aborted _LockedUpdate from corrupting later reads.
-    return _copy.deepcopy(_load_uncached(path))
+    return _copy_doc(_load_uncached(path))
 
 
 def _json_nonfinite(_constant):
@@ -5551,13 +5573,11 @@ def _config_ro():
     callers that only read a scalar (`int(_config_ro().get('x') or 0)`), that
     copy is pure waste. This hands back the shared cached object, so the caller
     MUST NOT mutate the result, mutate anything nested in it, or pass it to
-    save(). When the cache is cold it falls back to load() (which warms the
-    cache and returns a copy), so the value is always correct. NEVER use this
+    save(). A cold cache is read once and shared, like `_load_ro` (8.0.2: it used
+    to read through load(), so the first read of a request copied the whole
+    settings document just to look at one value). NEVER use this
     for a `cfg = ...; cfg['x'] = v; save(cfg)` pattern — use load() there."""
-    cached = _LOAD_CACHE.get(CONFIG_FILE)
-    if cached is not None and cached[1]:
-        return cached[0] or {}
-    return load(CONFIG_FILE) or {}
+    return _load_uncached(CONFIG_FILE) or {}
 
 
 # v7.0.2 (perf): 71 read-only handlers were converted to _load_ro in one pass,
@@ -5798,7 +5818,7 @@ def _entity_read_one(store_file, dev_id, default=None):
     # copied on its own: same mutation safety the caller had from load(), at
     # the cost of one row instead of the fleet.
     _row = (_load_ro(store_file) or {}).get(dev_id)
-    return copy.deepcopy(_row) if _row is not None else default
+    return _copy_doc(_row) if _row is not None else default
 
 
 def _entity_write_one(store_file, dev_id, value, non_blocking=True):
@@ -5903,13 +5923,12 @@ def _peek_load_cache_key(path, key, default=None):
     """
     cached = _LOAD_CACHE.get(path)
     if cached is not None and cached[1] and cached[0] is not None:
-        import copy as _copy
         doc = cached[0]
         if not isinstance(doc, dict):
             return _PEEK_MISS
         if key not in doc:
             return default
-        return _copy.deepcopy(doc[key])
+        return _copy_doc(doc[key])
     return _PEEK_MISS
 
 
@@ -5923,8 +5942,7 @@ def _peek_load_cache(path):
     """
     cached = _LOAD_CACHE.get(path)
     if cached is not None and cached[1] and cached[0] is not None:
-        import copy as _copy
-        return _copy.deepcopy(cached[0])
+        return _copy_doc(cached[0])
     return None
 
 
@@ -6530,8 +6548,7 @@ def device_get(dev_id, default=None):
         store = _load_ro(DEVICES_FILE) or {}
         if dev_id not in store:
             return default
-        import copy as _copy
-        return _copy.deepcopy(store[dev_id])
+        return _copy_doc(store[dev_id])
     # Reuse a devices snapshot already loaded this request (e.g. a list handler
     # that then drills into one device) — avoids a redundant round-trip and
     # keeps reads consistent within the request.
@@ -7012,7 +7029,10 @@ def verify_token(token):
 
     # Session tokens — keyed by SHA-256 of the bearer token (hashed at rest);
     # legacy raw-keyed sessions still resolve via the fallback.
-    tokens = load(TOKENS_FILE)
+    # 8.0.2 (perf): read-only views. A request asks who the caller is five or six times (the gates, the scope, the handler), and each
+    # ask copied the whole session store and the whole user store; nothing below writes into either (the activity stamp and the
+    # forgetting of a session go through _LockedUpdate, which reads its own copy).
+    tokens = _load_ro(TOKENS_FILE)
     now = int(time.time())
     tkey = _resolve_token_key(token, tokens)
     entry = tokens.get(tkey) if tkey else None
@@ -7027,7 +7047,7 @@ def verify_token(token):
                 pass    # the session is over either way; the next request or sign-in removes it
         else:
             username = entry.get('user')
-            users = load(USERS_FILE)
+            users = _load_ro(USERS_FILE)
             u = users.get(username)
             if not u:
                 return None, None
@@ -7562,7 +7582,7 @@ def _enforce_ip_allowlist():
     loopback), so an operator can't accidentally lock themselves out
     in one click.
     """
-    cfg = load(CONFIG_FILE) or {}
+    cfg = _config_ro()     # 8.0.2 (perf): read-only; this runs for every request and the settings document is large
     if not cfg.get('ip_allowlist_enabled'):
         return
     pi = path_info()
@@ -15335,7 +15355,7 @@ def fire_webhook(event, payload):
             and not event.endswith(('_up', '_online', '_recover', '_recovered'))):
         try:
             _upstream_collateral = _upstream_down(
-                _coll_dev, _load_ro(DEVICES_FILE) or {}, int(time.time()),
+                _coll_dev, _HostRows(), int(time.time()),     # 8.0.2 (perf): the host and its upstreams, not the whole fleet
                 get_online_ttl())
         except Exception:
             _upstream_collateral = None
@@ -22200,18 +22220,51 @@ def _autopatch_target_devices(target, tenant_gate=None, scope_gate=None):
 
 
 def _cron_next(cron, after_ts, horizon_days=45):
-    """Next whole-minute unix ts at/after after_ts matching cron, or None if
-    none within horizon_days. Reuses _cron_match (defined later — both are
-    module-level, so resolved at call time)."""
+    """Next whole-minute unix ts after after_ts matching cron (in server-local time, as `_cron_matches` reads it), or None if none within horizon_days.
+
+    8.0.2 (perf): the walk used to ask `_cron_matches` about every minute of the horizon (up to 64,800), which split the expression and matched five fields
+    each time. It looks the values up in the sets `_cron_spec` made, and when the hour, day, month or weekday cannot match it goes to the next full hour at
+    once. That jump is taken only when the wall clock moved by exactly the time that passed: a change of clock inside the hour (summer time starts at 02:45 in
+    Pacific/Chatham, so the hour that follows begins part-way through the span) puts the minutes after it into the skipped span, and then the minutes are
+    looked at one by one, as they always were."""
+    import datetime
     probe = (int(after_ts) // 60 + 1) * 60
     end = int(after_ts) + horizon_days * 86400
+    try:
+        spec = _cron_spec(cron)
+    except Exception:
+        return None
+    if spec is None:
+        return None
+    minutes, hours, days, months, weekdays = spec
+    if not (minutes and hours and days and months and any(weekdays)):
+        return None                          # one field accepts no value at all, so no minute can match
+    fromts = datetime.datetime.fromtimestamp
+    try:
+        dt = fromts(probe)
+    except Exception:
+        return None
     while probe <= end:
-        try:
-            if _cron_match(cron, probe):
+        if dt.hour in hours and dt.day in days and dt.month in months and weekdays[dt.isoweekday() % 7]:
+            if dt.minute in minutes:
                 return probe
+            step = 60
+        elif dt.second:
+            step = 60
+        else:
+            step = (60 - dt.minute) * 60     # to the top of the next local hour: nothing the hour, day, month or weekday depend on changes before it
+        probe += step
+        try:
+            nxt = fromts(probe)
         except Exception:
             return None
-        probe += 60
+        if step > 60 and nxt - dt != datetime.timedelta(seconds=step):
+            probe += 60 - step               # the clock changed inside this hour: take the next minute only
+            try:
+                nxt = fromts(probe)
+            except Exception:
+                return None
+        dt = nxt
     return None
 
 
@@ -42369,25 +42422,39 @@ def _cron_unreadable_field(cron):
     return None
 
 
-def _cron_matches(cron, ts):
-    import datetime
+@functools.lru_cache(maxsize=512)
+def _cron_spec(cron):
+    """A five-field cron expression as the values each field accepts: `(minutes, hours, days, months, weekdays)`, the last a tuple of seven booleans (0 = Sunday), or
+    None when the text is not five fields. Built by asking `_cron_field_match` about every value of each field, so what it accepts is exactly what that one matcher
+    says, whatever syntax it learns next. 8.0.2 (perf): the Home dashboard asked for the next run of ten schedules, and each one walked up to 64,800 minutes
+    (45 days), splitting the expression, rewriting the month and weekday names with a regular expression and matching five fields again at every minute, about 100 ms
+    of one request; the walk now looks values up in a set. The result never changes for a given text, so it is cached."""
     parts = cron.split()
-    if len(parts) != 5: return False
+    if len(parts) != 5:
+        return None
     minute, hour, dom, month, dow = parts
     month = _cron_names(month, _CRON_MONTH_NAMES)
     dow = _cron_names(dow, _CRON_DOW_NAMES)
-    dt = datetime.datetime.fromtimestamp(ts)
     # v6.4.2: one shared field matcher (see _cron_field_match) instead of a
     # second, weaker inline one. Each field gets its real bounds so a `*/N`
     # step anchors at the field minimum rather than 0.
-    _dow_val = dt.isoweekday() % 7        # 0 = Sunday
-    return (_cron_field_match(minute, dt.minute, 0, 59) and
-            _cron_field_match(hour, dt.hour, 0, 23) and
-            _cron_field_match(dom, dt.day, 1, 31) and
-            _cron_field_match(month, dt.month, 1, 12) and
+    return (frozenset(v for v in range(0, 60) if _cron_field_match(minute, v, 0, 59)),
+            frozenset(v for v in range(0, 24) if _cron_field_match(hour, v, 0, 23)),
+            frozenset(v for v in range(1, 32) if _cron_field_match(dom, v, 1, 31)),
+            frozenset(v for v in range(1, 13) if _cron_field_match(month, v, 1, 12)),
             # Sunday is BOTH 0 and 7 in every crontab; accept either spelling.
-            (_cron_field_match(dow, _dow_val, 0, 6)
-             or (_dow_val == 0 and _cron_field_match(dow, 7, 0, 7))))
+            tuple(bool(_cron_field_match(dow, v, 0, 6) or (v == 0 and _cron_field_match(dow, 7, 0, 7))) for v in range(7)))
+
+
+def _cron_matches(cron, ts):
+    import datetime
+    spec = _cron_spec(cron)
+    if spec is None:
+        return False
+    minutes, hours, days, months, weekdays = spec
+    dt = datetime.datetime.fromtimestamp(ts)
+    return (dt.minute in minutes and dt.hour in hours and dt.day in days and dt.month in months
+            and weekdays[dt.isoweekday() % 7])        # 0 = Sunday
 
 
 # ── Scheduled-command whitelist (ONE source of truth) ──────────────────────
@@ -47593,6 +47660,18 @@ def _backup_is_shrunk(size, hist, pct):
     prev = sorted(hist)
     median = prev[len(prev) // 2]
     return (size < median * pct / 100.0), median
+
+
+class _HostRows:
+    """The part of the hosts dictionary that `_upstream_down` uses (`.get(host id)`), reading one host at a time.
+
+    8.0.2 (perf): every alert asked `_upstream_down` with the whole hosts document, which an alert raised by a check-in reads cold: 800 rows parsed and repaired (85 ms)
+    to look at the host and the one or two hosts it depends on. On the SQL backends this is a single-row read for each; the JSON backend reads the one file as before."""
+    __slots__ = ()
+
+    def get(self, dev_id, default=None):
+        row = device_get(dev_id)
+        return default if row is None else row
 
 
 def _upstream_down(dev_id, devices, now, ttl):
@@ -58597,10 +58676,29 @@ def _device_set_fingerprint():
     makes that safe.
     """
     try:
-        ids = sorted((_load_ro(DEVICES_FILE) or {}).keys())
+        ids = sorted(_device_ids())
     except Exception:
         return '-'
     return hashlib.sha256('|'.join(ids).encode()).hexdigest()[:16]
+
+
+def _device_ids():
+    """The ids of every host, for a caller that needs the set and nothing in the documents.
+
+    8.0.2 (perf): the SQL backends keep a row per host, so the ids are one column of one table; the whole devices document, 800 hosts parsed and
+    repaired one by one (about 60 ms to 150 ms), was built here for the nav-counts poll of every open tab, the attention digest, the risk
+    roll-up and the fleet checks, each of which fingerprints the set on every call. A store already read in this request is used as it is;
+    the JSON backend has the one file, so it reads that."""
+    cached = _LOAD_CACHE.get(DEVICES_FILE)
+    if cached is not None and cached[1]:
+        return list((cached[0] or {}).keys())
+    m = _dbmod()
+    if m is not None:
+        try:
+            return list(m.device_ids(DEVICES_FILE))
+        except Exception:
+            pass       # any backend hiccup: read the whole store, as before (correctness over the shortcut)
+    return list((_load_ro(DEVICES_FILE) or {}).keys())
 
 
 def _risk_fingerprint():
@@ -80318,7 +80416,7 @@ def _enforce_password_change():
 
     # Only block session tokens (those that map into TOKENS_FILE).
     # API keys live in apikeys.json and are not subject to this gate.
-    tokens = load(TOKENS_FILE)
+    tokens = _load_ro(TOKENS_FILE)     # 8.0.2 (perf): read-only views, this gate runs for every request
     _tk = _resolve_token_key(token, tokens)
     entry = tokens.get(_tk) if _tk else None
     if not entry:
@@ -80328,7 +80426,7 @@ def _enforce_password_change():
     if not username:
         return
 
-    users = load(USERS_FILE)
+    users = _load_ro(USERS_FILE)
     user = users.get(username) or {}
     if not user.get('must_change_password'):
         return
@@ -80361,7 +80459,7 @@ _MFA_ENROLL_ALLOWED_PATHS = frozenset({
 def _mfa_enrollment_required(user):
     """True if config requires MFA for this user's role and they have no TOTP."""
     try:
-        roles = (load(CONFIG_FILE) or {}).get('mfa_required_roles') or []
+        roles = _config_ro().get('mfa_required_roles') or []
     except Exception:
         roles = []
     u = user or {}
@@ -80379,7 +80477,7 @@ def _enforce_mfa_enrollment():
     token = get_token_from_request()
     if not token:
         return
-    tokens = load(TOKENS_FILE)
+    tokens = _load_ro(TOKENS_FILE)     # 8.0.2 (perf): read-only views, this gate runs for every request
     _tk = _resolve_token_key(token, tokens)
     entry = tokens.get(_tk) if _tk else None
     if not entry:
@@ -80387,7 +80485,7 @@ def _enforce_mfa_enrollment():
     username = entry.get('user')
     if not username:
         return
-    user = (load(USERS_FILE) or {}).get(username) or {}
+    user = (_load_ro(USERS_FILE) or {}).get(username) or {}
     if _mfa_enrollment_required(user):
         respond(403, {
             'error': 'MFA enrollment required',

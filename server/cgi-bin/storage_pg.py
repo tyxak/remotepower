@@ -1201,6 +1201,14 @@ def device_get(path, dev_id, default=None):
     return json.loads(row['doc']) if row else default
 
 
+def device_ids(path):
+    """8.0.2 (perf): the id of every host (a row of the `devices` table), without parsing a document. See the storage.py equivalent.
+
+    A pure read, so it takes the read connection `load()` takes (the replica when one is configured)."""
+    conn = _read_conn(_dir(path))
+    return [r['id'] for r in conn.execute('SELECT id FROM devices').fetchall()]
+
+
 def entity_get(path, key, default=None):
     conn = _connect(_dir(path))
     name = _name(path)
