@@ -19820,9 +19820,6 @@ const EVENT_CLASS = {
   'sql_support_ended': 'critical', 'sql_support_restored': 'ok',   // 8.0.2: an instance of SQL Server on a release that gets no more security updates, and none any more
   'browser_extension_risky': 'warn', 'browser_extension_cleared': 'ok',   // 8.0.2: a browser extension that deserves a look appeared, and none does any more
   'business_service_down': 'critical', 'business_service_up': 'ok',   // 7.4.9
-  'os_support_ending': 'warn', 'os_support_ended': 'critical', 'os_support_restored': 'ok',   // 8.0.2: the vendor's security updates for an operating system end soon, have ended, and the host is back in line
-  'sql_support_ended': 'critical', 'sql_support_restored': 'ok',   // 8.0.2: an instance of SQL Server on a release that gets no more security updates, and none any more
-  'browser_extension_risky': 'warn', 'browser_extension_cleared': 'ok',   // 8.0.2: a browser extension that deserves a look appeared, and none does any more
   'container_resource_high': 'warn', 'container_resource_ok': 'ok',   // v7.4.3 (#50)
   'containers_stale': 'warn',
   'log_alert': 'warn',
@@ -22530,8 +22527,6 @@ function _renderHomeActivity(fleetEvents) {
     'os_support_ending', 'os_support_ended', 'os_support_restored', 'sql_support_ended', 'sql_support_restored',   // 8.0.2: a host crosses a line of support
     'browser_extension_risky', 'browser_extension_cleared',   // 8.0.2
     'metric_warning', 'metric_critical', 'metric_recovered', 'custom_metric_alert', 'custom_metric_recover',
-    'os_support_ending', 'os_support_ended', 'os_support_restored', 'sql_support_ended', 'sql_support_restored',   // 8.0.2: a host crosses a line of support
-    'browser_extension_risky', 'browser_extension_cleared',   // 8.0.2
     'command_queued', 'command_executed',
     'drift_detected', 'mailbox_threshold', 'mailbox_recovered', 'custom_script_fail', 'custom_script_recover',
     'custom_check_failed', 'custom_check_recovered',
@@ -22801,9 +22796,6 @@ function _homeActivityAttrs(event, p) {
     case 'sql_support_ended': case 'sql_support_restored':
     case 'browser_extension_risky': case 'browser_extension_cleared':
     case 'backup_size_anomaly':
-    case 'os_support_ending': case 'os_support_ended': case 'os_support_restored':   // 8.0.2: the host's page has the Checks row and the verdict
-    case 'sql_support_ended': case 'sql_support_restored':
-    case 'browser_extension_risky': case 'browser_extension_cleared':
     case 'brute_force_detected': case 'backup_stale': case 'backup_recovered':
     case 'backup_verify_failed': case 'backup_verified':
     case 'restore_drill_failed': case 'restore_drill_ok':
