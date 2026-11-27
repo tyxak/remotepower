@@ -278,8 +278,12 @@ class TestCrashRecoveryMetadata(_Base):
         src = inspect.getsource(api.handle_cmdb_vault_change)
         body = '\n'.join(l for l in src.splitlines()
                          if not l.strip().startswith('#'))
-        self.assertLess(body.index('for path, doc in writes'),
-                        body.index('A.save(A.CMDB_VAULT_FILE'),
+        # 8.0.2: the stores are rewritten by `_vault_rekey_apply` (each in place
+        # under its own lock) and the metadata under the lock of its store; the
+        # order is the same as when this read `for path, doc in writes` and
+        # `A.save(A.CMDB_VAULT_FILE`.
+        self.assertLess(body.index('_vault_rekey_apply('),
+                        body.index('A._LockedUpdate(A.CMDB_VAULT_FILE'),
                         'metadata must be committed LAST — writing it first is '
                         'what made a crash unrecoverable')
 

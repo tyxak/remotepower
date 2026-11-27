@@ -111,9 +111,6 @@ EXEMPT_VIA_HELPER = {
     ('tls_ct_handlers.py', 'handle_tls_delete', 'TLS_TARGETS_FILE'): _TARGETS,
     ('tls_ct_handlers.py', 'handle_tls_delete', 'TLS_RESULTS_FILE'): _TARGETS,
     ('tls_ct_handlers.py', 'run_tls_scan_if_due', 'TLS_RESULTS_FILE'): _TARGETS,
-    ('cmdb_handlers.py', 'handle_cmdb_vault_change', 'CMDB_VAULT_FILE'):
-        'the passphrase rotation rewrites four stores and then the vault metadata, and the SQL backends cannot hold one lock inside another, so it cannot take the locks of all of them: a '
-        'credential saved while it runs is encrypted under the old key. It needs a transaction over several stores in the storage layer, and it is open work (see the review of 8.0.2)',
 }
 
 LOADERS = {'load', '_load_ro', '_load_uncached', 'load_cached', '_load_nb'}

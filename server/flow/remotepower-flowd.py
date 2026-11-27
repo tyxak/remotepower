@@ -262,11 +262,13 @@ def _token_ref(token):
 
 def _post(token, agg):
     url = f'{SERVER_URL}/api/flow/in/{token}'
-    body = json.dumps(agg).encode()
-    req = urllib.request.Request(url, data=body,
-                                 headers={'Content-Type': 'application/json'},
-                                 method='POST')
     try:
+        # 8.0.2: the body is built inside the try. A value json.dumps refuses (an integer of more than 4,300 digits is one) used to be
+        # raised out of the receive loop and ended the process.
+        body = json.dumps(agg).encode()
+        req = urllib.request.Request(url, data=body,
+                                     headers={'Content-Type': 'application/json'},
+                                     method='POST')
         # nosec B310 — fixed loopback base from the unit; literal path.
         with _OPENER.open(req, timeout=10) as r:  # nosec B310  # nosemgrep: dynamic-urllib-use-detected -- http(s) scheme enforced at import; fixed loopback base from the unit
             r.read()
@@ -280,6 +282,18 @@ def _post(token, agg):
         # same correlation with nothing to replay. Its sibling receiver logs no
         # token at all, so this was also the odd one out.
         log.warning('flow POST failed for token#%s: %s', _token_ref(token), e)
+        return False
+
+
+def _forward(token, records):
+    """Roll one exporter's records up and send them. Never raises (8.0.2): a window that cannot be built or sent is dropped and logged,
+    because one datagram must not end the receiver. A datagram can come from anyone who can forge the source address of an enrolled
+    exporter, and one of 1,960 bytes was enough to end the process before the counters were limited to 8 bytes."""
+    try:
+        return _post(token, _aggregate(records))
+    except Exception as e:
+        exporter = _token_ref(token)      # a derived id of the exporter's ingest token, for the log
+        log.warning('flow window of exporter %s dropped: %s', exporter, e)
         return False
 
 
@@ -307,7 +321,7 @@ def serve():
             token = smap.token_for(src_ip)
             if not token:
                 continue
-            _post(token, _aggregate(recs))
+            _forward(token, recs)
             buckets[src_ip] = []
 
     while True:
@@ -341,7 +355,7 @@ def serve():
                 if len(buf) >= MAX_RECORDS:
                     token2 = smap.token_for(src_ip)
                     if token2:
-                        _post(token2, _aggregate(buf))
+                        _forward(token2, buf)
                     buckets[src_ip] = []
         if time.monotonic() - last_flush >= FLUSH_S:
             flush()

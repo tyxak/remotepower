@@ -629,8 +629,15 @@ def detail_counts(detail: object) -> dict[str, int] | None:
 
 # ── how many of them are security fixes ───────────────────────────────────────────────────────────────────────────
 
-SECURITY_CATEGORY = "security updates"  # the name Windows Update gives the category of a security fix
-RATED = ("critical", "important", "moderate", "low")  # a severity Microsoft rates a security bulletin with; an update that has one is a security fix
+SECURITY_CATEGORY = (
+    "security updates"  # the name Windows Update gives the category of a security fix
+)
+RATED = (
+    "critical",
+    "important",
+    "moderate",
+    "low",
+)  # a severity Microsoft rates a security bulletin with; an update that has one is a security fix
 
 
 def security_count(detail: object) -> int | None:
@@ -649,7 +656,9 @@ def security_count(detail: object) -> int | None:
         if not isinstance(row, dict):
             continue
         cats = row.get("categories")
-        named = isinstance(cats, list) and any(isinstance(c, str) and c.strip().lower() == SECURITY_CATEGORY for c in cats)
+        named = isinstance(cats, list) and any(
+            isinstance(c, str) and c.strip().lower() == SECURITY_CATEGORY for c in cats
+        )
         if named or row.get("severity") in RATED:
             found += 1
     return found
@@ -659,7 +668,8 @@ def apply_security_count(safe_si: dict[str, Any]) -> bool:
     """Put the number of security updates a Windows Update report lists into its `packages` entry, in place, when the report holds none.
 
     A number the agent sent stands (a later agent may know it better); so does one an earlier beat derived. Only a Windows Update report (`manager`
-    is windows-update) with a detail gets one, and never more than the host's own count of pending updates. True when a number was put."""
+    is windows-update) with a detail gets one, and never more than the host's own count of pending updates. True when a number was put.
+    """
     pk = safe_si.get("packages")
     if not isinstance(pk, dict) or pk.get("manager") != "windows-update":
         return False
@@ -733,18 +743,29 @@ _SERVER_LIFECYCLE: dict[int, tuple[str, str]] = {
 # called unsupported on a date that may not be its own.
 _SHORT_EDITIONS = frozenset(
     {
-        "core", "coren", "coresinglelanguage", "corecountryspecific", "professional", "professionaln",
-        "professionalworkstation", "professionalworkstationn", "professionaleducation", "professionaleducationn",
+        "core",
+        "coren",
+        "coresinglelanguage",
+        "corecountryspecific",
+        "professional",
+        "professionaln",
+        "professionalworkstation",
+        "professionalworkstationn",
+        "professionaleducation",
+        "professionaleducationn",
     }
 )
-_OS_BUILD = re.compile(r"\(\s*build\s+([0-9]{4,6})\b", re.IGNORECASE)  # "Windows 11 (Build 22631)": what an agent that sends no build record reports as the OS
+_OS_BUILD = re.compile(
+    r"\(\s*build\s+([0-9]{4,6})\b", re.IGNORECASE
+)  # "Windows 11 (Build 22631)": what an agent that sends no build record reports as the OS
 
 
 def lifecycle(win_build: object, os_text: object = "") -> dict[str, str] | None:
     """When Microsoft ends the support of the Windows release a host runs: {family, release, label, eol_date}, or None when the build is not one in the table.
 
     `win_build` is the record the host stored (cleaned here as ingest cleans it). A host whose agent sends none (before 8.0.2) is read from the build number in
-    the OS text it always sent ("Windows 10 (Build 19045)"), as a server when that text says Server and as a client otherwise, and with no edition."""
+    the OS text it always sent ("Windows 10 (Build 19045)"), as a server when that text says Server and as a client otherwise, and with no edition.
+    """
     wb = clean_win_build(win_build) or {}
     build = wb.get("build")
     server = _is_server(wb) if wb else False
@@ -758,7 +779,9 @@ def lifecycle(win_build: object, os_text: object = "") -> dict[str, str] | None:
     number = int(build)
     if server:
         row = _SERVER_LIFECYCLE.get(number)
-        return {"family": row[0], "release": "", "label": row[0], "eol_date": row[1]} if row else None
+        return (
+            {"family": row[0], "release": "", "label": row[0], "eol_date": row[1]} if row else None
+        )
     entry = _CLIENT_LIFECYCLE.get(number)
     if entry is None:
         return None
@@ -767,8 +790,18 @@ def lifecycle(win_build: object, os_text: object = "") -> dict[str, str] | None:
     if edition.startswith("enterprises"):
         if not ltsc_end:
             return None
-        return {"family": family, "release": release, "label": f"{family} {release} LTSC", "eol_date": ltsc_end}
+        return {
+            "family": family,
+            "release": release,
+            "label": f"{family} {release} LTSC",
+            "eol_date": ltsc_end,
+        }
     if edition.startswith("iotenterprises"):
         return None
     end = short_end if edition in _SHORT_EDITIONS else long_end
-    return {"family": family, "release": release, "label": f"{family} {release}".strip(), "eol_date": end}
+    return {
+        "family": family,
+        "release": release,
+        "label": f"{family} {release}".strip(),
+        "eol_date": end,
+    }

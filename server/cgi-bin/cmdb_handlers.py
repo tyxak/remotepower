@@ -1290,6 +1290,86 @@ def handle_cmdb_update(dev_id: str) -> None:
     A.respond(200, {'ok': True, 'record': A._cmdb_strip_creds(rec)})
 
 
+def _rekey_cmdb(cmdb, old_key, new_key):
+    """The credentials of every host record in the CMDB store, opened with the old key and sealed with the new one, in place. Returns how many."""
+    count = 0
+    for rec in (cmdb.values() if isinstance(cmdb, dict) else []):
+        for c in ((rec.get('credentials') if isinstance(rec, dict) else None) or []):
+            pt = A.cmdb_vault.decrypt(old_key, {'nonce': c.get('nonce', ''),
+                                                'ct': c.get('ct', '')})
+            blob = A.cmdb_vault.encrypt(new_key, pt)
+            c['nonce'], c['ct'] = blob['nonce'], blob['ct']
+            count += 1
+    return count
+
+
+def _rekey_scoped(scoped, old_key, new_key):
+    """The group and tag credentials, in place. Returns how many."""
+    count = 0
+    for c in ((scoped.get('creds') if isinstance(scoped, dict) else None) or []):
+        if not isinstance(c, dict) or 'ct' not in c:
+            continue
+        pt = A.cmdb_vault.decrypt(old_key, {'nonce': c.get('nonce', ''),
+                                            'ct': c.get('ct', '')})
+        blob = A.cmdb_vault.encrypt(new_key, pt)
+        c['nonce'], c['ct'] = blob['nonce'], blob['ct']
+        count += 1
+    return count
+
+
+def _rekey_dns(cfg, old_key, new_key):
+    """The DNS provider tokens in the settings (``dns_vault_creds``), in place. Returns how many, or None when the settings hold no such
+    section: the store is then left alone, because it is the whole settings document and every other setting in it is not ours to write."""
+    dns = cfg.get('dns_vault_creds') if isinstance(cfg, dict) else None
+    if not isinstance(dns, dict):
+        return None
+    count = 0
+    for _provider, fields in dns.items():
+        if not isinstance(fields, dict):
+            continue
+        for fname, blob in list(fields.items()):
+            if not (isinstance(blob, dict) and 'ct' in blob):
+                continue
+            pt = A.cmdb_vault.decrypt(old_key, blob)
+            fields[fname] = A.cmdb_vault.encrypt(new_key, pt)
+            count += 1
+    return count
+
+
+def _rekey_kmip(kmip, old_key, new_key):
+    """The private keys of the KMIP CA, of its server certificate and of every client certificate, in place. Returns how many, or None
+    when there is no key to rotate."""
+    if not isinstance(kmip, dict):
+        return None
+    count = 0
+    for section in ('ca', 'server_cert'):
+        blob = (kmip.get(section) or {}).get('key_enc')
+        if isinstance(blob, dict) and 'ct' in blob:
+            pt = A.cmdb_vault.decrypt(old_key, blob)
+            kmip[section]['key_enc'] = A.cmdb_vault.encrypt(new_key, pt)
+            count += 1
+    for c in (kmip.get('clients') or []):
+        blob = c.get('key_enc') if isinstance(c, dict) else None
+        if isinstance(blob, dict) and 'ct' in blob:
+            pt = A.cmdb_vault.decrypt(old_key, blob)
+            c['key_enc'] = A.cmdb_vault.encrypt(new_key, pt)
+            count += 1
+    return count or None
+
+
+def _rekey_kmip_objects(objs, old_key, new_key):
+    """The material of every KMIP key object, in place. It is raw bytes, so it uses the bytes codec. Returns how many, or None when
+    there is none."""
+    count = 0
+    for obj in (objs.values() if isinstance(objs, dict) else []):
+        blob = obj.get('material') if isinstance(obj, dict) else None
+        if isinstance(blob, dict) and 'ct' in blob:
+            raw = A.cmdb_vault.decrypt_bytes(old_key, blob)
+            obj['material'] = A.cmdb_vault.encrypt_bytes(new_key, raw)
+            count += 1
+    return count or None
+
+
 def _vault_rekey_plan(old_key, new_key):
     """Every ciphertext in the deployment that is encrypted under the CMDB
     vault key, decrypted under `old_key` and re-encrypted under `new_key`.
@@ -1297,6 +1377,14 @@ def _vault_rekey_plan(old_key, new_key):
     Returns (writes, count) where `writes` is [(FILE, new_document), ...] and
     `count` is how many secrets were re-encrypted. Raises VaultError on the
     FIRST value that will not decrypt — see the caller for why that matters.
+
+    This is the first pass of the rotation, and it only reads: it works on
+    copies of the stores and writes nothing, which is what the dry run shows.
+    The caller reads the list of stores from `writes` and then does the second
+    pass (`_vault_rekey_apply`), which re-encrypts each store in place under
+    its own lock. The documents in `writes` are not written (8.0.2): they were
+    copies made at the start, so writing them put back every setting and
+    secret that another request had saved since.
 
     FOUR stores share this one passphrase, and until v6.4.3 the rotation
     re-encrypted ONE of them:
@@ -1317,77 +1405,66 @@ def _vault_rekey_plan(old_key, new_key):
     writes, count = [], 0
 
     # ── per-device credentials (cmdb.json) ──
-    cmdb = A._cmdb_load()
-    for _dev_id, rec in (cmdb.items() if isinstance(cmdb, dict) else []):
-        for c in (rec.get('credentials') or []):
-            pt = A.cmdb_vault.decrypt(old_key, {'nonce': c.get('nonce', ''),
-                                                'ct': c.get('ct', '')})
-            blob = A.cmdb_vault.encrypt(new_key, pt)
-            c['nonce'], c['ct'] = blob['nonce'], blob['ct']
-            count += 1
+    cmdb = A.load(A.CMDB_FILE)
+    if not isinstance(cmdb, dict):
+        cmdb = {}
+    count += _rekey_cmdb(cmdb, old_key, new_key)
     writes.append((A.CMDB_FILE, cmdb))
 
     # ── scoped credentials ──
     scoped = A.load(A.SCOPED_VAULT_FILE) or {}
-    for c in (scoped.get('creds') or []):
-        if not isinstance(c, dict) or 'ct' not in c:
-            continue
-        pt = A.cmdb_vault.decrypt(old_key, {'nonce': c.get('nonce', ''),
-                                            'ct': c.get('ct', '')})
-        blob = A.cmdb_vault.encrypt(new_key, pt)
-        c['nonce'], c['ct'] = blob['nonce'], blob['ct']
-        count += 1
+    count += _rekey_scoped(scoped, old_key, new_key)
     writes.append((A.SCOPED_VAULT_FILE, scoped))
 
     # ── DNS provider tokens (config.json -> dns_vault_creds) ──
     cfg = A.load(A.CONFIG_FILE) or {}
-    dns = cfg.get('dns_vault_creds')
-    if isinstance(dns, dict):
-        for _provider, fields in dns.items():
-            if not isinstance(fields, dict):
-                continue
-            for fname, blob in list(fields.items()):
-                if not (isinstance(blob, dict) and 'ct' in blob):
-                    continue
-                pt = A.cmdb_vault.decrypt(old_key, blob)
-                fields[fname] = A.cmdb_vault.encrypt(new_key, pt)
-                count += 1
+    n = _rekey_dns(cfg, old_key, new_key)
+    if n is not None:
+        count += n
         writes.append((A.CONFIG_FILE, cfg))
 
     # ── KMIP: CA + server-cert private keys, and every object's material ──
     kmip = A.load(A.KMIP_FILE) or {}
-    touched_kmip = False
-    for section in ('ca', 'server_cert'):
-        blob = (kmip.get(section) or {}).get('key_enc')
-        if isinstance(blob, dict) and 'ct' in blob:
-            pt = A.cmdb_vault.decrypt(old_key, blob)
-            kmip[section]['key_enc'] = A.cmdb_vault.encrypt(new_key, pt)
-            count += 1
-            touched_kmip = True
-    for c in (kmip.get('clients') or []):
-        blob = c.get('key_enc') if isinstance(c, dict) else None
-        if isinstance(blob, dict) and 'ct' in blob:
-            pt = A.cmdb_vault.decrypt(old_key, blob)
-            c['key_enc'] = A.cmdb_vault.encrypt(new_key, pt)
-            count += 1
-            touched_kmip = True
-    if touched_kmip:
+    n = _rekey_kmip(kmip, old_key, new_key)
+    if n is not None:
+        count += n
         writes.append((A.KMIP_FILE, kmip))
 
-    # KMIP key OBJECTS hold raw bytes, so they use the bytes codec.
     objs = A.load(A.KMIP_OBJECTS_FILE) or {}
-    touched_objs = False
-    for _uid, obj in (objs.items() if isinstance(objs, dict) else []):
-        blob = obj.get('material') if isinstance(obj, dict) else None
-        if isinstance(blob, dict) and 'ct' in blob:
-            raw = A.cmdb_vault.decrypt_bytes(old_key, blob)
-            obj['material'] = A.cmdb_vault.encrypt_bytes(new_key, raw)
-            count += 1
-            touched_objs = True
-    if touched_objs:
+    n = _rekey_kmip_objects(objs, old_key, new_key)
+    if n is not None:
+        count += n
         writes.append((A.KMIP_OBJECTS_FILE, objs))
 
     return writes, count
+
+
+def _vault_rekey_apply(old_key, new_key, paths):
+    """The second pass of the rotation (8.0.2): every store the first pass named, one after the other, each re-encrypted IN PLACE under its
+    own lock. Returns how many secrets were re-encrypted.
+
+    Until 8.0.2 the second pass wrote the documents the first pass had made. They were copies of whole stores taken at the start, and one of
+    them is the settings document of the server, so a setting that another administrator saved, or a credential that was added, while the
+    rotation ran was written over without an error. Now each store is read again under its lock, so what was saved since the first pass is
+    kept, and a credential saved meanwhile (under the old passphrase, which still opens the vault until the metadata is replaced) is
+    rotated with the rest.
+
+    A store that holds a secret which does not open with the old key stops the rotation with VaultError and is left as it was. The usual
+    cause is a second rotation that finished first: the secrets are under its key by then, and this one must not write over them.
+
+    The stores are locked one at a time, never inside each other: the SQL backends have one connection and cannot hold two locks."""
+    rekey = {
+        A.CMDB_FILE: _rekey_cmdb,
+        A.SCOPED_VAULT_FILE: _rekey_scoped,
+        A.CONFIG_FILE: _rekey_dns,
+        A.KMIP_FILE: _rekey_kmip,
+        A.KMIP_OBJECTS_FILE: _rekey_kmip_objects,
+    }
+    total = 0
+    for path in paths:
+        with A._LockedUpdate(path) as doc:
+            total += rekey[path](doc, old_key, new_key) or 0
+    return total
 
 
 def handle_cmdb_vault_change() -> None:
@@ -1420,10 +1497,24 @@ def handle_cmdb_vault_change() -> None:
        retained under ``previous`` so a crash between the two is recoverable
        rather than terminal.
 
+    8.0.2: the second pass did not write what it had just read. It wrote the
+    copies of whole stores that the first pass had made, one of them the
+    settings document of the server, over whatever had been saved since. It
+    re-encrypts each store in place under that store's lock now, and the new
+    metadata replaces the old only if the old is still there, so of two
+    rotations that meet, the one that finishes first stands and the other is
+    told so (409) instead of answering 200 with a key that opens nothing.
+
     Honest about what this is NOT: several stores cannot be written in one
-    atomic transaction, so a crash *between* store writes still leaves a split
-    state. What changed is that the split is now recoverable (the old salt is
-    kept) and far less likely (all decryption happens before any write).
+    atomic transaction (the SQL backends hold one lock at a time). A process
+    that is killed *between* store writes leaves a split state, and the new
+    salt exists only in that process until the metadata is written, so what
+    was already rewritten cannot be opened again: take a backup before a
+    rotation. The window is the few milliseconds the writes take (all
+    decryption happens before any write, and each store is written in one
+    step). A credential saved with the old passphrase in the fraction of a
+    second between the rewrite of its store and the new metadata is encrypted
+    under the old key and has to be entered again.
 
     Returns:
         ``{'ok': True, 'key': <hex>, 'rotated': <int>, 'stores': <int>}``
@@ -1478,9 +1569,24 @@ def handle_cmdb_vault_change() -> None:
         A.respond(200, {'ok': True, 'preview': True, 'would_rotate': count,
                         'stores': [str(f.name) for f, _d in writes]})
 
-    # Ciphertext FIRST, metadata LAST.
-    for path, doc in writes:
-        A.save(path, doc)
+    # Ciphertext FIRST, metadata LAST. Each store is rewritten under its own
+    # lock from what it holds now (see _vault_rekey_apply), not from the
+    # copies of the first pass.
+    try:
+        count = _vault_rekey_apply(old_key, new_key, [p for p, _d in writes])
+    except A.cmdb_vault.VaultError as e:
+        A.audit_log(actor, 'cmdb_vault_change_aborted',
+                    detail=f'a secret did not open with the old passphrase while it was rotated: {str(e)[:120]}')
+        # The old passphrase does not open the vault any more: the usual cause
+        # is a rotation that finished first. The sentence is one the dashboard
+        # translates already; `detail` says what happened.
+        A.respond(409, {
+            'error': 'invalid old passphrase',
+            'detail': 'a stored secret changed while the passphrase was being '
+                      'rotated, so the rotation stopped. Another rotation may '
+                      'have finished first: open the vault with the passphrase '
+                      'that is in use now and check that the credentials open. '
+                      'If they do not, restore the vault from a backup.'})
 
     new_meta['created_at']   = meta.get('created_at') or int(time.time())
     new_meta['created_by']   = meta.get('created_by') or actor
@@ -1490,7 +1596,21 @@ def handle_cmdb_vault_change() -> None:
     # the old passphrase, but without it a crash between the writes above and
     # this one is unrecoverable — the old key becomes underivable.
     new_meta['previous']     = {k: v for k, v in meta.items() if k != 'previous'}
-    A.save(A.CMDB_VAULT_FILE, new_meta)
+    # The new metadata replaces the old only if the old is still there: of two
+    # rotations that meet, the one that finishes first stands.
+    with A._LockedUpdate(A.CMDB_VAULT_FILE) as current:
+        replaced = dict(current) == dict(meta)
+        if replaced:
+            current.clear()
+            current.update(new_meta)
+    if not replaced:
+        A.audit_log(actor, 'cmdb_vault_change_aborted',
+                    detail='the vault metadata was replaced by another rotation while this one ran')
+        A.respond(409, {
+            'error': 'invalid old passphrase',
+            'detail': 'another change of the vault passphrase finished while '
+                      'this one ran, so this one was not applied. Open the '
+                      'vault with the passphrase that is in use now.'})
 
     A.audit_log(actor, 'cmdb_vault_change',
                 detail=f'rotated_secrets={count} stores={len(writes)}')

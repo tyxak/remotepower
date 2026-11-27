@@ -2261,6 +2261,7 @@ MAX_CMD_OUTPUT    = 100
 MAX_CMD_OUT_BYTES = 32768   # per-entry output cap enforced at ingestion (v5.0.0: 8K→32K)
 MAX_METRICS       = 1440
 MAX_SCHEDULE_JOBS = 200     # cap on total schedule entries
+SCHEDULE_MAX_AHEAD_S = 20 * 366 * 86400   # a one-shot command can be set at most 20 years ahead (8.0.2: the calendar feed turns the time into a date, and one beyond the year 9999 stopped the feed)
 PATCH_ALERT_KEY   = 'patch_alert_threshold'
 PATCH_AGE_FILE    = DATA_DIR / 'patch_age.json'   # W1-33 first-seen pending-update timestamps; one small entry a host, read by every request's due check
 PATCH_DONE_FILE   = DATA_DIR / 'patch_done.json'  # the completed (first seen, cleared, kind) pairs of each host, for the mean time to patch. Grows with the history
@@ -42437,6 +42438,14 @@ def _validate_scheduled_command(command, dev_id):
     respond(400, {'error': 'Invalid command'})
 
 
+def _run_at_ok(run_at):
+    """A one-shot time that is a number, later than now and no further than SCHEDULE_MAX_AHEAD_S ahead. A NaN is refused too (every comparison with it is false)."""
+    if isinstance(run_at, bool) or not isinstance(run_at, (int, float)):
+        return False
+    now = int(time.time())
+    return now < run_at <= now + SCHEDULE_MAX_AHEAD_S
+
+
 def handle_schedule_add():
     actor = require_admin_auth()
     if method() != 'POST': respond(405, {'error': 'Method not allowed'})
@@ -42454,7 +42463,7 @@ def handle_schedule_add():
 
     if cron:
         if not _valid_cron(cron): respond(400, {'error': 'invalid cron expression'})
-    elif not isinstance(run_at, (int, float)) or run_at <= int(time.time()):
+    elif not _run_at_ok(run_at):
         respond(400, {'error': 'run_at must be a future unix timestamp'})
 
     job = {
@@ -42507,7 +42516,7 @@ def handle_schedule_update(job_id):
     _validate_scheduled_command(command, dev_id)
     if cron:
         if not _valid_cron(cron): respond(400, {'error': 'invalid cron expression'})
-    elif not isinstance(run_at, (int, float)) or run_at <= int(time.time()):
+    elif not _run_at_ok(run_at):
         respond(400, {'error': 'run_at must be a future unix timestamp'})
     with _LockedUpdate(SCHEDULE_FILE) as schedule:
         jobs = schedule.get('jobs', [])
@@ -74831,7 +74840,14 @@ def _ics_escape(s):
 
 def _ics_dt(ts):
     import datetime as _dt
-    return _dt.datetime.fromtimestamp(int(ts), _dt.timezone.utc).strftime('%Y%m%dT%H%M%SZ')
+    # 8.0.2: a time outside the years 1 to 9999 (a one-shot command could be set that far ahead) raised ValueError, OSError or OverflowError and the whole feed failed
+    # for everybody who subscribes to it; it is shown at the edge of the range now.
+    try:
+        n = int(ts)
+    except (TypeError, ValueError, OverflowError):
+        n = 0
+    n = max(-62135596800, min(n, 253402300799))
+    return _dt.datetime.fromtimestamp(n, _dt.timezone.utc).strftime('%Y%m%dT%H%M%SZ')
 
 
 def _cron_to_ics(cron, now):

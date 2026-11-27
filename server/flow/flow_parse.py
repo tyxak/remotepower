@@ -201,6 +201,12 @@ def _ip(raw):
 
 
 def _int(raw):
+    """The big-endian unsigned integer in a field. A counter, a port or a protocol is 1 to 8 bytes (RFC 7011, section 6.2, reduced-size
+    encoding), so a longer field is not one and reads as 0. Before 8.0.2 a field of any length was read byte by byte: 32,000 bytes took
+    0.06 s (the time grows with the square of the length), and 1,900 bytes made an integer that json.dumps refuses, which ended the
+    receiver (see _forward in remotepower-flowd.py)."""
+    if len(raw) > 8:
+        return 0
     v = 0
     for b in raw:
         v = (v << 8) | b
