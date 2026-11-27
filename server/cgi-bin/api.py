@@ -948,6 +948,7 @@ import windows_host as windows_host_mod   # what a Windows agent says about the 
 import browser_extensions as browser_extensions_mod   # the browser extensions of a host: what a list may hold and what deserves a look (pure)
 import service_restarts as service_restarts_mod   # the services that still run code an update replaced: what a host's report may hold (pure)
 import sql_server as sql_server_mod   # the SQL Server instances of a Windows host: release, edition, build and whether Microsoft still patches it (pure)
+import lifecycle_events as lifecycle_events_mod   # when a host crosses a line of support, the events to raise and the state to keep (pure)
 import explorer_rows as explorer_rows_mod   # the rows of the Data Explorer that are lists a host stores with its system information (pure)
 import user_regex   # a pattern a person typed, tried on many lines of text with a limit on what it may cost (pure; 8.0.2)
 import persistence as persistence_mod   # the autostart inventory of a Windows host and what changed in it (pure)
@@ -2699,6 +2700,39 @@ EVENT_REGISTRY = {
         lifecycle='point',
         label='A startup place on a Windows host was not read whole', kind='persistence',
         title='Startup Place Not Read Whole', severity='medium', tags='warning,gear'),
+    # 8.0.2: a host crosses a line of support (lifecycle_events.py raises these from the heartbeat of the host; the first look at a host is a baseline and raises nothing).
+    # The vendor's security updates for its operating system end within the window set under Settings -> Alert parameters -> Lifecycle (ending), have ended (ended), and the
+    # host is back in line (restored, which closes both). An instance of SQL Server runs a release that Microsoft no longer patches, and later none does. A browser extension
+    # that deserves a look appears, and later none does. Each alert stands for as long as the condition does, so each has its recovery. The Needs attention digest shows the
+    # same three conditions while they are true.
+    'os_support_ending': dict(
+        label="The vendor's security updates for a host's operating system end soon (within the window you set)",
+        kind='os_eol', title='Operating System Support Ending', severity='medium',
+        tags='hourglass_flowing_sand,computer'),
+    'os_support_ended': dict(
+        label="The vendor no longer issues security updates for a host's operating system",
+        kind='os_eol', title='Operating System Out of Support', severity='high', priority=4,
+        tags='rotating_light,computer'),
+    'os_support_restored': dict(
+        label="A host's operating system is supported again (recovered)", kind='os_eol',
+        title='Operating System Supported Again',
+        resolves=('os_support_ended', 'os_support_ending'), tags='white_check_mark,computer'),
+    'sql_support_ended': dict(
+        label='An instance of SQL Server runs a release that gets no more security updates',
+        kind='os_eol', title='SQL Server Out of Support', severity='high', priority=4,
+        tags='rotating_light,file_cabinet'),
+    'sql_support_restored': dict(
+        label='No instance of SQL Server on a host is out of support any more (recovered)',
+        kind='os_eol', title='SQL Server Supported Again', resolves=('sql_support_ended',),
+        tags='white_check_mark,file_cabinet'),
+    'browser_extension_risky': dict(
+        label='A browser extension that deserves a look appeared on a host',
+        kind='browser_extensions', title='Browser Extension To Review', severity='low',
+        tags='warning,jigsaw'),
+    'browser_extension_cleared': dict(
+        label='No browser extension on a host deserves a look any more (recovered)',
+        kind='browser_extensions', title='No Browser Extension To Review',
+        resolves=('browser_extension_risky',), tags='white_check_mark,jigsaw'),
     'brute_force_detected': dict(
         lifecycle='point',
         label='Brute-force login attempts detected', kind='brute_force',
@@ -11562,6 +11596,7 @@ CHANNEL_KIND_DEFS = (
     ('new_port', 'New listening ports', 'operational'),
     ('ssh_key', 'SSH key changes', 'operational'),
     ('persistence', 'New startup entries on Windows hosts', 'security'),   # 8.0.2
+    ('browser_extensions', 'Browser extensions that deserve a look', 'security'),   # 8.0.2
     ('snmp', 'SNMP polling', 'operational'),
     ('mcp', 'MCP confirmation expired', 'operational'),
     ('hardware', 'Hardware health (SMART/kernel)', 'operational'),
@@ -11618,7 +11653,7 @@ CHANNEL_KIND_DEFS = (
     ('swap', 'Swap pressure (NA)', 'informational'),
     ('cpu', 'CPU loadavg (NA)', 'informational'),
     ('agent_version', 'Stale agent version (NA)', 'informational'),
-    ('os_eol', 'End-of-life OS (NA)', 'informational'),
+    ('os_eol', 'End of support: operating system and SQL Server', 'operational'),   # 8.0.2: events too now (it was the digest's item alone, labelled NA)
     # v3.5.0: lifecycle contract expiry (NA — same shape as os_eol)
     ('warranty_expiry', 'Warranty expiry (NA)', 'informational'),
     ('license_expiry', 'License expiry (NA)', 'informational'),
@@ -11709,6 +11744,10 @@ CHANNEL_KIND_DEFAULTS = {
     # 8.0.2: a headline is news about the world, not a fault of a host, so it never sits in Needs Attention (which lists what is broken). It is in the Alerts inbox, the
     # activity feed and the webhook, since the items it raises for are the ones that name software the hosts run.
     'security_news': {'needs_attention': False},
+    # 8.0.2: extensions are installed all day by the people who use a host, and a good many of them ask for what the rule calls a look (a password manager reads every site), so
+    # by default a new one is in the Alerts inbox and Recent Activity, dated and searchable, and does not page. Nothing computes a Needs Attention card for it. Turn the
+    # webhook on in Settings -> Notifications to be told as it happens.
+    'browser_extensions': {'needs_attention': False, 'webhook': False},
 }
 
 
@@ -12117,6 +12156,23 @@ def _alert_title(event, payload):
         return f'New startup {"entry" if n == 1 else "entries"} on {name}'
     if event == 'persistence_unread':
         return f'Startup {"place" if p.get("count") == 1 else "places"} not read whole on {name}'
+    # 8.0.2: a host crosses a line of support (lifecycle_events.py)
+    if event == 'os_support_ending':
+        _d = p.get('days')
+        return (f'Operating system support ends soon on {name}: {p.get("label") or "?"}'
+                + (f' (in {_d}d)' if isinstance(_d, int) and not isinstance(_d, bool) else ''))[:200]
+    if event == 'os_support_ended':
+        return f'Operating system out of support on {name}: {p.get("label") or "?"}'[:200]
+    if event == 'os_support_restored':
+        return f'Operating system supported again on {name}'
+    if event == 'sql_support_ended':
+        return f'SQL Server out of support on {name}: {p.get("label") or "?"}'[:200]
+    if event == 'sql_support_restored':
+        return f'SQL Server supported again on {name}'
+    if event == 'browser_extension_risky':
+        return f'Browser extension to review on {name}: {p.get("detail") or "?"}'[:200]
+    if event == 'browser_extension_cleared':
+        return f'No browser extension to review on {name} any more'
     if event == 'new_port_detected':
         proc = p.get('process') or '?'
         return (f'New listening port on {name}: '
@@ -26747,6 +26803,13 @@ def handle_heartbeat():
         _ingest_custom_check_results(dev_id, saved_dev['name'])
     except Exception as e:
         sys.stderr.write(f"[remotepower] custom check ingest failed dev={dev_id}: {e}\n")
+
+    # 8.0.2: the three changes of support that raise an event (the operating system's security updates end, a SQL Server release falls out of support, a browser
+    # extension that deserves a look appears), kept as state on the host and compared on every beat. The first look at a host is a baseline and raises nothing.
+    try:
+        _ingest_lifecycle_events(dev_id)
+    except Exception as e:
+        sys.stderr.write(f"[remotepower] lifecycle ingest failed dev={dev_id}: {e}\n")
 
     # 8.0.2: what starts by itself on a Windows host (the agent's `sysinfo.persistence`, at most every 15 minutes): kept, compared with the last inventory, and one alert
     # for what is new once the host has a first inventory on record. It is read from the body and not from the stored sysinfo, which does not keep it (the stored copy is
@@ -54807,6 +54870,45 @@ def _ingest_custom_script_results(dev_id, dev_name, results):
         fire_webhook(event, payload)
 
 
+def _ingest_lifecycle_events(dev_id):
+    """8.0.2: raise an event when a host crosses a line of support: the vendor's security updates for its operating system end (or are about to, inside the window under
+    Settings -> Alert parameters -> Lifecycle), an instance of SQL Server runs a release that Microsoft no longer patches, a browser extension that deserves a look appears. The
+    rules, the baseline of the first look and the recoveries are lifecycle_events.py's; this reads the host, keeps the state on the host's record (`lifecycle_state`) and fires.
+
+    It runs on every heartbeat, so the common case reads one host and writes nothing: the state is worked out from the stored record and compared with the one kept, and the
+    host's row is locked and rewritten only when they differ. The state is worked out again inside the lock, from the row as it is then, so two heartbeats of one host cannot both
+    raise the same event. Events are fired after the lock is released (collect-then-fire, like every ingest here)."""
+    dev = device_get(dev_id)
+    if not isinstance(dev, dict):
+        return
+    now = int(time.time())
+
+    def _look(rec):
+        si = rec.get('sysinfo') if isinstance(rec.get('sysinfo'), dict) else {}
+        return lifecycle_events_mod.step(rec.get('lifecycle_state'), _device_os_eol(rec, None),
+                                         si.get('sql_server'), si.get('browser_extensions'), now)
+
+    def _kept(rec):
+        k = rec.get('lifecycle_state')
+        return k if isinstance(k, dict) else {}
+
+    state, events = _look(dev)
+    if not events and state == _kept(dev):
+        return
+    name = dev.get('name') or dev_id
+    with _DeviceUpdate(dev_id) as devices:
+        cur = devices.get(dev_id)
+        if not isinstance(cur, dict):
+            return
+        state, events = _look(cur)
+        if not events and state == _kept(cur):
+            return
+        cur['lifecycle_state'] = state
+        devices[dev_id] = cur
+    for event, payload in events:
+        fire_webhook(event, dict(payload, device_id=dev_id, name=name))
+
+
 def _ingest_custom_check_results(dev_id, dev_name):
     """Edge-trigger custom_check_failed / custom_check_recovered from the heartbeat.
 
@@ -57490,6 +57592,11 @@ _NA_MUTE_EVENTS = {
     # so by this map's own rule it needed a row or no operator could stop it depressing the score.
     ('cert_files',         'critical'): ('cert_file_expiring',),
     ('cert_files',         'warning'):  ('cert_file_expiring',),
+    # 8.0.2: the digest's items for an operating system or a SQL Server release past its end of life (warning) or inside the window (info). Muting the event for a host
+    # takes the item off the digest and the score, as for every other kind. The item of a SQL Server release inside its window (info) has no event of its own (nothing
+    # alerts before the end), so muting the operating system's "ending" event for the host takes that one off as well.
+    ('os_eol',             'warning'):  ('os_support_ended', 'sql_support_ended'),
+    ('os_eol',             'info'):     ('os_support_ending',),
 }
 
 

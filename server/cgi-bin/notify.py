@@ -1158,6 +1158,25 @@ def _webhook_message(event, payload):
         sample = payload.get("sample") or []
         first = f" — {sample[0]}" if isinstance(sample, list) and sample else ""
         return f'{name}: {payload.get("detail", "a startup place was not read whole")}{first}'
+    elif event == "os_support_ending":
+        return f'{name}: {payload.get("detail", "the support for its operating system ends soon")}'
+    elif event == "os_support_ended":
+        return (
+            f'{name}: {payload.get("detail", "its operating system is out of support")}: '
+            "its vendor issues no more security updates for it"
+        )
+    elif event == "os_support_restored":
+        return f"{name}: its operating system is supported again"
+    elif event == "sql_support_ended":
+        return f'{name}: SQL Server out of support — {payload.get("detail", "a release that gets no more security updates")}'
+    elif event == "sql_support_restored":
+        return f"{name}: no instance of SQL Server is out of support any more"
+    elif event == "browser_extension_risky":
+        return (
+            f'{name}: browser extension to review — {payload.get("detail", "one deserves a look")}'
+        )
+    elif event == "browser_extension_cleared":
+        return f"{name}: no browser extension deserves a look any more"
     elif event == "brute_force_detected":
         unit = payload.get("unit", "?")
         src_ip = payload.get("source_ip", "?")

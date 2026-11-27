@@ -122,6 +122,23 @@ page (per host + alert type), suppressed during
 Settings → Notifications. The **Resolution timeline (MTTR)** card at the
 bottom tracks how quickly alerts get resolved.
 
+## When a host's support ends, or an extension appears
+
+On top of what Needs Attention and Checks show while it is true, RemotePower raises an alert when a host crosses one of three lines:
+
+- **Operating system.** The vendor's security updates end soon (`os_support_ending`, medium), or have ended (`os_support_ended`, high). "Soon" is the window you set as
+  **OS end-of-life soon (days)** under Settings → Alert parameters → Lifecycle (90 by default).
+- **SQL Server.** An instance runs a release that Microsoft no longer patches (`sql_support_ended`, high).
+- **Browser extensions.** An extension that deserves a look appears on a host (`browser_extension_risky`, low). It does not page by default: it is in the inbox and in Recent
+  Activity, and you can turn the webhook on under Settings → Notifications.
+
+Each alert closes itself when the host is back in line: a release that is supported again, an instance upgraded or removed, the extension removed
+(`os_support_restored`, `sql_support_restored`, `browser_extension_cleared`). You can mute one for a host like any other alert. The two routing rows are **End of support:
+operating system and SQL Server** and **Browser extensions that deserve a look** under Settings → Notifications.
+
+The first time RemotePower looks at a host (after an upgrade, or when the host enrols) it only notes where the host stands and raises nothing. A host that is past the line
+already shows in Needs Attention and on the Checks page. Alerts follow the changes after that.
+
 ## What happened last time
 
 The **What happened last time** card, under the inbox, lists incidents this fleet has

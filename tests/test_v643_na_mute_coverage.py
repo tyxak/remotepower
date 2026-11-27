@@ -22,8 +22,10 @@ automatically, which is the failure mode here — the map is a second registry,
 and this codebase's recurring bug is two registries drifting.
 
 Kinds with no same-named event stay exempt and are listed with a reason, because
-that is a real category: os_eol, cred_rotation, after_hours and the fleet-level
-items have no per-device event to mute and never will.
+that is a real category: cred_rotation, after_hours and the fleet-level
+items have no per-device event to mute and never will. (os_eol was listed here
+until 8.0.2: the end of a release's support fires per device now, when the host
+crosses it, and the kind has its mute row.)
 """
 import os
 import re
@@ -44,8 +46,6 @@ import api  # noqa: E402
 # Kinds with no per-device event, so nothing exists to key a mute on. Each needs
 # a reason: an undeclared exemption is indistinguishable from one nobody checked.
 EXEMPT = {
-    'os_eol': 'end-of-life is a property of the OS release, not an event that '
-              'fires per device',
     'cred_rotation': 'a due-date rollup, not a per-device alert',
     'after_hours': 'fleet-level policy observation with no device behind it',
     'apikey_rotation_due': 'fleet-level: API keys are not device-scoped',
