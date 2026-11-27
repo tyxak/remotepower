@@ -215,11 +215,12 @@ class TestApiToastsTheReasonAndTheRequest(unittest.TestCase):
             _async_function(APP, 'api'),
         ])
 
-    def run_api(self, status, body, *, quiet=False):
+    def run_api(self, status, body, *, quiet=False, asking=0):
         import json
         c = MiniRacer()
         c.eval("""
             var __toasts = [], __logouts = 0, __warn = [];
+            function withStepUp() {}
             function toast(msg, type, opts) { __toasts.push([msg, type, opts || null]); }
             function escHtml(s) { return String(s); }
             function getToken() { return 'tok'; }
@@ -230,6 +231,7 @@ class TestApiToastsTheReasonAndTheRequest(unittest.TestCase):
             function fetch() { return Promise.resolve(__reply); }
         """)
         c.eval(self.source)
+        c.eval("withStepUp.asking = %d;" % asking)
         c.eval("__reply = {status: %d, ok: %s, headers: {get: function () { return null; }}, "
                "clone: function () { return this; }, json: function () { return %s; }};"
                % (status, 'true' if status < 400 else 'false',
@@ -240,6 +242,16 @@ class TestApiToastsTheReasonAndTheRequest(unittest.TestCase):
     def test_the_reason_is_the_whole_message_and_the_request_sits_under_it(self):
         got = self.run_api(404, {'error': 'Host not found'})
         self.assertEqual(got['toasts'], [['Host not found', 'error', {'detail': 'POST /devices/web01/command · 404'}]])
+
+    def test_the_first_answer_of_a_step_up_call_is_not_announced(self):
+        """8.0.2: withStepUp() counts the calls it makes (`asking`); the `step_up_required` that such a call is answered with is the prompt's cue, not a failure,
+        so the red toast over the prompt is left out. Both directions: any other refusal of that call is still announced, and the same answer to a call that is not
+        a step-up call (asking is 0) is announced too, because there is no prompt to explain it."""
+        body = {'error': 'step-up re-authentication required', 'code': 'step_up_required'}
+        self.assertEqual(self.run_api(403, body, asking=1)['toasts'], [], 'the answer that opens the prompt must not toast')
+        self.assertEqual(len(self.run_api(403, body, asking=0)['toasts']), 1, 'without a prompt coming, the refusal is news')
+        self.assertEqual(len(self.run_api(403, {'error': 'Forbidden', 'code': 'other'}, asking=1)['toasts']), 1,
+                         'another refusal during a step-up call is still announced')
 
     def test_the_old_composite_is_gone(self):
         got = self.run_api(403, {'error': 'Forbidden'})

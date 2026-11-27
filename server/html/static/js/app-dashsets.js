@@ -12,7 +12,7 @@ const _DASH_PRESETS = [
         'overview', 'roster'] },
   { id: 'security', label: 'Security',
     w: ['heatmap', 'attseverity', 'alertsev', 'crittotal', 'cves', 'bruteforce', 'threatintel', 'traffic', 'newswatch', 'worldports', 'newports', 'fwchanges', 'sshkeys', 'tls', 'drift',
-        'atttop', 'tickets'] },
+        'atttop'] },
   { id: 'patching', label: 'Patching',
     w: ['patchpct', 'updatestotal', 'updates', 'rebootreq', 'crittotal', 'cves', 'versionskew', 'agentver', 'os', 'maintenance', 'atttop'] },
   { id: 'capacity', label: 'Capacity',

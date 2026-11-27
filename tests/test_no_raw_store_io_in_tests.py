@@ -39,8 +39,8 @@ _TESTS = Path(__file__).resolve().parent
 # Shrink-only. Every remaining site was reviewed and is either a real file or a
 # non-store artefact. Lower this when a site is converted; never raise it
 # without saying why in the commit message.
-# 33: the two files exempted below (the CVE scanner's own cache and the agent's own state file) held seven of the 40 sites this found at 8.0.2, and none of the seven is a
-# server store; the other 33 are as reviewed before.
+# 33: the files exempted below (the CVE scanner's own cache, the agent's own state file and the manifests of a fake browser profile) hold sites of this shape, and none of them
+# is a server store; the other 33 are as reviewed before.
 RAW_STORE_IO_CEILING = 33
 
 # `<something>.json` handled as a filesystem path.
@@ -67,6 +67,12 @@ EXEMPT_FILES = {
     'test_v801_agent_samples.py':
         'reads the state file the AGENT writes (`THREAT_STATE_FILE`, in a directory of the test\'s own): an agent keeps its own file on the host it runs on, and what the test '
         'holds is what that file leaves out. It is not a server store.',
+    'test_v802_seeder_fills_every_signal.py':
+        'runs the seeder in a child process on the JSON backend and reads the `devices.json` it wrote into the output folder: the seeder writes real files before any backend '
+        'exists, and what it wrote is the subject of the test.',
+    'test_v802_browser_extensions_review.py':
+        'writes the `manifest.json` of each extension into a fake browser profile folder: those are the real files the agent\'s collector reads from a host, and the test is about '
+        'what the collector does with them. No server store is written behind the backend.',
     'test_v702_seeder_shapes.py':
         'reads the SEEDER\'s output directory, which the seeder writes as real '
         'JSON files before any backend exists — that directory is the subject '
