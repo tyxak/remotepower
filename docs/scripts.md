@@ -330,7 +330,13 @@ run from the page or from `POST /api/exec/batch`, not to a scheduled firing.
   always has it), within the role's host scope.
 - **Tenants.** With multi-tenancy on, a script belongs to the tenant of the admin who saved
   it, and only that tenant sees it. A script saved by the platform operator, or one whose
-  author has gone, has no tenant: every tenant sees it, and the list marks it `unowned`.
+  author has gone, has no tenant: it belongs to the operator organisation, so only the users of
+  the default tenant see and use it, and the list marks it `unowned`. A tenant's users get "not
+  found" for it everywhere: the list, the script itself, a run, a schedule, a rollout, the
+  assistant's executor catalog and the MCP tool. A schedule or a rollout that a tenant made
+  with such a script before 8.0.2 keeps running it until you delete it. A custom (check)
+  script that is assigned to no host follows the same rule, by the tenant that created it (for
+  one made before 8.0.2, by the tenant of its author).
   **Duplicate** makes a copy that belongs to the tenant of the admin who duplicates it.
 - **Change approval parks a library run** when **Run command** is among the actions
   that require approval (**Settings → Security**). Each host the run was meant for

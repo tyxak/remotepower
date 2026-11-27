@@ -222,15 +222,25 @@ class TestScriptsWrittenBeforeThisRelease(_Base):
         _st, rows = self._call(api.handle_scripts_list)
         self.assertEqual(len(rows), 1)
 
-    def test_an_orphan_stays_shared_and_says_so(self):
-        """A deleted author leaves no fact to resolve. Hiding it would silently
-        break whatever runs it, so it stays visible and is flagged instead."""
+    def test_an_orphan_is_the_operators_and_says_so(self):
+        """A deleted author leaves no fact to resolve, so nobody owns the script: it is the operator organisation's.
+
+        7.0.2 kept it visible to every tenant ("hiding it would silently break whatever runs it"). That showed the operator's own scripts, bodies included, to every
+        tenant, and let a tenant's administrator rewrite them (8.0.2, tests/test_v802_authz_scripts.py). What already runs it keeps running: a schedule or a rollout
+        asked for the script when it was made, and a sweep reads it by id."""
         self._legacy('someone-who-left')
         self._as('tenant-a', 'aadmin')
         api.method = lambda: 'GET'
         _st, rows = self._call(api.handle_scripts_list)
-        self.assertEqual(len(rows), 1)
-        self.assertTrue(rows[0]['unowned'])
+        self.assertEqual(rows, [], 'a tenant saw the operator\'s script')
+        st, _d = self._call(api.handle_scripts_get, 'old1')
+        self.assertEqual(st, 404)
+        for gate in (api.DEFAULT_TENANT, None):       # a user of the operator organisation, and the platform operator
+            self._as(gate, 'root')
+            api.method = lambda: 'GET'
+            _st, rows = self._call(api.handle_scripts_list)
+            self.assertEqual(len(rows), 1, gate)
+            self.assertTrue(rows[0]['unowned'])
 
     def test_an_owned_script_is_not_flagged_unowned(self):
         s = self._add('tenant-b', 'badmin')

@@ -219,12 +219,15 @@ class TestOneTenantDoesNotSeeAnothersScripts(_Base):
         self.as_("tenant-a", "aadmin")
         self.assertEqual(api._ai_exec_resolve("script:" + theirs["id"]), (None, None))
 
-    def test_a_script_nobody_owns_is_shared_as_the_library_shares_it(self):
+    def test_a_script_nobody_owns_is_the_operators_as_the_library_holds_it(self):
+        """No tenant stamp and no author: the operator organisation's (8.0.2; it was offered to every tenant, as the library listed it to every tenant)."""
         store = {"scripts": [{"id": "old01", "name": "Old job", "description": "", "body": "uptime", "created": 1}]}  # no tenant stamp and no author
         api.save(api.SCRIPTS_FILE, store)
         api._LOAD_CACHE.clear()
-        self.assertIn("script:old01", self.catalog_ids("tenant-a", "aadmin"))
-        self.assertIn("script:old01", self.catalog_ids("tenant-b", "badmin"))
+        self.assertNotIn("script:old01", self.catalog_ids("tenant-a", "aadmin"))
+        self.assertNotIn("script:old01", self.catalog_ids("tenant-b", "badmin"))
+        self.assertIn("script:old01", self.catalog_ids(api.DEFAULT_TENANT, "dviewer"), "a user of the operator organisation")
+        self.assertIn("script:old01", self.catalog_ids(None, "root"), "the platform operator")
 
     def test_the_operator_sees_every_tenants_scripts(self):
         a = self.add("tenant-a", "aadmin", name="a")

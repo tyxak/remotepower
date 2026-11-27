@@ -35,7 +35,6 @@ GET /api/problems handle_problems
 GET /api/report/archive handle_report_archive
 DELETE /api/report/archive/{} handle_report_archive_entry
 GET /api/report/archive/{} handle_report_archive_entry
-GET /api/report/evidence handle_evidence_pack
 GET /api/report/fleet handle_fleet_report
 GET /api/rollouts handle_rollouts_list
 DELETE /api/rollouts/{} handle_rollout_delete

@@ -417,10 +417,17 @@ def _rollout_ring_progress(roll, rstate, devices, cmds):
     return ok, failed, total
 
 
-def _rollout_script_body(script_id):
-    """Body of a saved script by id, or '' if not found."""
+def _rollout_script_body(script_id, gate=None):
+    """Body of a saved script by id, or '' if not found.
+
+    8.0.2: `gate` is the tenant a rollout was made for (`tenant_gate`, None for the operator and for a rollout made before it was stamped). A script that
+    tenant may not use (`_script_visible_to`: another tenant's, or the operator organisation's) is answered with None, which the dispatch reads as
+    "halt", and not with '' ("deleted"), which runs an empty command."""
+    users = A._load_ro(A.USERS_FILE) or {}
     for s in (A.load(A.SCRIPTS_FILE) or {}).get('scripts', []):
         if s.get('id') == script_id:
+            if gate is not None and not A._script_visible_to(s, gate, users=users):
+                return None
             return s.get('body', '')
     return ''
 
@@ -461,7 +468,18 @@ def _rollout_tick():
                 if roll.get('state') != 'running':
                     continue
                 if roll.get('action') == 'script' and roll.get('script_id'):
-                    roll['_script_body'] = A._rollout_script_body(roll['script_id'])
+                    _body = A._rollout_script_body(roll['script_id'], roll.get('tenant_gate'))
+                    if _body is None:
+                        # 8.0.2: a rollout that a tenant made with a script it may no longer use (the operator's, before the library was held to the tenant of
+                        # its author) does not run it: it is halted, and the history and the event say why
+                        roll['state'] = 'failed'
+                        A._rollout_log(roll, 'halted: the script is not available to the tenant this rollout was made for')
+                        pending.append(('rollout_halted', {
+                            'rollout_id': roll.get('id'), 'name': roll.get('name'),
+                            'ring': int(roll.get('current_ring') or 0) + 1, 'reason': 'script_unavailable',
+                        }))
+                        continue
+                    roll['_script_body'] = _body
                 if A._rollout_advance(roll, devices, cmds, pending):
                     dirty = True
                 roll.pop('_script_body', None)
@@ -1028,12 +1046,14 @@ def handle_rollouts_create():
     rollback_script_id = ''
     if action == 'script':
         script_id = A._sanitize_str(body.get('script_id', ''), 64)
-        if not A._rollout_script_body(script_id):
+        # 8.0.2: a script the caller may see (`_script_by_id` asks `_visible_scripts`); `_rollout_script_body` reads any, for the dispatch of a rollout that was
+        # checked when it was made
+        if not (A._script_by_id(script_id) or {}).get('body'):
             A.respond(400, {'error': 'script_id not found'})
         # v5.0.0 (#F5): optional rollback script — a one-click "undo" that
         # re-dispatches this script to exactly the devices the rollout reached.
         rollback_script_id = A._sanitize_str(body.get('rollback_script_id', ''), 64)
-        if rollback_script_id and not A._rollout_script_body(rollback_script_id):
+        if rollback_script_id and not (A._script_by_id(rollback_script_id) or {}).get('body'):
             A.respond(400, {'error': 'rollback_script_id not found'})
     raw_rings = body.get('rings') if isinstance(body.get('rings'), list) else []
     rings = []

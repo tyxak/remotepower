@@ -484,7 +484,7 @@ class TestOtherListingsNameOnlyTheCallersHosts(_Tenants):
         dv['devC']['custom_script_results'] = {'cs1': {'ok': True, 'output': '', 'rc': 0, 'ran_at': 1}}
         api.save(api.DEVICES_FILE, dv)
         api.save(api.CUSTOM_SCRIPTS_FILE, {'cs1': {'id': 'cs1', 'name': 's', 'body': 'true', 'assigned_devices': ['devB']},
-                                           'cs2': {'id': 'cs2', 'name': 't', 'body': 'true', 'assigned_devices': []}})
+                                           'cs2': {'id': 'cs2', 'name': 't', 'body': 'true', 'assigned_devices': [], 'created_by': 'badmin'}})
         st, d = self.call(api.handle_custom_scripts_results, m='GET')
         self.assertEqual([r['device_id'] for r in d['results']], ['devB'])
         self.assertEqual({s['id']: s['assigned_devices'] for s in d['scripts']}, {'cs1': ['devB'], 'cs2': []})
@@ -497,7 +497,7 @@ class TestOtherListingsNameOnlyTheCallersHosts(_Tenants):
             'cs1': {'id': 'cs1', 'name': 'spans two tenants', 'body': 'true', 'assigned_devices': ['devB', 'devC']},
             'cs2': {'id': 'cs2', 'name': 'only here', 'body': 'true', 'assigned_devices': ['devB']},
             'cs3': {'id': 'cs3', 'name': 'only elsewhere', 'body': 'true', 'assigned_devices': ['devC']},
-            'cs4': {'id': 'cs4', 'name': 'unassigned', 'body': 'true', 'assigned_devices': []}})
+            'cs4': {'id': 'cs4', 'name': 'unassigned', 'body': 'true', 'assigned_devices': [], 'created_by': 'badmin'}})   # tenant B's own: a script assigned to nothing is its owner's (8.0.2)
         st, d = self.call(api.handle_custom_scripts_results, m='GET')
         self.assertEqual(sorted(s['id'] for s in d['scripts']), ['cs2', 'cs4'])
         st, d = self.call(api.handle_custom_scripts_list, m='GET')

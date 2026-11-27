@@ -42810,10 +42810,16 @@ def _fire_schedule_job(job):
             elif is_script:
                 sid = command[7:]
                 scripts_data = _load_ro(SCRIPTS_FILE)
-                body = next((s.get('body', '') for s in scripts_data.get('scripts', [])
-                             if s.get('id') == sid), None)
+                _row = next((s for s in scripts_data.get('scripts', []) if s.get('id') == sid), None)
+                body = (_row or {}).get('body') if _row is not None else None
                 if not body:
                     # Script deleted — skip this firing but keep recurring job
+                    return
+                # 8.0.2: the script has to be one the job's owner may use. A tenant's administrator could schedule a script of the operator before the
+                # library was held to the tenant of its author (`_script_visible_to`); such a job is skipped now, and the history says why.
+                if not _script_visible_to(_row, _script_gate_of_actor(job.get('actor'))):
+                    log_command(f"scheduler({job['actor']})", dev_id, job['device_name'],
+                                command + ' (skipped: the script is not available to the owner of the job)')
                     return
                 queued = f'exec:{body}'
             # v6.1.2: nightly docker hygiene. The SAFE scope
@@ -48416,13 +48422,16 @@ def _sanitize_script_body(s):
 
 
 def _script_owner_tenant(s, users=None, memo=None):
-    """Which tenant a saved script belongs to, or None if it is shared.
+    """Which tenant a saved script belongs to, or None if it belongs to nobody in particular: the operator's own.
 
-    Scripts saved from v7.0.2 carry `tenant_gate`. Older ones do not, so the
-    owner comes from the recorded author — a fact the store already holds
-    rather than a guess. A script whose author has since been deleted stays
-    shared, and the list endpoint flags it `unowned` so an operator can claim it
-    by re-saving.
+    Scripts saved from v7.0.2 carry `tenant_gate` (None when the platform operator saved it). Older ones do not, so the owner comes from
+    the recorded author — a fact the store already holds rather than a guess. A script whose author has since been deleted has no owner,
+    and the list endpoint flags it `unowned`.
+
+    8.0.2: no owner is the operator's organisation, not "shared with every tenant" (`_script_visible_to`). It was both: a tenant's
+    administrator listed and read the operator's scripts (a body is code that runs as root and routinely carries credentials), put them
+    in a schedule, a batch or a rollout of its own hosts, and could overwrite or delete them (a script of the operator that its own
+    schedules and rollouts then ran on the operator's hosts).
     """
     if 'tenant_gate' in s:
         return s.get('tenant_gate')
@@ -48439,21 +48448,47 @@ def _script_owner_tenant(s, users=None, memo=None):
     return owner
 
 
+def _script_visible_to(s, gate, users=None, memo=None):
+    """8.0.2: whether a saved script (or a custom script, which has no stamp and is read by its author) may be seen and used by a viewer
+    that tenant isolation confines to `gate`. `gate` is None for a viewer nothing confines (the platform operator, or tenancy off).
+
+    The one rule: a tenant's script is that tenant's, and a script with no owner is the operator's organisation's, whose users are the
+    ones of the default tenant. Everyone else gets "not found". Every reader of the script stores asks this (the ratchet is
+    tests/test_v802_authz_scripts.py)."""
+    if gate is None:
+        return True
+    owner = _script_owner_tenant(s, users=users, memo=memo)
+    if owner is None:
+        return gate == DEFAULT_TENANT
+    return owner == gate
+
+
+def _script_gate_of_actor(actor):
+    """The tenant that confines which saved scripts the user `actor` may use, for a sweep that has no request: None for the operator organisation's
+    administrator and with tenancy off, else the tenant of the account (a job is made by an administrator, so a default-tenant account is the
+    platform operator)."""
+    if not _tenancy_enforced():
+        return None
+    tenant = _user_tenant(str(actor or ''))
+    return None if tenant == DEFAULT_TENANT else tenant
+
+
 def _visible_scripts(scripts):
     """The saved scripts this caller may see, in order.
 
     A script body is code that runs as root and routinely carries credentials
     and internal hostnames, so it is not fleet-wide reference data. Returns
     everything for a superadmin and on a single-tenant install, where
-    `_tenant_gate()` is None.
+    `_tenant_gate()` is None. A caller of another tenant sees its own tenant's
+    scripts; a caller of the default tenant sees its own and the operator's
+    (`_script_visible_to`).
     """
     gate = _tenant_gate()
     if gate is None:
         return list(scripts)
     users = _load_ro(USERS_FILE) or {}
     memo = {}
-    return [s for s in scripts
-            if _script_owner_tenant(s, users=users, memo=memo) in (None, gate)]
+    return [s for s in scripts if _script_visible_to(s, gate, users=users, memo=memo)]
 
 
 def _script_by_id(script_id, scripts=None, visible_only=True):
@@ -48493,9 +48528,9 @@ def handle_scripts_list():
             'body_len':    len(s.get('body', '')),
             'dangerous':   bool(s.get('last_lint', {}).get('dangerous')),
             # Nobody owns it — no tenant stamp, and no author still on the
-            # system to infer one from — so every tenant can see it. Re-saving
-            # claims it. Asks the same resolver the visibility filter uses, so
-            # the badge cannot drift from the rule.
+            # system to infer one from — so it is the operator organisation's and
+            # no tenant sees it (8.0.2). Asks the same resolver the visibility
+            # filter uses, so the badge cannot drift from the rule.
             'unowned':     _script_owner_tenant(s, users=_users, memo=_memo) is None,
         })
     respond(200, out)
@@ -53001,16 +53036,17 @@ def _custom_script_reachable(script, visible=None):
     typed it: a caller may touch a script only when every host it currently
     runs on is a host they can already see.
 
-    A script assigned to nothing is reachable by anyone — it executes nowhere,
-    and treating the unassigned pool as shared keeps the ordinary
-    single-organisation install exactly as it was.
+    A script assigned to nothing executes nowhere, so the hosts decide nothing and its author's tenant does (8.0.2): it was reachable by
+    anyone, so any signed-in user of any tenant read the operator's draft or spare scripts, body included. With tenant isolation off,
+    or for the platform operator, nothing changes; a tenant's own unassigned scripts are its own, and the operator organisation's are
+    the operator's (`_script_visible_to`).
 
     `visible` is passed in by callers that already computed the filtered device
     set, so a list handler does not re-filter the fleet once per script.
     """
     assigned = script.get('assigned_devices') or []
     if not assigned:
-        return True
+        return _script_visible_to(script, _tenant_gate())
     if visible is None:
         visible = set(_scope_filter_devices(load(DEVICES_FILE) or {}))
     return all(d in visible for d in assigned)
@@ -55102,6 +55138,9 @@ def handle_custom_script_create():
         'created_at':       now,
         'updated_at':       now,
         'created_by':       actor,
+        # 8.0.2: the tenant it belongs to (None for the platform operator), as a saved script carries it: a script that runs nowhere yet is reached by its
+        # owner (`_custom_script_reachable`), and the author's account may be gone by the time it is read
+        'tenant_gate':      _tenant_gate(),
     }
     # 8.0.2: a script is code the agents run as root, so the store that says which exist is read and written under the lock: a script that was
     # deleted or edited while another request saved the whole document came back as it had been.

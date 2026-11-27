@@ -218,13 +218,26 @@ class TestAForeignScriptIsOutOfReachEntirely(_Base):
         self.assertEqual(data['body'], 'echo secret-payload')
 
 
-class TestAnUnassignedScriptStaysShared(_Base):
-    """A script assigned to nothing executes nowhere. Treating the unassigned
-    pool as shared is what keeps the ordinary single-org install unchanged."""
+class TestAnUnassignedScriptIsItsOwners(_Base):
+    """A script assigned to nothing executes nowhere, so the hosts decide nothing: its owner does (8.0.2).
 
-    def test_it_is_reachable(self):
+    It was "shared": reachable by anyone, which kept the ordinary single-org install unchanged and also handed a tenant the operator's spare scripts, body
+    included (tests/test_v802_authz_scripts.py). With tenancy off, and for the platform operator, nothing changes."""
+
+    def test_an_ordinary_install_and_the_operator_reach_it(self):
+        self.as_superadmin()
         self.assertTrue(api._custom_script_reachable({'assigned_devices': []}))
         self.assertTrue(api._custom_script_reachable({}))
+
+    def test_a_tenant_reaches_its_own_and_not_the_operators_or_another_tenants(self):
+        self.assertTrue(api._custom_script_reachable({'assigned_devices': [], 'tenant_gate': 'tenantA'}))
+        self.assertFalse(api._custom_script_reachable({'assigned_devices': [], 'tenant_gate': None}), 'the operator\'s')
+        self.assertFalse(api._custom_script_reachable({'assigned_devices': [], 'tenant_gate': 'tenantB'}))
+        self.assertFalse(api._custom_script_reachable({}), 'nobody\'s: the operator organisation\'s')
+
+    def test_a_script_a_tenant_creates_carries_its_tenant(self):
+        st, data = self.call(api.handle_custom_script_create, body={'name': 'mine', 'body': 'echo hi'})
+        self.assertEqual((st, data.get('tenant_gate')), (201, 'tenantA'))
 
 
 if __name__ == '__main__':
