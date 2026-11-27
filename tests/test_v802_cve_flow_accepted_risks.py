@@ -404,6 +404,7 @@ CENSUS = {
     ("api.py", "_compute_attention"): (DECIDES, None),
     ("api.py", "_risk_fingerprint"): (STAMP, None),
     ("api.py", "_compute_fleet_risk"): (DECIDES, None),
+    ("api.py", "_rag_build_corpus"): (DECIDES, None),   # the assistant's corpus: the findings go through posture_signals.live_cve_findings, as the CVE page and the advisory read them
     ("api.py", "handle_home"): (DECIDES, None),
     ("api.py", "_cve_fixable_by_device"): (DECIDES, None),
     ("api.py", "handle_nav_counts"): (DECIDES, None),

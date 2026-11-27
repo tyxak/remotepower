@@ -2442,7 +2442,7 @@ def _ext_exists(path, directory):
 
 
 def _ext_profile_order(name):
-    return (0 if name == 'Default' else 1, int(name[8:]) if name[8:].isdigit() and len(name[8:]) < 6 else 0, name)
+    return (0 if name == 'Default' else 1, int(name[8:]) if name[8:].isascii() and name[8:].isdigit() and len(name[8:]) < 6 else 0, name)
 
 
 def _ext_profiles(root, firefox):
