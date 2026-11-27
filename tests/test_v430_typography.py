@@ -16,7 +16,6 @@ Display numerals (big stat digits, the enrollment PIN, icon glyph boxes) are
 deliberate exceptions, enumerated below WITH their allowed occurrence count —
 adding another use of an exception size fails until it's consciously listed.
 """
-import json
 import os
 import re
 import subprocess
