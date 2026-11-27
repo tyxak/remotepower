@@ -180,10 +180,12 @@ class TestMarkupInADrivesStringsIsText(unittest.TestCase):
         self.assertTrue(got["injected"] > 0, got)       # a content-security policy may stop the handler, never the element
 
     def test_needs_attention_the_inbox_and_the_predictive_health_page_show_it_as_text(self):
-        for name in ("home", "alerts", "disk-health"):
+        # The home card shows the first ten items of the digest. Since 8.0.2 the demo has end-of-life items that rank above the planted drive, so the card is measured
+        # for injection only, and the text is measured on the full Needs attention page, which renders the same items through the same code with no cut-off.
+        for name, need_shown in (("home", False), ("attention", True), ("alerts", True), ("disk-health", True)):
             with self.subTest(page=name):
                 self.page.evaluate(f"showPage('{name}')")
-                self.assert_text_only(name)
+                self.assert_text_only(name, need_shown=need_shown)
 
     def test_the_hardware_tab_shows_it_as_text_in_the_rows_the_boxes_and_their_labels(self):
         self.page.evaluate(f"openDeviceDrawer('{HOST}', '{HOST_NAME}', 'audit')")
