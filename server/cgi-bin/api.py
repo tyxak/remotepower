@@ -6827,6 +6827,10 @@ def _provision_or_promote_user(username, role, metadata, source):
     with _LockedUpdate(USERS_FILE) as users:
         user = users.get(username)
         if not user:
+            # 8.0.2: an account is made of a name that a provider chose, so the name has to be one this server can use (a line break, a slash or a tag was taken). An account
+            # that exists already keeps signing in under the name it has.
+            if not _sso_username_ok(username):
+                respond(400, {'error': 'the account name from the identity provider is not one this server can use'})
             rec = {
                 'role':          role,
                 'password_hash': '!' + secrets.token_hex(32),  # never matches
@@ -15860,6 +15864,21 @@ def _ip_class_blocked(ip_str, allow_loopback=True):
     allow_loopback=True while every peer check wants False.
     """
     return ssrf_ip.blocked(ip_str, allow_loopback)
+
+
+def _mail_server_refusal(host):
+    """The sentence to answer with when the address of a mail server (the SMTP host, the IMAP host of the helpdesk mailbox or of the DMARC mailbox) that an administrator typed is a
+    link-local or cloud-metadata address, and None otherwise. The directory URL has had this check at its save since 5.0.0; 8.0.2: one question for the mail servers too, asked where
+    the address is saved and where a test takes it from the request (the test connects to whatever it is given). Loopback and the private networks stay allowed: a mail server on this
+    host or on the LAN is the normal setup."""
+    host = str(host or '').strip()
+    if not host:
+        return None
+    if host.count(':') >= 2 and not host.startswith('['):
+        host = '[' + host + ']'                 # a bare IPv6 address, which a URL parser would read as a host and a port
+    if _url_targets_local_or_meta(urllib.parse.urlparse('//' + host), allow_loopback=True):
+        return 'the mail server must not be a link-local or cloud-metadata address'
+    return None
 
 # ── v3.8.0: connect-time SSRF re-validation (closes the DNS-rebinding TOCTOU) ──
 # The pre-flight _url_targets_local_or_meta() resolves the hostname and
@@ -33936,6 +33955,9 @@ def handle_config_save():
         cfg['smtp_enabled'] = bool(body['smtp_enabled'])
     if 'smtp_host' in body:
         cfg['smtp_host'] = _sanitize_str(body['smtp_host'], 255)
+        _why = _mail_server_refusal(cfg['smtp_host'])
+        if _why:
+            respond(400, {'error': _why})
     if 'smtp_port' in body:
         try:
             v = int(body['smtp_port'])
@@ -34233,7 +34255,7 @@ def handle_config_save():
                     ex = s.get('extract')
                     if isinstance(ex, dict) and ex.get('name') and ex.get('regex'):
                         # 8.0.2: the page of a step is tried against it (up to 512 KB that the site controls): same screen as every saved pattern
-                        _kind, _why = _saved_pattern_problem(str(ex['regex'])[:200])
+                        _kind, _why = ('long', _PATTERN_TOO_LONG) if _pattern_too_long(ex['regex'], 200) else _saved_pattern_problem(str(ex['regex'])[:200])
                         if _kind == 'invalid':
                             _bad_extract = ('a step\'s extract regex does not '
                                             f'compile ({_why})')
@@ -34316,6 +34338,9 @@ def handle_config_save():
                 mode = bm.get('mode')
                 if mode == 'regex':
                     # W1-12: regex assertion — must compile NOW, not at probe time.
+                    if _pattern_too_long(bm.get('value'), 200):
+                        _mon_reject(_mon_name, _PATTERN_TOO_LONG, m)
+                        continue
                     val = _sanitize_str(str(bm.get('value', '')), 200)
                     # 8.0.2: it is tried on the page the monitor fetches (up to 512 KB that the site controls): the engine must not be able to take far too long on it
                     _kind, _why = _saved_pattern_problem(val)
@@ -35252,6 +35277,8 @@ def handle_config_save():
             respond(400, {'error': 'log_ignore_patterns must be a list'})
         clean_pats = []
         for p in raw_pats[:100]:
+            if _pattern_too_long(p, 256):
+                respond(400, {'error': _PATTERN_TOO_LONG, 'pattern': str(p).strip()[:80]})
             p = _sanitize_str(str(p), 256)
             if not p:
                 continue        # an empty pattern matches every line, so it would drop them all
@@ -35590,6 +35617,8 @@ def handle_config_save():
             if not isinstance(r, dict):
                 continue
             mtype = r.get('match_type')
+            if _pattern_too_long(r.get('pattern'), 200):
+                respond(400, {'error': _PATTERN_TOO_LONG, 'pattern': str(r.get('pattern')).strip()[:40]})
             pat = str(r.get('pattern', '')).strip()[:200]
             if mtype not in ('hostname', 'cidr') or not pat:
                 continue
@@ -45856,6 +45885,9 @@ def handle_mailflow_save() -> None:
     body = _read_valid(request_models.MailflowSaveRequest)
     to_addr = _no_ctrl(_sanitize_str(body.get('to_address', ''), 255)).strip()
     imap_host = _no_ctrl(_sanitize_str(body.get('imap_host', ''), 255)).strip()
+    _why = _mail_server_refusal(imap_host)      # 8.0.2: never a link-local or cloud-metadata address
+    if _why:
+        respond(400, {'error': _why})
     try:
         port = int(body.get('imap_port') or 993)
     except (TypeError, ValueError, OverflowError):
@@ -55896,6 +55928,8 @@ def handle_custom_checks_save():
     if ctype == 'dir_baseline' and str(body.get('protect', '')).strip() == 'quarantine':
         extras['protect'] = 'quarantine'
     if ctype == 'file_contains':
+        if _pattern_too_long(re.sub(r'[\x00-\x1f\x7f]', '', str(body.get('pattern', ''))), 256):
+            respond(400, {'error': _PATTERN_TOO_LONG})
         pat = re.sub(r'[\x00-\x1f\x7f]', '', str(body.get('pattern', '')))[:256].strip()
         if not pat:
             respond(400, {'error': 'a search pattern is required'})
@@ -66591,7 +66625,7 @@ def _saml_guard():
     return sm
 
 
-def _saml_put_request(req_id):
+def _saml_put_request(req_id, binder_hash=''):
     if not req_id:
         return
     now = int(time.time())
@@ -66599,7 +66633,15 @@ def _saml_put_request(req_id):
         for k in list(st.keys()):   # prune expired (10-min TTL)
             if not isinstance(st[k], dict) or now - st[k].get('ts', 0) > 600:
                 del st[k]
-        st[req_id] = {'ts': now}
+        _sso_cap(st, 'ts')          # 8.0.2: the login route is public, so what it keeps is capped
+        st[req_id] = {'ts': now, 'binder': binder_hash} if binder_hash else {'ts': now}
+
+
+def _saml_request_binder(req_id):
+    """The hash of the cookie kept with a request id ('' when it was kept without one)."""
+    with _LockedUpdate(SAML_REQUESTS_FILE) as st:
+        rec = st.get(req_id)
+        return str(rec.get('binder') or '') if isinstance(rec, dict) else ''
 
 
 def _saml_outstanding():
@@ -66676,13 +66718,19 @@ def handle_saml_login():
     cfg = _saml_cfg()
     if not cfg:
         respond(404, {'error': 'SAML is not configured on this server'})
+    # 8.0.2: public, and every call keeps a request id for ten minutes: the limit the response route has
+    if not _ip_ratelimit('sso_start', _get_client_ip(), 30, window=60):
+        respond(429, {'error': 'Too many SSO attempts — wait a minute'})
     try:
         redirect_url, req_id = sm.login_redirect(cfg, _saml_base_url())
     except Exception as e:
         respond(500, {'error': f'SAML login init failed: {str(e)[:140]}'})
-    _saml_put_request(req_id)
+    binder_hash, binder_cookie = _sso_binder_start('rp_saml', cross_site_post=True)
+    _saml_put_request(req_id, binder_hash)
     print('Status: 302 Found')
     print(f'Location: {redirect_url}')
+    if binder_cookie:
+        print(f'Set-Cookie: {binder_cookie}')
     print('Cache-Control: no-store')
     print()
     sys.exit(0)
@@ -66716,6 +66764,11 @@ def handle_saml_acs():
     except Exception as e:
         audit_log('?', 'login_saml_failed', f'verification failed: {str(e)[:120]}')
         respond(400, {'error': f'SAML response rejected: {str(e)[:140]}'})
+    # 8.0.2: the response has to come from the browser that started the sign-in (a cookie the login route set; the request is spent either way)
+    if res.get('in_response_to') and not _sso_binder_matches('rp_saml', _saml_request_binder(res.get('in_response_to'))):
+        _saml_consume_request(res.get('in_response_to'))
+        audit_log('?', 'login_saml_failed', 'the response did not come from the browser that started the sign-in')
+        respond(400, {'error': 'this sign-in was not started in this browser; start it again'})
     _saml_consume_request(res.get('in_response_to'))   # one-time-use → replay guard
     username = _saml_username_for(res.get('name_id'), res.get('attributes') or {}, cfg)
     if not username:
@@ -70932,6 +70985,58 @@ def _oidc_redirect_uri():
     return f'{scheme}://{host}/api/auth/oidc/callback'
 
 
+# ── 8.0.2: a single sign-in belongs to the browser that started it ───────────────────────────────────────────────────────────────────────────────
+# `state` (OIDC) and the id of the AuthnRequest (SAML) lived only in the server's store, so the response of ANY browser that presented one was taken: a person who can sign in at the
+# provider could start a flow, stop before the last step, and get an administrator to open the callback link, which signed that administrator in as the person (a login CSRF,
+# RFC 6749 section 10.12). The start now sets a cookie that only the browser keeps, the request keeps its hash, and the response has to bring the cookie back.
+_SSO_MAX_OUTSTANDING = 1000     # sign-ins that have started and not finished, for each kind: past this the oldest go first (the start routes are public)
+_SSO_USERNAME_RE = re.compile(r'[A-Za-z0-9_\-][A-Za-z0-9._@+\-]{0,63}')
+
+
+def _sso_binder_hash(binder):
+    return hashlib.sha256(('rp-sso:' + str(binder)).encode()).hexdigest()
+
+
+def _sso_binder_start(cookie_name, cross_site_post=False):
+    """(the hash to keep with the request, the Set-Cookie value to send). The OIDC callback is a top-level GET, which a SameSite=Lax cookie rides on. A SAML response is a POST
+    from the provider's page, which only a SameSite=None cookie rides on, and a browser keeps such a cookie only when it is Secure: on plain http SAML is not bound (('', ''))."""
+    https = _oidc_redirect_uri().startswith('https://')
+    if cross_site_post and not https:
+        return '', ''
+    binder = secrets.token_urlsafe(24)
+    cookie = (f'{cookie_name}={binder}; Max-Age=600; Path=/api/auth; HttpOnly; SameSite={"None" if cross_site_post else "Lax"}'
+              + ('; Secure' if https else ''))
+    return _sso_binder_hash(binder), cookie
+
+
+def _sso_binder_matches(cookie_name, kept_hash):
+    """Whether the browser that brings a response is the one that started the sign-in. A request kept without a hash (started before this check, or SAML over plain http) is taken."""
+    if not kept_hash:
+        return True
+    got = _read_cookie(cookie_name)
+    return bool(got) and _secure_eq(_sso_binder_hash(got), str(kept_hash))
+
+
+def _sso_cap(store, ts_key):
+    """Keep a store of started sign-ins at _SSO_MAX_OUTSTANDING: the oldest go first. Call inside the lock, after the expired ones are pruned."""
+    over = len(store) - _SSO_MAX_OUTSTANDING + 1
+    if over > 0:
+        for k in sorted(store, key=lambda k: store[k].get(ts_key, 0) if isinstance(store[k], dict) else 0)[:over]:
+            del store[k]
+
+
+def _sso_username_ok(username):
+    """Whether a name that a provider gave is one to make an account of: letters, digits and . _ @ + - , up to 64, not starting with a dot or an at sign (local account names may start with _ or -). A line break, a slash or a tag was
+    taken as a name, and the account is then named in logs, in paths of the page and in markup."""
+    return isinstance(username, str) and _SSO_USERNAME_RE.fullmatch(username) is not None
+
+
+def _oidc_endpoint_ok(url):
+    """An authorization endpoint from the provider's discovery document: an http(s) URL on one line, since it goes into a Location header."""
+    return (isinstance(url, str) and url.lower().startswith(('http://', 'https://')) and len(url) < 2048
+            and not any(c in url for c in '\r\n\x00 \t'))
+
+
 def handle_oidc_test():
     """POST /api/auth/oidc/test — admin-only.
 
@@ -71025,6 +71130,9 @@ def handle_oidc_start():
     cfg = load(CONFIG_FILE) or {}
     if not (cfg.get('oidc_enabled') and cfg.get('oidc_issuer') and cfg.get('oidc_client_id')):
         respond(404, {'error': 'OIDC is not configured on this server'})
+    # 8.0.2: this route is public and every call keeps a state in the store for ten minutes, so it has the limit the callback has (and the store a cap, below)
+    if not _ip_ratelimit('sso_start', _get_client_ip(), 30, window=60):
+        respond(429, {'error': 'Too many SSO attempts — wait a minute'})
 
     try:
         meta = _oidc_discover(cfg['oidc_issuer'])
@@ -71032,24 +71140,29 @@ def handle_oidc_start():
         log_json('error', 'OIDC discovery failed', error=str(e))
         respond(502, {'error': 'OIDC issuer unreachable',
                       'detail': str(e)[:240]})
-    authorize_url = meta.get('authorization_endpoint')
-    if not authorize_url:
+    authorize_url = meta.get('authorization_endpoint') if isinstance(meta, dict) else None
+    # 8.0.2: the endpoint is printed into a Location header, so it has to be a plain http(s) URL on one line (a document with a line break in it started a header of its own),
+    # and the document has to be an object (a list answered 500)
+    if not authorize_url or not _oidc_endpoint_ok(authorize_url):
         respond(502, {'error': 'OIDC issuer metadata missing authorization_endpoint'})
 
     state = secrets.token_urlsafe(32)
     nonce = secrets.token_urlsafe(32)
     expires_at = int(time.time()) + _OIDC_STATE_TTL
     redirect_uri = _oidc_redirect_uri()
+    binder_hash, binder_cookie = _sso_binder_start('rp_oidc')
     # Persist the state → nonce + redirect_uri mapping
     try:
         with _LockedUpdate(OIDC_STATES_FILE) as store:
             for k in list(store.keys()):
                 if not isinstance(store[k], dict) or store[k].get('expires_at', 0) <= int(time.time()):
                     del store[k]
+            _sso_cap(store, 'expires_at')
             store[state] = {
                 'nonce':        nonce,
                 'redirect_uri': redirect_uri,
                 'expires_at':   expires_at,
+                'binder':       binder_hash,
             }
     except Exception as e:
         respond(500, {'error': f'state store failed: {e}'})
@@ -71066,6 +71179,8 @@ def handle_oidc_start():
     full_url = authorize_url + '?' + urllib.parse.urlencode(params)
     print('Status: 302 Found')
     print(f'Location: {full_url}')
+    if binder_cookie:
+        print(f'Set-Cookie: {binder_cookie}')
     print('Cache-Control: no-store')
     print()
     sys.exit(0)
@@ -71082,8 +71197,8 @@ def _oidc_username_for(claims):
     """Pick a stable username from id_token claims."""
     for key in ('preferred_username', 'email', 'sub'):
         v = claims.get(key)
-        if v:
-            return _sanitize_str(str(v), 64)
+        if v and isinstance(v, str):        # 8.0.2: an object or a number is not a name (an object was made into the account "{'a': 1}")
+            return _sanitize_str(v, 64)
     return ''
 
 
@@ -71129,6 +71244,9 @@ def handle_oidc_callback():
         respond(500, {'error': f'state lookup failed: {e}'})
     if not stored:
         respond(400, {'error': 'invalid or expired state'})
+    # 8.0.2: the browser that brings the response has to be the one that started the sign-in (the state is spent either way)
+    if not _sso_binder_matches('rp_oidc', stored.get('binder')):
+        respond(400, {'error': 'this sign-in was not started in this browser; start it again'})
 
     cfg = load(CONFIG_FILE) or {}
     if not (cfg.get('oidc_enabled') and cfg.get('oidc_issuer') and
@@ -71139,6 +71257,8 @@ def handle_oidc_callback():
         meta = _oidc_discover(cfg['oidc_issuer'])
     except Exception as e:
         respond(502, {'error': 'OIDC issuer unreachable', 'detail': integrations_mod.explain_failure(e, 240)})
+    if not isinstance(meta, dict):
+        respond(502, {'error': 'OIDC issuer metadata missing token_endpoint'})
 
     token_endpoint = meta.get('token_endpoint')
     if not token_endpoint:
@@ -71193,6 +71313,8 @@ def handle_oidc_callback():
 
     try:
         claims = _decode_id_token(id_token)
+        if not isinstance(claims, dict):
+            raise ValueError('the payload is not an object')     # a list or a string answered 500
     except Exception as e:
         respond(502, {'error': f'id_token decode failed: {e}'})
 
@@ -71203,18 +71325,25 @@ def handle_oidc_callback():
     # (client_secret-authenticated, TLS, SSRF-guarded) trust. Even without full
     # JWKS signature validation these reject a replayed expired token, a token
     # from a different issuer, and cross-RP token confusion (wrong audience).
+    # 8.0.2: and OIDC Core makes exp, iss and aud required: a token that has none of one was taken, now it is turned away.
     _now = int(time.time())
     _exp = claims.get('exp')
-    if isinstance(_exp, (int, float)) and _now > _exp + 120:   # 120s clock skew
+    if isinstance(_exp, bool) or not isinstance(_exp, (int, float)) or _exp != _exp or _exp in (float('inf'), float('-inf')):
+        respond(400, {'error': 'id_token is missing a required claim'})
+    if _now > _exp + 120:   # 120s clock skew
         respond(400, {'error': 'id_token expired'})
-    _iss = str(claims.get('iss') or '').rstrip('/')
+    _iss = claims.get('iss')
     _want_iss = str(cfg.get('oidc_issuer') or '').rstrip('/')
-    if _want_iss and _iss and _iss != _want_iss:
+    if not isinstance(_iss, str) or not _iss:
+        respond(400, {'error': 'id_token is missing a required claim'})
+    if _want_iss and _iss.rstrip('/') != _want_iss:
         respond(400, {'error': 'id_token issuer mismatch'})
     _aud = claims.get('aud')
     _cid = cfg['oidc_client_id']
+    if not (isinstance(_aud, str) and _aud) and not (isinstance(_aud, list) and _aud):
+        respond(400, {'error': 'id_token is missing a required claim'})
     _aud_ok = (_aud == _cid) or (isinstance(_aud, list) and _cid in _aud)
-    if _aud is not None and not _aud_ok:
+    if not _aud_ok:
         respond(400, {'error': 'id_token audience mismatch'})
 
     username = _oidc_username_for(claims)
@@ -71230,7 +71359,7 @@ def handle_oidc_callback():
     }, 'oidc')
     token = _mint_session(username, extra={'oidc': True})
     audit_log(username, 'login_oidc',
-              f'authenticated via OIDC (sub={claims.get("sub", "?")[:64]})')
+              f'authenticated via OIDC (sub={_sanitize_str(str(claims.get("sub", "?")), 64)})')   # 8.0.2: a number answered 500 here, after the account and the session were made
 
     # Redirect to the dashboard with the token in the URL hash so the
     # SPA can pick it up. Hash fragments are NOT sent to the server,
@@ -72598,6 +72727,9 @@ def handle_smtp_test():
         cfg, bad = smtp_notifier.merge_test_settings(cfg, body.get('settings'))
         if bad:
             respond(400, {'error': bad})
+    _why = _mail_server_refusal(cfg.get('smtp_host'))        # the test connects to what it is given, saved or typed
+    if _why:
+        respond(400, {'error': _why})
     through = (f' through {_sanitize_str(cfg.get("smtp_host"), 120)}:{cfg.get("smtp_port")}, settings not saved' if unsaved else '')
     override_recipient = _sanitize_str(body.get('recipient', ''), 320)
 
@@ -72661,6 +72793,10 @@ def handle_ldap_test():
               'ldap_user_base', 'ldap_user_filter', 'ldap_tls_verify', 'ldap_timeout'):
         if k in body:
             test_cfg[k] = body[k]
+    # 8.0.2: the URL of the settings is checked where it is saved; the one typed into the test is connected to as it is, so it is checked here, the same way
+    _url = _sanitize_str(str(test_cfg.get('ldap_url') or ''), 255)
+    if _url and _url_targets_local_or_meta(urllib.parse.urlparse(_url), allow_loopback=True):
+        respond(400, {'error': 'ldap_url must not point at a link-local or cloud-metadata address'})
 
     result = ldap_auth.test_connection(test_cfg)
     audit_log(actor, 'ldap_test',
@@ -78495,6 +78631,8 @@ def handle_services_config(dev_id):
                 # v6.4.0 (SEC): the server runs the pattern on every line this host submits, and a pathological one could wedge a worker.
                 # 8.0.2: a pattern that is not a regular expression, or that the engine can take far too long on (user_regex.saved), is
                 # refused with the reason; it used to be left out of the list without a word, so the rule looked saved and never fired.
+                if _pattern_too_long(r.get('pattern'), 128) or _pattern_too_long(r.get('exclude_pattern'), 128):
+                    respond(400, {'error': _PATTERN_TOO_LONG, 'pattern': pat[:80]})
                 for _pat in (pat, ex_pat):
                     if _pat:
                         _kind, _why = _saved_pattern_problem(_pat)
@@ -78944,6 +79082,15 @@ def _regex_redos_risky(pattern):
     return False
 
 
+_PATTERN_TOO_LONG = 'the pattern is too long for this field; write a shorter one'
+
+
+def _pattern_too_long(raw, limit):
+    """Whether a pattern that is about to be cut at `limit` characters is longer. 8.0.2: a cut pattern is a different pattern (an alternation loses its last words, an anchor
+    goes), and what was checked and saved was the cut text and not the one that was typed: a pattern over the limit is refused, and nothing is cut."""
+    return len(str(raw if raw is not None else '').strip()) > limit
+
+
 def _saved_pattern_problem(pattern):
     """What is wrong with a pattern that an administrator is about to save, as (kind, words): (None, '') when nothing, ('invalid', <the engine's words>) when the text is not a
     regular expression, ('risky', <the sentence>) when the engine can take far too long on it for some text (user_regex.saved: the shape check, then one run over crafted text in a
@@ -79003,6 +79150,8 @@ def _validate_global_rule(body):
         return None, 'pattern is required'
     if not (1 <= threshold <= 100):
         return None, 'threshold must be 1..100'
+    if _pattern_too_long(body.get('pattern'), 128) or _pattern_too_long(body.get('exclude_pattern'), 128):
+        return None, _PATTERN_TOO_LONG
     kind, why = _saved_pattern_problem(pattern)
     if kind == 'invalid':
         return None, f'invalid regex: {why}'

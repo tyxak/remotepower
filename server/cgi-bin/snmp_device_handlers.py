@@ -455,6 +455,8 @@ def _clean_trap_rule(raw, existing_id=''):
     sev = str(raw.get('severity', 'medium')).lower()
     if sev not in _TRAP_SEVERITIES:
         A.respond(400, {'error': 'severity must be one of ' + ', '.join(_TRAP_SEVERITIES)})
+    if A._pattern_too_long(raw.get('value_match'), 200):
+        A.respond(400, {'error': A._PATTERN_TOO_LONG})
     vm = A._sanitize_str(str(raw.get('value_match', '')), 200)
     if vm:
         # Compile now so a bad regex is the operator's problem at save time,

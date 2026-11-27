@@ -116,19 +116,26 @@ so limit who may use the application in the provider.
 Flow details worth knowing:
 
 - `GET /api/auth/oidc/start` stores a state + nonce server-side (10-minute
-  TTL) and 302s to the IdP; the callback validates state and nonce, exchanges
+  TTL) and 302s to the IdP, with a cookie (`rp_oidc`) that ties the sign-in to
+  your browser: a sign-in that another browser started cannot be finished in
+  yours, so start it again if you see "this sign-in was not started in this
+  browser". The callback validates state and nonce, exchanges
   the code over a back-channel POST authenticated with the client secret, and
-  checks the id_token's `exp` / `iss` / `aud` claims. It does not check the
+  requires the id_token's `exp`, `iss` and `aud` claims and checks them (a token
+  that leaves one out is turned away). It does not check the
   id_token's signature: the token comes straight from the IdP's token endpoint
   over HTTPS, in a request that only your client secret can make, which is what
   OIDC accepts for the authorization-code flow. The username comes from
   `preferred_username`, then `email`, then `sub`; groups from the `groups`
-  (or `roles`) claim.
+  (or `roles`) claim. A name makes a new account only when it is made of
+  letters, digits and `. _ @ + -`, up to 64 characters (an account that
+  exists already keeps signing in under its name), and a longer name is cut at 64.
 - The session token is delivered in the URL **hash** fragment, so it never
   appears in server/proxy logs.
 - All back-channel fetches are SSRF-guarded (no redirects, link-local/cloud-
   metadata targets rejected) — see [security.md](security.md).
-- The callback is rate-limited to 30 attempts/minute per IP.
+- The start and the callback are rate-limited to 30 attempts/minute per IP each, and
+  the server keeps at most 1,000 sign-ins that have started and not finished.
 
 ## SAML 2.0
 
@@ -166,9 +173,14 @@ the assertions must be signed), audience and validity window; RemotePower
 adds `InResponseTo` matching against a 10-minute outstanding-request store
 with one-time use, so an assertion can't be replayed. That's why
 IdP-initiated ("unsolicited") sign-in is off by default — enabling it accepts
-responses with no matching request. The ACS shares the OIDC callback's
-30/min/IP rate limit, and a successful login redirects with the token in the
-URL hash exactly like OIDC.
+responses with no matching request. The sign-in is tied to your browser the
+way the OIDC one is: the login route sets a cookie (`rp_saml`, `SameSite=None`
+and `Secure`, which a browser sends with the identity provider's POST), and a
+response that arrives without it is turned away. Over plain http a browser
+would not keep that cookie, so nothing is tied there. The login route and the
+ACS share the OIDC rate limit of 30/min/IP, the server keeps at most 1,000
+requests that have started and not finished, and a successful login redirects
+with the token in the URL hash exactly like OIDC.
 
 ## LDAP / LDAPS
 

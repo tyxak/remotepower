@@ -126,7 +126,7 @@ of items, and the fleet view worked out again on every call). The two matrices a
 ## The penetration test
 
 The last test drove the product as someone who holds an administrator's session and not their password, which is the person the fresh sign-in (the step-up) exists to stop. It ran
-against a seeded copy of the product, behind the nginx files that ship with it, on one machine. Nothing else was touched. It found two High issues, six Medium and two Low so far. All
+against a seeded copy of the product, behind the nginx files that ship with it, on one machine. Nothing else was touched. It found two High issues, seven Medium and five Low so far. All
 are fixed, and each has a test that fails on the code without the fix.
 
 The places that make a credential are found by reading the source, and a test holds the list. A handler that draws 16 or more random bytes, or calls a function that does, either asks for
@@ -187,6 +187,14 @@ their own, held the same way.
   dropped. A pattern saved earlier is checked for its structure when it runs and is left out when it fails: save it again to see why. A page that a monitor fetches is searched in a
   child process with a time limit. In 8.0.0.
 
+- **A single sign-in belonged to no browser, and its start was open to everyone with no limit.** The OIDC `state` and the id of the SAML request were kept only in the server's store, so the
+  response of any browser that presented one was taken. A person who can sign in at the identity provider could start a flow, stop before the last step, and have an administrator open
+  the callback link: the administrator was signed in as that person and went on to work in that person's account (a login CSRF, RFC 6749 section 10.12). The test did exactly that, from
+  a second address with a second browser. The start now sets a cookie that only that browser keeps, the stored request keeps its hash, and the response has to bring the cookie back; the
+  one for SAML is `SameSite=None; Secure`, because the provider's response is a POST from another site, so over plain http, where a browser would not keep it, nothing is tied. Both
+  start routes are public and each call kept a record for ten minutes: 300 calls kept 300 records, and each call rewrote the whole store, so a flood slowed every sign-in. A start has the
+  limit of 30 a minute from one address that the response already had, and the store holds at most 1,000 unfinished sign-ins whatever the number of addresses (the oldest go first). In 8.0.0.
+
 ### Low
 
 - **A one-time code worked for 90 seconds, and more than once.** A code that was read over a shoulder or kept in a log could be used again by anyone until its window closed. The
@@ -197,6 +205,23 @@ their own, held the same way.
   value that reaches a header or a command, and the test sent seven shapes of header and command injection to a recording mail server without one getting through. An address such as
   `a@example.com>, <b@example.com` is one line, though, and went into the recipient command and the `To` header as typed, so a server that reads more than one address there would
   have delivered the alert to the second. An address that is not one plain address is refused when it is saved and is left out when a message is sent. In 8.0.0.
+
+- **The mail and directory tests connected to a link-local or cloud-metadata address.** Only the platform operator may press them, but a stolen operator session could aim the server at the
+  metadata service of the cloud it runs in: a refused connection, a banner or a time-out says what is there. The directory URL was refused where it is saved and not in its test, which takes
+  the URL from the request; the SMTP host, the IMAP host of the helpdesk mailbox, of the DMARC mailbox and of the mail-flow monitor were not refused anywhere. All of them are refused now, where
+  they are saved and where a test takes them, and a name that resolves to such an address is refused too. Loopback and private addresses stay allowed: a mail server on this host or on the
+  LAN is the normal setup. In 8.0.0.
+
+- **A token from the identity provider could break the sign-in, or make an account with a name that no account may have.** A token whose payload was a list or a string, or whose `sub` was a
+  number, answered 500 (the second after the account and the session were made). `exp`, `iss` and `aud` were checked only when the token carried them, and OIDC Core makes all three
+  required: a token that left them out was taken, and so was an `exp` of null or of infinity. The name came out of the token as it was: a line break, `../../etc/passwd` and an HTML tag each
+  became an account name. The payload has to be an object; `exp`, `iss` and `aud` have to be there and right; a claim that is not text is no name; and a new account has to have a name of
+  letters, digits and `. _ @ + -` of 64 characters at most (an account that exists keeps signing in under its name). The authorization endpoint of the provider's discovery document went into a
+  Location header as it was, so a line break in it started a header of its own, and a document that is a list answered 500; the endpoint has to be a plain http(s) URL on one line. In 8.0.0.
+
+- **A pattern longer than its field was cut, and the cut text was saved.** The fields that take a pattern keep 128, 200 or 256 characters, and a longer one was cut to that and then checked and
+  saved, so what ran was a different pattern from what was typed (an alternation lost its last words, an anchor went). A pattern over the limit is refused at all ten places, and nothing is cut.
+  In 8.0.0.
 
 ## Open
 
@@ -209,11 +234,18 @@ Nothing that is an attack. The remainders are in the next sections.
   spellings of an address (decimal, hex, octal and short forms, IPv4-mapped IPv6, user name and backslash tricks, a redirect to a metadata address, and the `file`, `gopher`, `ftp` and
   `dict` schemes) to each of them behind a listener on every address. No request reached a metadata or link-local address and no redirect was followed; GitOps and the scan-target check
   open a connection to such an address at most, and close it before they send anything. The mail, mailbox and directory tests speak SMTP, IMAP and LDAP to the address typed, only the platform
-  operator may press them, and the SMTP and IMAP tests do not refuse a link-local address (the directory test does). Advice: with tenants, turn `webhook_allow_loopback` off, and give the
+  operator may press them, and none of the three takes a link-local or cloud-metadata address. Advice: with tenants, turn `webhook_allow_loopback` off, and give the
   server's user an outbound filter for what it should not reach.
 - **A pattern that passes the check can still take time that grows with the text.** The check refuses the shapes that grow without bound: exponential time, or a power of three or more.
   A pattern with one wildcard, such as `<title>.*</title>`, still costs about the square of the text in the worst case, 0.9 seconds on a page of 112 KB that is nothing but `<title>`. A
   log line is cut at 1,024 characters, where that worst case is a few milliseconds, and a page that a monitor fetches is searched in a child process with a time limit. Advice: none.
+- **What the OIDC sign-in checks, and what it does not.** The token comes from the provider's token endpoint over a request that only your client secret can make, and its signature is not
+  checked: the specification allows that for the authorization-code flow, and the implicit flow is not supported. The server checks the state (random, kept for ten minutes, used once, tied
+  to the browser), the nonce, and the `exp`, `iss` and `aud` claims, which have to be there. The `azp` claim and the issuer named in the discovery document are not compared. A name longer than 64
+  characters is cut to 64 for the account, so two people whose names share their first 64 characters would share an account. Advice: names of at most 64 characters, as the provider allows.
+- **With `saml_allow_unsolicited` on, the server keeps nothing that stops a response being shown twice.** A response that the provider starts has no request id of ours to spend, and the code
+  around the library keeps no list of the ids of assertions it has taken, so the library's own window of validity is the only limit. That was read in the code and not driven: the xmlsec1
+  binary that the library needs is not on the test machine, so the library's checks of signature, audience and window were not run either. Advice: leave it off; it is off by default.
 - **Two administrator actions that make no credential ask for no fresh sign-in.** Moving an account into another tenant (platform operator only) keeps its role, and the operator's
   session reaches every tenant already. Rotating the key that signs exports shows nobody the new key; it makes earlier signatures, and the one-click links in mails already sent, stop
   verifying. Both are in the audit log. Advice: none.

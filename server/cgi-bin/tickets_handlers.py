@@ -938,6 +938,9 @@ def handle_ticket_imap_save():
         A.respond(405, {'error': 'Method not allowed'})
     body = A.get_json_obj()
     host = A._no_ctrl(A._sanitize_str(body.get('host', ''), 255)).strip()
+    _why = A._mail_server_refusal(host)         # 8.0.2: never a link-local or cloud-metadata address
+    if _why:
+        A.respond(400, {'error': _why})
     try:
         port = int(body.get('port') or 993)
     except (TypeError, ValueError, OverflowError):
@@ -981,6 +984,9 @@ def handle_ticket_imap_test():
     host = (A._sanitize_str(str(body.get('host', saved.get('host', ''))), 255) or '').strip()
     if not host:
         A.respond(400, {'error': 'set the IMAP host first'})
+    _why = A._mail_server_refusal(host)         # 8.0.2: the test connects to what it is given, so the address is checked here as it is where it is saved
+    if _why:
+        A.respond(400, {'error': _why})
     use_ssl = body.get('use_ssl', saved.get('use_ssl', True)) is not False
     verify_tls = body.get('verify_tls', saved.get('verify_tls', True)) is not False
     try:

@@ -339,6 +339,9 @@ def handle_dmarc_imap_save() -> None:
         A.respond(405, {'error': 'Method not allowed'})
     body = A._read_valid(A.request_models.DmarcImapSaveRequest)
     host = A._no_ctrl(A._sanitize_str(body.get('host', ''), 255)).strip()
+    _why = A._mail_server_refusal(host)         # 8.0.2: never a link-local or cloud-metadata address
+    if _why:
+        A.respond(400, {'error': _why})
     try:
         port = int(body.get('port') or 993)
     except (TypeError, ValueError, OverflowError):
