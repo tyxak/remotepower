@@ -192,8 +192,15 @@ fire('db1')
 out['ru_script_db1'] = queued('db1')
 fire('web1')
 out['ru_script_web1'] = queued('web1')
-st, js = mkrule('SKEY', 'adds a tag', [{'type': 'add_tag', 'tag': 'seen'}])
+# 8.0.2: a key limited to the group prod no longer makes a rule that puts a tag on a host (a tag is a label its scope does not name: tests/test_v802_authz_limited_key_labels.py). The rule
+# here is a person's that carries the stamp of that key, which is what is under test: a stamped rule acts only on the hosts inside the stamp.
+st, js = mkrule(SESS['admin'], 'adds a tag', [{'type': 'add_tag', 'tag': 'seen'}])
 ru_tag = js['id']
+_rules = get('RULES_FILE')
+for _r in _rules['rules']:
+    if _r['id'] == ru_tag:
+        _r['scope_gate'] = GROUPS('prod')
+put('RULES_FILE', _rules)
 fire('db1')
 fire('web1')
 tags = lambda d: get('DEVICES_FILE')[d].get('tags') or []
@@ -212,7 +219,7 @@ out['ru_wide_db1'] = queued('db1')
 before = rule(ru_wide)['fire_count']
 fire(None)
 out['ru_wide_no_host_fired'] = rule(ru_wide)['fire_count'] - before
-body = {'name': 'taken over', 'match': {'events': ['device_offline']}, 'actions': [{'type': 'add_tag', 'tag': 'x'}], 'cooldown_seconds': 0}
+body = {'name': 'taken over', 'match': {'events': ['device_offline']}, 'actions': [{'type': 'mute_alert'}], 'cooldown_seconds': 0}
 out['ru_key_edits_wide'] = [call('PUT', '/api/automation/rules/%s' % ru_wide, 'SKEY', body)[0],
                             code(call('PUT', '/api/automation/rules/%s' % ru_wide, 'SKEY', body))]
 out['ru_wide_name'] = rule(ru_wide)['name']

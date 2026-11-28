@@ -133,7 +133,9 @@ deleted: move the accounts first.
 An administrator whose API key has a host scope can only make roles and accounts that
 reach inside that scope. It deletes, or ends the sessions of, only the accounts, keys and
 roles that reach inside it, and it does not demote an administrator. It still moves any other
-account into a role inside its scope. Anything else answers 403 `beyond_key_scope`.
+account into a role inside its scope. It gives a host only a group, tags and a site that its own
+scope names, so a key limited to a group cannot tag hosts. Anything else answers 403
+`beyond_key_scope`.
 
 ## Timesheet watchers
 

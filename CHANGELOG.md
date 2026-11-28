@@ -413,6 +413,21 @@ what it can see and reports the kernel it runs. The release page is [docs/v8.0.2
   keys, tenants, the certificate, backups, logs, targets or saved scripts with a key that has a scope, make a key without one for that. This is in 8.0.0. **Held by**
   `tests/test_v802_authz_limited_key_instance_state.py` (15 of its 18 tests fail on the old code), which reads the platform table from the code.
 
+- **A key limited to part of the fleet could put a host into another scope.** A scope is a label. A key limited to the group prod reaches the hosts that carry that group, and a host that carries the group
+  payments, or the tag that another team's rollout, window or key selects, is inside that other scope. Every route that writes the group, the tags or the site of a host took any value from such a key: the edit
+  of one host, the save of its form, the three bulk edits, the rename and the merge of a group, the agentless host that the key makes, the default group and tags of an enrolment token, and the tag that an
+  automation rule puts on the host of an event. A machine that the key controls then received what is sent to that group: a script that carries a credential, a rollout, a configuration. Each of them asks
+  the question now: a key limited to part of the fleet writes a group, a tag or a site that its own scope names, and gets 403 with `beyond_key_scope` for any other. A label that the host carries already is not
+  asked, because the page sends every field on a save, and taking one off is not asked. The same key does not hand a host to a tenant. **Behaviour that changed for the operator:** a key limited to a group can
+  no longer tag hosts, since its scope names no tag. Give the work to a key limited to the tags it should write, or to a key with no limit. This is in 8.0.0. **Held by**
+  `tests/test_v802_authz_limited_key_labels.py` (12 of its 14 tests fail on the old code), which lists every function that writes the host store and sets one of the three labels.
+
+- **A host that a tenant's administrator added by hand belonged to the operator.** `POST /api/devices/agentless` made the record with no tenant, and a record with no tenant belongs to the organisation that runs
+  the installation. The administrator who made the host could not see it, and the operator found a name, an address, a group, tags and notes that a tenant had written in its own list. An enrolled host has
+  carried the tenant of its token since 7.4.9, and the host that is added by hand did not. It carries the tenant of the administrator who adds it now. A host that a tenant's administrator added before stays the
+  operator's, and the operator can move it on the host's form. The enumerations of the tenant tests had skipped the route, because it sits under the path of the hosts and takes no host id, and the matrix sends
+  an empty body to every route that makes something. This is in 8.0.0. **Held by** `tests/test_v802_authz_limited_key_labels.py`.
+
 - **A viewer, an auditor, a finance account or an API key of the `mcp` role could read the text of every saved script.** A script body is code that runs as root, and it is where addresses,
   variables and credentials end up. The playbook list has hidden its YAML from roles that cannot run playbooks since 7.5.0. Three other readers had not been brought along: the script library, the monitoring scripts and the
   command library. One rule decides it now. An administrator reads the text, and so does a role that holds the permission to run it (`command` or `script` for a saved script, `command` for a snippet). The monitoring

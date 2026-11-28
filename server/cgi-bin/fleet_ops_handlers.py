@@ -182,6 +182,7 @@ def handle_devices_bulk_tags():
     ids = {str(i) for i in ids if A._validate_id(str(i))}
     _vis = A._scope_filter_devices(A.load(A.DEVICES_FILE) or {})   # SEC: tenant/scope filter
     ids = {i for i in ids if i in _vis}
+    A._refuse_labels_beyond_scope(A._caller_scope(), tags=add)      # 8.0.2: a key limited to part of the fleet adds only tags its scope names (taking one off is not asked)
     updated = 0
     with A._LockedUpdate(A.DEVICES_FILE) as devices:
         for dev_id in ids:
@@ -294,6 +295,11 @@ def handle_devices_bulk_attrs():
         except (TypeError, ValueError, OverflowError):
             _ad = 0
         updates['offline_alert_delay_min'] = max(0, min(1440, _ad))
+
+    # 8.0.2: a key limited to part of the fleet writes only a group, a site and tags that its scope names (clearing one is not asked). Asked of the values, once, before the lock
+    # (it checks the token): the dialog sends only the fields that were ticked.
+    A._refuse_labels_beyond_scope(A._caller_scope(), group=updates.get('group') or '', site=updates.get('site') or '',
+                                  tags=list(updates.get('tags') or []) + list(tags_add or []))
 
     updated = 0
     with A._LockedUpdate(A.DEVICES_FILE) as devices:
@@ -486,6 +492,9 @@ def _taxonomy_group_apply(op):
                                  '(use merge for many)'})
     if op != 'delete' and dest in sources and len(sources) == 1:
         A.respond(400, {'error': 'from and to are the same group'})
+
+    # 8.0.2: a rename or a merge gives the hosts a group, so a key limited to part of the fleet may move them only into a group its scope names (a delete clears the group, and is not asked)
+    A._refuse_labels_beyond_scope(A._caller_scope(), group=dest)
 
     src_set = set(sources)
     devices_ro = A._visible_devices()      # SEC: role scope AND tenant

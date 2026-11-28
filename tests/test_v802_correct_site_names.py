@@ -342,6 +342,7 @@ TYPED_AND_RESOLVED = {
 }
 AN_ID_ALREADY = {
     'handle_site_delete': 'the id of the site that is deleted',
+    'handle_device_site': 'the id that the page sends is looked up in the registry on the line above (an unknown one is refused); the comparison only asks whether the host\'s site changes, for a key limited to part of the fleet',
     'handle_time_entries': 'the Billing page filters by a menu of ids',
     'handle_invoices': 'the Billing page filters by a menu of ids',
     'handle_quotes': 'the Billing page filters by a menu of ids',

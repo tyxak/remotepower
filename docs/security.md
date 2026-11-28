@@ -319,7 +319,8 @@ unless the function is listed with the reason. [security-review-8.0.2.md](securi
   scope for that work. It removes only the automation rules, auto-patch policies, maintenance windows and rollouts that stay inside its scope, as it changes only those. The same holds for the rest of what
   the platform operator touches (the server's certificate, the audit key, backups, logs, tenants, monitored targets and shared libraries), for ending every session, for a patch snapshot's tag
   (a tag its scope names is its own), for a site, and for what other people made: it deletes the accounts, keys and roles that stay inside its scope, does not demote an administrator, and changes or
-  deletes only a saved script that it made itself.
+  deletes only a saved script that it made itself. A scope is a label, so such a key also writes only a group, tags and a site that its own scope names: on a host, in bulk, when it renames or merges a
+  group, on a host it adds, in an enrolment token and in the tag of an automation rule. A group-limited key therefore cannot tag hosts; give that work to a key limited to the tags, or to a key with no limit.
 - **The text of stored code goes to those who may run it** (8.0.2). The body of a saved script, the text of a monitoring script and a command snippet go to an administrator and to a role that holds
   the permission to run them, as the playbook list has done since 7.5.0. A viewer, an auditor, a finance account and an `mcp` key get the record without the text.
 - **A key made before 6.1.1 is tied to a tenant the first time it is used** (8.0.2). Its tenant used to be worked out from the account its label named at every request, so deleting that account, or

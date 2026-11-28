@@ -9145,6 +9145,25 @@ def _refuse_beyond_caller_scope(scope):
     _refuse_beyond_scope(scope, _caller_scope())
 
 
+def _refuse_labels_beyond_scope(mine, group='', site='', tags=()):
+    """8.0.2: 403 `beyond_key_scope` when `mine` (the caller's scope, read before any lock) is a limit and a label that is about to be written onto a host is not one that the scope names.
+
+    A scope is a label. A key limited to the group prod reaches the hosts that carry that group, and a host that is given the group payments, or the tag that another team's rollout,
+    window or key selects, is then inside that other scope: what is sent to the group (a script that carries a credential, a rollout, a configuration) reaches a machine the key controls.
+    So the group, the tags and the site that such a key writes to a host (by an edit, in bulk, by a move or rename of a group, on a host it makes, in an enrolment token, or in an action
+    of a rule) are ones its own scope names, and nothing else; taking a label off is not asked. Callers with no limit pass. The check is of the VALUE: a host that already carries a
+    label keeps it (the callers compare with what the host carries now and ask only for what changes)."""
+    if mine is None:
+        return
+    if group:
+        _refuse_beyond_scope({'type': 'groups', 'values': [group]}, mine)
+    if site:
+        _refuse_beyond_scope({'type': 'sites', 'values': [site]}, mine)
+    for tag in tags:
+        if tag:
+            _refuse_beyond_scope({'type': 'tags', 'values': [tag]}, mine)
+
+
 def _bound_key_scope(scope, asked):
     """The scope for a key that the current caller is about to make. A caller with no limit gets what it asked for. A caller limited to part
     of the fleet gets the same part when it asked for nothing, and a refusal when it asked for more (`asked` is whether the request carried a
@@ -15831,6 +15850,8 @@ def handle_automation_rule_create():
     rule, err = _validate_rule(get_json_obj())
     if err:
         respond(400, {'error': err})
+    # 8.0.2: the tag that a rule puts on the host of an event is a label like any other: a key limited to part of the fleet names only tags its scope names
+    _refuse_labels_beyond_scope(_caller_scope(), tags=[a.get('tag') for a in rule.get('actions', []) if a.get('type') == 'add_tag'])
     rule.update({'id': 'r-' + secrets.token_hex(6), 'created': int(time.time()),
                  'actor': actor, 'last_fired': 0, 'fire_count': 0,
                  # SEC (v7.0.2): the rule fires from fire_webhook, which has no
@@ -15872,6 +15893,7 @@ def handle_automation_rule_update(rule_id):
         respond(400, {'error': err})
     found = False
     mine = _caller_scope()                      # read before the lock is taken: it checks the token
+    _refuse_labels_beyond_scope(mine, tags=[a.get('tag') for a in rule.get('actions', []) if a.get('type') == 'add_tag'])      # 8.0.2: as the create
     with _LockedUpdate(RULES_FILE) as st:
         for r in (st.get('rules') or []):
             if r.get('id') == rule_id and _rule_visible(r):
@@ -18392,9 +18414,13 @@ def handle_device_tags(dev_id):
         respond(400, {'error': 'tags must be a list'})
     tags = [re.sub(r'[^a-zA-Z0-9_\-/]', '', str(t))[:MAX_TAG_LEN] for t in tags[:MAX_TAG_COUNT]]
     tags = [t for t in tags if t]  # drop empty after sanitize
+    mine = _caller_scope()                      # 8.0.2: read before the lock is taken: it checks the token
     with _LockedUpdate(DEVICES_FILE) as devices:
         if dev_id not in devices:
             respond(404, {'error': 'Host not found'})
+        _have = devices[dev_id].get('tags')
+        # 8.0.2: a key limited to part of the fleet adds only tags its scope names (the tags the host carries already stay, and a tag can always be taken off)
+        _refuse_labels_beyond_scope(mine, tags=[t for t in tags if t not in (_have if isinstance(_have, list) else [])])
         devices[dev_id]['tags'] = tags
     audit_log(actor, 'device_tags', detail=f'device={dev_id} tags={",".join(tags)[:120]}')
     respond(200, {'ok': True, 'tags': tags})
@@ -18470,6 +18496,7 @@ def handle_device_save_bulk(dev_id):
         respond(405, {'error': 'Method not allowed'})
     if not _validate_id(dev_id):
         respond(404, {'error': 'Host not found'})
+    mine = _caller_scope()                      # 8.0.2: read before the lock is taken: it checks the token
     with _LockedUpdate(DEVICES_FILE) as devices:
         if dev_id not in devices:
             respond(404, {'error': 'Host not found'})
@@ -18485,6 +18512,8 @@ def handle_device_save_bulk(dev_id):
         if 'group' in body:
             raw = _sanitize_str(body.get('group') or '', MAX_GROUP_LEN)
             cleaned = re.sub(r'[^a-zA-Z0-9_\-/]', '', raw)
+            if cleaned != (dev.get('group') or ''):
+                _refuse_labels_beyond_scope(mine, group=cleaned)      # 8.0.2: the page sends every field on a save, so what the host carries already is not asked
             updates['group'] = cleaned
 
         # tags — list, each filtered, capped
@@ -18495,6 +18524,8 @@ def handle_device_save_bulk(dev_id):
             tags = [re.sub(r'[^a-zA-Z0-9_\-/]', '', str(t))[:MAX_TAG_LEN]
                     for t in raw_tags[:MAX_TAG_COUNT]]
             updates['tags'] = [t for t in tags if t]
+            _have = dev.get('tags')
+            _refuse_labels_beyond_scope(mine, tags=[t for t in updates['tags'] if t not in (_have if isinstance(_have, list) else [])])
 
         # v6.4.1 (roadmap D9): rename. The display name was set once at enroll
         # (from the hostname) and there was NO handler to change it afterwards.
@@ -18581,6 +18612,8 @@ def handle_device_save_bulk(dev_id):
         if 'tenant' in body and _caller_is_superadmin():
             _t = _sanitize_str(str(body.get('tenant') or ''), 64)
             if _t in _load_tenants():
+                if _t != (dev.get('tenant') or DEFAULT_TENANT):
+                    _refuse_beyond_scope({'type': 'all'}, mine)      # 8.0.2: no scope names a tenant, so a key limited to part of the fleet does not hand a host to one
                 updates['tenant'] = _t
 
         # v3.3.4: agentless reachability mode + manual up/down. 'icmp' pings
@@ -21802,6 +21835,7 @@ def handle_device_site(dev_id):
         respond(404, {'error': 'Host not found'})
     _read_valid(request_models.DeviceSiteRequest)
     site_id = str(get_json_obj().get('site', '') or '').strip()
+    mine = _caller_scope()                      # 8.0.2: read before the lock is taken: it checks the token
     with _LockedUpdate(DEVICES_FILE) as devices:
         if dev_id not in devices:
             respond(404, {'error': 'Host not found'})
@@ -21809,6 +21843,8 @@ def handle_device_site(dev_id):
             sites = load(SITES_FILE)
             if site_id not in sites:
                 respond(400, {'error': 'unknown site'})
+            if site_id != (devices[dev_id].get('site') or ''):
+                _refuse_labels_beyond_scope(mine, site=site_id)      # 8.0.2: a key limited to part of the fleet gives a host only a site its scope names
         devices[dev_id]['site'] = site_id
     audit_log(actor, 'device_site', detail=f'device={dev_id} site={site_id}')
     respond(200, {'ok': True, 'site': site_id})
@@ -24019,9 +24055,12 @@ def handle_device_group(dev_id):
     raw = _sanitize_str(get_json_obj().get('group', ''), MAX_GROUP_LEN)
     # Allow alphanumeric, hyphen, underscore, forward-slash for namespaces
     group = re.sub(r'[^a-zA-Z0-9_\-/]', '', raw)[:MAX_GROUP_LEN]
+    mine = _caller_scope()                      # 8.0.2: read before the lock is taken: it checks the token
     with _LockedUpdate(DEVICES_FILE) as devices:
         if dev_id not in devices:
             respond(404, {'error': 'Host not found'})
+        if group != (devices[dev_id].get('group') or ''):
+            _refuse_labels_beyond_scope(mine, group=group)       # 8.0.2: a key limited to part of the fleet gives a host only a group its scope names
         devices[dev_id]['group'] = group
     audit_log(actor, 'device_group', detail=f'device={dev_id} group={group}')
     respond(200, {'ok': True, 'group': group})
@@ -24466,6 +24505,10 @@ def handle_enroll_token_create():
         s = _sanitize_str(str(t), MAX_TAG_LEN)
         if s:
             clean_tags.append(s)
+
+    # 8.0.2: the group and the tags that a host gets when it enrols with this token. A key limited to part of the fleet makes a token for hosts that land inside its scope: a machine
+    # that enrolled into another group would be sent what is sent to that group.
+    _refuse_labels_beyond_scope(_caller_scope(), group=default_group, tags=clean_tags)
 
     label = _sanitize_str(body.get('label', ''), 128)
     # 7.4.9: the networks the token may be used from (empty = anywhere, as before)
@@ -48277,6 +48320,11 @@ def handle_agentless_create() -> None:
         respond(400, {'error': 'tags must be a list'})
     tags = [_sanitize_str(t, 32, allow_empty=False) for t in tags[:20]]
     tags = [t for t in tags if t]
+    # 8.0.2: both read before the lock is taken (they check the token). A host made by a tenant's administrator belongs to that tenant, as an enrolled one does (`_enrol_tenant`): the
+    # record carried no tenant, so it was the operator's, the administrator who made it could not see it, and the operator found a name, an address, a group and notes that a tenant had
+    # written in its own list. A key limited to part of the fleet makes a host in a group and with tags that its scope names, and so one that it can see.
+    new_tenant = _enrol_tenant()
+    _refuse_labels_beyond_scope(_caller_scope(), group=group, tags=tags)
 
     with _LockedUpdate(DEVICES_FILE) as devices:
         # 7.4.9: a host the caller may see (another tenant's host, or one outside the role scope, is an unknown id)
@@ -48304,6 +48352,8 @@ def handle_agentless_create() -> None:
             'monitored':     True,
             'sysinfo':       {},
         }
+        if new_tenant:
+            devices[new_id]['tenant'] = new_tenant
     audit_log(actor, 'agentless_create',
               detail=f'id={new_id} name={name} type={dtype}')
     respond(200, {'ok': True, 'id': new_id})

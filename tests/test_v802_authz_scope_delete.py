@@ -32,7 +32,7 @@ add_key('WIDE', 'boss')                                # an administrator key wi
 find = lambda attr, key, ident: next((r for r in (get(attr).get(key) or []) if isinstance(r, dict) and r.get('id') == ident), None)
 code = lambda r: (r[1] or {}).get('code') if isinstance(r[1], dict) else None
 
-mk_rule = lambda tok, name: call('POST', '/api/automation/rules', tok, {'name': name, 'match': {'events': ['device_offline']}, 'actions': [{'type': 'add_tag', 'tag': 'seen'}], 'cooldown_seconds': 0})[1]['id']
+mk_rule = lambda tok, name: call('POST', '/api/automation/rules', tok, {'name': name, 'match': {'events': ['device_offline']}, 'actions': [{'type': 'mute_alert'}], 'cooldown_seconds': 0})[1]['id']
 mk_policy = lambda tok, name, group: call('POST', '/api/autopatch', tok, {'name': name, 'cron': '* * * * *', 'target': {'type': 'group', 'value': group}})[1]['id']
 mk_window = lambda tok: call('POST', '/api/maintenance', tok, {'scope': 'global', 'reason': 'probe', 'cron': '* * * * *', 'duration': 3600})[1]['window']['id']
 mk_roll = lambda tok, name: call('POST', '/api/rollouts', tok, {'name': name, 'action': 'upgrade', 'rings': [{'name': 'one', 'selector': {'type': 'ids', 'ids': ['web1', 'db1']}}]})[1]['rollout']['id']

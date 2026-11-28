@@ -24,10 +24,10 @@ passes made from the code itself (the scanners and the lists made by syntax tree
 | The first run and the second | 14 / 30 / 14 |
 | The last read and the second read | 0 / 12 / 33 |
 | The penetration test | 3 / 15 / 9 |
-| The access findings | 4 / 20 / 8 |
+| The access findings | 4 / 22 / 8 |
 | The scanners and the lists made from the code | 0 / 6 / 5 |
 | The guides and the data checked against the code | 0 / 1 / 10 |
-| All of them | 21 / 84 / 79 |
+| All of them | 21 / 86 / 79 |
 
 The last read counts what each reviewer reported, and four pairs of its findings name one problem twice. One finding of the last read is rated Low to Medium and is counted as Low here.
 
@@ -366,7 +366,8 @@ question, unless the function is listed with the reason.
 | Area | Findings (high / medium / low) | Closed |
 |---|---|---|
 | Saved scripts | 1 / 0 / 0 | the operator's scripts, read, run and overwritten by a tenant |
-| API keys | 2 / 2 / 0 | a key made before the tenant stamp; a key limited to part of the fleet changing the settings of the installation and deleting what reaches every host, and deleting accounts, keys and roles, ending every session and writing what only the platform operator touches |
+| API keys | 2 / 3 / 0 | a key made before the tenant stamp; a key limited to part of the fleet changing the settings of the installation and deleting what reaches every host, and deleting accounts, keys and roles, ending every session and writing what only the platform operator touches; the same key putting a host into another scope by a label |
+| Hosts made by hand | 0 / 1 / 0 | the host that a tenant's administrator added, which belonged to the operator |
 | Reports and figures | 0 / 2 / 0 | the report archive and the fleet history; the advisory, the compliance report and the metrics scrape |
 | Commands | 0 / 1 / 0 | quarantine, audit mode and maintenance mode, asked in one place |
 | Rules and configuration | 0 / 2 / 0 | the SNMP trap rules; the text of a host's configuration |
@@ -521,6 +522,19 @@ question, unless the function is listed with the reason.
   the platform table is closed to it, except the roles and the trap rules, which decide by what they change. **Behaviour that changed for the operator:** if a script changes accounts, keys, tenants,
   the certificate, backups, logs, targets or saved scripts with a key that has a scope, make a key without one for that. A test drives each route as such a key and as a key with no limit, reads the table
   from the code so that a row added to it is closed to such a key until it is listed, and fails on the code without the fix. In 8.0.0.
+- **A key limited to part of the fleet could put a host into another scope.** A scope is a label. A key limited to the group prod reaches the hosts that carry that group, and a host that carries the
+  group payments, or the tag that another team's rollout, window or key selects, is inside that other scope. Every route that writes the group, the tags or the site of a host took any value from such a key:
+  the edit of one host, the save of its form, the three bulk edits, the rename and the merge of a group, the agentless host that the key makes, the default group and tags of an enrolment token, and the tag
+  that an automation rule puts on the host of an event. A machine that the key controls then received what is sent to that group: a script that carries a credential, a rollout, a configuration. Each of
+  them asks the question now. A key limited to part of the fleet writes a group, a tag or a site that its own scope names, and gets 403 with `beyond_key_scope` for any other. A label that the host carries
+  already is not asked, because the page sends every field on a save, and taking one off is not asked. **Behaviour that changed for the operator:** a key limited to a group can no longer tag hosts, since its
+  scope names no tag. Give the work to a key limited to the tags it should write, or to a key with no limit. A test drives each route as a key limited to a group, to tags and to a site, and as a key with no
+  limit, and lists every function that writes the host store and sets one of the three labels, so that a new one asks or is listed with its reason. In 8.0.0.
+- **A host that a tenant's administrator added by hand belonged to the operator.** `POST /api/devices/agentless` made the record with no tenant, and a record with no tenant belongs to the organisation that
+  runs the installation. The administrator who made the host could not see it, and the operator found a name, an address, a group, tags and notes that a tenant had written in its own list. An enrolled host has
+  carried the tenant of its token since 7.4.9, and the host that is added by hand did not. It carries the tenant of the administrator who adds it now. A host that a tenant's administrator added before stays the
+  operator's, and the operator can move it. The enumerations of the tenant tests had skipped the route, because it sits under the path of the hosts and takes no host id, and the matrix sends an empty body
+  to every route that makes something, so none of them had made one. A test adds a host as a tenant's administrator, as the operator and as a key. In 8.0.0.
 - **Any signed-in account could guess the passphrase of the credential vault with no limit.** The passphrase is the one secret of the whole vault, and `POST /api/cmdb/vault/unlock` answered any signed-in
   account. A tenant's viewer made twenty wrong guesses in 1.2 seconds, each answered 403 with an audit line that nobody reads, and the right guess returned the key. The key opens nothing for a role that is not
   an administrator, so what the endpoint gave those roles was the answer to a guess. Only an administrator unlocks the vault now. A wrong passphrase, at the unlock and as the old passphrase of a change, counts
