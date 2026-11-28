@@ -42,7 +42,7 @@ def strip_hidden(text):
 # Characters that end a line or a field in a log, a feed or a header: the C0 controls (CR, LF, tab, NUL, escape), DEL and NEL. `_sanitize_str` leaves them inside a
 # string; a text that is written to a log as one line (the audit log, the syslog forward) takes them out with `one_line`, so a name that holds a line break cannot start a
 # record of its own at the other end.
-_LINE_BREAKS = re.compile('[\x00-\x1f\x7f\x85]+')
+_LINE_BREAKS = re.compile(r'[\x00-\x1f\x7f\x85]+')
 
 
 def one_line(value):
