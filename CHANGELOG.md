@@ -288,6 +288,221 @@ what it can see and reports the kernel it runs. The release page is [docs/v8.0.2
   audit-mode agent and 503 during maintenance and queue nothing, the sweeps skip the host and write the reason to the command history, and a rollout ring waits for maintenance mode to end. This is in 8.0.0. **Held by** `tests/test_v802_authz_command_gate.py`
   (22 tests, 40 failures on the old code), which reads all 30 functions that write the command queue (21 ask, 9 are listed with a reason).
 
+- **A person with a login on a Linux host could make the agent, which runs as root, move a file or write one wherever they chose.** Integrity Guard watches folders for new and changed files and can quarantine them: the Linux
+  agent moves the file into a vault that only root reads, and the Restore button puts it back. Both worked on the path as text, after checking it, so a person who owns a folder on that path could rename it away and put a
+  link with its name in its place. The test did that three ways against the old agent. A new file called `passwd` in a watched folder, the folder swapped for a link to the folder that holds the real `passwd`: the real one
+  went into the vault. A quarantined file restored after its folder was replaced by a link: it was written into the folder the link named. A link to nothing at the file's own name: a rename replaces a link but a copy
+  opens it, so with the vault on another file system the restore wrote the person's file to whatever the link named. The agent resolves the folder once, opens it without following links, and moves the file by its name
+  inside that open folder. A restore has to find the folder it recorded when the file was taken, and puts the file back with a hard link, or with an exclusive create across file systems, so anything that stands at the
+  name, a link to nothing included, counts as taken. A record kept by an older agent has no folder and is used only when no link stands on the path. A web root that is itself a link (`/var/www` to `/srv/www`) still
+  works. This is in 8.0.0. Update the Linux agent. **Held by** `tests/test_v802_pentest_agents_guard_links.py` (6 failures and 5 errors on the old agent).
+
+- **The file manager of the Linux agent followed a link that a person on the host swapped in after its check.** The agent resolved the path, checked the result against the allowed folders, and then opened the resolved
+  text. The kernel resolves a text again at every open, so a person who owns a folder on the way (their own `~/.ssh`, a folder in a web root, a directory under `/var/lib/<service>`) could rename it away and put a link
+  with its name in its place between the check and the open. The write, the upload, the delete, the new folder, the read and the list then followed the link as root. In the test an operator's write for one user's
+  `~/.ssh/authorized_keys` landed in `/root/.ssh`. The agent opens the folder that holds the target one name at a time from `/` without following links, and every operation goes through that open folder. A link on the way
+  makes the open fail and the answer says so, and a swap after the open changes nothing. A name that is taken is looked at without following it, so a link to nothing counts as taken for an upload that may not overwrite.
+  This is in 8.0.0. Update the Linux agent. **Held by** `tests/test_v802_pentest_agents_file_manager_swap.py`.
+
+- **One client that sent nothing could stop the satellite's relay for every agent behind it.** A satellite relays the agents of a network segment that cannot reach the server. When it serves TLS, the handshake of each
+  new connection ran inside `accept()`, in the one thread that accepts, with no time limit. A client that opened a connection and said nothing held that thread, and with it every other connection to the port. In the test
+  a second request waited the full six seconds and failed while one idle connection was open. The handshake runs on the first read now, in the thread of its own connection and under the relay's 60 second request timeout,
+  and a handshake that fails is dropped without a traceback, so a client that sends plain HTTP to the port no longer fills the log. This is in 8.0.0. Update the satellite.
+  **Held by** `tests/test_v802_pentest_agents_satellite_tls.py`, which runs the real satellite with a throwaway certificate.
+
+- **A key made before the tenant stamp could see the hosts of every tenant.** A key made since 6.1.1 carries the tenant of the administrator who made it. A key made before that carries none, and its tenant was worked out
+  at every request from the free-text `user` label on the key: the tenant of the account that has that name at that moment, and the platform operator's when no account has it. The test drove three cases on an install
+  with tenants. A key with the default label `api`, which no account bears, saw the hosts of every tenant. A key named after the administrator of a tenant was confined to that tenant until the account was deleted, and then
+  saw every tenant. A key named after a tenant's viewer followed a new account of that name, made in another tenant, into that tenant. The routes that manage keys told another story and treated the same key as the default
+  tenant's. The first request with such a key ties it to a tenant now: the tenant of the account its label names at that moment, stored on the key. When tenant isolation is on and no account has that name, nothing says who
+  made the key, so it is refused with 401 and switched off, and the reason is on its record, in the key list and in the audit log. With isolation off nothing changes. **Behaviour that changed for the operator:** a key from
+  before 6.1.1 that names no account stops working on an install with tenants, and you make a new one. This is in 8.0.0. **Held by** `tests/test_v802_authz_apikey_tenant.py` (8 of its 10 tests fail on the old code).
+
+- **A key limited to part of the fleet could change the settings of the whole installation.** The scope of an administrator's key confines the hosts it sees, the keys and roles it makes, and the rollouts and rules it
+  sets going. The settings were left out. Driven with an administrator key limited to one group, fifteen routes that write the settings of the installation were tried and most answered 200: the Threat Intel provider keys,
+  blocking and reporting for every host, the shared lookup quota, the Cloudflare list, `POST /api/config` (the webhook, the SIEM and metrics destinations, the proxy trust, maintenance mode), the AI provider and its key,
+  the signing key, the report destinations, the metrics push target and a Terraform run on the server. A key limited to one group could read the data of every host through a destination of its own, and send every other
+  group's alerts there. One question and one refusal decide it now, in the helpers that the routes of the installation's settings already share, so a route added behind them is covered without a change: a key or a role
+  limited to part of the fleet is not the platform operator, with tenant isolation on or off, and gets 403 with `beyond_key_scope`. A caller with no limit is not affected. **Behaviour that changed for the operator:** if a
+  script changes settings with a key that has a scope, make a key without one for that. This is in 8.0.0. **Held by** `tests/test_v802_authz_platform_operator.py` (5 of its 10 tests fail on the old code).
+
+- **The operator's monitors and the figures of the whole installation reached tenants and limited callers through the advisory, the compliance report, the fleet health and the scrape.** The Security Advisory, the brief
+  that Ask AI sends, the compliance report, the fleet report and the evidence pack named the operator's monitored certificate targets and mail domains, although the pages for them (`/api/tls`, `/api/dmarc`) refuse a
+  tenant's users. The control "listening-port change detection" counted the baselines of every host of the installation, so a tenant with none of its own read that detection was active. `GET /api/fleet/health` and the
+  health block of Home cut the host rows down to the caller's hosts and recomputed the score, but kept the grade and the number of open items of the whole installation: a tenant whose own host scored 100 read "fair" and
+  the operator's open warnings. A scrape of `/api/metrics` with a session carried the whole installation's fleet score, its open items and its framework compliance scores. Now only the organisation that runs the
+  installation, and a caller who is not limited to part of the fleet, reads the monitored certificate targets and mail domains in a report; for every other caller the controls that need them read "Not assessed". The port
+  control counts the hosts of the caller's own view. The fleet health score, its grade, the host count and the open-item counts are worked out over the caller's own hosts in the health route, on Home and in a scrape, and a
+  caller with no host of its own gets no fleet score (the scrape leaves the line out). The framework scores of a scrape are the ones of the caller's own compliance page. A role or key limited to some hosts inside the
+  operator's organisation still opens the organisation's own pages (the certificate list and the mail-domain page); give such a caller a tenant if it must not. This is in 8.0.0.
+  **Held by** `tests/test_v802_authz_advisory.py` and `tests/test_v802_authz_aggregates.py`, which also read every store the advisory and the compliance report read and every caller of the fleet health.
+
+- **A tenant's administrator could silence, change or read the SNMP trap rules of the whole installation.** A trap rule maps an OID prefix to a severity, or to "ignore", and a rule with no host applies to every host of
+  every tenant. The three routes asked for an administrator and nothing more, so a tenant's administrator made a rule that silenced the operator's link-down traps, changed and deleted the operator's rules, and read the
+  rule set. The global log rules, the custom checks and the settings already refused such a caller. All routes of the trap rules refuse a tenant's users now, reads and the dry run included. A key or a role that is limited
+  to some hosts makes, changes and deletes a rule only for a host of its own: a rule with no host answers 403 with `beyond_key_scope`. This is in 8.0.0. **Held by** `tests/test_v802_authz_instance_rules.py`, which lists
+  every route that writes a store behind an administrator check.
+
+- **A viewer, a custom role or a role limited to one group read repository credentials, wireless passwords and sudoers lines from a host's configuration.** A host's configuration holds what the host really has and what an
+  administrator wants it to have: the lines of its repositories (a credential can sit in the address), its netplan files (with wireless passwords), its cron files, its sudoers files and its users.
+  `GET /api/devices/<id>/host-config` and `.../host-config/current` asked for a signed-in user and no more, so every role that may see the host read the text. Only an administrator gets the text now. Anyone else who may see
+  the host gets the verdict (which sections drift and when the state was collected) and `redacted: true`. The export of the configurations masks every shape of secret instead (see the IaC Generator entry). This is in
+  8.0.0. **Held by** `tests/test_v802_authz_host_config.py`.
+
+- **`GET /api/integrations/status` gave a stored poll result as it was written to every role of the operator's organisation.** `GET /api/integrations` copies a short list of fields out of the last poll of each
+  integration and sanitizes the ones that come from a remote service (the user and address of a WordPress login, the top lists of a DNS blocker). The status route gave the stored result whole, history included: the
+  WordPress logins with whatever the remote log held, the EDR product's list of up to 1,000 host names, and every key a connector returns. Any signed-in role of the operator's organisation read them, a role limited to some
+  hosts and a read-only key limited to a group included. The status route gives each result through the same whitelist and the same sanitizer as the list route now, and the EDR host names stay on the server. This is in
+  8.0.0. **Held by** `tests/test_v802_authz_integrations_status.py`.
+
+- **On an install with tenants, a directory group could make an existing account of the operator's organisation the platform operator.** The OpenID Connect and SAML sign-in have refused to promote such an account since
+  7.0.3. The LDAP sign-in kept a copy of the promotion of its own and guarded only the branch that creates an account, so an existing viewer of the default tenant whose directory entry sat in the group that maps to
+  administrator became an administrator of the default tenant, which is the platform operator who sees every tenant. Both ask the same function now. The promotion is refused and written to the audit log as
+  `ldap_role_promotion_refused`, an account of a real tenant is promoted to that tenant's administrator, and an install without tenants is unchanged. This is in 8.0.0.
+  **Held by** `tests/test_v802_authz_ldap_promotion.py`.
+
+- **A client of a WireGuard tunnel limited to the dashboard could open every service of the server that runs the tunnel.** The helper that writes the rules built a forward chain and a masquerade chain for each tunnel. A
+  packet addressed to the server itself never takes the forward path, so the Reach of a tunnel limited what a client reached through the server and nothing of what it reached on the server. Driven with real nftables and
+  real packets in two namespaces, a client connected to SSH and to a database on the server and sent DNS to it, whatever the Reach. Each tunnel has an input chain now. For what arrives on the tunnel's interface it accepts
+  the return traffic of a connection that is already allowed, four ICMP types, the dashboard's TCP ports (80 and 443, or the ports in `RP_WG_DASHBOARD_PORTS`, up to eight), DNS to the resolver the tunnel hands out, and
+  everything addressed to a host that the Reach names (the server is a fleet host too), and it drops the rest. It only removes access, and the WireGuard handshake is not looked at. A tunnel that an older helper synced has
+  no input chain, so the stats sweep syncs every enabled tunnel once more. **Behaviour that changed for the operator:** a client of a dashboard-only tunnel can no longer reach SSH, a database or any other service of the
+  server. If a client needs one, put the server in the tunnel's Reach. This is in 8.0.0. **Held by** `tests/test_v802_authz_wg_input.py` (real nftables and packets when unprivileged namespaces are available) and
+  `tests/test_v802_authz_wg_resync.py`.
+
+- **The two AI privacy switches that said no logs and no command output were read by nothing.** Settings, AI assistant, Privacy has two switches, "Send journal / log content" and "Send command output", and the page told
+  the administrator that clear journal text and command output are sent only when you opt in. The server stored both and read neither. Find the problem, Full investigation, Diagnose service, Explain output, Explain
+  container logs and the fix suggested for a failing check sent the text they carried. The runbook snapshot carried a host's last 20 journal lines and the output of its last commands. An automatic triage read the journal
+  tail, the log search, the sweep and the output of recent commands on its own. The diagnosis of a log sweep and the analysis of a mitigation sent a log excerpt and command output. And the journal of every host sat in the
+  assistant's index and went to the embedding provider and into every answer that retrieved it. The places that put journal or output text into a prompt wrap it in a marked block, and the one function that every request to
+  the provider passes through takes the block out when its switch is off. Both switches are off when nothing is stored, and a value an administrator saved is kept. The two flows that exist to send that text answer 409
+  `ai_privacy_switch_off` while their switch is off. **Behaviour that changed for the operator:** Diagnose from logs and the mitigation analysis need the switch, and an install that never saved the privacy section is told
+  which one to turn on. This is in 8.0.0. **Held by** `tests/test_v802_authz_ai_privacy.py` (30 of its 35 tests fail on the old code).
+
+- **The assistant's index held the knowledge base, the billing summary, the SSH gateway's sessions, the compliance posture, the SCAP results and the alert inbox while their modules were off.** The knowledge base and
+  billing helpers had returned `True` since 6.0.0, when the pages' own opt-in switches went, and the module switches that came after were never asked there. So the knowledge base's articles and the billing summary
+  (invoices by status, overdue numbers, quotes, unbilled time) went into the assistant's index whatever the module said, and from there into the prompt of every answer for a caller whom nothing limits, and to the
+  provider when it is not on this machine. The SSH gateway's session records did the same. With the compliance module off (`/api/compliance` and `/api/scap` answer 404) the posture report of every framework and the SCAP
+  summary stayed in the index too, and with the alerts module off the inbox rows that were left, open or stale, went into every host's chunk and into the history source. All
+  six ask their module switch now, and turning a module off changes the file the index is built from, so the next rebuild no longer holds its chunks. This is in 8.0.0.
+  **Held by** `tests/test_v802_authz_rag_modules.py`.
+
+- **A key limited to one group could delete the automation rules, auto-patch policies, maintenance windows and rollouts that a person with no limit made.** Each of these objects acts later, on
+  the hosts that a stored selector names, so each carries the scope of the key that made it, and a key limited to a group could not change or run one that reaches more than its group. The delete of the same four objects
+  asked nothing. The key could remove the rule that pages for every host, the policy that patches the fleet, the window that holds the alerts of a change and the record of a rollout. The delete of all four asks the same
+  question as the edit now: a key limited to part of the fleet removes only what stays inside that part, and gets 403 with `beyond_key_scope` for the rest. A key still removes what it made itself, and pausing or cancelling a
+  rollout stays open to it, because that only stops it. This is in 8.0.0. **Held by** `tests/test_v802_authz_scope_delete.py`, which lists every handler that writes one of the four stores.
+
+- **A viewer, an auditor, a finance account or an API key of the `mcp` role could read the text of every saved script.** A script body is code that runs as root, and it is where addresses,
+  variables and credentials end up. The playbook list has hidden its YAML from roles that cannot run playbooks since 7.5.0. Three other readers had not been brought along: the script library, the monitoring scripts and the
+  command library. One rule decides it now. An administrator reads the text, and so does a role that holds the permission to run it (`command` or `script` for a saved script, `command` for a snippet). The monitoring
+  scripts are the administrators' alone, because nobody else edits or runs one. Everyone else gets the record without the text: the name, the description, the length and the lint result of a script, and the name and
+  description of a snippet. **Behaviour that changed for the operator:** a viewer or an auditor does not see the text of a script any more. This is in 8.0.0. **Held by** `tests/test_v802_authz_code_text.py`, which lists every
+  handler that reads a store of code and answers a caller who is only signed in.
+
+- **Any signed-in account could guess the passphrase of the credential vault with no limit.** The passphrase is the one secret of the whole vault, and `POST /api/cmdb/vault/unlock` answered any
+  signed-in account. A tenant's viewer made twenty wrong guesses in 1.2 seconds, each answered 403 with an audit line that nobody reads, and the right guess returned the key. The key opens nothing for a role that is not an
+  administrator, so what the endpoint gave those roles was the answer to a guess. Only an administrator unlocks the vault now. A wrong passphrase, at the unlock and as the old passphrase of a change, counts against the
+  account that typed it with the ladder of the sign-in: ten wrong ones in five minutes lock the account for ten seconds, then for a minute, five minutes, thirty minutes and two hours, and a locked account is answered 429
+  before the key is derived, even for the right passphrase. Another account is not locked by it. This is in 8.0.0. **Held by** `tests/test_v802_authz_vault_unlock.py`.
+
+- **A deleted host, a power command and a Proxmox action left nothing in the audit log.** The threat model said that every change writes an entry. The deletion of a host with all its data,
+  Wake-on-LAN, the Proxmox guest actions (start, shut down, stop), the Proxmox snapshot actions (create, roll back, delete) and the customer portal's sign-in link wrote none, and a reboot, a shutdown, an agent update, a
+  package upgrade, a network scan and a speed test were recorded only in the command history, which keeps the newest 200 rows and drops older ones on SQLite and PostgreSQL. Each of them writes an audit entry now, with the
+  account, the action and the host (the count and the first ids when a request names several, the first twelve names for a bulk delete), and never a token or a link. This is in 8.0.0.
+  **Held by** `tests/test_v802_authz_audit_coverage.py`, which reads the route tables and fails for any handler that changes something and writes neither an audit entry nor a command-history row, unless it is on a list with its reason.
+
+- **A tenant's administrator was told how many of the operator's objects name a group.** Renaming, merging or deleting a group changes the hosts that the caller sees and reports
+  `orphan_references`, the stores that still name the old group. The report read the whole installation: as the administrator of a tenant, it said that the operator's roles and settings, and the policies and rollouts of
+  every tenant, named a group of the same name. A tenant reads the auto-patch policies and the rollouts that its own tenant made now, and no other store; the organisation that runs the installation, and an installation
+  without tenants, read all five as before. This is in 8.0.0. **Held by** `tests/test_v802_authz_taxonomy_refs.py`.
+
+- **Deleting a ticket left the files that its messages carried.** The ticket page says that a deleted ticket is gone for good. The attachment files of its e-mails and replies stayed in the
+  attachment folder, counted against the folder's size limit and went into every backup. They are removed with the ticket now, and a ticket that the caller may not see is not deleted and keeps its files. This is in
+  8.0.0. **Held by** `tests/test_v802_authz_ticket_attachments.py`.
+
+- **A flaw in the SSH library could freeze the SSH gateway and the web terminal.** Both use `asyncssh`. Before version 2.24.0 it freezes its whole event loop when the other end of a channel open sends a maximum packet
+  size of 0 (CVE-2026-62949). A signed-in user could do that to the SSH gateway, and a managed host could do it to the web terminal, and every open session stopped with it. The installers asked for
+  `asyncssh>=2.14.2`, which pip counts as met by whatever is already installed, so an installer run against 2.11.0 called pip zero times and went on to start the gateway. The three installers upgrade the library now, fall
+  back to the old floor only on a host whose Python cannot take 2.24.0 (it needs 3.10), and warn when it is still older, and the Docker image names the floor. The two daemons still start on 2.14.2, so an older
+  distribution package is a warning and not an outage. The gateway runs with `scp` off and does not use `AuthorizedKeysFile`, so the two scp and key-file advisories of 2.23.x do not apply to it. This is in 8.0.0.
+  **Held by** `tests/test_v802_asyncssh_floor.py` (the Components line below stays as it is).
+
+- **Any signed-in account could keep the server busy for minutes with a pattern in the log search.** The search takes a regular expression, and every account may use it, a role with no permissions included. The pattern
+  went straight to Python's engine, which cannot be interrupted: twenty characters (a few wildcards in a row, or a group that repeats itself) took 98 seconds on the 36 lines of the test instance, and longer ones until the
+  application server ended the worker after two minutes, with every other request that worker was serving. The check the log rules have for nested repetition does not catch these. The log export and the log search of the
+  AI assistant take a pattern the same way. A pattern of plain characters runs as before. Any other runs in a child process with a limit on its processor time, its memory and the clock, and a pattern that does not finish
+  is answered with a request to write a simpler one. A search reads up to 200,000 lines. This is in 8.0.0. **Held by** `tests/test_v802_pentest_request_cost.py`.
+
+- **A list in a query could be as long as the request.** The `in` condition of a query asks every value of its list about every row, and the list had no limit: 200,000 values in a request of 1.8 MB took 150 seconds on
+  the 3,615 package rows of the test instance, for any signed-in account, and the cost grows with the fleet. A list takes 200 values now, all the lists of one query 500, and a text 512 characters. A query over a limit is
+  refused, and so is a saved query. This is in 8.0.0. **Held by** `tests/test_v802_pentest_request_cost.py`.
+
+- **A pattern an administrator saves could keep the server busy for minutes, and a tenant administrator could do it to the other tenants.** The log rules, the ignore patterns of the log buffer, the regular expression of
+  a monitor and of a step of an HTTP flow, the rules that sort a host by its name when it enrols, the trap rules and the file check run in the server, in the process that answers requests, on text that someone else
+  chooses. The engine cannot be interrupted, so `(a|aa)+$` or `.*.*.*x` holds a worker until the application server ends it. Only the log rules were checked, and for one shape. The rule for one host was checked for that
+  shape too, and was then left out of the list without a message when it failed, so it looked saved. A tenant administrator may save a rule for a host of her own, and a host she runs chooses its lines, so one tenant could
+  keep the server from answering the others. One check runs now at every place that saves such a pattern. It reads the structure of the pattern and refuses a repeat inside a repeat whose parts can split a text two ways,
+  and three wildcards in a row that share characters. Then it runs the pattern once over crafted text in a child process with a limit on its processor time. A pattern that fails is refused with the reason, and a rule for
+  one host is refused instead of dropped. A pattern saved earlier is checked for its structure when it runs and is left out when it fails: save it again to see why. A page that a monitor fetches is searched in a child
+  process with a time limit. This is in 8.0.0. **Held by** `tests/test_v802_pentest_saved_patterns.py`.
+
+- **A single sign-in belonged to no browser, and its start was open to everyone with no limit.** The OIDC `state` and the id of the SAML request were kept only in the server's store, so the response of any browser that
+  presented one was taken. A person who can sign in at the identity provider could start a flow, stop before the last step, and have an administrator open the callback link: the administrator was signed in as that person
+  and went on to work in that person's account (a login CSRF). The test did exactly that, from a second address with a second browser. The start now sets a cookie that only that browser keeps, and the response has to
+  bring the cookie back; the one for SAML is `SameSite=None; Secure`, because the provider's response is a POST from another site, so over plain http, where a browser would not keep it, nothing is tied. Both start routes
+  are public and each call kept a record for ten minutes, so 300 calls kept 300 records and each call rewrote the whole store. A start has the limit of 30 a minute from one address now, and the store holds at most 1,000
+  unfinished sign-ins. A token from the provider that was not an object, a number as `sub`, a token without `exp`, `iss` or `aud`, a name with a line break or `../` in it and an authorization endpoint with a line break
+  answered 500 or made an account or a header that no one should get; the token has to be an object with `exp`, `iss` and `aud`, a new account has to have a name of letters, digits and `. _ @ + -` of 64 characters at
+  most, and the endpoint has to be a plain http(s) URL on one line. This is in 8.0.0. **Held by** `tests/test_v802_pentest_signin.py`.
+
+- **A pattern longer than its field was cut, and the cut text was saved.** The fields that take a pattern keep 128, 200 or 256 characters, and a longer one was cut to that and then checked and saved, so what ran was a
+  different pattern from what was typed. A pattern over the limit is refused at all ten places, and nothing is cut. This is in 8.0.0. **Held by** `tests/test_v802_pentest_saved_patterns.py`.
+
+- **The mail and directory tests connected to a link-local or cloud-metadata address.** Only the platform operator may press them, but a stolen operator session could aim the server at the metadata service of the cloud it
+  runs in: a refused connection, a banner or a time-out says what is there. The SMTP host, the IMAP host of the helpdesk mailbox, of the DMARC mailbox and of the mail-flow monitor were not refused anywhere, and the
+  directory URL was refused where it is saved and not in its test. All of them are refused now, where they are saved and where a test takes them, and a name that resolves to such an address is refused too. Loopback and
+  private addresses stay allowed. This is in 8.0.0. **Held by** `tests/test_v802_pentest_mail_targets.py`.
+
+- **The token that lets an identity provider set roles could be guessed, and could be as short as the administrator typed it.** The SCIM routes have no session: the provider sends a bearer token, and the token can put
+  any account in the administrator group. An administrator may type the token, and any text was taken (`abc` was). Wrong tokens had no cost: 120 from one address were all answered with 401 and the right token worked after
+  them. A token you type has to be 24 characters now (the one the server makes has 43), and an address that has sent 20 wrong tokens in five minutes is answered 429 for every request, the right token included, until the five
+  minutes are over. `emails` or `Operations` as a list of strings answered 500, and a `userName` that was not text made an account called `12345` or `None`; both are read or refused now. A token typed before 8.0.2 that is
+  shorter keeps working, with the limit slowing the guessing: replace it. This is in 8.0.0. **Held by** `tests/test_v802_pentest_scim.py`.
+
+- **A stolen security key signed in as its owner, with no PIN or fingerprint.** A passkey signs in without the password, and the sign-in takes it as the second factor too. The sign-in asked the browser to verify the person
+  and never checked the answer, so a client that asks the key for presence alone was taken. A passkey has to verify the person when it is registered now, and one that has answered with verification has to every time after. A
+  passkey registered before 8.0.2 that never verified a person still signs in on presence until it does once; remove it and add it again to close that at once. A sign count that did not grow was refused by the library
+  before the product could write the audit entry for it; the entry is written now. This is in 8.0.0. **Held by** `tests/test_v802_pentest_passkeys.py`.
+
+- **Three patterns were written with a doubled backslash, so they matched a backslash and a letter and not a class.** The route that sends a signal to a process on a host refused every request as "invalid pid", and the
+  two places that read the number of a parent ticket from `#RP-12` stripped nothing. Nothing was let through that should not have been; a check that never matches is one that was never tested with a good value. A test
+  reads the pattern of every regular-expression call in the product and fails on that shape. This is in 8.0.0. **Held by** `tests/test_v802_pentest_regex_escapes.py`.
+
+- **A name typed at the sign-in page could write a record of its own into the syslog copy of the audit log.** The forward to a syslog collector wrote `actor=... action=... ip=... detail=...` with the values as they were.
+  The actor of a failed sign-in is the name that was typed, and the audit log kept a line break inside it. The test sent a name, a line break and a complete forged record from an address with no account: the collector
+  received two records, and the second looked as if the server had written it. A space in the name did the same inside one line. The audit entry is one line now (a control character becomes a space), the forward puts one
+  value after each key, and the detail, which is free text and comes last, keeps its words. The metrics page let a carriage return and other control characters through in a label; they become a space. The calendar and
+  schedule feeds left a carriage return, which a reader that splits on it takes for a line break, so a title that held one could start an event of its own; they escape it now. This is in 8.0.0.
+  **Held by** `tests/test_v802_pentest_text_sinks.py`.
+
+- **Moving an account into another tenant and rotating the export-signing key asked for no fresh sign-in.** Moving an account keeps its role, so an administrator account moved into a tenant is an administrator of that
+  tenant's hosts, which a stolen operator session with no password could use. Rotating the key makes every earlier signature, and the one-click links in mails already sent, stop verifying. Both ask for the fresh sign-in
+  now, and an API key answers 403. This is in 8.0.0. **Held by** `tests/test_v802_pentest_step_up_assign_rotate.py`.
+
+- **A host with a token could make the log buffer grow without limit, and slow every other host's logs.** The buffer keeps six hours of lines for every unit of every host, and a host sends the lines of the units its
+  rules name. A host could send 20,000 new unit names in one request of 590 KB; each was kept for ever as an empty list, and the store grew by 6 MB a request. Five requests made a 29 MB buffer, and every log submission,
+  every search and every read of a host's logs reads and writes it. A host of a tenant could do this to the platform. A host keeps at most 512 units and 16 MiB of lines now: a unit name past the limit is left out and the
+  answer says how many (`dropped_units`, `trimmed_lines`), the oldest lines go first, a unit that holds nothing and that the host no longer names disappears, and the six hours apply to every unit. The heartbeat was sent 372
+  shapes of a very long list or a very wide map and none grew the store by more than 90 KB. This is in 8.0.0. **Held by** `tests/test_v802_pentest_log_buffer_bound.py`.
+
+- **Anyone who could write to the helpdesk mailbox could write into any ticket, and fill the disk.** A message whose subject holds `#RP<number>` was added to that ticket whoever sent it. The number is in every mail the
+  ticket sent and it is a counter, so a stranger could add messages, each with up to ten attachments of 15 MB, to a ticket an operator was working in, move a ticket that waited for the customer to *Pending internal*, and
+  go on: a ticket kept every message and the attachment folder had no total. A message that names a ticket joins it now when it comes from the requester, from an address that has already written to the ticket, or from the
+  address of an account of the product, and for a ticket of that account's tenant or of the operator's organisation; from anyone else it opens a ticket of its own that says which number it named. A ticket keeps 1,000
+  messages, and the attachment folder takes 2 GB: past that an attachment is left out and the message says so. A sender address in a mail can be forged by whoever can forge mail to your server; your mail server's own
+  checks (SPF, DKIM, DMARC) are what stop that. This is in 8.0.0. **Held by** `tests/test_v802_pentest_ticket_mailbox.py`.
+
 ### Enrolment and sign-in
 
 - **One enrolment token can enrol many hosts.** Group policy, golden images and autoscaling groups run one install command on many hosts, and a token
@@ -1090,6 +1305,24 @@ what it can see and reports the kernel it runs. The release page is [docs/v8.0.2
 - **Autonomy tells the truth about what it did.** A receipt says verified only when the agent reported the command and the host's checks did not get worse, an alert that stays open is one receipt that counts its passes, an automation rule whose script is still waiting in the
   host's queue no longer starts a second verify window, and a host counts as a sibling in the blast radius only when it does the same named job and is online. Held by `tests/test_v802_correct_autonomy.py`.
 - **The install script does what its flags and help say**, `remotepower-passwd` works on SQLite and PostgreSQL installs, and the update script reads the settings its header names. Held by `tests/test_v802_correct_install.py`.
+- **"Report after WAF refusals" counted every request a rule matched.** One warning on a harmless request (a `Host` header that is a number) reported the address as "blocked by the WAF". It counts the requests the WAF
+  refused now, so a WAF in detection mode, or a rule that only warns, reports nothing on this route. A saved setting keeps its value. This is in 8.0.0. Held by `tests/test_v802_correct_waf_refusals.py`.
+- **A block that Threat Intel decided and the host refused stayed in the table of blocks.** When the command queue refused the command (maintenance mode, a quarantined host, an agent in audit mode, a full queue) the page
+  still said "blocked on 1" and the next sweep answered "already blocked" for 24 hours. The entry of that sweep is taken back out now, and the next sweep tries again. This is in 8.0.0. Held by
+  `tests/test_v802_correct_ipintel_blocks.py`.
+- **The Release Signing page no longer shows an enforcement switch that did nothing.** The switch and its pill stored a flag that no code read, so the pill said enforcement was on whether or not any agent enforced
+  anything. Each agent enforces from the release key pinned on its host, and the guide says so. This is in 8.0.0. Held by `tests/test_v802_correct_text_that_lied.py`.
+- **A log rule the server could not keep was dropped and the save said it worked.** The services settings and the host settings left out a rule with a threshold outside 1 to 100 or with no unit or pattern and answered
+  200. Both refuse it with what a rule needs now, and both keep up to 50 rules. This is in 8.0.0. Held by `tests/test_v802_correct_logrules_vpn.py`.
+- **The SSH Keys page reads a key that starts with options.** A line such as `command="..." ssh-ed25519 AAAA... comment` showed the options as the type and the comment as the fingerprint, did not flag a weak key behind
+  options, could not revoke it by fingerprint, and took a comment line for a key. One reader serves the page, the alert, the revoke and the advisory now, and the first collection of a host is the baseline. This is in
+  8.0.0. Held by `tests/test_v802_correct_sshkeys.py`.
+- **A scan the agent skipped ends as failed with the reason.** The lynis scan on the container agent answered "skipped" and the scan went green with a note. This is in 8.0.0. Held by
+  `tests/test_v802_correct_scans_and_mcp.py`.
+- **Changing the vault passphrase works on a server where the KMIP server was ever enabled.** The change tried to open the KMIP keys with the vault key, which they are not under, so it stopped with a 409 before it
+  wrote anything. The KMIP stores are not part of the change now. This is in 8.0.0. Held by `tests/test_v643_vault_rotation.py`.
+- **A padded manifest could hide a risky browser extension from a card.** The card worked the flags out again from the cut lists, so a manifest padded with unknown names showed `debugger` and `<all_urls>` to the
+  count and nothing to the card and its filter. The card and the Data Explorer read the flags stored with the row now. This is in code new in 8.0.2. Held by `tests/test_v802_explorer_rows.py`.
 
 ### Performance
 
