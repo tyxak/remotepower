@@ -1408,9 +1408,27 @@ what it can see and reports the kernel it runs. The release page is [docs/v8.0.2
   83.4 ms (a lookup in a set replaces a walk of up to 64,800 minutes; the answers are identical, tested against the old walk). Held by `tests/test_v802_perf_request_floor.py` and `tests/test_v802_perf_cron_next.py`.
 - **A store is copied with a plain recursive copy instead of `copy.deepcopy`:** the copy of an 800-host document takes 34 ms instead of 86 ms, and the 26 heaviest routes cost 17% less CPU (9,357 ms to 7,738 ms on the same data; the disk-health page 511 to 310 ms).
 - **An alert raised by a check-in reads the host and the hosts it depends on, not the whole fleet:** one metric alert costs 3.3 ms of CPU at 800 hosts on SQLite instead of 134.8 ms. A per-host transaction that changed nothing writes nothing (SQLite and PostgreSQL).
+- **A page no longer parses all 800 hosts again on every request (SQLite and PostgreSQL).** Each worker keeps the rows of the hosts, of the other per-host stores and of the large documents that did not change
+  since its last read: each host row keeps the text it was read from and what was made of it, and is parsed and repaired again only when its stored text changes. A worker keeps up to `RP_ROW_CACHE_MB` megabytes
+  of stored text, 64 by default (the stores that a page reads come to about 48 MB at 800 hosts and the parsed rows take about six times that in memory; `0` turns the cache off), which costs about 76 MB more
+  per worker at 800 hosts and nothing on a small install. The 141 routes that cost 55 ms or more before took 21.2 s together on SQLite at 800 hosts and take 2.4 s now, 17.9 s and 2.6 s on PostgreSQL (the JSON
+  backend has no cache and goes from 19.3 s to 16.6 s), measured by tree on the same data, interleaved, as the median CPU of 5 requests over 3 rounds with the hosts at rest. With five hosts rewritten between
+  the requests the cache alone still takes off 80%. Home goes from 209 ms to 45 ms, Metrics from 607 to 135, Compliance from 439 to 33, the CVE findings from 422 to 20 and the fleet query from 229 to 6, and
+  no route on SQLite or PostgreSQL reads more than 5% and 3 ms slower. **Held by** `tests/test_v802_perf_row_cache.py` (47 tests), which drives the cache against the real stores of the backends.
+- **About 60 pages and helpers that only read no longer copy the hosts, the package lists or the CVE findings first.** 52 reads in 46 functions (the metrics scrape, compliance, the CVE findings, the patch
+  catalog, the fleet report, the suppressions list, which loaded the hosts twice, and others) read the store without a copy: a copy of the hosts was 34 ms of CPU at 800 hosts, one of the package lists 94 ms.
+  A route that only reads writes nothing into a shared row; a driven check of 388 GET routes as four users (1,552 requests) found none that did. **Held by**
+  `tests/test_v802_perf_reads_that_only_read_share_the_store.py` (14 tests).
+- **The configuration card of a host opens in about a millisecond.** A GET of `/api/devices/<id>/host-config` or `/host-config/current` took the write lock of the whole hosts store to read one field of
+  one host, which cost about a tenth of a second on SQLite and PostgreSQL at 800 hosts and a quarter of a second on JSON. It reads the one host now.
+- **The garbage collector runs every 20000 new objects instead of every 2000.** `api.tune_gc()` sets it when `wsgi.py` is imported and at the start of the scheduler. The collector was 28% of the CPU of the heaviest
+  pages at 800 hosts; it takes about a quarter off them with the same memory. `RP_GC_THRESHOLD` changes the values and `off` keeps Python's own. **Held by** `tests/test_v802_perf_gc_threshold.py`.
 
 ### Tests and tooling
 
+- **A test module takes its clock when its tests start, not when `unittest discover` imports it.** Discover imports every module before the first test runs, so a module that wrote `NOW = int(time.time())`
+  at the top had a clock that was minutes or hours old when its tests ran in a long slice: three failed on a stale clock (a host that read as offline in a risk test is one of them). 46 modules take
+  the clock in `setUpModule` now and one is listed with its reason. **Held by** `tests/test_v802_no_clock_at_import.py`, which fails for any module that takes a clock at import and caught two from other work of this round.
 - **Two test files that passed under unittest and failed under pytest pass under both.** `tests/test_v800_mcp_http.py` lost the output proxy its setup
   installs, because pytest replaces `sys.stdout` for every test (15 tests failed); `tests/test_v743_security.py` sent no content length, so its answer
   depended on what an earlier module had left in the process environment. `make test-fast` no longer has to be read around them.
