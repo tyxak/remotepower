@@ -433,6 +433,11 @@ what it can see and reports the kernel it runs. The release page is [docs/v8.0.2
   clear". It stands down while Alerts is off now, and its receipts wait for verification until the module is back on. **Behaviour that changed for the operator:** an install that switched Alerts off and kept
   Autonomy on no longer gets receipts for the old rows. This is in 8.0.0. **Held by** `tests/test_v802_correct_autonomy.py`, and the module gate test lists two sites fewer.
 
+- **The Auth column of the API reference is held against the handlers.** The column says who may call a route (any signed-in account, an administrator, a permission, the host's own token), a reader plans a role
+  or a key by it, and it had been read by hand and never checked. A test now resolves the handler of each of the 124 documented routes from the route table, reads the strictest authorization call of its body and compares:
+  111 agree, 5 differ in a way the vocabulary of the page cannot say (a fresh step-up, the acknowledgement switch) and each row names it, and 9 routes need no sign-in or check a token of their own. No cell was wrong.
+  A cell that says less or more than the handler asks for, or a documented sign-in whose handler lost its gate, fails the build. **Held by** `tests/test_v802_api_md_auth_column.py` (both directions shown to fail).
+
 - **A failing host firewall, sshd or anti-malware control of the compliance report has a Fix link.** Four controls had none. The Security Advisory lists the three findings (no active firewall, a root login
   or a password on sshd, an active malware detection or a scanner that is not watching), so the link goes there, as the end-of-life controls do. The disk encryption control is left without one on purpose: the
   Advisory lists a Linux disk without LUKS only when the opt-in of its Checks row is on, while the control reads that answer without the opt-in, so for a Linux host the link would land where the host is not listed.
