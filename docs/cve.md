@@ -678,6 +678,9 @@ has none, and it gets one when a host starts to run that software. A new item sh
 browser and every operator account: the item shows its ! again, in the state it had before. The mark on the sidebar and the tab goes by that state, so a browser that had not shown
 the item yet is told again, and a browser that had shown it before it was cleared is not.
 
+**Ask about the items.** The [Data Explorer](data-explorer.md#security_news) has the entity `security_news`, one row for each item of the tab with the software it names, whether that software
+runs on a host or is reachable from the Internet, the hosts, and whether the item needs a look. Only the platform operator gets rows.
+
 **A card for Home.** **Customize** on Home has a **Security news** card. It shows how many items need a look (the number the ! on the sidebar and the tab shows), how many critical
 items were found in the last three days, how many feeds failed at their last read (a row that only shows when one did), when the feeds were last read and the newest item that
 names software that runs on a host, with a link to it and the number of hosts. **Open Security news** goes to the tab. The card is off until you add it, and it is part of the

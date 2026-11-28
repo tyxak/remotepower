@@ -631,6 +631,67 @@ def widget(now=None):
         return {}
 
 
+# The fields of the Data Explorer's entity `security_news` (api._QE_ENTITIES): one row for each item of the list the Security news tab shows.
+EXPLORER_FIELDS = (
+    "id", "feed", "title", "link", "published", "seen_at", "outcome", "reasons", "cves", "cvss", "software", "running_software", "running_count", "exposed",
+    "hosts", "host_basis", "host_names", "needs_a_look", "cleared",
+)
+
+
+def explorer_rows(now=None):
+    """8.0.2: one row for each critical item the watch lists, for the Data Explorer (the entity `security_news`). The rows are the ones the Security news tab reads (`_public_item`,
+    with the hosts from `_attach_hosts`), so a query and the page cannot disagree: `running_software` is the software the item names that runs on some host as the hosts are now,
+    `exposed` says a program of that name listens on a port that is open to the Internet, `hosts` how many hosts the software is on (`host_basis`: running, or installed when
+    nothing runs it) and `host_names` the first ten, `needs_a_look` whether the mark of the tab and the sidebar counts the item and `cleared` whether an operator cleared it. The
+    headline and the feed's name are the feed's own text and the cells hold them as text.
+
+    The platform operator's, as the page is (`_is_operator`): the software an item names comes from every host of the installation. Anyone else is given no rows and no error, so a
+    shared template simply returns nothing for them. Never raises: no answer is no rows."""
+    try:
+        if not _is_operator():
+            return []
+        now = int(now or time.time())
+        cfg = N.settings(A._config_ro().get("news_watch"))
+        st = _store_dict((A._load_ro(A.NEWS_WATCH_FILE) or {}) if A.backend_exists(A.NEWS_WATCH_FILE) else {})
+        listed = [i for i in (st.get("items") if isinstance(st.get("items"), list) else []) if isinstance(i, dict)][: N.MAX_LISTED]
+        if not listed:
+            return []
+        running = _running_now(now)
+        items = [_public_item(i, running, set(cfg["words"])) for i in listed]
+        _attach_hosts(items, now)
+        rows = []
+        for i in items:
+            hv = i["hosts"] or {}
+            named = bool(i["running"] or i["software"])        # an item that names no software has no count of hosts at all, and one that names some that no host has says 0
+            rows.append(
+                {
+                    "id": i["id"],
+                    "feed": i["feed"],
+                    "title": i["title"],
+                    "link": i["link"],
+                    "published": i["published"],
+                    "seen_at": i["seen_at"],
+                    "outcome": i["outcome"],
+                    "reasons": ", ".join(i["reasons"]),
+                    "cves": ", ".join(i["cves"]),
+                    "cvss": i["cvss"],
+                    "software": ", ".join(i["software"]),
+                    "running_software": ", ".join(r["name"] for r in i["running"]),
+                    "running_count": len(i["running"]),
+                    "exposed": any(r["world"] for r in i["running"]),
+                    "hosts": hv.get("total", 0) if named else None,
+                    "host_basis": hv.get("basis") or "",
+                    "host_names": ", ".join(hv.get("names") or []),
+                    "needs_a_look": _counts(i, now),
+                    "cleared": i["cleared_at"] is not None,
+                }
+            )
+        return rows
+    except Exception as e:
+        sys.stderr.write(f"[remotepower] news watch: the rows for the Data Explorer could not be worked out: {type(e).__name__}\n")
+        return []
+
+
 def _view(now):
     """The whole page for an operator: the settings, how each feed fared at its last read, and the critical items found."""
     cfg = N.settings(A._config_ro().get("news_watch"))

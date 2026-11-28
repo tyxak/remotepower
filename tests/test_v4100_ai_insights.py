@@ -52,6 +52,8 @@ NEW_KEYS = [
     "patch_priorities",
     # v6.3.1: cross-layer Security Advisory (Security -> Advisory)
     "security_advisory",
+    # 8.0.2: the three advisors of what the vendor still supports (tests/test_v802_gaps_ai_advisors.py holds what they read)
+    "os_lifecycle", "sql_lifecycle", "browser_extension_review",
 ]
 
 
@@ -91,7 +93,7 @@ class TestHub(unittest.TestCase):
     def test_every_card_categorised(self):
         block = _APP_JS[_APP_JS.index("const AI_INSIGHTS ="):_APP_JS.index("const _AI_CATS")]
         cats = re.findall(r"cat:\s*'([a-z]+)'", block)
-        self.assertEqual(len(cats), 34, "every card must carry a category")
+        self.assertEqual(len(cats), 37, "every card must carry a category")
         self.assertLessEqual(set(cats),
                              {"proactive", "incident", "planning", "nlconfig", "advisors"})
 

@@ -239,7 +239,7 @@ that replaces the global cap.
 
 ## AI Insights hub
 
-The **AI Assistant** page (sidebar, Admin group) hosts a grid of **AI Insights**: 34
+The **AI Assistant** page (sidebar, Admin group) hosts a grid of **AI Insights**: 37
 one-click reports and advisors that run a focused prompt against your fleet, with
 retrieval and fleet context attached. They fall into five groups:
 
@@ -255,7 +255,11 @@ retrieval and fleet context attached. They fall into five groups:
   investigate the top alert, firewall auditor, DNS hygiene, email deliverability,
   homelab assistant, supply-chain and SBOM questions, host one-pager, remote-access
   review, helpdesk triage, virtualization hygiene, IaC review, drift triage, access and
-  credential review, network dependency review.
+  credential review, network dependency review, and three that ask what the vendor still
+  supports: operating system lifecycle, SQL Server lifecycle and browser extension review.
+  They read the fleet knowledge the assistant already holds (the hosts past the end of
+  support, the SQL Server releases that get no security updates, how many extensions on
+  each host deserve a look) and never see the name of an instance or of an extension.
 
 A card marked with an input first asks for a target: a host, a zone, a CVE, or a command
 to review. Every Insight is a tunable prompt (**Settings → AI assistant → Prompt

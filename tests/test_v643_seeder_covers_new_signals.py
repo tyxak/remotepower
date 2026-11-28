@@ -109,7 +109,7 @@ class TestTheSeedCarriesThisReleasesSignals(unittest.TestCase):
                               ('armed', 'watching', 'failed', 'pending'), nm)
 
     def test_the_linux_predicate_did_not_skip_the_odd_distros(self):
-        """The seeded fleet runs 'Raspberry Pi OS' and 'Alpine 3.20'. A first
+        """The seeded fleet runs 'Raspberry Pi OS' and 'Alpine 3.23'. A first
         version allowlisted debian/ubuntu/... and silently skipped the Pi and
         both Alpine boxes — precisely the hosts throttling and wifi are
         interesting on. Exclude the non-Linux platforms instead."""

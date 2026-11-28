@@ -66,8 +66,21 @@ class TestTheSeededSwitch(unittest.TestCase):
                 continue
             self.assertNotIn("exposure_internal", dev, dev_id)
             si = dev.get("sysinfo") or {}
-            self.assertNotIn("host_addresses", si, dev_id)
+            # 8.0.2: the Windows and macOS agents report their addresses now, and the seeder carries every key an agent sends (test_v802_seeder_fills_every_signal), so the demo's Windows laptop
+            # and Mac have them. The Linux hosts other than the two above still have none, which keeps the page's "no address data" state on show (the next test counts them).
+            system = (dev.get("os") or "").lower()
+            if "windows" not in system and "macos" not in system:
+                self.assertNotIn("host_addresses", si, dev_id)
             self.assertTrue(all(not r.get("assumed") for r in si.get("listening_ports") or []), dev_id)
+
+    def test_the_demo_still_shows_a_host_that_does_not_say_what_its_addresses_are(self):
+        """The control of the test above: hosts with listeners and no addresses are what the "no address data" state of the Exposure page is shown for."""
+        without = [i for i, d in self.devs.items() if not (d.get("sysinfo") or {}).get("host_addresses") and (d.get("sysinfo") or {}).get("listening_ports")]
+        self.assertGreaterEqual(len(without), 3, without)
+        windows_and_mac = {i: d for i, d in self.devs.items() if any(w in (d.get("os") or "").lower() for w in ("windows", "macos")) and (d.get("sysinfo") or {}).get("host_addresses")}
+        self.assertEqual(sorted(windows_and_mac), ["mbp01", "wks01"], "the two hosts whose agents report their addresses since 8.0.2")
+        for dev_id, dev in windows_and_mac.items():
+            self.assertEqual(ex.assess(dev["sysinfo"]["host_addresses"]), ("private", []), dev_id)
 
 
 if __name__ == "__main__":

@@ -129,7 +129,9 @@ class TestTheControlAnswersHonestly(unittest.TestCase):
         st, msg = compliance._time_sync_control(
             {'devices': 3, 'clock_data_devices': 3, 'clock_off': []})
         self.assertEqual(st, compliance.PASS)
-        self.assertIn('Windows', msg)
+        # 8.0.2: the Windows agent reports whether its clock is synchronised, so what is not covered is macOS and a Windows host whose time service does not answer
+        self.assertIn('macOS', msg)
+        self.assertIn('time service', msg)
 
     def test_nobody_reporting_is_not_assessed_never_pass(self):
         st, _msg = compliance._time_sync_control(

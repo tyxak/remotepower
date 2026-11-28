@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """seed-demo-data.py — populate /var/lib/remotepower-demo/ with a fake homelab.
 
-For the public demo sandbox at e.g. demoremote.tvipper.com. Pair this
+For the public demo sandbox at e.g. demo.example.com. Pair this
 with ``RP_READ_ONLY=1`` in the demo gunicorn unit's environment
 (install-demo.sh's ``remotepower-wsgi-demo`` service) so visitors can
 browse but not modify.
@@ -302,9 +302,9 @@ FAKE_DEVICES = [
     {'id': 'ng01',  'name': 'nginx.lab',         'os': 'Ubuntu 24.04 LTS',    'ip': '10.0.2.20', 'mac': '52:54:00:11:02:20', 'group': 'services','tags': ['web', 'proxy'],             'agentless': False, 'connected_to': 'sw02'},
     {'id': 'jf01',  'name': 'jellyfin.lab',      'os': 'Ubuntu 24.04 LTS',    'ip': '10.0.2.30', 'mac': '52:54:00:11:02:30', 'group': 'media',   'tags': ['media', 'streaming'],       'agentless': False, 'connected_to': 'sw02'},
     {'id': 'gt01',  'name': 'gitea.lab',         'os': 'Debian 12',           'ip': '10.0.2.40', 'mac': '52:54:00:11:02:40', 'group': 'services','tags': ['git', 'dev'],               'agentless': False, 'connected_to': 'sw02'},
-    {'id': 'ha01',  'name': 'home-assistant.lab','os': 'Alpine 3.20',         'ip': '10.0.2.50', 'mac': '52:54:00:11:02:50', 'group': 'services','tags': ['home', 'iot'],              'agentless': False, 'connected_to': 'sw02'},
+    {'id': 'ha01',  'name': 'home-assistant.lab','os': 'Alpine 3.23',         'ip': '10.0.2.50', 'mac': '52:54:00:11:02:50', 'group': 'services','tags': ['home', 'iot'],              'agentless': False, 'connected_to': 'sw02'},
     {'id': 'nc01',  'name': 'nextcloud.lab',     'os': 'Ubuntu 24.04 LTS',    'ip': '10.0.2.60', 'mac': '52:54:00:11:02:60', 'group': 'services','tags': ['files', 'cloud'],           'agentless': False, 'connected_to': 'sw02'},
-    {'id': 'vw01',  'name': 'vaultwarden.lab',   'os': 'Alpine 3.20',         'ip': '10.0.2.70', 'mac': '52:54:00:11:02:70', 'group': 'services','tags': ['secrets'],                  'agentless': False, 'connected_to': 'sw02'},
+    {'id': 'vw01',  'name': 'vaultwarden.lab',   'os': 'Alpine 3.23',         'ip': '10.0.2.70', 'mac': '52:54:00:11:02:70', 'group': 'services','tags': ['secrets'],                  'agentless': False, 'connected_to': 'sw02'},
     {'id': 'pr01',  'name': 'prometheus.lab',    'os': 'Debian 12',           'ip': '10.0.2.80', 'mac': '52:54:00:11:02:80', 'group': 'monitoring','tags': ['metrics', 'grafana'],     'agentless': False, 'connected_to': 'sw02'},
     {'id': 'bk01',  'name': 'backup.lab',        'os': 'Debian 12',           'ip': '10.0.2.90', 'mac': '52:54:00:11:02:90', 'group': 'storage', 'tags': ['backup', 'restic'],         'agentless': False, 'connected_to': 'sw02'},
     # v6.4.1: the demo had ZERO Windows and ZERO macOS hosts, so every
@@ -527,7 +527,7 @@ def _demo_enrich_sysinfo(dev, rng, si):
     # empty state does not explain why, and a reviewer concludes the feature is
     # broken rather than unseeded.
     # Exclude the non-Linux platforms rather than enumerate the Linux ones:
-    # the seeded fleet runs "Raspberry Pi OS" and "Alpine 3.20", neither of
+    # the seeded fleet runs "Raspberry Pi OS" and "Alpine 3.23", neither of
     # which starts with a distro name an allowlist would think to include. A
     # first version allowlisted debian/ubuntu/... and silently skipped the Pi
     # and both Alpine boxes — the exact hosts these signals are interesting on.
@@ -1478,6 +1478,10 @@ def _demo_cpu_time_other(busy: float, windows: bool) -> dict:
 
 # the two Linux agents of the demo that do not hold the push channel open (the opt-in daemon is not on their path), so the bolt is on most hosts and not on all
 _DEMO_NO_PUSH = {'bk01', 'pr01'}
+# 8.0.2: the one interface of each of the other agented Linux hosts, named as that kind of host names it (the three with more than one are set in build_devices, and the Windows laptop
+# and the Mac in _demo_record_fidelity). The Pi has its cable, the two Alpine boxes are the wifi-attached ones of the platform health above, the virtual machines are virtio (`ens18`)
+# and the two small x86 boxes name their port by the slot it is in. The address and the MAC are the host's own.
+_DEMO_NIC = {'pi1': 'eth0', 'ng01': 'ens18', 'jf01': 'enp1s0', 'gt01': 'ens18', 'ha01': 'wlan0', 'nc01': 'ens18', 'vw01': 'wlan0', 'pr01': 'ens18', 'bk01': 'enp2s0'}
 
 
 def build_devices() -> dict:
@@ -1760,6 +1764,8 @@ def build_devices() -> dict:
                 {'iface': 'em1', 'ip': '10.0.0.254',   'mac': '52:54:00:11:00:ff'},
                 {'iface': 'em2', 'ip': '10.0.99.1',    'mac': '52:54:00:11:00:fd'},
             ]
+        elif dev['id'] in _DEMO_NIC and not dev.get('agentless'):
+            rec.setdefault('sysinfo', {})['network'] = [{'iface': _DEMO_NIC[dev['id']], 'ip': dev['ip'], 'mac': dev['mac']}]
 
         # The counters of a host with more than one interface are those of its first one (the agent names each by its interface; the sample had one called eth0 for every host).
         _io = (rec.get('sysinfo') or {}).get('network_io')
@@ -2938,7 +2944,7 @@ def _demo_linux_signals(dev, rec):
 # supported (the Windows laptop is the other one).
 # What the chassis probe of the Linux agent says (the DMI class; a virtual machine says nothing): the hypervisor, the NAS, the firewall and the backup host are servers, the media host a mini PC.
 _DEMO_CHASSIS = {'pmx01': 'server', 'tnas': 'server', 'fw01': 'server', 'bk01': 'server', 'jf01': 'mini-pc'}
-_DEMO_OS_RELEASE = {'Debian 12': ('debian', '12'), 'Ubuntu 24.04 LTS': ('ubuntu', '24.04'), 'Alpine 3.20': ('alpine', '3.20'), 'Raspberry Pi OS': ('debian', '11')}
+_DEMO_OS_RELEASE = {'Debian 12': ('debian', '12'), 'Ubuntu 24.04 LTS': ('ubuntu', '24.04'), 'Alpine 3.23': ('alpine', '3.23'), 'Raspberry Pi OS': ('debian', '11')}
 
 
 def _demo_record_fidelity(dev, rec):
@@ -2957,6 +2963,20 @@ def _demo_record_fidelity(dev, rec):
         for row in si.get('network_io') or []:
             row['iface'] = iface
         si['canary_status'] = [{'path': canary, 'state': 'armed', 'detail': ''}]
+        # 8.0.2: the small facts the Windows and macOS agents send now: the answer of the default gateway (the router of the workstation network, in the subnet of the host), who is
+        # logged in, the USB devices a person plugs into a laptop (the devices Apple builds in are not listed) and, from the Windows agent only, whether the clock is synchronised
+        # (the Mac sends none: macOS has no read-only answer). Fixed values and no draw from the host's own generator, so the numbers of the demo stay as they were.
+        windows = 'windows' in system
+        si['gateway'] = {'ip': '10.0.3.1', 'reachable': True, 'latency_ms': 1.8 if windows else 2.6}
+        si['logged_in'] = ['design' if windows else 'mette']
+        si['usb'] = ({'046d:c548': 'Logitech Bolt Receiver', '0781:5583': 'SanDisk Ultra Fit'} if windows
+                     else {'1050:0407': 'Yubico YubiKey OTP+FIDO+CCID', '0bda:8153': 'Realtek USB 10/100/1000 LAN'})
+        if windows:
+            si['clock'] = {'synced': True}
+        else:
+            si.pop('clock', None)       # the base record gave every host a clock; the Mac agent sends none, so the demo Mac has no Clock / NTP row and the compliance clock control does not count it
+        # the addresses the host holds, as the agents send them since 8.0.2 (the Exposure page reads them for a host marked internal): the one of the interface above
+        si['host_addresses'] = [dev['ip']]
         if 'windows' in system:
             for m, (path, fstype) in zip(mounts, (('C:\\', 'NTFS'), ('D:\\', 'NTFS'))):
                 m['path'], m['fstype'] = path, fstype
@@ -3806,7 +3826,7 @@ def build_ssh_key_baseline() -> dict:
                        'ssh-dss ' + _blob('legacy-dss') + ' legacy@old-host'],  # weak (ssh-dss)
         },
         'pmx01': {
-            'root':   ['ssh-ed25519 ' + _blob('pmx01-root') + ' jakob@workstation'],
+            'root':   ['ssh-ed25519 ' + _blob('pmx01-root') + ' alice@workstation'],
         },
     }
 
@@ -4300,7 +4320,7 @@ def build_config() -> dict:
         # RDP remote-access action + customer self-service portal.
         'rdp_enabled':     True,
         'portal_enabled':  True,
-        'portal_base_url': 'https://demoremote.tvipper.example/portal',
+        'portal_base_url': 'https://demo.example.com/portal',
         # master-improvement-scoping #84 — portal submissions queue for operator
         # approval (build_portal_ticket_queue seeds the pending queue).
         'portal_ticket_approval_required': True,
@@ -6551,18 +6571,18 @@ def build_news_watch() -> dict:
     host has, so they are only listed; the last was on the feed when the watch first read it."""
     t = now()
     rows = [
-        # (title, reasons, cvss, software, outcome, seconds ago)
-        ('nginx patches an HTTP/2 flaw that attackers already use', ['critical', 'exploited'], None, ['nginx'], 'scan_waiting', 3600 + 300),
-        ('PHP fixes critical flaws that allow remote code execution', ['critical', 'unauth_exec'], None, ['php'], 'scanned', 2 * 3600 + 900),
-        ('Critical flaw in a network appliance is exploited before a fix exists', ['critical', 'zero_day', 'exploited'], None, [], 'listed', 5 * 3600),
-        ('Router vendor rates a firmware flaw CVSS 9.8', ['cvss'], 9.8, [], 'listed', 9 * 3600),
-        ('A library flaw is added to the CISA list of exploited vulnerabilities', ['kev'], None, ['openssl'], 'listed', 14 * 3600),
-        ('Critical flaw in a browser engine lets a web page run code', ['critical', 'unauth_exec'], None, [], 'baseline', 30 * 3600),
+        # (title, reasons, cvss, software, outcome, seconds ago, CVE ids). The ids are CVE-2099-nnnn, as the demo's Windows program findings are, so that none is taken for a real finding.
+        ('nginx patches an HTTP/2 flaw that attackers already use', ['critical', 'exploited'], None, ['nginx'], 'scan_waiting', 3600 + 300, ['CVE-2099-2001']),
+        ('PHP fixes critical flaws that allow remote code execution', ['critical', 'unauth_exec'], None, ['php'], 'scanned', 2 * 3600 + 900, []),
+        ('Critical flaw in a network appliance is exploited before a fix exists', ['critical', 'zero_day', 'exploited'], None, [], 'listed', 5 * 3600, []),
+        ('Router vendor rates a firmware flaw CVSS 9.8', ['cvss'], 9.8, [], 'listed', 9 * 3600, ['CVE-2099-2002']),
+        ('A library flaw is added to the CISA list of exploited vulnerabilities', ['kev'], None, ['openssl'], 'listed', 14 * 3600, []),
+        ('Critical flaw in a browser engine lets a web page run code', ['critical', 'unauth_exec'], None, [], 'baseline', 30 * 3600, []),
     ]
     items = []
-    for n, (title, reasons, cvss, software, outcome, ago) in enumerate(rows, 1):
+    for n, (title, reasons, cvss, software, outcome, ago, cves) in enumerate(rows, 1):
         items.append({'id': 'demonews%08x' % n, 'feed': 'Example Security News', 'title': title, 'link': 'https://news.example.net/2026/11/%d.html' % n, 'published': t - ago,
-                      'seen_at': t - ago + 600, 'reasons': reasons, 'cves': [], 'cvss': cvss, 'software': software, 'outcome': outcome})
+                      'seen_at': t - ago + 600, 'reasons': reasons, 'cves': cves, 'cvss': cvss, 'software': software, 'outcome': outcome})
     return {
         'feeds': {_DEMO_NEWS_FEED: {'title': 'Example Security News', 'baselined': True, 'seen': {i['id']: i['seen_at'] for i in items}, 'last_try': t - 900, 'last_ok': t - 900,
                                     'last_error': '', 'fail_streak': 0, 'last_new': 2, 'last_critical': 1}},
@@ -7274,7 +7294,7 @@ def build_thermal_rollup() -> dict:
 
 _DMARC_DOMAINS = [
     # (domain, dkim_selector, label, status, policy)
-    ('tvipper.com',      'default', 'Primary domain',  'ok',   'reject'),
+    ('example.com',      'default', 'Primary domain',  'ok',   'reject'),
     ('lab.local',        'mail',    'Internal mail',    'weak', 'none'),
     ('old-shop.example', '',        'Legacy storefront','fail', ''),
 ]
@@ -7360,7 +7380,7 @@ def build_ip_reputation_results() -> dict:
 
 _RESOLVER_NAMES = [
     # (name, type, label, healthy, down)
-    ('tvipper.com',      'A', 'Primary site',       True,  False),
+    ('example.com',      'A', 'Primary site',       True,  False),
     ('lab.local',        'A', 'Internal zone',      True,  False),
     ('retired.example',  'A', 'Decommissioned host', False, True),
 ]
@@ -7852,7 +7872,7 @@ def build_timesheet_watch() -> dict:
 
 def build_vpn() -> dict:
     """WG Access tunnels + clients (Admin → WG Access)."""
-    hub = 'demoremote.tvipper.com'
+    hub = 'vpn.example.com'
     t1 = {
         'id': _stable_id('wgtunnel', 1), 'name': 'Staff — full tunnel',
         'iface': 'rpwg0', 'listen_port': 51820, 'pool': '10.7.0.0/24',
@@ -9041,7 +9061,7 @@ def build_incident_memory() -> dict:
          'recommended_action': 'Prune appdata previews and cap preview '
                                'generation in config.php.',
          'confidence': 'high',
-         'resolution': 'resolved by jakob',
+         'resolution': 'resolved by alice',
          'resolved_at': t - 86400 * 26 + 5400, 'rating': 'up',
          'captured_at': t - 86400 * 26 + 5700},
         {'source': 'ai', 'alert_id': _stable_hex('incmem', 2, nbytes=6),
@@ -9052,7 +9072,7 @@ def build_incident_memory() -> dict:
          'recommended_action': 'Point the unit at the new config path and '
                                're-enable it.',
          'confidence': 'medium',
-         'resolution': 'resolved by jakob',
+         'resolution': 'resolved by alice',
          'resolved_at': t - 86400 * 12 + 900, 'rating': 'up',
          'captured_at': t - 86400 * 12 + 1200},
         {'source': 'operator', 'alert_id': _stable_hex('incmem', 3, nbytes=6),
@@ -9086,7 +9106,7 @@ def build_incident_memory() -> dict:
          'recommended_action': '',
          'fix_command': 'svc:nginx:restart',
          'confidence': 'high',
-         'resolution': 'resolved by jakob',
+         'resolution': 'resolved by alice',
          'resolved_at': t - 86400 * 9 + 600, 'rating': 'up',
          'captured_at': t - 86400 * 9 + 900},
         {'source': 'automation', 'alert_id': _stable_hex('incmem', 5, nbytes=6),
@@ -9119,7 +9139,7 @@ def build_incident_memory() -> dict:
          'recommended_action': '',
          'fix_command': 'exec:borg compact /srv/borg',
          'confidence': 'medium',
-         'resolution': 'resolved by jakob',
+         'resolution': 'resolved by alice',
          'resolved_at': t - 86400 * 3 + 1500, 'rating': 'up',
          'captured_at': t - 86400 * 3 + 1800},
     ]

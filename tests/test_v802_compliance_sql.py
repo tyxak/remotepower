@@ -2,8 +2,8 @@
 """A SQL Server on a release that Microsoft no longer patches fails the PCI DSS control for vendor-supported software (8.0.2, data binding).
 
 PCI DSS 6.3.3b is titled "Run vendor-supported (non-EOL) software" and read the operating system of each host and nothing else, so a host with SQL Server 2014 passed it. The control
-counts the instances now (`eol_sql`, a host with the release; the release and no instance name). The end-of-life controls of the other frameworks (HIPAA, SOC 2, Essential Eight,
-SMB1001) are titled for operating systems and keep reading the operating systems alone.
+counts the instances now (`eol_sql`, a host with the release; the release and no instance name). SOC 2 CC7.1b reads the same software control (tests/test_v802_gaps_compliance_software.py),
+and the end-of-life controls of HIPAA, the Essential Eight's operating system row and SMB1001 are titled for operating systems and keep reading the operating systems alone.
 
 The facts are the real `_compliance_facts` over hosts stored through the storage layer (JSON and SQLite), the instances go through the server's own cleaning, and the report is the real
 `compliance.build_report`.
@@ -89,7 +89,7 @@ class TestThePciControl(_Case):
 
 class TestTheOtherFrameworksAreForOperatingSystems(_Case):
 
-    CONTROLS = (('hipaa', '164.308(a)(5)(ii)(B)-eol'), ('soc2', 'CC7.1b'), ('e8', 'E8-6'), ('smb1001', 'S-os'))
+    CONTROLS = (('hipaa', '164.308(a)(5)(ii)(B)-eol'), ('e8', 'E8-6'), ('smb1001', 'S-os'))
 
     def test_their_end_of_life_controls_do_not_read_the_instances(self):
         _facts, fw = self.run_with({'w1': host('win01', 'Windows Server 2022', sql_server=sq.clean({'instances': [OLD]})), 'u1': host('web02', 'Ubuntu 24.04')})

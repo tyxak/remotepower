@@ -128,15 +128,39 @@ def _eol_control(facts):
     return PASS, "No hosts are running an end-of-life OS version."
 
 
-def _eol_software_control(facts):
-    """PCI DSS 6.3.3b, "vendor-supported software": the operating systems of `_eol_control` and, since 8.0.2, the SQL Server instances on a release that Microsoft no longer patches
-    (`eol_sql`, a host with the release). The other frameworks' end-of-life controls name operating systems, and keep reading the operating systems alone."""
-    status, text = _eol_control(facts)
+def _sql_eol_text(facts):
+    """The evidence line for SQL Server instances on a release that Microsoft no longer patches (`eol_sql`, a host with the release), or '' when there is none."""
     sql = facts.get('eol_sql') or []
     if not sql:
+        return ''
+    return f"{plural(len(sql), 'host', 'hosts')} with SQL Server on a release that is no longer patched: " + ", ".join(sql[:10]) + ("…" if len(sql) > 10 else "")
+
+
+def _eol_software_control(facts):
+    """PCI DSS 6.3.3b, "vendor-supported software", and SOC 2 CC7.1b (monitoring infrastructure and software for what the standard rules out): the operating systems of
+    `_eol_control` and, since 8.0.2, the SQL Server instances on a release that Microsoft no longer patches. The end-of-life controls of HIPAA, Essential Eight (operating systems)
+    and SMB1001 are about operating systems, and keep reading the operating systems alone."""
+    status, text = _eol_control(facts)
+    part = _sql_eol_text(facts)
+    if not part:
         return status, text
-    part = f"{plural(len(sql), 'host', 'hosts')} with SQL Server on a release that is no longer patched: " + ", ".join(sql[:10]) + ("…" if len(sql) > 10 else "")
     return FAIL, (text + "; " + part) if status == FAIL else part
+
+
+def _eol_applications_control(facts):
+    """Essential Eight, "Patch applications": applications that the vendor no longer supports are removed (the maturity model's ISM-0304 for applications in general, ISM-1704 for
+    browsers, office suites, e-mail clients, PDF software and security products, ISM-1905 for online services). RemotePower reads the vendor support of one application, SQL Server:
+    `eol_sql` is a host with the release, `sql_hosts` the hosts that run an instance. A pass says the SQL Server releases are supported and nothing about other applications, and a
+    fleet with no SQL Server has nothing to read, so the control is N/A there (the same verdict as the firewall and sshd controls before a host reports)."""
+    part = _sql_eol_text(facts)
+    if part:
+        return FAIL, part
+    n = int(facts.get('sql_hosts') or 0)
+    if n:
+        return PASS, (f"{plural(n, 'host runs', 'hosts run')} SQL Server, and every release still gets security updates. "
+                      "The vendor support of other applications is not assessed.")
+    return NA, ("No host reports SQL Server, the one application whose vendor support RemotePower reads, so there is nothing to assess here. "
+                "The vendor support of other applications is not assessed.")
 
 
 def _tls_control(facts):
@@ -326,9 +350,10 @@ def _time_sync_control(facts):
 
     This reads the stored verdict instead of deciding again, so the report cannot
     disagree with the Checks page. Present-and-bad only: a host that never
-    reported its clock is not a finding (Windows and macOS hosts do not report it
-    yet, and a Linux host with neither timedatectl nor chrony sends nothing), and
-    a fleet in which nobody reported reads Not assessed, never Pass."""
+    reported its clock is not a finding (macOS does not report it, a Windows host
+    whose time service does not answer sends nothing, and neither does a Linux host
+    with neither timedatectl nor chrony), and a fleet in which nobody reported reads
+    Not assessed, never Pass."""
     off = facts.get('clock_off') or []
     if off:
         return FAIL, (f"{plural(len(off), 'host', 'hosts')} with an unsynchronised or drifting clock: "
@@ -336,10 +361,11 @@ def _time_sync_control(facts):
                       + ". Enable chrony or systemd-timesyncd and check its time sources.")
     if facts.get('clock_data_devices'):
         return PASS, ("Every host that reported its clock is synchronised within the "
-                      "allowed offset. Hosts that do not report a clock (Windows, "
-                      "macOS) are not covered — verify their time source separately.")
+                      "allowed offset. Hosts that do not report a clock (macOS, or a Windows host "
+                      "whose time service does not answer) are not covered — verify their "
+                      "time source separately.")
     return NOT_ASSESSED, ("No host has reported its clock yet (timedatectl or chrony "
-                          "on a Linux host).")
+                          "on a Linux host, the Windows Time service on a Windows host).")
 
 
 def _access_review_control(facts):
@@ -606,8 +632,10 @@ _CONTROLS = [
      'Apply pending updates.'),
     ('soc2', 'CC6.8', 'Prevent/detect unauthorized software (CVEs)', _cve_control,
      'Remediate outstanding CVEs.'),
-    ('soc2', 'CC7.1b', 'Run supported (non-EOL) operating systems',  _eol_control,
-     'Upgrade or replace hosts on end-of-life OS versions.'),
+    # 8.0.2: CC7.1 asks the entity to monitor its infrastructure and software for what its standards rule out; software the vendor no longer patches is the same finding as an
+    # operating system it no longer patches, so this row reads the software control that PCI 6.3.3b reads.
+    ('soc2', 'CC7.1b', 'Run supported (non-EOL) software',           _eol_software_control,
+     'Upgrade or replace hosts on end-of-life OS versions and SQL Server instances on releases that are no longer patched.'),
     ('soc2', 'CC4.1', 'Audit logging of control operation',          _audit_control,
      'Enable audit logging.'),
     ('soc2', 'A1.2',  'Availability — recoverability (backups)',     _backup_control,
@@ -632,6 +660,9 @@ _CONTROLS = [
      'Apply pending application updates on the listed hosts.'),
     ('e8', 'E8-2b', 'Patch applications — known vulnerabilities', _cve_control,
      'Remediate outstanding critical/high CVEs.'),
+    # 8.0.2: the maturity model has the vendor-support half of the strategy as well: applications that are no longer supported by vendors are removed.
+    ('e8', 'E8-2c', 'Patch applications — unsupported SQL Server releases removed', _eol_applications_control,
+     'Upgrade or remove SQL Server instances on releases that are no longer patched.'),
     ('e8', 'E8-3', 'Configure Microsoft Office macro settings',   _macro_control,
      'Set macro policy via Group Policy / Intune.'),
     ('e8', 'E8-4', 'User application hardening',                  _user_hardening_control,
@@ -714,6 +745,10 @@ _TOPICS = {
     _email_auth_control:        'dmarc',
     # v7.5.0: the per-host Clock / NTP row on the Checks page
     _time_sync_control:         'clock',
+    # 8.0.2: the three end-of-life controls had no Fix link; the Security Advisory lists the operating systems and the SQL Server releases that are out of support
+    _eol_control:               'eol',
+    _eol_software_control:      'eol',
+    _eol_applications_control:  'eol',
 }
 
 

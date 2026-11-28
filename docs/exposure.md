@@ -53,9 +53,10 @@ and fe80::/10. Loopback counts as private too. A public IPv4 address, or any IPv
 not local, puts the services back to **world**, because a NAT does not protect IPv6. The page then
 names the address. An agent that does not report its addresses keeps the grade at world too, and
 the page says so. The Linux agent (7.4.6 and later) reports them with its system information,
-about every ten minutes; the Windows and macOS agents do not report them, so a Windows or macOS
-host marked internal stays at world. A host that holds more than 64 addresses counts as one that
-does not report them.
+about every ten minutes. The Windows agent (`Get-NetIPAddress`) and the macOS agent (`ifconfig`)
+report them from 8.0.2, so a host of either kind can be marked internal too; an agent that cannot
+read them leaves them out, and the host stays at world. A host that holds more than 64 addresses
+counts as one that does not report them.
 
 A new listener is still reported, because *New listening port* does not depend on the grade. When
 you turn the mark off, the page changes at once. When a marked host gains a public address, the page

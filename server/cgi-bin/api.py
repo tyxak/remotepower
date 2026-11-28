@@ -25413,8 +25413,15 @@ def handle_heartbeat():
             if isinstance(si.get('gateway'), dict):
                 g = si['gateway']
                 gw_ip = _sanitize_ip(g.get('ip', ''))
-                reachable = bool(g.get('reachable', True))
-                safe_si['gateway'] = {'ip': gw_ip, 'reachable': reachable}
+                # 8.0.2: None is the agent saying that its ping could not run (get_network_gateway): unknown, which is neither an outage nor a recovery. bool(None) read it as an
+                # outage and raised gateway_unreachable for every host without a ping command. `last_known` is what the host said for certain, which the edges below compare
+                # with, so an unknown answer between two certain ones does not turn the second into a recovery that never was.
+                _gw_in = g.get('reachable', True)
+                reachable = None if _gw_in is None else bool(_gw_in)
+                _gw_prev = (dev.get('sysinfo') or {}).get('gateway') or {}
+                _gw_was = _gw_prev.get('last_known') if isinstance(_gw_prev.get('last_known'), bool) else _gw_prev.get('reachable', True)
+                _gw_was = True if _gw_was is None else bool(_gw_was)
+                safe_si['gateway'] = {'ip': gw_ip, 'reachable': reachable, 'last_known': _gw_was if reachable is None else reachable}
                 # v6.1.2: the gateway ping already MEASURED the RTT — it was just
                 # thrown away, so this check could only ever say up/down. LAN
                 # congestion (a saturated uplink, a dying switch port, degraded
@@ -25459,11 +25466,10 @@ def handle_heartbeat():
                                   ).get('history') or [])
                     if _hist:
                         safe_si['gateway']['history'] = _hist[-60:]
-                was_reach = (dev.get('sysinfo') or {}).get('gateway', {}).get('reachable', True)
-                if not reachable and was_reach:
+                if reachable is not None and not reachable and _gw_was:
                     _gw_event_pending = ('gateway_unreachable', {
                         'device_id': dev_id, 'name': dev.get('name', dev_id), 'gateway': gw_ip})
-                elif reachable and not was_reach:
+                elif reachable and not _gw_was:
                     _gw_event_pending = ('gateway_reachable', {
                         'device_id': dev_id, 'name': dev.get('name', dev_id), 'gateway': gw_ip})
             # v4.1.0: OOM-killer events. The agent reports the epoch of the most
@@ -37489,6 +37495,13 @@ def _qe_volumes_rows():
     return explorer_rows_mod.volume_rows(_scope_filter_devices(_load_ro(DEVICES_FILE) or {}))
 
 
+def _qe_security_news_rows():
+    """8.0.2: one row for each critical item of the Security news tab, for the platform operator (the tab is theirs: the software an item names comes from every host of the
+    installation). Anyone else gets no rows and no error, as with the gateway sessions. The rows are built in news_watch_handlers, which owns the store."""
+    return news_watch_handlers_mod.explorer_rows(int(time.time()))
+
+
+_QE_SECURITY_NEWS_FIELDS = {k: (lambda r, k=k: r.get(k)) for k in news_watch_handlers_mod.EXPLORER_FIELDS}
 _QE_BROWSER_EXTENSION_FIELDS = {k: (lambda r, k=k: r.get(k)) for k in explorer_rows_mod.EXTENSION_FIELDS}
 _QE_WINDOWS_UPDATE_FIELDS = {k: (lambda r, k=k: r.get(k)) for k in explorer_rows_mod.UPDATE_FIELDS}
 _QE_SERVICE_RESTART_FIELDS = {k: (lambda r, k=k: r.get(k)) for k in explorer_rows_mod.SERVICE_RESTART_FIELDS}
@@ -37529,6 +37542,7 @@ _QE_ENTITIES = {
     'service_restarts':   (_qe_service_restarts_rows, _QE_SERVICE_RESTART_FIELDS),
     'interfaces':         (_qe_interfaces_rows, _QE_INTERFACE_FIELDS),
     'volumes':            (_qe_volumes_rows, _QE_VOLUME_FIELDS),
+    'security_news':      (_qe_security_news_rows, _QE_SECURITY_NEWS_FIELDS),
 }
 
 QUERY_TEMPLATES_FILE = DATA_DIR / 'query_templates.json'   # v6.1.1
@@ -52580,18 +52594,27 @@ def _compliance_facts(devices=None):
         facts['eol_os'] = eol_hosts
     except Exception:
         facts['eol_os'] = []
-    # 8.0.2: a SQL Server instance on a release that Microsoft no longer patches is software past its end of life; the control of PCI DSS that is titled "software" counts it.
+    # 8.0.2: a SQL Server instance on a release that Microsoft no longer patches is software past its end of life; the controls that are about software (PCI DSS 6.3.3b, SOC 2
+    # CC7.1b, the Essential Eight's unsupported applications) count it. `sql_hosts` is the hosts that run an instance, so a fleet with no SQL Server reads N/A where it has no application to judge.
     try:
         _eol_sql = []
+        _sql_hosts = 0
+        _sql_now = int(time.time())
         for _did, _d in devices.items():
             if not isinstance(_d, dict) or _d.get('monitored') is False:
                 continue
-            _ended = [r['product'] for r in sql_server_mod.lifecycle((_d.get('sysinfo') or {}).get('sql_server'), int(time.time())) if r['support'] == 'ended']
+            _sql_stored = (_d.get('sysinfo') or {}).get('sql_server')
+            _sql_counts = sql_server_mod.counts(_sql_stored, _sql_now)
+            if _sql_counts and _sql_counts[0]:
+                _sql_hosts += 1
+            _ended = [r['product'] for r in sql_server_mod.lifecycle(_sql_stored, _sql_now) if r['support'] == 'ended']
             if _ended:
                 _eol_sql.append(f"{_d.get('name', _did)} ({', '.join(_ended)})")
         facts['eol_sql'] = _eol_sql
+        facts['sql_hosts'] = _sql_hosts
     except Exception:
         facts['eol_sql'] = []
+        facts['sql_hosts'] = 0
 
     # Console posture.
     facts['mfa_enabled'] = bool(cfg.get('oidc_enabled') and cfg.get('oidc_issuer')) or _any_user_has_totp()
@@ -55894,8 +55917,12 @@ _ATTN_RANK = {'critical': 3, 'warning': 2, 'info': 1}
 # a nudge, not an SLA. Unknown distro/version → no signal (fail-quiet).
 # 8.0.2: refreshed from endoflife.date on 2026-11-26 (the table stopped at Ubuntu 24.04, Debian 12, RHEL 9, Fedora 41 and Rocky/Alma 9, so a host on any later release got no verdict
 # at all), with Amazon Linux and Oracle Linux added. Debian dates are the end of LTS, the other distributions' the end of standard support. CentOS Stream 9 and 10 share the key
-# `centos` (os-release calls them `centos` too). openSUSE Leap is listed (its dates are endoflife.date's, 2026-11-27). A distribution or release that is not listed gives no verdict: SLES and Alpine
-# are a decision of their own (see CHANGELOG).
+# `centos` (os-release calls them `centos` too). openSUSE Leap is listed (its dates are endoflife.date's, 2026-11-27). A distribution or release that is not listed gives no verdict.
+# 8.0.2: Alpine and SLES are listed too, from endoflife.date as it stood on 2026-11-27, which takes them from the vendors' schedules: Alpine's is the end of security support of a
+# release (alpinelinux.org/releases), SLES's the end of general support of a service pack (SUSE's lifecycle page). The Long Term Service Pack Support that follows the general support of
+# a SLES service pack is a paid extension and is ignored here, as the paid extensions of Ubuntu and Red Hat are. os-release writes the major number alone for a SLES release that has no
+# service pack ("15", "12", "11"), which `_device_os_eol` reads as the .0 row (15.0, 12.0, 11.0): a service pack that the table does not list gives no verdict, as any other release
+# that is not listed does, and is never read as the release before it. `sles_sap` (SLES for SAP Applications) is the same release schedule.
 _OS_EOL = {
     'ubuntu':         {'16.04': '2021-04-02', '16.10': '2017-07-20', '17.04': '2018-01-13', '17.10': '2018-07-19', '18.04': '2023-05-31', '18.10': '2019-07-18',
                        '19.04': '2020-01-23', '19.10': '2020-07-06', '20.04': '2025-05-31', '20.10': '2021-07-22', '21.04': '2022-01-20', '21.10': '2022-07-14',
@@ -55911,12 +55938,21 @@ _OS_EOL = {
     'amzn':           {'2': '2026-06-30', '2018.03': '2023-12-31', '2023': '2029-06-30'},
     'ol':             {'7': '2024-12-31', '8': '2029-07-31', '9': '2032-06-30', '10': '2035-06-30'},
     'opensuse-leap':  {'15.3': '2022-12-31', '15.4': '2023-12-07', '15.5': '2024-12-31', '15.6': '2026-04-30', '16.0': '2027-10-31'},
+    'alpine':         {'3.0': '2016-05-01', '3.1': '2016-11-01', '3.2': '2017-05-01', '3.3': '2017-11-01', '3.4': '2018-05-01', '3.5': '2018-11-01', '3.6': '2019-05-01', '3.7': '2019-11-01',
+                       '3.8': '2020-05-01', '3.9': '2020-11-01', '3.10': '2021-05-01', '3.11': '2021-11-01', '3.12': '2022-05-01', '3.13': '2022-11-01', '3.14': '2023-05-01',
+                       '3.15': '2023-11-01', '3.16': '2024-05-23', '3.17': '2024-11-22', '3.18': '2025-05-09', '3.19': '2025-11-01', '3.20': '2026-04-01', '3.21': '2026-11-01',
+                       '3.22': '2027-05-01', '3.23': '2027-11-01', '3.24': '2028-06-01'},
+    'sles':           {'11.0': '2010-12-31', '11.1': '2012-08-31', '11.2': '2014-01-31', '11.3': '2016-01-31', '11.4': '2019-03-31',
+                       '12.0': '2016-06-30', '12.1': '2017-05-31', '12.2': '2018-03-31', '12.3': '2019-06-30', '12.4': '2020-06-30', '12.5': '2024-10-31',
+                       '15.0': '2019-12-31', '15.1': '2021-01-31', '15.2': '2021-12-31', '15.3': '2022-12-31', '15.4': '2023-12-31', '15.5': '2024-12-31', '15.6': '2025-12-31',
+                       '15.7': '2031-07-31', '16.0': '2027-11-30', '16.1': '2028-11-30'},
 }
+_OS_EOL['sles_sap'] = _OS_EOL['sles']
 
 # How a verdict names the distribution (the keys are os-release IDs).
 _OS_EOL_LABELS = {
     'ubuntu': 'Ubuntu', 'debian': 'Debian', 'centos': 'CentOS', 'rhel': 'RHEL', 'fedora': 'Fedora', 'rocky': 'Rocky Linux',
-    'almalinux': 'AlmaLinux', 'amzn': 'Amazon Linux', 'ol': 'Oracle Linux', 'opensuse-leap': 'openSUSE Leap',
+    'almalinux': 'AlmaLinux', 'amzn': 'Amazon Linux', 'ol': 'Oracle Linux', 'opensuse-leap': 'openSUSE Leap', 'alpine': 'Alpine Linux', 'sles': 'SLES', 'sles_sap': 'SLES for SAP',
 }
 
 # Map common PRETTY_NAME words → our _OS_EOL keys, for the fallback parse path.
@@ -55925,6 +55961,7 @@ _OS_EOL_NAME_HINTS = (
     ('red hat', 'rhel'), ('rhel', 'rhel'), ('rocky', 'rocky'),
     ('almalinux', 'almalinux'), ('alma', 'almalinux'), ('fedora', 'fedora'),
     ('amazon linux', 'amzn'), ('oracle linux', 'ol'), ('opensuse leap', 'opensuse-leap'),
+    ('suse linux enterprise server', 'sles'), ('sles', 'sles'), ('alpine', 'alpine'),
 )
 
 
@@ -55955,9 +55992,12 @@ def _device_distro_version(dev, pkg_entry):
     if not distro:
         return '', ''
     import re as _re
-    if distro in ('ubuntu', 'opensuse-leap'):          # a release named by two numbers (22.04, 15.6)
+    if distro in ('ubuntu', 'opensuse-leap', 'alpine'):          # a release named by two numbers (22.04, 15.6, 3.20)
         m = _re.search(r'(\d+\.\d+)', pretty)
         return (distro, m.group(1)) if m else (distro, '')
+    if distro == 'sles':          # 8.0.2: "15 SP5" and "12-SP5" are releases 15.5 and 12.5, and a release with no service pack names the major number alone ("15")
+        m = _re.search(r'(\d+)(?:\.(\d+)|[\s-]*sp\s*(\d+))?', pretty)
+        return (distro, m.group(1) + (('.' + (m.group(2) or m.group(3))) if (m.group(2) or m.group(3)) else '')) if m else (distro, '')
     m = _re.search(r'(\d+)', pretty)
     return (distro, m.group(1)) if m else (distro, '')
 
@@ -55993,6 +56033,8 @@ def _device_os_eol(dev, pkg_entry):
     if not distro or not version:
         return None
     table = _OS_EOL.get(distro) or {}
+    if distro in ('sles', 'sles_sap') and re.fullmatch(r'[0-9]{1,3}', version):
+        version += '.0'         # 8.0.2: os-release writes the major number alone for a SLES release with no service pack
     eol_date = table.get(version)
     if not eol_date and '.' in version:
         # 8.0.2: os-release writes the minor release of a RHEL-family system into VERSION_ID ("9.4" on RHEL, Rocky Linux, AlmaLinux and Oracle Linux) and the table is by the
@@ -64980,8 +65022,8 @@ def handle_fleet_query():
             continue
         if clock_q and not (si.get('clock') or {}).get('skewed'):
             continue
-        if gw_q and (si.get('gateway') or {}).get('reachable', True):
-            continue   # keep only hosts whose gateway is NOT reachable
+        if gw_q and (si.get('gateway') or {}).get('reachable') is not False:
+            continue   # keep only hosts whose gateway is NOT reachable (an explicit no: a ping that could not run is unknown, 8.0.2)
         if oom_q:
             lt = si.get('last_oom_ts')
             if not (isinstance(lt, (int, float)) and (now - lt) < 86400):
@@ -84666,6 +84708,9 @@ _AI_PROMPT_LABELS = {
     'network_review':         'Network dependency review',
     'billing_review':         'Billing & revenue review',
     'patch_priorities':       'Patch prioritisation',   # v6.2.2 fleet advisor
+    'os_lifecycle':           'Operating system lifecycle',      # 8.0.2: the advisors of what the vendor still supports
+    'sql_lifecycle':          'SQL Server lifecycle',
+    'browser_extension_review': 'Browser extension review',
     # v3.0.1: Mitigation playbook prompts. One per alert category so a user
     # can tune the AI's tone independently — e.g. terse for service alerts,
     # more cautious for disk cleanup proposals.

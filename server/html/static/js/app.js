@@ -11281,6 +11281,7 @@ const _QE_ENTITY_HINTS = {
   service_restarts: "One row for each service that still runs code an update replaced, from the last answer of needrestart on a Linux host. A host that reports none has no row.",
   interfaces: "One row for each network interface of a host: its address and MAC, and, when the agent sends counters for it, what it moves and what it has dropped.",
   volumes: "One row for each volume a host has mounted: how full it is, whether it is read-only and, for a network share, whether it still answers.",
+  security_news: "One row for each critical item on the Security news tab, with the software it names, the hosts that run it (or have it installed) and whether the item needs a look. Only the platform operator gets rows.",
 };
 
 async function loadQueryPage() {
@@ -29194,6 +29195,8 @@ const _COMPLIANCE_FIX_PAGE = {
   sudo: 'audit', dmarc: 'dmarc',
   // v7.5.0: the time-synchronisation control; the per-host Clock / NTP row is on Checks
   clock: 'checks',
+  // 8.0.2: the end-of-life controls; the Security Advisory lists the operating systems and the SQL Server releases that are out of support
+  eol: 'advisory',
 };
 
 function complianceFix(topic) {

@@ -37,6 +37,7 @@ Usage:
 import argparse
 import fnmatch
 import hashlib
+import ipaddress
 import json
 import logging
 import os
@@ -1345,6 +1346,192 @@ def get_hardware_inventory():
     return _parse_mac_hardware(r.stdout) if r.returncode == 0 else {}
 
 
+# ── the default gateway, the sessions and the USB devices (8.0.2) ────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+# The Linux agent has always sent three small facts that this agent did not: whether the default gateway answers, who is logged in and which USB devices are plugged in. Each is one run of
+# a tool that ships with macOS. A probe that cannot run, that the host cannot answer or whose text is not the text it expects sends nothing: what is not sent is not read as "fine" and not
+# as "down". The parsers are pure functions of the text a tool prints, so tests/test_v802_gaps_agent_collectors.py runs them on samples written from the tools' documented formats; they
+# have not been run on a real Mac from this repository, which has none. There is no clock: macOS has no read-only answer to "is the clock synchronised" that does not ask a time server
+# (`sntp` does, and `systemsetup` only says whether the setting is on, and wants root), so the Linux agent's clock fact is not sent from a Mac.
+MAX_LOGGED_IN = 50              # the user names of the sessions that one report lists
+MAX_USB_SENT = 32               # the USB devices one report lists
+MAX_USB_NODES = 512             # the nodes of the USB tree that are looked at
+
+
+def _gw_ipv4(text):
+    """`text` when it is a dotted IPv4 address that a gateway can have (not 0.0.0.0, not loopback, not multicast or broadcast), or ''."""
+    m = re.fullmatch(r'([0-9]{1,3})\.([0-9]{1,3})\.([0-9]{1,3})\.([0-9]{1,3})', (text or '').strip())
+    if not m:
+        return ''
+    octets = [int(x) for x in m.groups()]
+    if any(x > 255 for x in octets) or octets[0] in (0, 127) or octets[0] >= 224:
+        return ''
+    return '.'.join(str(x) for x in octets)
+
+
+def _mac_default_gateway(text):
+    """The gateway of the default route from the output of `route -n get default` (the line "gateway: 192.0.2.1"), or ''. A gateway that is not an IPv4 address (the answer of a VPN, such
+    as "link#14" or an IPv6 address) is not read."""
+    for line in (text or '').splitlines():
+        key, _sep, value = line.partition(':')
+        if key.strip() == 'gateway':
+            return _gw_ipv4(value)
+    return ''
+
+
+def _mac_ping_latency(text):
+    """The round trip, in milliseconds, of the reply line of `ping -c 1` ("64 bytes from 192.0.2.1: icmp_seq=0 ttl=64 time=2.345 ms"), or None."""
+    m = re.search(r'\btime[=<]\s*([0-9]{1,5}(?:\.[0-9]{1,4})?)\s*ms', text or '')
+    return round(float(m.group(1)), 2) if m else None
+
+
+def get_network_gateway():
+    """{ip, reachable, latency_ms?} for the default gateway of this Mac (one ping), or {} when it cannot be said: no default route with an IPv4 address, a tool that did not run, or
+    a ping that failed for a reason other than no answer. The BSD ping exits with 0 when a reply came, with 2 when it sent and heard nothing, and with another number when it could not
+    send, which is not an answer of the gateway."""
+    if sys.platform != 'darwin':
+        return {}
+    try:
+        r = subprocess.run(['/sbin/route', '-n', 'get', 'default'], capture_output=True, text=True, errors='replace', timeout=10)
+    except Exception:
+        return {}
+    gw = _mac_default_gateway(r.stdout) if r.returncode == 0 else ''
+    if not gw:
+        return {}
+    try:
+        p = subprocess.run(['/sbin/ping', '-c', '1', '-t', '2', gw], capture_output=True, text=True, errors='replace', timeout=8)
+    except Exception:
+        return {}
+    if p.returncode not in (0, 2):
+        return {}
+    out = {'ip': gw, 'reachable': p.returncode == 0}
+    ms = _mac_ping_latency(p.stdout) if p.returncode == 0 else None
+    if ms is not None:
+        out['latency_ms'] = ms
+    return out
+
+
+def get_logged_in():
+    """The user names of the sessions of this Mac (the console and the terminals), sorted and without repeats, from `who`, or None when `who` did not run. A Mac at the login window
+    has no session and sends an empty list, as a Linux host does."""
+    if sys.platform != 'darwin':
+        return None
+    try:
+        r = subprocess.run(['/usr/bin/who'], capture_output=True, text=True, errors='replace', timeout=5)
+    except Exception:
+        return None
+    if r.returncode != 0:
+        return None
+    names = {ln.split()[0][:64] for ln in r.stdout.splitlines() if ln.strip()}
+    return sorted(names)[:MAX_LOGGED_IN]
+
+
+def _mac_usb_id(value):
+    """The four lower-case hex digits of a "0x05ac" or "0x046d  (Logitech Inc.)" value of system_profiler, or '' (it also says "apple_vendor_id" for the devices of Apple)."""
+    m = re.match(r'\s*0x([0-9A-Fa-f]{1,4})(?![0-9A-Fa-f])', value) if isinstance(value, str) else None
+    return m.group(1).lower().zfill(4) if m else ''
+
+
+def _parse_mac_usb(stdout):
+    """{'vvvv:pppp': label} from the text `system_profiler SPUSBDataType -json` prints, the shape the Linux agent sends, or {} when it is not that or lists no device. The tree is walked
+    through `_items` (a hub holds what is plugged into it) for at most MAX_USB_NODES nodes. A hub is left out, and so is a device that is built in (it says "Built-in_Device": "Yes"),
+    because neither is a plug-in event, and so is a node whose vendor or product id is not a hex number (the devices of Apple on Apple silicon). The first of two with the same ids wins.
+    The label is the maker and the product the device reports. At most MAX_USB_SENT, in the order of their ids. Pure."""
+    if not isinstance(stdout, str) or len(stdout) > 2000000:
+        return {}
+    try:
+        data = json.loads(stdout)
+    except ValueError:
+        return {}
+    roots = data.get('SPUSBDataType') if isinstance(data, dict) else None
+    if not isinstance(roots, list):
+        return {}
+    found, seen = {}, 0
+    stack = [(node, 0) for node in reversed(roots)]
+    while stack and seen < MAX_USB_NODES:
+        node, depth = stack.pop()
+        if not isinstance(node, dict) or depth > 8:
+            continue
+        seen += 1
+        children = node.get('_items')
+        if isinstance(children, list):
+            stack.extend((child, depth + 1) for child in reversed(children))
+        name = node.get('_name') if isinstance(node.get('_name'), str) else ''
+        vid, pid = _mac_usb_id(node.get('vendor_id')), _mac_usb_id(node.get('product_id'))
+        built_in = any(isinstance(k, str) and 'built' in k.lower() and str(v).strip().lower() in ('yes', 'true', '1') for k, v in node.items())
+        if not vid or not pid or built_in or re.search(r'\bhub\b', name, re.I):
+            continue
+        key = vid + ':' + pid
+        if key in found:
+            continue
+        maker = node.get('manufacturer') if isinstance(node.get('manufacturer'), str) else ''
+        label = ''.join(c for c in ' '.join(x.strip() for x in (maker, name) if x.strip()) if c >= ' ' and c != '\x7f').strip()[:96]
+        found[key] = label or 'unknown device'
+    return dict(sorted(found.items())[:MAX_USB_SENT])
+
+
+def get_usb_devices():
+    """The USB devices that are plugged into this Mac ({'vid:pid': label}), or {} (a Mac that does not answer, or no device)."""
+    if sys.platform != 'darwin':
+        return {}
+    try:
+        r = subprocess.run(['/usr/sbin/system_profiler', 'SPUSBDataType', '-json'], capture_output=True, text=True, errors='replace', timeout=30)
+    except Exception:
+        return {}
+    return _parse_mac_usb(r.stdout) if r.returncode == 0 else {}
+
+
+# ── the addresses of the Mac (8.0.2) ──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+# A host that an operator marked internal keeps that grade only while every address it holds is private, and the server cannot check that for a host that does not say what its addresses
+# are (the Exposure page then says "no address data"). The Linux agent has said it since 7.4.6; this agent sent the listening ports and the IPv4 interface list but not the addresses, so a
+# Mac marked internal stayed at world. The list has every address, IPv6 included, because a NAT does not protect IPv6. The server does the classifying.
+MAX_HOST_ADDRESSES = 64         # the server reads a longer list as not the whole truth (exposure_scope.MAX_ADDRESSES)
+
+
+def _routable_addresses(texts):
+    """The addresses among `texts` that can carry traffic off the link, as text without repeats in the order they came: not 127.0.0.0/8 and ::1 (host scope) and not 169.254.0.0/16 and
+    fe80::/10 (link scope), which are the two scopes the Linux agent leaves out, and a zone id after "%" is dropped. None, never [], when nothing is left, when more than MAX_HOST_ADDRESSES
+    are left or when something is not an address: an agent that cannot say must not be read as one with nothing to report, and a list that is cut short could hide the one public address."""
+    found = []
+    for text in texts:
+        try:
+            ip = ipaddress.ip_address(str(text).strip().split('%', 1)[0])
+        except ValueError:
+            return None
+        if ip.is_loopback or ip.is_link_local:
+            continue
+        if str(ip) not in found:
+            found.append(str(ip))
+            if len(found) > MAX_HOST_ADDRESSES:
+                return None
+    return found or None
+
+
+def _parse_ifconfig(text):
+    """The word after "inet" or "inet6" at the start of a line of `ifconfig -a` ("inet 192.0.2.7 netmask 0xffffff00 broadcast 192.0.2.255", "inet6 2001:db8::7 prefixlen 64 autoconf"), in
+    the order of the text, or None for an answer that is not text or is longer than the parsers of this agent take. The words of that tool are not translated. Pure."""
+    if not isinstance(text, str) or len(text) > 2000000:
+        return None
+    found = []
+    for line in text.splitlines():
+        words = line.split(None, 2)
+        if len(words) >= 2 and words[0] in ('inet', 'inet6'):
+            found.append(words[1])
+    return found
+
+
+def get_host_addresses():
+    """The addresses of this Mac that can carry traffic off the link (a list of text), or None when it cannot say: not a Mac, `ifconfig` did not run or failed, its text is not what it
+    expects, or it lists no address that is not local."""
+    if sys.platform != 'darwin':
+        return None
+    try:
+        r = subprocess.run(['/sbin/ifconfig', '-a'], capture_output=True, text=True, errors='replace', timeout=10)
+    except Exception:
+        return None
+    found = _parse_ifconfig(r.stdout) if r.returncode == 0 else None
+    return _routable_addresses(found) if found else None
+
+
 def collect_sysinfo():
     """Core metrics. Uses psutil when available, else a best-effort subset so a
     host without psutil still reports OS / cpu model / hostname."""
@@ -1491,6 +1678,34 @@ def collect_sysinfo():
         _bat = get_battery()
         if _bat:
             info['battery'] = _bat
+    except Exception:
+        pass
+    # 8.0.2 (parity): three of the small facts the Linux agent has always sent (see the block above collect_sysinfo; the clock is not one of them). Each leaves its key out when the
+    # Mac cannot answer, and the server then shows no row for it. They are written here, after `info` is built, never in an earlier block.
+    try:
+        _gw = get_network_gateway()
+        if _gw:
+            info['gateway'] = _gw
+    except Exception:
+        pass
+    try:
+        _who = get_logged_in()
+        if _who is not None:
+            info['logged_in'] = _who
+    except Exception:
+        pass
+    try:
+        _usb = get_usb_devices()
+        if _usb:
+            info['usb'] = _usb
+    except Exception:
+        pass
+    # 8.0.2 (parity): the addresses the Mac holds, for the "internal" switch of the Exposure page. Left out when the Mac cannot say: a missing key is "unknown" to the server and keeps the
+    # listeners graded world.
+    try:
+        _addrs = get_host_addresses()
+        if _addrs:
+            info['host_addresses'] = _addrs
     except Exception:
         pass
     return info

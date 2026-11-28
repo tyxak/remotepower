@@ -87,9 +87,15 @@ sortable, filterable table.
     container, a virtual machine without UEFI firmware — stays silent whichever
     way the setting is left. The state still appears on the host drawer as a
     plain fact; the setting controls the check and the advisory finding.
+- **Default gateway and clock** — the **Default gateway** row says whether the gateway of the default route answers one ping and how long it took, and **Clock / NTP** whether the
+  clock is synchronised. The Linux, Windows and macOS agents send the gateway; the Linux and Windows agents send the clock (the macOS agent does not: macOS has no read-only answer
+  that does not ask a time server). A host whose agent could not answer sends nothing and shows no row, and a gateway whose ping could not run reads **unknown**, never down *(8.0.2)*.
 - **Operating system support** — the `os_support` row says whether the vendor still issues security updates for the host's operating system, for Linux releases and Windows
   builds. It is critical once support has ended, a warning inside the window you set as **OS end-of-life soon (days)** under Settings → Alert parameters → Lifecycle (90 by
   default) and green before that. The Needs-attention digest and the compliance report use the same verdict. A host whose release RemotePower has no end date for has no row *(8.0.2)*.
+  The Linux releases that have a date are those of Ubuntu, Debian, CentOS, RHEL, Fedora, Rocky Linux, AlmaLinux, Amazon Linux, Oracle Linux, openSUSE Leap, SLES (also SLES for SAP) and
+  Alpine Linux. The date is the end of the vendor's standard support (for SLES the end of general support, for Alpine the end of security support), and a paid extension, such as Ubuntu Pro or
+  the Long Term Service Pack Support of SLES, does not move it.
 - **Certificate files** — the certificate files the host's own services read. The `cert_files` row is critical when a file has
   expired, a warning when one expires inside the window (**Cert-file expiring (days)**, 21 by default) and green otherwise. A host
   that reported no files shows no row, and the system CA bundle is left out. The **Certificate file expiry** setting turns the row

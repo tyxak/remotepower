@@ -146,8 +146,8 @@ owns this" is not useful guidance on its own:
 
 The **Compliance** page scores a live control checklist from data the fleet already
 reports. It covers **PCI DSS v4.0, HIPAA, SOC 2, ACSC Essential Eight and
-SMB1001:2026**: 65 controls built from 28 checks, so one check can back a control in
-several frameworks (PCI DSS 16, HIPAA 9, SOC 2 14, Essential Eight 12, SMB1001:2026 14).
+SMB1001:2026**: 66 controls built from 29 checks, so one check can back a control in
+several frameworks (PCI DSS 16, HIPAA 9, SOC 2 14, Essential Eight 13, SMB1001:2026 14).
 
 On the **Frameworks** tab, pick the frameworks with the checkboxes (SMB1001:2026 stays
 unticked until you tick it) and choose **Refresh**. The report covers the hosts you can
@@ -181,8 +181,13 @@ The checklist assesses these host facts:
   (PCI 5.2.1, HIPAA 164.308(a)(5)(ii)(B)).
 - **Encryption at rest** on managed hosts: BitLocker, FileVault or LUKS (PCI 3.5.1,
   HIPAA 164.312(a)(2)(iv)).
-- **Vendor-supported software** (PCI 6.3.3b). It fails for a host whose operating system has reached its end of life and, since 8.0.2, for a host that runs a SQL Server instance on a
-  release that Microsoft no longer patches. The failing controls of the other frameworks that ask about end of life are about operating systems only.
+- **Vendor-supported software** (PCI 6.3.3b and SOC 2 CC7.1b, since 8.0.2). It fails for a host whose operating system has reached its end of life and for a host that runs a SQL
+  Server instance on a release that Microsoft no longer patches. SOC 2 CC7.1 is about monitoring your infrastructure and software, so its row reads the same software verdict as PCI.
+- **Unsupported applications** (Essential Eight E8-2c, since 8.0.2). The *Patch applications* strategy asks for applications that the vendor no longer supports to be removed. The
+  row checks that for SQL Server, the one application whose support RemotePower reads, and it fails for a host that runs a release Microsoft no longer patches. A pass says only that
+  the SQL Server releases are supported: it says nothing about other applications. It reads **N/A** until a host reports a SQL Server instance. Operating systems have their own
+  Essential Eight row (E8-6), and the end-of-life controls of HIPAA and SMB1001 are about operating systems only.
+  A failing end-of-life control has a **Fix →** link to the [Security Advisory](security-advisory.md).
 
 Four more collected sources are evidence *(v7.0.3)*:
 
@@ -229,11 +234,12 @@ organisation that runs the installation: the report of a tenant's user, and of a
 limited to some hosts, leaves them out and judges the certificate files of its own hosts.
 
 **Clock synchronisation** *(v7.5.0, PCI DSS 10.6.1)*. The Linux agent reports whether the
-clock is synchronised and how far it is off. The control reads the same verdict as the
+clock is synchronised and how far it is off, and since 8.0.2 the Windows agent reports
+whether it is synchronised, with no offset. The control reads the same verdict as the
 **Clock / NTP** check and the `clock_skew` alert, so the offset you set under **Settings →
-Alert parameters** decides all three. A host that does not report its clock (the Windows
-and macOS agents do not) is not counted, and a fleet in which no host reported reads
-**Not assessed**, not Pass.
+Alert parameters** decides all three. A host that does not report its clock (the macOS agent
+does not, and a Windows host whose time service does not answer) is not counted, and a fleet in
+which no host reported reads **Not assessed**, not Pass.
 
 **Multi-factor authentication.** The MFA control (PCI 8.4.2, HIPAA 164.312(d), E8-7,
 SMB1001 S-mfa) passes when OpenID Connect sign-in is on or at least one account has TOTP
@@ -263,8 +269,8 @@ Every control lands on one of four verdicts:
   empty.
 - **N/A** (grey) — RemotePower cannot assess this control at all (Essential Eight
   application control, macro policy and user hardening; SMB1001 training and IR
-  plan), or the control has nothing to read yet: the firewall (PCI 1.2.1) and sshd
-  (PCI 2.2.7, SOC 2 CC6.1b, E8-5b) controls read N/A until a host reports them.
+  plan), or the control has nothing to read yet: the firewall (PCI 1.2.1), sshd
+  (PCI 2.2.7, SOC 2 CC6.1b, E8-5b) and unsupported-applications (E8-2c) controls read N/A until a host reports them.
   Disclosed rather than hidden — the report shows its own gaps instead of quietly
   dropping the row.
 

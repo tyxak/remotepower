@@ -126,7 +126,8 @@ class TestTheNameAloneStillWorks(unittest.TestCase):
                                       ("AlmaLinux 9.3 (Shamrock Pampas Cat)", "almalinux", "9"), ("CentOS Linux 7 (Core)", "centos", "7"),
                                       ("Ubuntu 22.04.4 LTS", "ubuntu", "22.04"), ("Debian GNU/Linux 13 (trixie)", "debian", "13"),
                                       ("Fedora Linux 42 (Server Edition)", "fedora", "42"), ("Amazon Linux 2023", "amzn", "2023"), ("Amazon Linux 2", "amzn", "2"),
-                                      ("Oracle Linux Server 9.4", "ol", "9"), ("openSUSE Leap 15.6", "opensuse-leap", "15.6")):
+                                      ("Oracle Linux Server 9.4", "ol", "9"), ("openSUSE Leap 15.6", "opensuse-leap", "15.6"),
+                                      ("Alpine Linux v3.20", "alpine", "3.20"), ("SUSE Linux Enterprise Server 15 SP5", "sles", "15.5")):
             with self.subTest(os=text):
                 v = api._device_os_eol({"os": text}, {})
                 self.assertIsNotNone(v)
@@ -136,7 +137,7 @@ class TestTheNameAloneStillWorks(unittest.TestCase):
 class TestWhatTheTableDoesNotListGivesNoVerdict(unittest.TestCase):
     def test_no_verdict_where_there_is_nothing_to_say(self):
         for distro, version in (("ubuntu", "99.04"), ("ubuntu", "22"), ("ubuntu", "22.4"), ("debian", "99"), ("fedora", "9"), ("rhel", "99.1"), ("arch", "2026.11.01"), ("kali", "2025.4"),
-                                ("alpine", "3.20.3"), ("sles", "15.5"), ("opensuse-leap", "99.9"), ("", "12"), ("debian", "")):
+                                ("alpine", "99.1"), ("alpine", "3"), ("sles", "99.5"), ("sles", "15.8"), ("sles_sap", "15.99"), ("opensuse-leap", "99.9"), ("", "12"), ("debian", "")):
             with self.subTest(distro=distro, version=version):
                 self.assertIsNone(_verdict(distro, version))
 

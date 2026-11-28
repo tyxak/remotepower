@@ -90,6 +90,12 @@ TWINNED = {
     '_ext_ls', '_ext_parts', '_ext_read', '_ext_spent', '_ext_strings', '_firefox_profile_rows', 'collect_browser_extensions',
     # the last read of it: comments in a manifest, the file that was opened is the one at the path, a profile that holds something, unpacked extensions, and a run that does not wait for a read that never returns
     '_chromium_row', '_chromium_settings', '_collect_browser_extensions', '_ext_exists', '_ext_parse', '_ext_profile_order', '_ext_profiles', '_ext_same', '_ext_strip_comments',
+    # 8.0.2: the one rule for what a default gateway can be (an IPv4 address that is not 0.0.0.0, loopback, multicast or broadcast); the rest of what the two agents read for the gateway, the
+    # sessions and the USB devices is a different tool on each system (tests/test_v802_gaps_agent_collectors.py)
+    '_gw_ipv4',
+    # 8.0.2: the one rule for which addresses of a host the server is told (not loopback, not link-local, no repeats, none when more than 64 or when something is not an address); the tool
+    # that lists them is different on each system
+    '_routable_addresses',
 }
 
 

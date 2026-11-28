@@ -60,6 +60,7 @@ Usage:
 import argparse
 import fnmatch
 import hashlib
+import ipaddress
 import json
 import os
 import stat
@@ -3611,6 +3612,248 @@ def _ext_targets():
 # END of the browser extensions
 
 
+# ── the default gateway, the sessions, the clock and the USB devices (8.0.2) ──────────────────────────────────────────────────────────────────────────────────────────────────
+# The Linux agent has always sent four small facts that this agent did not: whether the default gateway answers, who is logged in, whether the clock is synchronised and which USB
+# devices are plugged in. Each is one run of a tool that ships with Windows, read from numbers and fixed words, because the labels those tools print are in the language of the system.
+# A probe that cannot run, that the host cannot answer, or whose text is not the text it expects, sends nothing: what is not sent is not read as "fine" and not as "down" (the server
+# keeps the key out of the record). The parsers are pure functions of the text a tool prints, so tests/test_v802_gaps_agent_collectors.py runs them on samples written from the
+# tools' documented formats. They have not been run on a real Windows host from this repository, which has none.
+MAX_LOGGED_IN = 50              # the user names of the sessions that one report lists
+MAX_USB_SENT = 32               # the USB devices one report lists
+GATEWAY_WAIT_MS = 2000          # how long ping waits for the answer of the gateway
+
+
+def _gw_ipv4(text):
+    """`text` when it is a dotted IPv4 address that a gateway can have (not 0.0.0.0, not loopback, not multicast or broadcast), or ''."""
+    m = re.fullmatch(r'([0-9]{1,3})\.([0-9]{1,3})\.([0-9]{1,3})\.([0-9]{1,3})', (text or '').strip())
+    if not m:
+        return ''
+    octets = [int(x) for x in m.groups()]
+    if any(x > 255 for x in octets) or octets[0] in (0, 127) or octets[0] >= 224:
+        return ''
+    return '.'.join(str(x) for x in octets)
+
+
+def _win_default_gateway(text):
+    """The gateway of the default route with the lowest metric in the output of `route print -4 0.0.0.0`, or ''. A row of the active routes is five words (the destination,
+    the mask, the gateway, the interface and the metric); the headings around the rows are in the language of the system and are not read. A default route that is on-link has no address
+    in the third column and is left out, and so are the rows of the persistent routes, which have four words."""
+    best = None
+    for line in (text or '').splitlines():
+        words = line.split()
+        if len(words) == 5 and words[0] == '0.0.0.0' and words[1] == '0.0.0.0' and re.fullmatch(r'[0-9]{1,9}', words[4]):
+            gw = _gw_ipv4(words[2])
+            if gw and (best is None or int(words[4]) < best[0]):
+                best = (int(words[4]), gw)
+    return best[1] if best else ''
+
+
+def _win_ping_result(text):
+    """(reachable, latency_ms) from the output of `ping -n 1`. A reply line carries "TTL=" in every language; Windows ping exits with 0 for "Destination host unreachable" too, because
+    that answer comes from a host that did reply, so the exit code says nothing. (True, ms) when a reply came (ms is None when the line has no time in milliseconds the pattern reads, and
+    0.5 for "<1ms", which is all that ping says below a millisecond), (False, None) when ping printed something and no reply, (None, None) when it printed nothing at all."""
+    lines = [ln for ln in (text or '').splitlines() if ln.strip()]
+    if not lines:
+        return None, None
+    for ln in lines:
+        if re.search(r'\bTTL=[0-9]', ln, re.I):
+            m = re.search(r'([=<])\s*([0-9]{1,5})\s*ms', ln, re.I)
+            ms = None
+            if m:
+                ms = 0.5 if m.group(1) == '<' else float(int(m.group(2)))
+            return True, ms
+    return False, None
+
+
+def get_network_gateway():
+    """{ip, reachable, latency_ms?} for the default gateway of this host (one ping), or {} when it cannot be said: no default route with an address, a tool that did not run, or a
+    ping that printed nothing. A gateway that does not answer ping is reported as not reachable, as on Linux."""
+    if not sys.platform.startswith('win'):
+        return {}
+    flags = getattr(subprocess, 'CREATE_NO_WINDOW', 0)
+    try:
+        r = subprocess.run(['route', 'print', '-4', '0.0.0.0'], capture_output=True, text=True, errors='replace', timeout=10, creationflags=flags)
+    except Exception:
+        return {}
+    gw = _win_default_gateway(r.stdout) if r.returncode == 0 else ''
+    if not gw:
+        return {}
+    try:
+        p = subprocess.run(['ping', '-n', '1', '-w', str(GATEWAY_WAIT_MS), gw], capture_output=True, text=True, errors='replace', timeout=GATEWAY_WAIT_MS // 1000 + 6, creationflags=flags)
+    except Exception:
+        return {}
+    reachable, ms = _win_ping_result(p.stdout)
+    if reachable is None:
+        return {}
+    out = {'ip': gw, 'reachable': reachable}
+    if ms is not None:
+        out['latency_ms'] = ms
+    return out
+
+
+def _win_quser_names(text):
+    """The user names of the sessions `quser` lists, in order and without repeats, or None when the text is not a list of sessions. The columns are fixed-width and the first one is the
+    user name (a leading ">" marks the session of the caller): where it ends is read from the heading, the first run of blanks after its text, because the heading is in the language
+    of the system and may hold blanks of its own ("NOMBRE DE USUARIO"). A session that is disconnected has no session name and is listed the same way."""
+    lines = [ln.rstrip() for ln in (text or '').splitlines() if ln.strip()]
+    if len(lines) < 2:
+        return None
+    m = re.match(r'(.\s*\S.*?)\s{2,}(?=\S)', lines[0])
+    if not m:
+        return None
+    end = m.end()
+    names = []
+    for ln in lines[1:]:
+        name = ln[1:end].strip()
+        if name and len(name) <= 64 and not any(ord(c) < 32 for c in name) and name not in names:
+            names.append(name)
+    return names or None
+
+
+def get_logged_in():
+    """The user names of the sessions of this host (console and remote), sorted and without repeats, or None when `quser` could not say. `quser` exits with 1 and prints on its error
+    stream both when no one is logged in and when it fails, which cannot be told apart, so a host with no session sends nothing, and so does a Windows edition that has no `quser`."""
+    if not sys.platform.startswith('win'):
+        return None
+    try:
+        r = subprocess.run(['quser'], capture_output=True, text=True, errors='replace', timeout=10, creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0))
+    except Exception:
+        return None
+    if r.returncode != 0:
+        return None
+    names = _win_quser_names(r.stdout)
+    return sorted(names)[:MAX_LOGGED_IN] if names else None
+
+
+def _win_w32tm_synced(text):
+    """{'synced': bool} from the output of `w32tm /query /status`, or {} when the text is not what it expects. Numbers only: the labels are in the language of the system and the order of
+    the lines is not. The first line is the leap indicator (3 is "not synchronized"), the second is the stratum (0 is "unspecified", no source). There is no offset: the tool measures
+    one against a named source only, which would be a request to the network."""
+    values = []
+    for line in (text or '').splitlines():
+        if not line.strip():
+            continue
+        m = re.match(r'[^:]{1,80}:\s*(-?[0-9]{1,3})(?![0-9])', line)
+        if not m:
+            return {}
+        values.append(int(m.group(1)))
+        if len(values) == 2:
+            break
+    if len(values) < 2 or values[0] not in (0, 1, 2, 3) or not 0 <= values[1] <= 16:
+        return {}
+    return {'synced': values[0] != 3 and values[1] != 0}
+
+
+def get_clock_status():
+    """{synced} for the clock of this host from the Windows Time service, or {} when it cannot be said (the service is not running, the tool is missing or the text is not what it
+    expects). The Linux agent also sends `offset_ms`; this one does not."""
+    if not sys.platform.startswith('win'):
+        return {}
+    try:
+        r = subprocess.run(['w32tm', '/query', '/status'], capture_output=True, text=True, errors='replace', timeout=10, creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0))
+    except Exception:
+        return {}
+    return _win_w32tm_synced(r.stdout) if r.returncode == 0 else {}
+
+
+# PowerShell: the USB devices that are present, one object each, as JSON (ConvertTo-Json -InputObject, so that one device is still a list). A device is a node of the device tree
+# whose instance id is USB\VID_xxxx&PID_xxxx\<serial>: the interfaces of a composite device (&MI_nn), the root hubs and the hubs (service usbhub or usbhub3) are not plug-in events.
+# The description is the one the device reports about itself, and the name the driver gave it when it reports none.
+_USB_PS = (
+    r"$ErrorActionPreference='Stop';"
+    r"$rows = @(Get-PnpDevice -PresentOnly | Where-Object { $_.InstanceId -match '^USB\\VID_[0-9A-Fa-f]{4}&PID_[0-9A-Fa-f]{4}\\' -and $_.Service -notmatch '^(?i)usbhub' } | "
+    r"ForEach-Object { [pscustomobject]@{ id = $_.InstanceId; name = $_.FriendlyName; desc = (Get-PnpDeviceProperty -InstanceId $_.InstanceId "
+    r"-KeyName 'DEVPKEY_Device_BusReportedDeviceDesc' -ErrorAction SilentlyContinue).Data } });"
+    r"ConvertTo-Json -InputObject $rows -Compress"
+)
+
+
+def _parse_usb(out):
+    """{'vvvv:pppp': label} from the JSON of _USB_PS, the shape the Linux agent sends (lower-case hex, the vendor and the product, then what the device calls itself), or {} for no answer, a
+    text that is not a list and a list with no device. A device is read from its instance id only, and the first of two with the same ids wins (two sticks of one kind are one entry,
+    as on Linux). At most MAX_USB_SENT, in the order of their ids."""
+    if not out or len(out) > MAX_PROBE_OUTPUT:
+        return {}
+    try:
+        rows = json.loads(out)
+    except ValueError:
+        return {}
+    if isinstance(rows, dict):
+        rows = [rows]
+    if not isinstance(rows, list):
+        return {}
+    found = {}
+    for row in rows[:2000]:
+        if not isinstance(row, dict) or not isinstance(row.get('id'), str):
+            continue
+        m = re.match(r'USB\\VID_([0-9A-Fa-f]{4})&PID_([0-9A-Fa-f]{4})\\', row['id'], re.I)
+        if not m:
+            continue
+        key = (m.group(1) + ':' + m.group(2)).lower()
+        if key in found:
+            continue
+        label = ''
+        for field in ('desc', 'name'):
+            if isinstance(row.get(field), str) and row[field].strip():
+                label = ''.join(c for c in row[field] if c >= ' ' and c != '\x7f').strip()[:96]
+                if label:
+                    break
+        found[key] = label or 'unknown device'
+    return dict(sorted(found.items())[:MAX_USB_SENT])
+
+
+def get_usb_devices(timeout=20):
+    """The USB devices that are plugged in ({'vid:pid': label}), or {} (off Windows, a host without Get-PnpDevice, or no device)."""
+    if not sys.platform.startswith('win'):
+        return {}
+    return _parse_usb(_run_probe_ps(_USB_PS, timeout))
+
+
+# ── the addresses of the host (8.0.2) ─────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+# A host that an operator marked internal keeps that grade only while every address it holds is private, and the server cannot check that for a host that does not say what its addresses
+# are (the Exposure page then says "no address data"). The Linux agent has said it since 7.4.6; this agent sent the listening ports and the IPv4 interface list but not the addresses, so a
+# Windows host marked internal stayed at world. The list has every address, IPv6 included, because a NAT does not protect IPv6. The server does the classifying.
+MAX_HOST_ADDRESSES = 64         # the server reads a longer list as not the whole truth (exposure_scope.MAX_ADDRESSES)
+
+
+def _routable_addresses(texts):
+    """The addresses among `texts` that can carry traffic off the link, as text without repeats in the order they came: not 127.0.0.0/8 and ::1 (host scope) and not 169.254.0.0/16 and
+    fe80::/10 (link scope), which are the two scopes the Linux agent leaves out, and a zone id after "%" is dropped. None, never [], when nothing is left, when more than MAX_HOST_ADDRESSES
+    are left or when something is not an address: an agent that cannot say must not be read as one with nothing to report, and a list that is cut short could hide the one public address."""
+    found = []
+    for text in texts:
+        try:
+            ip = ipaddress.ip_address(str(text).strip().split('%', 1)[0])
+        except ValueError:
+            return None
+        if ip.is_loopback or ip.is_link_local:
+            continue
+        if str(ip) not in found:
+            found.append(str(ip))
+            if len(found) > MAX_HOST_ADDRESSES:
+                return None
+    return found or None
+
+
+# PowerShell: the addresses that are in use, one on each line. A Tentative or Duplicate address is not in use; a Deprecated one (an IPv6 temporary address that still carries its
+# connections) is. The names of the states are not translated.
+_ADDR_PS = (
+    r"$ErrorActionPreference='Stop';"
+    r"Get-NetIPAddress | Where-Object { [string]$_.AddressState -in 'Preferred','Deprecated' } | ForEach-Object { $_.IPAddress }"
+)
+
+
+def get_host_addresses(timeout=20):
+    """The addresses of this host that can carry traffic off the link (a list of text), or None when it cannot say: not Windows, a host without Get-NetIPAddress, a probe that failed or ran
+    out of time, an answer that is not a list of addresses or is longer than the parser takes, or no address that is not local."""
+    if not sys.platform.startswith('win'):
+        return None
+    out = _run_probe_ps(_ADDR_PS, timeout)
+    if not isinstance(out, str) or len(out) > MAX_PROBE_OUTPUT:
+        return None
+    return _routable_addresses([ln.strip() for ln in out.splitlines() if ln.strip()])
+
+
 def collect_sysinfo():
     """Core metrics. Uses psutil when available; otherwise a best-effort subset
     so a host without psutil still reports OS/uptime/hostname."""
@@ -3766,6 +4009,40 @@ def collect_sysinfo():
         _bat = get_battery()
         if _bat:
             info['battery'] = _bat
+    except Exception:
+        pass
+    # 8.0.2 (parity): the four small facts the Linux agent has always sent (see the block above collect_sysinfo). Each leaves its key out when the host cannot answer, and the
+    # server then shows no row for it. They are written here, after `info` is built, never in an earlier block.
+    try:
+        _gw = get_network_gateway()
+        if _gw:
+            info['gateway'] = _gw
+    except Exception:
+        pass
+    try:
+        _who = get_logged_in()
+        if _who:
+            info['logged_in'] = _who
+    except Exception:
+        pass
+    try:
+        _clk = get_clock_status()
+        if _clk:
+            info['clock'] = _clk
+    except Exception:
+        pass
+    try:
+        _usb = get_usb_devices()
+        if _usb:
+            info['usb'] = _usb
+    except Exception:
+        pass
+    # 8.0.2 (parity): the addresses the host holds, for the "internal" switch of the Exposure page. Left out when the host cannot say: a missing key is "unknown" to the server and keeps the
+    # listeners graded world.
+    try:
+        _addrs = get_host_addresses()
+        if _addrs:
+            info['host_addresses'] = _addrs
     except Exception:
         pass
     return info

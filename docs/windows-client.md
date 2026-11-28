@@ -228,6 +228,8 @@ Parity with the Linux agent for the core management surface:
 | Core metrics (CPU/mem/disk/net) | psutil | psutil (optional; reduced set without it) |
 | OS version and build | `/etc/os-release` | The build, revision, display version, edition, product name and installation type from the registry (see [Windows version and build](#windows-version-and-build)) |
 | File shares and TPM | not collected | `Get-SmbShare`, `Get-Tpm` and `Win32_Tpm` (see [File shares and the TPM](#file-shares-and-the-tpm)) |
+| Default gateway, sessions, clock, USB devices | `/proc/net/route` and `ping`, `who`, `timedatectl` and `chronyc`, sysfs | `route print` and `ping`, `quser`, `w32tm /query /status`, `Get-PnpDevice` (see [Gateway, sessions, clock and USB devices](#gateway-sessions-clock-and-usb-devices)) |
+| Addresses of the host | `ip -j addr` | `Get-NetIPAddress` (see [Gateway, sessions, clock and USB devices](#gateway-sessions-clock-and-usb-devices)) |
 | Reboot / shutdown | `systemctl` | `shutdown /r`/`/s` |
 | **reboot-required** detection | `/run/reboot-required` | registry (CBS / WindowsUpdate / PendingFileRenameOperations) |
 | Remote command | `exec:` (shell) | `exec:` (PowerShell); explicit **`ps:`** / **`cmd:`** verbs |
@@ -342,6 +344,29 @@ budget of 40 seconds, and a probe that fails or that the host cannot answer send
 
 Both are fields of the [Data Explorer](data-explorer.md#windows-hosts) (`shares_count`, `tpm_present`, `tpm_ready`) and
 criteria of [Fleet Query](fleet-query.md) (**Shares >**, **TPM**). There is no alert and no check for either.
+
+### Gateway, sessions, clock and USB devices
+
+With the system information the agent also sends five small facts that the Linux agent sends too, each read from one tool that ships with Windows:
+
+- **Default gateway.** `route print` names the gateway of the default route (the one with the lowest metric when there are two) and one `ping` asks it. The agent sends the address,
+  whether it answered and how long it took. The **Default gateway** row of the Checks page and the gateway alerts read it. A gateway that does not answer ping counts as not reachable,
+  as on Linux.
+- **Sessions.** `quser` lists who is logged in at the console and over Remote Desktop, and the agent sends the user names, once each. `quser` gives the same answer for "no one is
+  logged in" and for "I could not look", so a host with no session sends nothing.
+- **Clock.** `w32tm /query /status` says whether the Windows Time service has a source: a leap indicator of 3 or a stratum of 0 means the clock is not synchronised. The
+  **Clock / NTP** row, the `clock_skew` alert and the compliance clock control read it. The agent sends no offset, since Windows measures one only against a named time server and
+  that would be a request on the network.
+- **USB devices.** `Get-PnpDevice` lists the USB devices that are plugged in, by vendor and product number with the name each USB device gives itself. Hubs and the parts of a composite
+  USB device are left out. The first report is the baseline and raises nothing; a USB device that appears after it raises `usb_device_added`.
+- **Addresses.** `Get-NetIPAddress` lists the addresses the host uses, IPv6 included. The agent sends the ones that can carry traffic off the link (not loopback, not link-local), once
+  each, and at most 64. A host you mark internal on the Exposure page keeps that grade only while every address it reports is private, so this is what lets a Windows host hold it
+  (see [Hosts behind a NAT firewall](exposure.md#hosts-behind-a-nat-firewall)).
+
+A tool that cannot run, a host that cannot answer (a Windows edition without `quser`, a stopped Windows Time service, no `Get-PnpDevice` on Windows Server 2012) and text the agent does
+not expect send nothing, and what is not sent is not read as "fine" or as "down". The agent reads numbers and fixed words and not the labels, which Windows prints in the language of
+the system.
+
 ### SQL Server
 
 A database server is patched on its own schedule: Windows Update does not carry its cumulative updates unless someone switched that on, so a host can be fully patched in the Windows
@@ -355,7 +380,7 @@ Microsoft's lifecycle pages and are part of the server; a release the server doe
 so "behind" in the [Data Explorer](data-explorer.md#sql_servers) means that another host you can see runs a newer build of the same release.
 
 An instance on a release whose updates have ended is also an item of the Needs-attention digest (the same kind as an operating system past its end of life, with the release and its
-last day in the sentence), a high finding of the [Security Advisory](security-advisory.md), a failing PCI DSS 6.3.3b (vendor-supported software) in the [compliance](compliance.md) report, and a factor of the host's [risk score](risk.md) (12 points for each release, up to 24;
+last day in the sentence), a high finding of the [Security Advisory](security-advisory.md), a failing PCI DSS 6.3.3b (vendor-supported software), SOC 2 CC7.1b and Essential Eight E8-2c in the [compliance](compliance.md) report, and a factor of the host's [risk score](risk.md) (12 points for each release, up to 24;
 you can change the weight under Settings → Alert parameters → Risk score weights). A release that is only ending soon is an informational item of the digest and nothing more.
 
 ### Persistence inventory

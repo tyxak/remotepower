@@ -7,7 +7,7 @@ It is **read-only**, and it is scoped to what you can already see: a query
 cannot return a host your role or tenant would hide from you elsewhere.
 
 Not to be confused with **[Fleet Query](fleet-query.md)** (**Fleet → Query**), which is the quick
-host filter made of ready-made boxes. Data Explorer works on twenty kinds of rows, not only hosts,
+host filter made of ready-made boxes. Data Explorer works on twenty-one kinds of rows, not only hosts,
 and its API accepts nested AND/OR/NOT conditions.
 
 ## Using the page
@@ -25,7 +25,7 @@ and its API accepts nested AND/OR/NOT conditions.
 The page builds a flat AND list because that covers most questions. For OR and NOT, call the API
 (see [API](#api)); the same engine runs both.
 
-## The twenty entities
+## The twenty-one entities
 
 The page lists them by these names.
 
@@ -51,6 +51,7 @@ The page lists them by these names.
 | `service_restarts` | (host, service that runs replaced code) | "which services still run code an update replaced, and on which hosts" |
 | `interfaces` | (host, network interface) | "which host has this address or MAC", "which interfaces drop packets" |
 | `volumes` | (host, mounted volume) | "which volumes are nearly full, read-only or stalled" |
+| `security_news` | critical item of the Security news tab | "which critical news items name software that runs on my hosts, and is it reachable from the Internet" |
 
 ## Conditions
 
@@ -425,6 +426,20 @@ there. `{"field": "mac", "op": "contains", "value": "52:54:00"}` finds the hosts
 One row for each volume a host lists as mounted. `percent` is the share of the space used and `inode_percent` of the inodes, `free_gb` what is left, and `read_only`, `network` (a share another host
 serves, with its `server`) and `stalled` (a share that does not answer) are what the agent says. A stalled share has no figures. `{"field": "percent", "op": "gt", "value": 90}` finds the volumes
 that are nearly full, whatever the host.
+
+### `security_news`
+
+`id`, `feed`, `title`, `link`, `published`, `seen_at`, `outcome`, `reasons`, `cves`, `cvss`, `software`, `running_software`, `running_count`, `exposed`, `hosts`, `host_basis`, `host_names`, `needs_a_look`, `cleared`.
+
+One row for each critical item the [Security news watch](cve.md#security-news-watch) lists, the same items the **Security news** tab shows. `published` and `seen_at` are unix times, `outcome` is what the
+watch did (`listed`, `alerted`, `scanned`, `scan_waiting`, `scan_refused`, `over_limit`, `baseline` or `stale`) and `reasons` the words for why the item counts as critical. `software` is what the item
+names that is installed on some host, `running_software` what it names that runs on some host (as the hosts are now, as on the tab), `exposed` says a program of that name listens on a port that is open
+to the Internet, and `hosts` is how many hosts have the software (`host_basis` says whether they run it or only have it installed, and `host_names` lists the first ten). An item that names no software
+has an empty `hosts`, and one that names software no host has says 0. `needs_a_look` is true for an item the red **!** counts, and `cleared` for one an operator cleared.
+`{"field": "exposed", "op": "eq", "value": true}` finds the items about software that is reachable from the Internet.
+
+Only the platform operator gets rows, as only the operator reads the tab: the software an item names comes from every host of the installation. Anyone else gets no rows and no error, so a
+template that is shared answers nothing for them.
 
 ## Saved queries
 
