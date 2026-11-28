@@ -33,10 +33,12 @@ sys.path.insert(0, str(_ROOT / "server" / "cgi-bin"))
 
 import api  # noqa: E402
 
-NOW = int(time.time())
+NOW = 0     # taken in setUpModule, when the tests start: a clock read at import is up to an hour old when discover gets to this module
 
 
 def setUpModule():
+    global NOW
+    NOW = int(time.time())
     __import__("sys").path.insert(0, __import__("os").path.dirname(__import__("os").path.abspath(__file__)))
     import api_guard
     api_guard.save(__name__)

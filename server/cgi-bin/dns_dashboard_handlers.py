@@ -165,7 +165,7 @@ def handle_dns_providers():
     # the candidates for an "Import from agent" action, which should not offer
     # a host the caller cannot otherwise reach. _scope_filter_devices folds in
     # role scope and the tenant filter, and no-ops for an unscoped superadmin.
-    devs = A._scope_filter_devices(A.load(A.DEVICES_FILE) or {})
+    devs = A._scope_filter_devices(A._load_ro(A.DEVICES_FILE) or {})
     now = int(time.time())
     agent_devices = [{'id': did,
                       'name': d.get('name', did),

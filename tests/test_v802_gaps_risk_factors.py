@@ -30,7 +30,14 @@ import browser_extensions as be  # noqa: E402
 import service_restarts as sr  # noqa: E402
 from request_harness import RequestCase  # noqa: E402
 
-NOW = int(time.time())
+NOW = 0     # taken in setUpModule, when the tests start: a clock read at import is up to an hour old when discover gets to this module
+
+
+def setUpModule():
+    global NOW
+    NOW = int(time.time())
+
+
 LABELS = {'ext_risky': 'Browser extensions that deserve a look', 'restart_services': 'Services to restart'}
 
 

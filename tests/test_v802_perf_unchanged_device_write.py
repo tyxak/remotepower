@@ -29,7 +29,12 @@ sys.path.insert(0, str(_TESTS.parent / 'server' / 'cgi-bin'))
 
 from test_ip_intel import _fresh_api  # noqa: E402
 
-NOW = int(time.time())
+NOW = 0     # taken in setUpModule, when the tests start: a clock read at import is up to an hour old when discover gets to this module
+
+
+def setUpModule():
+    global NOW
+    NOW = int(time.time())
 
 
 class TestAnUnchangedBlockWritesNothing(unittest.TestCase):
@@ -43,6 +48,8 @@ class TestAnUnchangedBlockWritesNothing(unittest.TestCase):
 
     def setUp(self):
         api = self.api
+        # the hosts of an earlier module or test stay in a database that is shared (PostgreSQL), and a save never lowers a stored `last_seen`: start from no hosts, so that `last_seen` is what this test stores
+        api.save(api.DEVICES_FILE, {})
         api.save(api.DEVICES_FILE, {
             'h1': {'name': 'web01', 'last_seen': NOW - 60, 'sysinfo': {'proc_names': ['sshd', 'nginx'], 'cpu_percent': 12.5}},
             'h2': {'name': 'db01', 'last_seen': NOW - 60},

@@ -75,6 +75,8 @@ from srcpin import balanced_block, js_function  # noqa: E402
 
 
 def setUpModule():
+    global NOW
+    NOW = int(time.time())                 # the clock of the server tests below, taken when the tests start and not when discover imports the module
     env_guard.save(__name__)
     logging.disable(logging.CRITICAL)      # the agent logs every refresh at INFO; the tests read results, not logs
 
@@ -1105,7 +1107,7 @@ class TestTheFreshnessTemplate(_Tmp):
 
 
 # ── the server ───────────────────────────────────────────────────────────────
-NOW = int(time.time())
+NOW = 0     # taken in setUpModule, when the tests start: a clock read at import is up to an hour old when discover gets to this module
 
 
 # The values a JSON body can hold at any position, and a few a hostile one would pick: every type, the unhashable ones (a list and a dict cannot
@@ -1792,7 +1794,8 @@ class TestTheStampPathAndTheDocs(unittest.TestCase):
 class TestTheFleetKnowledgeCorpus(unittest.TestCase):
     """"Which hosts failed to refresh their package lists" is a fleet question the drawer answered and the corpus did not."""
 
-    NOW = int(time.time())
+    def setUp(self):
+        self.NOW = int(time.time())       # when each test starts, not when the class is made at import
 
     @staticmethod
     def corpus(**sysinfo):

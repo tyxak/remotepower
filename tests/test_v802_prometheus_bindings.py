@@ -28,7 +28,7 @@ import service_restarts as sr  # noqa: E402
 import sql_server as sq  # noqa: E402
 from request_harness import RequestCase  # noqa: E402
 
-NOW = int(time.time())
+NOW = 0     # taken in setUpModule, when the tests start: a clock read at import is up to an hour old when discover gets to this module
 RISKY = {'browser': 'chrome', 'user': 'alice', 'profile': 'Default', 'id': 'a' * 32, 'name': 'Proxy tool', 'permissions': ['proxy', 'cookies'], 'hosts': ['<all_urls>']}
 PLAIN = {'browser': 'firefox', 'user': 'bob', 'profile': 'x', 'id': 'plain@example.org', 'name': 'Dark mode', 'permissions': ['storage'], 'hosts': []}
 FAMILIES = ('remotepower_device_security_updates', 'remotepower_device_os_eol_days', 'remotepower_device_services_to_restart', 'remotepower_device_browser_extensions',
@@ -50,6 +50,13 @@ DEVICES = {
     'gentoo': host('gentoo', 'Gentoo Linux 2.17'),
     'junk': host('junk', 'Ubuntu 24.04', {'manager': 'apt', 'upgradable': 'many', 'security_updates': True}, restart_services='x', browser_extensions=5, sql_server=[]),
 }
+
+
+def setUpModule():
+    global NOW
+    NOW = int(time.time())
+    for h in DEVICES.values():
+        h['last_seen'] = NOW
 
 
 def samples(text):

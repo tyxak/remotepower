@@ -31,7 +31,7 @@ from request_harness import RequestCase  # noqa: E402
 
 ROOT = Path(__file__).resolve().parent.parent
 JS = (ROOT / 'server' / 'html' / 'static' / 'js' / 'app-ipintel.js').read_text()
-T = int(time.time())
+T = 0       # taken in setUpModule, below
 
 # what the operator has set; every value is a marker nobody else may be sent
 OPERATOR = {
@@ -47,6 +47,14 @@ HOSTS = {
     'hA': {'id': 'hA', 'name': 'web-acme', 'os': 'Ubuntu 24.04', 'token': 'tokA', 'tenant': 'acme', 'last_seen': T},
     'hG': {'id': 'hG', 'name': 'web-globex', 'os': 'Ubuntu 24.04', 'token': 'tokG', 'tenant': 'globex', 'last_seen': T},
 }
+
+
+def setUpModule():
+    """The clock of the fixtures is taken when the tests start: a clock read at import is up to an hour old when discover gets to this module."""
+    global T
+    T = int(time.time())
+    for h in HOSTS.values():
+        h['last_seen'] = T
 
 
 class _Tenants(RequestCase):

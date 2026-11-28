@@ -219,6 +219,7 @@ def _interval():
 
 
 def main():                             # pragma: no cover - the long-running loop
+    api.tune_gc()                       # 8.0.2 (perf): the same thresholds as the app server (RP_GC_THRESHOLD)
     interval = _interval()
     sys.stderr.write(f"[remotepower-scheduler] starting (interval={interval}s, "
                      f"data_dir={api.DATA_DIR})\n")

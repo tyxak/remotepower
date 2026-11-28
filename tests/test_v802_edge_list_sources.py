@@ -27,7 +27,7 @@ from request_harness import RequestCase  # noqa: E402
 import edge_blocklist  # noqa: E402
 import threat_evidence  # noqa: E402
 
-NOW = int(time.time())
+NOW = 0     # taken in setUpModule, below: a clock read at import is up to an hour old when discover gets to this module
 ACCT, LIST_ID, OP = 'a' * 32, 'c' * 32, 'd' * 32
 FROM_TENANT = '45.77.10.77'       # invented by a tenant's host, which never saw it
 FROM_OTHER = '45.77.10.78'        # the same, from another tenant's host
@@ -39,6 +39,13 @@ HOSTS = {
     'hA': {'id': 'hA', 'name': 'web-acme', 'os': 'Ubuntu 24.04', 'token': 'tokA', 'tenant': 'acme', 'last_seen': NOW},
     'hG': {'id': 'hG', 'name': 'web-globex', 'os': 'Ubuntu 24.04', 'token': 'tokG', 'tenant': 'globex', 'last_seen': NOW},
 }
+
+
+def setUpModule():
+    global NOW
+    NOW = int(time.time())
+    for h in HOSTS.values():
+        h['last_seen'] = NOW
 
 
 def banned(ip, src=None):
@@ -154,7 +161,6 @@ class TestWithOneOrganisation(_List):
 
 
 class TestThePredicate(unittest.TestCase):
-    NOW = NOW
 
     @classmethod
     def setUpClass(cls):

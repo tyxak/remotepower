@@ -21,7 +21,8 @@ import srcpin  # noqa: E402
 from test_v742_container_recovery import DEV, _Base, _Captured, _Stdin  # noqa: E402,F401
 from test_v746_cve_fix_status import _Alerts, finding  # noqa: E402
 from test_v746_cve_fix_status import api as api_cve  # noqa: E402
-from test_v746_drive_lines_thermal import HDD, NOW, _Fleet  # noqa: E402
+import test_v746_drive_lines_thermal as drive_lines  # noqa: E402     (its NOW is read through the module: the clock is taken in the setUp of _Fleet, when each test starts)
+from test_v746_drive_lines_thermal import HDD, _Fleet  # noqa: E402
 from test_v746_drive_lines_thermal import api as api_fleet  # noqa: E402
 from test_v746_resolve_refresh import _Resolve, alert  # noqa: E402
 from test_v746_resolve_refresh import api as api_resolve  # noqa: E402
@@ -250,7 +251,7 @@ class TestTheThermalReadsHostileStores(_Fleet):
             self.assertEqual(self.risk(), [], junk)
 
     def test_a_drive_entry_that_is_not_a_map_or_has_no_serial_is_skipped_or_judged_by_the_fleet(self):
-        hw = {"h1": {"ts": NOW, "smart": ["x", None, {"device": "/dev/sdz", "temperature_c": 80}, {"temperature_c": "hot"}],
+        hw = {"h1": {"ts": drive_lines.NOW, "smart": ["x", None, {"device": "/dev/sdz", "temperature_c": 80}, {"temperature_c": "hot"}],
                      "hardware": {"temps": []}}}
         self.fleet({"h1": ([], [], None)})
         api_fleet.save(api_fleet.HARDWARE_FILE, hw)

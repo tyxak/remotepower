@@ -175,7 +175,7 @@ def handle_acme_list():
     store   = A.load(A.ACME_STATE_FILE) or {}
     # v6.2.2 (SECURITY): scope/tenant-filter the per-device cert overview so
     # other scopes'/tenants' certs don't leak. No-op for a single-org admin.
-    devices = A._scope_filter_devices(A.load(A.DEVICES_FILE) or {})
+    devices = A._scope_filter_devices(A._load_ro(A.DEVICES_FILE) or {})
     now     = int(time.time())
     out = []
     for dev_id, dev in devices.items():

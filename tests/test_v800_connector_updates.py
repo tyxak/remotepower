@@ -280,7 +280,12 @@ class TestImmichReadsTheDiskAndTheQueues(unittest.TestCase):
         self.assertIn("queue.read", I.CONNECTORS["immich"]["notes"])
 
 
-NOW = time.time()
+NOW = 0     # taken in setUpModule, when the tests start: a clock read at import is up to an hour old when discover gets to this module
+
+
+def setUpModule():
+    global NOW
+    NOW = time.time()
 
 
 def pbs_routes(stores, tasks=None, over=None):

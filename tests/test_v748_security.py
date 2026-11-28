@@ -30,7 +30,14 @@ import api  # noqa: E402
 import prometheus_export  # noqa: E402
 import srcpin  # noqa: E402
 
-NOW = int(time.time())
+NOW = 0     # taken in setUpModule, when the tests start: a clock read at import is up to an hour old when discover gets to this module
+
+
+def setUpModule():
+    global NOW
+    NOW = int(time.time())
+
+
 NVME1 = "nvme-pci-0100/Sensor 1"
 BOARD = "coretemp-isa-0000/Package id 0"
 

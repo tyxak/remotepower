@@ -43,6 +43,9 @@ import api  # imported ONCE per worker and reused — the whole point of the per
 # v5.6.x: mark the request tier so /api/self/status can report what's serving.
 api._SERVER_TIER = 'wsgi'
 
+# 8.0.2 (perf): the collector looks at the young objects every 20000 allocations instead of every 2000 (RP_GC_THRESHOLD, see api.tune_gc): a quarter of the CPU of the heavy pages at 800 hosts.
+api.tune_gc()
+
 # CGI meta-variables (RFC 3875) copied straight from the WSGI environ.
 _CGI_META = (
     'REQUEST_METHOD', 'PATH_INFO', 'QUERY_STRING', 'CONTENT_TYPE', 'CONTENT_LENGTH',

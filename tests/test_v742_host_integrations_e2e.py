@@ -38,6 +38,8 @@ _STACK = {}
 
 
 def setUpModule():
+    global NOW
+    NOW = int(time.time())     # the clock of the fixtures, taken when the tests start and not when discover imports the module
     if sync_playwright is None:
         browser_required.skip_or_fail("playwright not installed")
     if os.environ.get("RP_STORAGE_BACKEND") == "sqlite":
@@ -90,11 +92,12 @@ def tearDownModule():
         _STACK.clear()
 
 
-NOW = int(time.time())
+NOW = 0     # taken in setUpModule, above: a clock read at import is up to an hour old when discover gets to this module
 
 
 def row(label, status="ok", detail="HTTP 200", metrics=None, series=None, history=None,
-        enabled=True, stats=None, type_="custom_probe", checked=NOW - 120, series_long=None):
+        enabled=True, stats=None, type_="custom_probe", checked=None, series_long=None):
+    checked = NOW - 120 if checked is None else checked      # a default would be evaluated once, at import
     return {"id": label, "label": label, "type": type_, "type_label": "Custom HTTP probe",
             "enabled": enabled, "status": status, "detail": detail, "checked": checked,
             "version": None, "metrics": metrics or {}, "stats": stats or [],

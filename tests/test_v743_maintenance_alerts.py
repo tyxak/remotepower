@@ -298,8 +298,11 @@ def _call(handler, body, *path):
 
 class TestTheWindowForm(_Window):
 
-    BODY = {"reason": "nightly backup", "scope": "device", "target": DEV,
-            "start": iso(int(time.time()) + 300), "end": iso(int(time.time()) + 3900), "events": []}
+    @property
+    def BODY(self):
+        """A window that starts in five minutes and lasts an hour, counted from the moment the test asks, not from the moment the class was made at import."""
+        now = int(time.time())
+        return {"reason": "nightly backup", "scope": "device", "target": DEV, "start": iso(now + 300), "end": iso(now + 3900), "events": []}
 
     def create(self, **extra):
         box = _call(api.handle_maintenance_add, dict(self.BODY, **extra))

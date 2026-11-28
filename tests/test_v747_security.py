@@ -33,7 +33,7 @@ CGI = ROOT / "server" / "cgi-bin"
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 sys.path.insert(0, str(CGI))
 
-NOW = int(time.time())
+NOW = 0     # taken in setUpModule, below: a clock read at import is up to an hour old when discover gets to this module
 XSS = '"><img src=x onerror="window.__pwned=1">'
 
 
@@ -55,23 +55,33 @@ def alert(i, **kw):
     return row
 
 
-# Every shape a row of the store can have that _record_alert cannot write. The first three carry markup.
-SHAPES = [
-    dict(title=XSS, device_name=XSS, payload={"service": XSS, "unit": XSS}, acknowledged_by=XSS),
-    dict(event="device_offline", title=XSS, resolved_by=XSS, resolved_at=NOW - 60, resolve_note=XSS),
-    dict(device_id=XSS, device_name=XSS),
-    dict(title=12345), dict(title=None), dict(title=["a"]), dict(payload="str"), dict(payload=None),
-    dict(payload={"unit": {"a": 1}}), dict(ts="abc"), dict(ts=-1), dict(ts=2 ** 70), dict(ts=None), dict(event=None),
-    dict(event=["x"]), dict(device_id=["a"]), dict(device_id=123), dict(id=None),
-    dict(resolved_by={"a": 1}, resolved_at=NOW - 100), dict(resolved_at="yesterday", resolved_by="alice"),
-    dict(acknowledged_at="x", acknowledged_by=5), dict(severity="ULTRA"), dict(count="many"),
-    dict(resolve_note={"a": 1}, resolved_at=NOW - 50, resolved_by="bob"), dict(first_seen="x"),
-]
-# The ones the readers must skip: a map is required, and a string for the event and the host id, and a map payload.
-UNREADABLE = [i for i, s in enumerate(SHAPES, 1)
-              if not isinstance(s.get("payload", {}), (dict, type(None)))
-              or not isinstance(s.get("event", ""), (str, type(None)))
-              or not isinstance(s.get("device_id", ""), (str, type(None)))]
+def _shapes():
+    """Every shape a row of the store can have that _record_alert cannot write. The first three carry markup. Built when the tests start: three carry a time counted from now."""
+    return [
+        dict(title=XSS, device_name=XSS, payload={"service": XSS, "unit": XSS}, acknowledged_by=XSS),
+        dict(event="device_offline", title=XSS, resolved_by=XSS, resolved_at=NOW - 60, resolve_note=XSS),
+        dict(device_id=XSS, device_name=XSS),
+        dict(title=12345), dict(title=None), dict(title=["a"]), dict(payload="str"), dict(payload=None),
+        dict(payload={"unit": {"a": 1}}), dict(ts="abc"), dict(ts=-1), dict(ts=2 ** 70), dict(ts=None), dict(event=None),
+        dict(event=["x"]), dict(device_id=["a"]), dict(device_id=123), dict(id=None),
+        dict(resolved_by={"a": 1}, resolved_at=NOW - 100), dict(resolved_at="yesterday", resolved_by="alice"),
+        dict(acknowledged_at="x", acknowledged_by=5), dict(severity="ULTRA"), dict(count="many"),
+        dict(resolve_note={"a": 1}, resolved_at=NOW - 50, resolved_by="bob"), dict(first_seen="x"),
+    ]
+
+
+SHAPES = []         # filled in setUpModule, from the clock of the moment the tests start
+UNREADABLE = []     # the ones the readers must skip: a map is required, and a string for the event and the host id, and a map payload
+
+
+def setUpModule():
+    global NOW
+    NOW = int(time.time())
+    SHAPES[:] = _shapes()
+    UNREADABLE[:] = [i for i, s in enumerate(SHAPES, 1)
+                     if not isinstance(s.get("payload", {}), (dict, type(None)))
+                     or not isinstance(s.get("event", ""), (str, type(None)))
+                     or not isinstance(s.get("device_id", ""), (str, type(None)))]
 
 
 class _Stored(unittest.TestCase):

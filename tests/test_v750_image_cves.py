@@ -36,6 +36,8 @@ PG = "docker.io/library/postgres:16"
 
 
 def setUpModule():
+    global NOW
+    NOW = int(time.time())     # the clock of the fixtures, taken when the tests start and not when discover imports the module
     # The request variables this module writes are put back by tearDownModule, so the next module of the process does not read them (tests/env_guard.py).
     __import__("sys").path.insert(0, __import__("os").path.dirname(__import__("os").path.abspath(__file__)))
     import env_guard
@@ -226,7 +228,7 @@ class TestRegistries(unittest.TestCase):
 
 # ── the readers beside the alert ─────────────────────────────────────────────
 
-NOW = int(time.time())
+NOW = 0     # taken in setUpModule, above: a clock read at import is up to an hour old when discover gets to this module
 
 
 def _fresh_api():

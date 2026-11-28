@@ -28,7 +28,13 @@ _ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(_ROOT / 'server' / 'cgi-bin'))
 import rag_index  # noqa: E402
 
-NOW = int(time.time())
+NOW = 0     # taken in setUpModule, when the tests start: a clock read at import is up to an hour old when discover gets to this module
+
+
+def setUpModule():
+    global NOW
+    NOW = int(time.time())
+
 
 # Persisted sysinfo fields deliberately NOT in the corpus, with the reason.
 DELIBERATELY_UNINDEXED = {

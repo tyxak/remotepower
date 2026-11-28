@@ -171,6 +171,15 @@ load benchmark; see the note on the arithmetic above.
   memory/context-switch overhead without more throughput on a CPU-bound host).
 - **Threads** — the work is I/O-bound on the DB, so oversubscribe here: 8–16
   threads per worker is a good starting point.
+- **Memory** — each worker keeps the rows of the hosts and of the other stores that did not change since
+  its last read, so a page does not parse them again. The allowance is `RP_ROW_CACHE_MB` (64 MB of stored
+  text by default, which takes about six times that in memory). With 800 hosts, everything a page reads
+  comes to about 48 MB, of which the package lists are 11 MB. A store is only kept when it is smaller than a
+  quarter of the allowance, so raise it for a larger fleet or for large package lists; lower it, or set `0`,
+  when the server has little memory (SQLite and PostgreSQL only; see [environment-variables.md](environment-variables.md)).
+- **Garbage collection** — the app and the scheduler run Python's collector every 20000 new objects, not
+  every 2000, so it does not walk the kept rows over and over: at 800 hosts that is about a quarter less
+  CPU for the heaviest pages, with the same memory. `RP_GC_THRESHOLD` sets it (`off` keeps the interpreter's own).
 - Edit the unit, then `systemctl daemon-reload && systemctl restart remotepower-wsgi`.
 - Keep `proxy_read_timeout 130s` (already set in the shipped nginx snippet)
   for the slow AI / scan endpoints and the `/api/exec/wait` long-poll; those

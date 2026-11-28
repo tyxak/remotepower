@@ -927,9 +927,6 @@ class TestThePanel(unittest.TestCase):
 
 
 # ── through the real heartbeat and the real handler ──────────────────────────
-NOW = int(time.time())
-
-
 class _Server(unittest.TestCase):
     FILES = ("CONFIG_FILE", "DEVICES_FILE", "CMDS_FILE", "USERS_FILE", "TOKENS_FILE", "ROLES_FILE", "MAINT_FILE", "HISTORY_FILE")
     WHO, ROLE = "alice", "admin"

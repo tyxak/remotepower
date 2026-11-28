@@ -323,7 +323,7 @@ def handle_dependency_health():
     status, scope/tenant-filtered. Read-only; available regardless of whether
     dependency alerting is enabled, so operators always see link health."""
     A.require_auth()
-    devices = A._scope_filter_devices(A.load(A.DEVICES_FILE) or {})
+    devices = A._scope_filter_devices(A._load_ro(A.DEVICES_FILE) or {})
     rows = _dependency_health(devices=devices)
     summary = {'ok': 0, 'missing': 0, 'silent': 0, 'unverifiable': 0}
     for r in rows:

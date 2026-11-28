@@ -31,7 +31,14 @@ import sql_server as sq  # noqa: E402
 from request_harness import RequestCase  # noqa: E402
 
 KEYS = ('os_lifecycle', 'sql_lifecycle', 'browser_extension_review')
-NOW = int(time.time())
+NOW = 0     # taken in setUpModule, when the tests start: a clock read at import is up to an hour old when discover gets to this module
+
+
+def setUpModule():
+    global NOW
+    NOW = int(time.time())
+
+
 _JS = _ROOT / 'server' / 'html' / 'static' / 'js'
 _APP_AI = (_JS / 'app-ai.js').read_text(encoding='utf-8')
 _I18N = (_JS / 'i18n.js').read_text(encoding='utf-8')

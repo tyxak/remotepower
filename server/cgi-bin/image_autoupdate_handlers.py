@@ -247,7 +247,7 @@ def handle_image_autoupdate_get():
     active, note = _period_state(policy, now)
     preview = []
     if policy['mode'] in ('shadow', 'on'):
-        decisions = IA.plan(A._image_update_view(), A.load(A.DEVICES_FILE) or {}, policy, _receipts(store), period_active=active, online=_online(now))
+        decisions = IA.plan(A._image_update_view(), A._load_ro(A.DEVICES_FILE) or {}, policy, _receipts(store), period_active=active, online=_online(now))
         preview = [d for d in decisions if seen(d['device_id'])][:50]
     receipts = [r for r in reversed(_receipts(store)) if seen(r.get('device_id'))][:50]
     block = store.get('autoupdate') if isinstance(store.get('autoupdate'), dict) else {}

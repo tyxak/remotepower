@@ -34,7 +34,7 @@ import win_host_support as S  # noqa: E402
 import windows_host as wh  # noqa: E402
 from request_harness import RequestCase  # noqa: E402
 
-NOW = int(time.time())
+NOW = 0     # taken in setUpModule, when the tests start: a clock read at import is up to an hour old when discover gets to this module
 _AGENT = S.load_agent('rp_gaps_ossup_agent')
 ROW = 'os_support'
 
@@ -60,6 +60,13 @@ DEVICES = {
     'gentoo': host('gentoo', 'Gentoo Linux 2.17'),                             # no date in the table
     'bare': host('bare', ''),                                                  # no operating system text at all
 }
+
+
+def setUpModule():
+    global NOW
+    NOW = int(time.time())
+    for h in DEVICES.values():
+        h['last_seen'] = NOW
 
 
 class _Fleet(RequestCase):

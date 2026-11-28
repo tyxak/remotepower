@@ -208,8 +208,7 @@ class TestBareRequireAuthMutations(unittest.TestCase):
         # cache / watermark / prune-on-read writes (no shared-state authority)
         "handle_nav_counts", "handle_version_check",
         "handle_exec_batch_status", "handle_batch_jobs_list",
-        "handle_maintenance_list", "handle_device_host_config_get",
-        "handle_device_host_config_current",
+        "handle_maintenance_list",
         # write-gated internally (_caller_can_write read receipt)
         "handle_ticket_get",
         # documented LOW borderline (forces a bounded synchronous run)

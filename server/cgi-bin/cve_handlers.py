@@ -328,7 +328,7 @@ def handle_cve_campaigns():
         # Scope-filtered: the burn-down counts are computed over this set, so an
         # unfiltered fleet also inflates every campaign's affected-host numbers
         # with hosts the caller cannot see.
-        devices = A._scope_filter_devices(A.load(A.DEVICES_FILE) or {})
+        devices = A._scope_filter_devices(A._load_ro(A.DEVICES_FILE) or {})
         camps = [c for c in ((A.load(A.CVE_CAMPAIGNS_FILE) or {}).get('campaigns') or [])
                  if isinstance(c, dict) and _campaign_visible(c)]
         kev = A._cve_kev_ids()
@@ -436,7 +436,7 @@ def handle_cve_exposure_ranked():
     and Exposure pages hold separately into one 'fix this first' order. Tenant/
     scope-safe (a fleet aggregate; filtered like the others)."""
     A.require_auth()
-    devices = A._scope_filter_devices(A.load(A.DEVICES_FILE) or {})
+    devices = A._scope_filter_devices(A._load_ro(A.DEVICES_FILE) or {})
     findings_all = A.load(A.CVE_FINDINGS_FILE) or {}
     cmdb = A.load(A.CMDB_FILE) or {}          # v6.2.3: business criticality weighting
     rows = []
@@ -480,8 +480,8 @@ def handle_cve_findings():
     A.require_auth()
     findings_all = A.load(A.CVE_FINDINGS_FILE)
     ignore_data  = A.load(A.CVE_IGNORE_FILE)
-    pkg_store    = A.load(A.PACKAGES_FILE)
-    devices      = A.load(A.DEVICES_FILE)
+    pkg_store    = A._load_ro(A.PACKAGES_FILE)
+    devices      = A._load_ro(A.DEVICES_FILE)
     devices = A._scope_filter_devices(devices)  # v3.5.0 RBAC v2
     now = int(A.time.time())
 
@@ -647,7 +647,7 @@ def handle_cve_device(dev_id):
 
     findings_all = A.load(A.CVE_FINDINGS_FILE)
     ignore_data  = A.load(A.CVE_IGNORE_FILE)
-    pkg_store    = A.load(A.PACKAGES_FILE)
+    pkg_store    = A._load_ro(A.PACKAGES_FILE)
 
     f_entry   = findings_all.get(dev_id) or {}
     pkg_entry = pkg_store.get(dev_id) or {}
@@ -948,7 +948,7 @@ def accepted_hosts(ignore_data):
     A host is accepted when its record carries the marker (`_accepted_marker`); who accepted it and why come, as in the host's own view (`_accepted_view`), from the first of the host's
     records the caller may see. They are found in one pass over the store: a fleet that accepts hosts holds up to 300 records for each, and reading the store once per host would not do.
     The hosts are the ones `_scope_filter_devices` leaves, so a tenant administrator sees its own tenant's and a key limited to some groups sees those."""
-    devices = A._scope_filter_devices(A.load(A.DEVICES_FILE) or {})
+    devices = A._scope_filter_devices(A._load_ro(A.DEVICES_FILE) or {})
     first = {}
     for value in ignore_data.values() if isinstance(ignore_data, dict) else ():
         for r in A.checks_mod.cve_ignore_records(value):

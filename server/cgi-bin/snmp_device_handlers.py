@@ -219,7 +219,7 @@ def handle_device_snmp_deep(dev_id):
     if A.method() != 'GET': A.respond(405, {'error': 'Method not allowed'})
     if not A._validate_id(dev_id):
         A.respond(400, {'error': 'invalid host id'})
-    devs = A.load(A.DEVICES_FILE)
+    devs = A._load_ro(A.DEVICES_FILE)
     dev = devs.get(dev_id)
     if not dev:
         A.respond(404, {'error': 'Host not found'})

@@ -399,9 +399,9 @@ def handle_suppressions():
     cfg = A._config_ro() or {}
     # Scope + tenant, folded once. A tenant admin resolves to scope None, so
     # this has to be explicit — the same class as every other fleet aggregate.
-    devices = A._scope_filter_devices(A.load(A.DEVICES_FILE) or {})
+    devices = A._scope_filter_devices(A._load_ro(A.DEVICES_FILE) or {})      # 8.0.2 (perf): the rows below read the name of a host and test whether it is there
     visible = set(devices)
-    all_devs = A.load(A.DEVICES_FILE) or {}
+    all_devs = A._load_ro(A.DEVICES_FILE) or {}
 
     def _dev_ok(did):
         """Keep fleet-level rows (no device) and rows for a visible device; drop
@@ -681,8 +681,8 @@ def handle_prometheus_sd():
     # A status-token scrape has no role scope and no tenant, and is the same
     # trust level as /api/metrics (which exposes the whole fleet) — so the
     # filter applies for a session caller and is a no-op for the scraper.
-    devices = (A.load(A.DEVICES_FILE) or {}) if qs_token \
-        else A._scope_filter_devices(A.load(A.DEVICES_FILE) or {})
+    devices = (A._load_ro(A.DEVICES_FILE) or {}) if qs_token \
+        else A._scope_filter_devices(A._load_ro(A.DEVICES_FILE) or {})      # 8.0.2 (perf): the labels are built from fields of the hosts, which are never written into
     now = int(A.time.time())
     ttl = A.get_online_ttl()
 

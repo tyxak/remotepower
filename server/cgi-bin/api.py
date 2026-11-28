@@ -5499,6 +5499,187 @@ def _quarantine_original(path, raw_text):
         pass
 
 
+# 8.0.2 (perf): the stores of a SQL backend keep their parsed rows from one request to the next.
+#
+# A request that asks who a host is (nearly all of them) read the whole hosts store first: 800 rows parsed one by one and each checked against the store's shape, 55 ms of CPU at 800
+# hosts before the request began its own work, and the dashboard pages read thirty stores like it. A row changes when its host checks in, so between two requests of one worker most
+# rows are the text they were. For each row this keeps the text it was read from and what was made of it (the parsed row after the registry's repair), and parses a row again only when
+# the stored text is not the text it was. A store that is kept as one document (a blob of 64 KB or more) is kept the same way, as one text and one parse. The stored text is compared on
+# every read, so a changed row is never served from here: there is nothing to invalidate and no write path to list.
+#
+# The rows are shared between requests. The contract of `_load_ro` (the caller never writes into what it gets, see its docstring) therefore holds across requests and not only inside
+# one; `load()` copies as before. A caller that wrote into a shared row would hand the change to every later reader until the text of the row changes, so the cache looks for it: each
+# read parses ONE kept row again (a different one each time) and compares, and on a difference it writes a line to stderr and starts over from the stored text. With
+# RP_ROW_CACHE_VERIFY=1 (the test that drives the whole route list) every kept row is compared on every read and a difference raises.
+#
+# What is kept is bounded by the size of the stored text: RP_ROW_CACHE_MB megabytes (64 by default; the parsed rows take about six times that), the stores read longest ago leave first, and a
+# store is not kept when it is larger than half of the allowance (a document: a quarter), so that one large store that few requests read does not push out the stores every request reads.
+# 64 because the stores that a page reads come to 48 MB at 800 hosts (11 MB of it the package lists, a document, which has to fit in a quarter): at 32 eight of the 45 were pushed out
+# again and the pages that read the package lists were not kept at all (the 141 routes that cost 55 ms or more took 5.5 s together at 32 and 3.2 s at 64).
+# RP_ROW_CACHE_MB=0 turns the cache off. A connection with row-level security reads the rows of one tenant, so nothing is kept for it.
+_ROW_CACHE = {}                 # (backend module name, data directory, store file) -> _CachedStore
+_ROW_CACHE_STATS = {'reads': 0, 'parsed': 0, 'reused': 0, 'dropped': 0, 'evicted': 0}
+_ROW_CACHE_SAMPLE = [0]
+_ROW_CACHE_TICK = [0]
+_ROW_CACHE_LOCK = threading.Lock()
+_ROW_CACHE_DEFAULT_MB = 64.0
+_ROW_CACHE_BLOB_MIN = 64 * 1024     # a document kept as one text is cached from this size; a smaller one parses faster than it is worth keeping
+
+
+class _CachedStore:
+    """What the cache keeps of one store: `rows` maps a row key (None for a document kept as one text) to (stored text, what was made of it); `size` is the stored text in bytes;
+    `tick` says when the store was last read, so that the one read longest ago leaves first."""
+    __slots__ = ('rows', 'size', 'tick')
+
+
+def _row_cache_budget():
+    """The bytes of stored text the cache may hold (0: the cache is off)."""
+    try:
+        mb = float(os.environ.get('RP_ROW_CACHE_MB', _ROW_CACHE_DEFAULT_MB))
+    except (TypeError, ValueError):
+        mb = _ROW_CACHE_DEFAULT_MB
+    if not mb > 0:
+        return 0
+    return int(min(mb, 65536.0) * 1048576)
+
+
+def _row_cache_mode(m, path):
+    """How the store at `path` is read through the cache on backend module `m`: 'rows' (one row per host or per entry), 'blob' (one document), or None (read as before)."""
+    if not _row_cache_budget() or getattr(m, 'RLS_ACTIVE', False):
+        return None
+    kind = storage._classify(path)
+    if kind in ('devices', 'entity'):
+        return 'rows' if callable(getattr(m, 'row_texts', None)) else None
+    if kind == 'cold' and path != CONFIG_FILE:          # the settings are decrypted as they are read: not a document to share
+        return 'blob' if callable(getattr(m, 'blob_text', None)) else None
+    return None
+
+
+def _row_cache_value(path, key, text):
+    """What a read of the whole store makes of one stored text: the parsed text, repaired as the registry asks. For a row (`key` is its id) `_ROW_LEFT_OUT` stands for a row the
+    registry leaves out; for a document (`key` is None) the document."""
+    if key is None:
+        return _shape_fix(path, json.loads(text))
+    return _shape_fix_row(path, key, json.loads(text))
+
+
+def _row_cache_corrupted(cache_key, keys=None):
+    """The keys of the rows kept for the store `cache_key` that no longer equal what their text parses to (a caller wrote into them); `keys` limits the look to those rows."""
+    st = _ROW_CACHE.get(cache_key)
+    if st is None:
+        return []
+    path = Path(cache_key[1]) / cache_key[2]
+    return [k for k in (list(st.rows) if keys is None else keys) if k in st.rows and _row_cache_value(path, k, st.rows[k][0]) != st.rows[k][1]]
+
+
+def _row_cache_forget():
+    """Drop everything that is kept (the next read parses every row)."""
+    with _ROW_CACHE_LOCK:
+        _ROW_CACHE.clear()
+
+
+def _row_cache_put(cache_key, store, budget, limit):
+    """Keep `store`, and let the stores read longest ago go until the text kept fits the allowance. A store whose text is over `limit` is not kept, and costs the others nothing: one
+    large document that few requests read must not push out the stores that every request reads."""
+    if store.size > limit:
+        with _ROW_CACHE_LOCK:
+            _ROW_CACHE.pop(cache_key, None)
+        return
+    with _ROW_CACHE_LOCK:
+        _ROW_CACHE[cache_key] = store
+        total = sum(s.size for s in _ROW_CACHE.values())
+        if total > budget:
+            for k, s in sorted(_ROW_CACHE.items(), key=lambda kv: kv[1].tick):
+                if total <= budget:
+                    break
+                if k != cache_key:
+                    total -= s.size
+                    del _ROW_CACHE[k]
+                    _ROW_CACHE_STATS['evicted'] += 1
+
+
+def _row_cache_check(cache_key, keys):
+    """Look for a kept row somebody wrote into (`keys`: the rows to look at, None for all of them); True when what is kept for the store must be dropped."""
+    bad = _row_cache_corrupted(cache_key, keys)
+    if not bad:
+        return False
+    if os.environ.get('RP_ROW_CACHE_VERIFY') == '1':
+        raise RuntimeError('a kept row was written into after it was read (store %s, row %s): a caller wrote through the result of _load_ro' % (cache_key[2], bad[0]))
+    sys.stderr.write('[remotepower] WARN: a kept row of %s no longer matches its stored text (row %s: a caller wrote into something it was handed to read); '
+                     'the kept rows of the store were dropped and are read again\n' % (cache_key[2], bad[0]))
+    _ROW_CACHE_STATS['dropped'] += 1
+    return True
+
+
+def _row_cache_read(m, path):
+    """The document of a store on a SQL backend, with a row (or a document) parsed and repaired only when its stored text differs from the text it had when this process last read
+    it; None when the store is not read through the cache, and the caller reads it as before. The result is a new dict each time; its rows are the shared ones."""
+    mode = _row_cache_mode(m, path)
+    if mode is None:
+        return None
+    cache_key = (m.__name__, str(Path(path).parent), Path(path).name)
+    if mode == 'rows':
+        pairs = m.row_texts(path)
+        if not pairs:           # no row: an empty store, or one promoted from a document whose rows are not split yet (the backend's load serves it)
+            return None
+    else:
+        text = m.blob_text(path)
+        if text is None:
+            return None
+        if len(text) < _ROW_CACHE_BLOB_MIN:
+            return _row_cache_value(path, None, text)
+        pairs = [(None, text)]
+    store = _ROW_CACHE.get(cache_key)
+    prev = store.rows if store is not None else {}
+    if prev:
+        _ROW_CACHE_SAMPLE[0] += 1
+        n = _ROW_CACHE_SAMPLE[0]
+        if os.environ.get('RP_ROW_CACHE_VERIFY') == '1':
+            keys = None                                         # every kept row, on every read
+        elif mode == 'rows':
+            keys = [pairs[n % len(pairs)][0]]                   # one row, a different one each time
+        else:
+            keys = [None] if n % max(1, len(pairs[0][1]) // 8192) == 0 else []     # a document is looked at about as often as a row of 8 KB would be
+        if _row_cache_check(cache_key, keys):
+            prev = {}
+    entries = {}                # key -> (text, value), in the order the backend gave the rows
+    fresh = {}                  # key -> (text, parsed row), for the rows whose text is new
+    total = 0
+    for key, text in pairs:
+        total += len(text)
+        hit = prev.get(key)
+        if hit is not None and hit[0] == text:
+            entries[key] = hit
+        else:
+            entries[key] = None
+            fresh[key] = (text, json.loads(text))
+    if mode == 'rows':
+        if fresh:
+            # one repair for every row that is new, as the whole-store read does it: a row the registry leaves out is taken out of the batch
+            batch = {k: v[1] for k, v in fresh.items()}
+            fixed = _shape_fix(path, batch)
+            if not isinstance(fixed, dict):
+                fixed = batch
+            for key, (text, _row) in fresh.items():
+                entries[key] = (text, fixed.get(key, _ROW_LEFT_OUT))
+        out = {k: e[1] for k, e in entries.items() if e[1] is not _ROW_LEFT_OUT}
+    else:
+        if fresh:
+            entries[None] = (fresh[None][0], _shape_fix(path, fresh[None][1]))
+        out = entries[None][1]
+    _ROW_CACHE_STATS['reads'] += 1
+    _ROW_CACHE_STATS['parsed'] += len(fresh)
+    _ROW_CACHE_STATS['reused'] += len(entries) - len(fresh)
+    kept = _CachedStore()
+    kept.rows = entries
+    kept.size = total
+    _ROW_CACHE_TICK[0] += 1
+    kept.tick = _ROW_CACHE_TICK[0]
+    budget = _row_cache_budget()
+    _row_cache_put(cache_key, kept, budget, budget // 2 if mode == 'rows' else budget // 4)     # a document over a quarter of the allowance, a store of rows over a half, is not kept
+    return out
+
+
 def _load_uncached(path):
     """The CANONICAL, SHARED store object for `path` — no defensive copy.
 
@@ -5523,9 +5704,11 @@ def _load_uncached(path):
         # Reconstruct the whole document from decomposed rows. Cache the
         # canonical copy (same invariant as the JSON path) and hand back a
         # separate deepcopy so caller mutations don't leak into the cache.
-        data = _m.load(path)
-        data = _config_secrets_inbound(path, data)   # v5.4.1 (C2)
-        data = _shape_fix(path, data)                # 7.4.9: a wrong row is left out of the read, not raised on
+        data = _row_cache_read(_m, path)             # 8.0.2 (perf): a row is parsed and repaired again only when its stored text changed
+        if data is None:
+            data = _m.load(path)
+            data = _config_secrets_inbound(path, data)   # v5.4.1 (C2)
+            data = _shape_fix(path, data)                # 7.4.9: a wrong row is left out of the read, not raised on
         _LOAD_CACHE[path] = (data, True)
         return data
     if not path.exists():
@@ -5758,6 +5941,37 @@ def _external_scheduler_active():
 # (gunicorn, the only server). Surfaced read-only on the Server-status page so
 # an operator can see what is ACTUALLY serving.
 _SERVER_TIER = 'cgi'
+
+# 8.0.2 (perf): the garbage collector of the app server and of the scheduler. Python looks at its young objects every 2000 net allocations of containers, and every pass also takes a slice of
+# the old ones. A page that parses or copies 800 hosts allocates hundreds of thousands of them, and with the parsed rows of the row cache alive (260 MB at 800 hosts) the collector took 28%
+# of the CPU of a scan of the 141 heaviest routes: 6.4 s of 22.9 s at 2000, 1.4 s of 17.3 s at 20000, the memory of the process the same (490 MB). A request frees what it built by reference
+# counts and leaves almost no cycles, so a pass every 20000 finds what a pass every 2000 found. RP_GC_THRESHOLD="a,b,c" sets the three thresholds ("5000" alone sets the first),
+# "0" or "off" leaves the interpreter's own. wsgi.py and the scheduler call tune_gc() when they start; importing api.py changes nothing, so a test process keeps the interpreter's.
+_GC_THRESHOLD_DEFAULT = (20000, 10, 10)
+
+
+def _gc_thresholds(value):
+    """The thresholds RP_GC_THRESHOLD names: None for 'leave the interpreter's own', the default of the server for a value that is missing or that does not read as one to three numbers
+    (the first between 100 and ten million, the other two between 1 and 10000)."""
+    text = str(value if value is not None else '').strip().lower()
+    if text in ('0', 'off', 'default', 'no', 'false'):
+        return None
+    try:
+        parts = [int(p) for p in text.replace(' ', '').split(',') if p != '']
+    except ValueError:
+        return _GC_THRESHOLD_DEFAULT
+    if not 1 <= len(parts) <= 3 or not 100 <= parts[0] <= 10000000 or any(not 1 <= p <= 10000 for p in parts[1:]):
+        return _GC_THRESHOLD_DEFAULT
+    return tuple(parts + list(_GC_THRESHOLD_DEFAULT[len(parts):]))
+
+
+def tune_gc(environ=None):
+    """Set the thresholds of the collector (see above). Returns what it set, or None when the interpreter's own are kept."""
+    import gc
+    want = _gc_thresholds((environ if environ is not None else os.environ).get('RP_GC_THRESHOLD'))
+    if want is not None:
+        gc.set_threshold(*want)
+    return want
 
 
 def _runtime_serving_info():
@@ -20735,7 +20949,7 @@ def handle_sites_map():
     device health tally for the NOC world-map view. Auth: require_auth (scoped)."""
     require_auth()
     sites = load(SITES_FILE) or {}
-    devices = _scope_filter_devices(load(DEVICES_FILE) or {})
+    devices = _scope_filter_devices(_load_ro(DEVICES_FILE) or {})      # 8.0.2 (perf): the hosts are counted, never written into
     ttl = get_online_ttl()
     now = int(time.time())
     tally = {}
@@ -28395,7 +28609,7 @@ def handle_device_pdu(dev_id):
     m = method()
     if m == 'GET':
         require_auth()
-        devs = load(DEVICES_FILE)
+        devs = _load_ro(DEVICES_FILE)
         if dev_id not in devs:
             respond(404, {'error': 'Host not found'})
         respond(200, {'pdu': devs[dev_id].get('pdu') or {}})
@@ -28987,7 +29201,7 @@ def handle_device_ups_dependency(dev_id):
     m = method()
     if m == 'GET':
         require_auth()
-        devs = load(DEVICES_FILE)
+        devs = _load_ro(DEVICES_FILE)
         if dev_id not in devs:
             respond(404, {'error': 'Host not found'})
         respond(200, {'ups_dependency': devs[dev_id].get('ups_dependency') or {}})
@@ -29310,7 +29524,7 @@ def handle_agent_compat():
     # Tenant/scope filter: this is a fleet-aggregate read NOT under /api/devices/,
     # so the pre-dispatch _enforce_device_scope doesn't cover it, and a tenant
     # admin (scope=None) would otherwise see every tenant's agent versions.
-    devs = _scope_filter_devices(load(DEVICES_FILE) or {})
+    devs = _scope_filter_devices(_load_ro(DEVICES_FILE) or {})
     out = []
     for dev_id, dev in devs.items():
         if dev.get('agentless'):
@@ -39944,7 +40158,7 @@ def handle_agent_integrity():
     Auth: require_auth."""
     require_auth()
     canonical = _get_agent_sha256()
-    devices = load(DEVICES_FILE) or {}
+    devices = _load_ro(DEVICES_FILE) or {}
     devices = _scope_filter_devices(devices)  # v3.5.0 RBAC v2
     counts = {'verified': 0, 'mismatch': 0, 'unknown': 0}
     rows = []
@@ -42524,7 +42738,7 @@ def handle_fleet_sla():
     now = int(time.time())
     window_start = now - days * 86400
     uptime = load(UPTIME_FILE) or {}
-    devices = load(DEVICES_FILE) or {}
+    devices = _load_ro(DEVICES_FILE) or {}      # 8.0.2 (perf): the hosts are read for their group and name, never written into
     devices = _scope_filter_devices(devices)  # v3.5.0 RBAC v2
     windows = (load(MAINT_FILE) or {}).get('windows') or []
     targets = (load(CONFIG_FILE) or {}).get('sla_targets') or {}
@@ -47259,7 +47473,7 @@ def handle_patch_sla():
     Reads the aging store + current device state; does not mutate."""
     require_auth()
     now = int(time.time())
-    devices = _scope_filter_devices(load(DEVICES_FILE) or {})  # SEC: per-tenant/scope
+    devices = _scope_filter_devices(_load_ro(DEVICES_FILE) or {})  # SEC: per-tenant/scope
     # read-only eval over a COPY so the GET never writes the store
     rows, _ = _eval_patch_sla(devices, _config_ro(), _patch_age_stamps(), now)
     respond(200, {'ok': True, 'rows': rows,
@@ -48179,7 +48393,7 @@ def _dependency_suggestions():
     may see (the ip→device index is built from this same filtered set, so an
     out-of-scope host can never appear as either endpoint). No-op for a single-
     org admin; only ever called in-request, so `_caller_scope()` is safe."""
-    devices = _scope_filter_devices(load(DEVICES_FILE) or {})
+    devices = _scope_filter_devices(_load_ro(DEVICES_FILE) or {})
     peers = load(PEER_CONNS_FILE) or {}
     dismissed = set((load(DEP_DISMISS_FILE) or {}).get('pairs') or [])
     # index known device IPs → device id (agentless included; they're upstreams)
@@ -48282,7 +48496,7 @@ def _lldp_suggestions():
 
     7.4.9: the host set is filtered by the caller's role scope and tenant first, as _dependency_suggestions does, so both ends of a
     suggested edge are hosts the caller can see. The unfiltered set named another tenant's hosts to every signed-in user."""
-    devices = _scope_filter_devices(load(DEVICES_FILE) or {})
+    devices = _scope_filter_devices(_load_ro(DEVICES_FILE) or {})
     neigh = load(LLDP_NEIGHBORS_FILE) or {}
     dismissed = set((load(LLDP_DISMISS_FILE) or {}).get('pairs') or [])
     # index device IPs and hostnames → device id
@@ -48465,7 +48679,7 @@ def handle_network_map() -> None:
     (a device may have been deleted since the link/tunnel was set).
     """
     require_auth()
-    all_devices = _scope_filter_devices(load(DEVICES_FILE))   # v3.5.0 RBAC v2
+    all_devices = _scope_filter_devices(_load_ro(DEVICES_FILE))   # v3.5.0 RBAC v2; 8.0.2 (perf): nodes and edges are built from fields of the hosts, which are never written into
     # v5.0.0: available scope values for the picker (computed before filtering).
     _scopes = {
         'groups': sorted({d.get('group') for d in all_devices.values()
@@ -51921,7 +52135,7 @@ def handle_discovery():
     if method() != 'GET':
         respond(405, {'error': 'Method not allowed'})
     store = load(DISCOVERY_FILE) or {}
-    devices = _scope_filter_devices(load(DEVICES_FILE) or {})  # SEC: per-tenant/scope
+    devices = _scope_filter_devices(_load_ro(DEVICES_FILE) or {})  # SEC: per-tenant/scope; 8.0.2 (perf): only the names are read
     by_ip = {}
     _confined = _confined_host_ids() is not None
     for dev_id, rec in store.items():
@@ -51967,7 +52181,7 @@ def handle_netscan_schedules():
     if method() == 'GET':
         require_auth()
         scheds = load(NETSCAN_SCHEDULES_FILE) or {}
-        devices = load(DEVICES_FILE) or {}
+        devices = _load_ro(DEVICES_FILE) or {}
         # v7.0.2 (SECURITY): this is a device-keyed store on a route outside
         # /api/devices/, so nothing had scoped it — the list handed every caller
         # each tenant's device names, internal CIDRs and schedule ids (the ids
@@ -51992,7 +52206,7 @@ def handle_netscan_schedules():
     if not _validate_id(dev_id):
         respond(400, {'error': 'valid device_id required'})
     _scope_block_device(dev_id, strict=True)   # SEC: body device_id, not under /api/devices/ — tenant/scope gate (first: a host of another tenant and an id no host has answer alike)
-    if dev_id not in (load(DEVICES_FILE) or {}):
+    if dev_id not in (_load_ro(DEVICES_FILE) or {}):
         respond(400, {'error': 'valid device_id required'})
     if not _valid_netscan_subnet(subnet):
         respond(400, {'error': 'subnet must be CIDR, e.g. 192.168.1.0/24'})
@@ -52350,7 +52564,7 @@ def _compliance_facts(devices=None):
     fleet-event-derived facts are filtered to that device set."""
     _system_path = devices is None
     if devices is None:
-        devices = load(DEVICES_FILE) or {}
+        devices = _load_ro(DEVICES_FILE) or {}      # 8.0.2 (perf): nothing below writes into the hosts (the scoped callers pass theirs in the same way), and the copy was 34 ms at 800 hosts
     # 8.0.2: the monitors of things that are not hosts (the TLS watchlist, the DMARC domains) belong to the operator organisation and name no host to
     # cut them down by. The system path and the operator organisation's unscoped callers read them; a tenant's user and a caller limited to some
     # hosts do not (`_caller_reads_operators_own_data`).
@@ -52779,7 +52993,7 @@ def _compliance_facts(devices=None):
 
     # v3.4.1: end-of-life operating systems (no longer receiving patches).
     try:
-        _eol_pkg = load(PACKAGES_FILE) or {}
+        _eol_pkg = _load_ro(PACKAGES_FILE) or {}
         eol_hosts = []
         for _did, _d in devices.items():
             if not isinstance(_d, dict) or _d.get('monitored') is False:
@@ -52919,7 +53133,7 @@ def handle_compliance():
     fw_raw = (qs.get('frameworks', [''])[0] or '').strip()
     frameworks = [f for f in fw_raw.split(',') if f in compliance.FRAMEWORKS] or None
     # v6.3.1 (SECURITY): scope the fact set to the caller's visible devices.
-    facts = _compliance_facts(_scope_filter_devices(load(DEVICES_FILE) or {}))
+    facts = _compliance_facts(_scope_filter_devices(_load_ro(DEVICES_FILE) or {}))
     report = compliance.build_report(facts, frameworks)
     report['generated_ts'] = int(time.time())
     respond(200, report)
@@ -55093,7 +55307,7 @@ def _disk_health_view():
     predictive trend (growing reallocated/pending sectors, wear trajectory)."""
     hist = load(SMART_HIST_FILE) or {}
     hw_all = load(HARDWARE_FILE) or {}
-    devices = _scope_filter_devices(load(DEVICES_FILE) or {})
+    devices = _scope_filter_devices(_load_ro(DEVICES_FILE) or {})
     # v6.2.2 batch 3: operator-configurable SMART bands — hoisted once (never
     # mutate a _config_ro() result). Defaults mirror the code constants.
     _gc = _config_ro()
@@ -55204,7 +55418,7 @@ def _disk_tracked_view():
     an empty 'nothing at risk' screen. Best-effort, scope-filtered."""
     hist = load(SMART_HIST_FILE) or {}
     hw_all = load(HARDWARE_FILE) or {}
-    devices = _scope_filter_devices(load(DEVICES_FILE) or {})
+    devices = _scope_filter_devices(_load_ro(DEVICES_FILE) or {})
     rows = []
     for dev_id, dev in devices.items():
         # Telemetry view — include unmonitored hosts' disks (alerting suppressed).
@@ -55234,7 +55448,7 @@ def _unstable_hosts_view(days=7, threshold=3):
     """v3.14.0: hosts that returned-to-online unusually often in the window —
     a reboot/flap-trend proxy from the uptime transition events."""
     uptime = load(UPTIME_FILE) or {}
-    devices = _scope_filter_devices(load(DEVICES_FILE) or {})
+    devices = _scope_filter_devices(_load_ro(DEVICES_FILE) or {})
     now = int(time.time())
     win = now - days * 86400
     rows = []
@@ -55856,7 +56070,7 @@ def handle_custom_scripts_list():
     # Strip body from list view to keep payload small; body is in the detail endpoint
     # `assigned_devices` is a list of device ids, so an unfiltered listing hands
     # every caller the ids of hosts in other tenants. Filter once, here.
-    _visible = set(_scope_filter_devices(load(DEVICES_FILE) or {}))
+    _visible = set(_scope_filter_devices(_load_ro(DEVICES_FILE) or {}))
     out = []
     for s in sorted(scripts.values(), key=lambda x: x.get('created_at', 0)):
         if not _custom_script_reachable(s, _visible):
@@ -56049,7 +56263,7 @@ def handle_custom_scripts_results():
     scripts   = _load_custom_scripts()
     # v6.2.2 (SECURITY): only emit per-device script output/rc for devices this
     # caller may see. No-op for a single-org admin (whole fleet stays visible).
-    devices   = _scope_filter_devices(load(DEVICES_FILE))
+    devices   = _scope_filter_devices(_load_ro(DEVICES_FILE))
     now       = int(time.time())
 
     # Build index: script_id → script meta (name, assigned_devices)
@@ -62425,7 +62639,7 @@ def handle_device_drift_get(dev_id):
     require_auth()
     state = load(DRIFT_STATE_FILE)
     entry = state.get(dev_id) or {'files': {}}
-    devices = load(DEVICES_FILE)
+    devices = _load_ro(DEVICES_FILE)
     watched = get_watched_files_for(dev_id, devices)
     # v3.13.0: explain WHERE the watched list came from (override / profile / default).
     effective = _drift_effective(dev_id, (devices or {}).get(dev_id) or {})
@@ -64775,7 +64989,7 @@ def _cve_fixable_by_device(hosts=None):
     and the patch report's total (and the scrape's) summed it, so a tenant's viewer was
     handed the fixable findings of every organisation's hosts as one number. None counts
     every host, and an empty set counts none."""
-    findings_all = load(CVE_FINDINGS_FILE) or {}
+    findings_all = _load_ro(CVE_FINDINGS_FILE) or {}
     ignore_data  = load(CVE_IGNORE_FILE) or {}
     out = {}
     for dev_id, entry in findings_all.items():
@@ -64933,7 +65147,7 @@ def handle_inventory_metering():
     settings) go only to callers `_meter_costs_visible` allows; the counts go to everyone, for the hosts the caller may see."""
     require_auth()
     meters = (load(CONFIG_FILE) or {}).get('software_meters') or []
-    store = load(PACKAGES_FILE) or {}
+    store = _load_ro(PACKAGES_FILE) or {}
     devices = _load_ro(DEVICES_FILE) or {}
     devices = _scope_filter_devices(devices)  # v3.5.0 RBAC v2
     costs = _meter_costs_visible()
@@ -65115,7 +65329,7 @@ def handle_fleet_query():
     fmt = q('format').lower()   # '', 'csv', 'xml' — JSON when empty
     now = int(time.time())
     ttl = get_online_ttl()
-    devices = load(DEVICES_FILE) or {}
+    devices = _load_ro(DEVICES_FILE) or {}      # 8.0.2 (perf): the rows of the answer are built from fields of the hosts, which are never written into
     devices = _scope_filter_devices(devices)  # v3.5.0 RBAC v2
     app_hosts = (app_discovery_handlers_mod.hosts_running(
         devices, (_load_ro(CONTAINERS_FILE) or {}) if backend_exists(CONTAINERS_FILE) else {}, app_q) if app_q else set())
@@ -65484,7 +65698,7 @@ def handle_patch_catalog():
     Devices on an older agent (count but no names) are reported separately so the
     view is honest about coverage. Auth: require_auth."""
     require_auth()
-    devices = load(DEVICES_FILE) or {}
+    devices = _load_ro(DEVICES_FILE) or {}      # 8.0.2 (perf): the package names and host names are collected into new sets, the hosts are never written into
     devices = _scope_filter_devices(devices)  # v3.5.0 RBAC v2
     cve_fixable = _cve_fixable_by_device(devices)
     catalog = {}          # package -> set(device_name)
@@ -65792,7 +66006,8 @@ def handle_compliance_baseline():
     """GET /api/compliance/baseline — evaluate the active CIS-style baseline."""
     require_auth()
     # v3.5.0 RBAC v2: evaluate only the caller's in-scope devices.
-    rep = _compute_compliance(_scope_filter_devices(load(DEVICES_FILE) or {}))
+    devices = _scope_filter_devices(_load_ro(DEVICES_FILE) or {})
+    rep = _compute_compliance(devices)       # a new report: the devices are read, never written into
     rep['history'] = _fleet_series_for_caller('compliance')[-90:]
     rep['available_checks'] = [{'id': cid, 'title': t, 'severity': s}
                                for cid, t, s, _ in _cis_checks()]
@@ -65914,7 +66129,7 @@ def handle_inventory_catalog():
     require_auth()
     qs = urllib.parse.parse_qs(_env('QUERY_STRING', '') or '')
     q = (qs.get('q') or [''])[0].strip().lower()
-    store = load(PACKAGES_FILE) or {}
+    store = _load_ro(PACKAGES_FILE) or {}
     devices = _scope_filter_devices(_load_ro(DEVICES_FILE) or {})
     # package -> {version -> set(device_id)}
     agg = {}
@@ -66013,7 +66228,7 @@ _PATCH_CMD_WORDS = ('apt', 'dnf', 'yum', 'pacman', 'upgrade', 'update')
 def handle_patch_report():
     """Return detailed patch information across all devices."""
     require_auth()
-    devices = load(DEVICES_FILE)
+    devices = _load_ro(DEVICES_FILE)      # 8.0.2 (perf): an entry of the report is a new dict (it holds the host's `tags` list, which nothing changes); the hosts are never written into
     devices = _scope_filter_devices(devices)  # v3.5.0 RBAC v2
     snmp_data = load(SNMP_DATA_FILE)   # v3.4.0: Synology DSM update status
     cve_fixable = _cve_fixable_by_device(devices)   # v3.4.1: CVE↔patch cross-link, of the hosts this caller sees (8.0.2)
@@ -71765,7 +71980,7 @@ def handle_confirmations_list():
     _fire_expired_confirmations(_expired)   # fire AFTER the lock (nesting-safe)
     arr.reverse()
     # Add device_name + script_name for display
-    devs = load(DEVICES_FILE)
+    devs = _load_ro(DEVICES_FILE)      # 8.0.2 (perf): only the name of a host is read
     scripts = load(SCRIPTS_FILE)
     out = []
     for c in arr:
@@ -72958,7 +73173,7 @@ def _image_update_view():
     images = (load(IMAGE_UPDATES_FILE) or {}).get('images') or {}
     ignores = load(IMAGE_IGNORE_FILE) or {}
     cstore = load(CONTAINERS_FILE) or {}
-    devs = load(DEVICES_FILE) or {}
+    devs = _load_ro(DEVICES_FILE) or {}
 
     # One pass over every container: group by ref, remember hosts, and note
     # whether any host reported a registry digest (else it's a local image).
@@ -73662,7 +73877,7 @@ def handle_fleet_timeline():
     ?device=<id> (restrict to one host), ?severity=critical,high (CSV).
     Auth: require_auth."""
     require_auth()
-    devices = _scope_filter_devices(load(DEVICES_FILE) or {})   # v3.5.0 RBAC v2
+    devices = _scope_filter_devices(_load_ro(DEVICES_FILE) or {})   # v3.5.0 RBAC v2; 8.0.2 (perf): only the names are read
     name_map = {did: d.get('name', did) for did, d in devices.items()
                 if isinstance(d, dict) and d.get('monitored') is not False}
     qs, limit, kind_filter = _timeline_parse_qs()
@@ -74597,9 +74812,9 @@ def handle_fleet_thermal():
     # v6.1.2 SECURITY: fleet-aggregate read not under /api/devices/, so
     # _enforce_device_scope doesn't cover it — scope/tenant-filter the roster
     # (no-op for a superadmin; a real cut for a tenant admin / scoped role).
-    devices = _scope_filter_devices(load(DEVICES_FILE) or {})
+    devices = _scope_filter_devices(_load_ro(DEVICES_FILE) or {})
     hw_all = load(HARDWARE_FILE) or {}
-    temp_hist = load(THERMAL_HIST_FILE) or {}
+    temp_hist = _load_ro(THERMAL_HIST_FILE) or {}
     rows = []
     hot = 0
     for dev_id, d in devices.items():
@@ -74743,7 +74958,7 @@ def handle_fleet_gpus():
     # v6.1.2 SECURITY: fleet-aggregate read not under /api/devices/, so
     # _enforce_device_scope doesn't cover it — scope/tenant-filter the roster
     # (no-op for a superadmin; a real cut for a tenant admin / scoped role).
-    devices = _scope_filter_devices(load(DEVICES_FILE) or {})
+    devices = _scope_filter_devices(_load_ro(DEVICES_FILE) or {})
     hw_all = load(HARDWARE_FILE) or {}
     gpu_hist = load(GPU_HIST_FILE) or {}
     now = int(time.time())
@@ -74804,7 +75019,7 @@ def handle_fleet_power():
     # v6.1.2 SECURITY: fleet-aggregate read not under /api/devices/, so
     # _enforce_device_scope doesn't cover it — scope/tenant-filter the roster
     # (no-op for a superadmin; a real cut for a tenant admin / scoped role).
-    devices = _scope_filter_devices(load(DEVICES_FILE) or {})
+    devices = _scope_filter_devices(_load_ro(DEVICES_FILE) or {})
     hw_all = load(HARDWARE_FILE) or {}
     rows = []
     total_w = 0.0
@@ -74891,7 +75106,7 @@ def handle_fleet_chargeback():
     """GET /api/fleet/chargeback — per-group / per-tag power & monthly kWh, for
     cost allocation. Scope-filtered; the price/kWh is applied client-side."""
     require_auth()
-    devices = _scope_filter_devices(load(DEVICES_FILE) or {})
+    devices = _scope_filter_devices(_load_ro(DEVICES_FILE) or {})
     respond(200, _chargeback_breakdown(devices, load(HARDWARE_FILE) or {}))
 
 
@@ -76539,7 +76754,7 @@ def _build_metrics_ctx(visible=None):
     # Build the DERIVED families from the caller's roster, not the raw store,
     # so a scoped caller's disk-fill/compliance/uptime rows cannot re-widen
     # what _metrics_scope_ctx then filters.
-    _mctx_devs = load(DEVICES_FILE) or {}
+    _mctx_devs = _load_ro(DEVICES_FILE) or {}     # 8.0.2 (perf): read by the families below and the exporter, which write into none of it (the copy of 800 hosts was 34 ms of every scrape)
     if visible is not None:
         _vis = set(visible)
         _mctx_devs = {k: v for k, v in _mctx_devs.items() if k in _vis}
@@ -77564,7 +77779,7 @@ def handle_maintenance_list():
     """GET /api/maintenance — list all defined windows + currently active ones."""
     require_auth()
     now = int(time.time())
-    devices = _scope_filter_devices(load(DEVICES_FILE) or {})  # SEC: per-tenant/scope
+    devices = _scope_filter_devices(_load_ro(DEVICES_FILE) or {})  # SEC: per-tenant/scope; 8.0.2 (perf): the names and the groups of the hosts are read
     windows = _visible_windows((load(MAINT_FILE) or {}).get('windows') or [])
     # One-time repair (v6.2.0): windows created before the auto-patch sync wrote a
     # full record (or any window persisted without an id/scope) rendered "(no
@@ -79481,7 +79696,7 @@ def handle_services_get():
     store = load(SERVICES_FILE)
     # v6.2.2 (SECURITY): fleet variant — scope/tenant-filter so other scopes'/
     # tenants' service states don't leak. No-op for a single-org admin.
-    devices = _scope_filter_devices(load(DEVICES_FILE))
+    devices = _scope_filter_devices(_load_ro(DEVICES_FILE))
     out = []
     for dev_id, dev in devices.items():
         entry = store.get(dev_id) or {}
@@ -80124,7 +80339,7 @@ def handle_log_device(dev_id):
 def handle_log_rules():
     """GET /api/logs/rules — cross-fleet view of all per-device log_watch rules."""
     require_auth()
-    devices = _scope_filter_devices(load(DEVICES_FILE))   # v3.5.0 RBAC v2
+    devices = _scope_filter_devices(_load_ro(DEVICES_FILE))   # v3.5.0 RBAC v2
     out = []
     for dev_id, dev in devices.items():
         for rule in (dev.get('log_watch') or []):
@@ -84233,10 +84448,11 @@ def _host_config_text_for_caller(text):
 def handle_device_host_config_get(dev_id):
     """GET /api/devices/:id/host-config — desired config + current state + drift."""
     require_auth()
-    with _locked_update(DEVICES_FILE) as devices:
-        if dev_id not in devices:
-            respond(404, {'error': 'Host not found'})
-        hc = devices[dev_id].get('host_config', {})
+    # 8.0.2 (perf): one host is read and nothing is written, so the host is read alone. The write lock of the hosts store read every host and wrote every host back to get one field (110 ms of CPU at 800 hosts).
+    dev = device_get(dev_id)
+    if dev is None:
+        respond(404, {'error': 'Host not found'})
+    hc = dev.get('host_config', {})
     # Current state lives in a separate per-device file — keeps devices.json small
     current_path = HOST_CONFIG_CURRENT_DIR / f'{dev_id}.json'
     current_data = {}
@@ -84320,10 +84536,10 @@ def handle_device_host_config_put(dev_id):
 def handle_device_host_config_current(dev_id):
     """GET /api/devices/:id/host-config/current — current state only (for fetch button)."""
     require_auth()
-    with _locked_update(DEVICES_FILE) as devices:
-        if dev_id not in devices:
-            respond(404, {'error': 'Host not found'})
-        hc = devices[dev_id].get('host_config', {})
+    dev = device_get(dev_id)         # 8.0.2 (perf): read the one host, as the route above does; the write lock of the whole store was 110 ms of CPU at 800 hosts
+    if dev is None:
+        respond(404, {'error': 'Host not found'})
+    hc = dev.get('host_config', {})
     current_path = HOST_CONFIG_CURRENT_DIR / f'{dev_id}.json'
     current_data = {}
     collected_at = hc.get('current_collected_at')
@@ -84377,7 +84593,7 @@ def handle_host_config_export():
     Passwords, tokens, credentials in URLs and private keys are masked (secret_mask.py);
     the public SSH keys stay, so a changed key shows in a diff."""
     actor = require_auth()
-    devices = _scope_filter_devices(load(DEVICES_FILE) or {})
+    devices = _scope_filter_devices(_load_ro(DEVICES_FILE) or {})
     out = []
     for dev_id, dev in devices.items():
         if not isinstance(dev, dict) or dev.get('agentless'):

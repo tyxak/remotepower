@@ -30,7 +30,7 @@ import win_host_support as S  # noqa: E402
 import windows_host as wh  # noqa: E402
 from request_harness import RequestCase  # noqa: E402
 
-NOW = int(time.time())
+NOW = 0     # taken in setUpModule, when the tests start: a clock read at import is up to an hour old when discover gets to this module
 CHROME_ID = 'a' * 32
 BLOCKER = {'browser': 'chrome', 'user': 'alice', 'profile': 'Default', 'id': CHROME_ID, 'name': 'Ad blocker', 'version': '1.2.3', 'enabled': True,
            'permissions': ['cookies', 'webRequestBlocking', 'storage'], 'hosts': ['<all_urls>']}
@@ -74,6 +74,15 @@ DEVICES = {
                 mounts=[{'path': '/data', 'used_gb': 1, 'total_gb': 2, 'fstype': 'xfs', 'percent': 50.0}]),
     'bare01': host('bare01', 'dev', 'acme'),
 }
+
+
+def setUpModule():
+    global NOW
+    NOW = int(time.time())
+    for h in DEVICES.values():
+        h['last_seen'] = NOW
+
+
 ENTITIES = {
     'browser_extensions': er.EXTENSION_FIELDS, 'windows_updates': er.UPDATE_FIELDS, 'service_restarts': er.SERVICE_RESTART_FIELDS,
     'interfaces': er.INTERFACE_FIELDS, 'volumes': er.VOLUME_FIELDS,

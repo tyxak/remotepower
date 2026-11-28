@@ -78,8 +78,11 @@ def bind(api_globals):
 def _visible_devices():
     """The device dict this caller may see — role scope AND tenant, including
     for a scope=None tenant admin. THE read for every handler in this module;
-    never reach for a raw ``load(DEVICES_FILE)``."""
-    return A._scope_filter_devices(A.load(A.DEVICES_FILE) or {})
+    never reach for a raw ``load(DEVICES_FILE)``.
+
+    8.0.2 (perf): the hosts are shared with every other request (``_load_ro``), so a caller reads them and never writes into them. The three callers count them, list their ids and
+    read their names; a handler that changes a host does it under ``_LockedUpdate(DEVICES_FILE)``, as ``_taxonomy_group_apply`` does."""
+    return A._scope_filter_devices(A._load_ro(A.DEVICES_FILE) or {})
 
 
 def _require_instance_wide_policy_writer():

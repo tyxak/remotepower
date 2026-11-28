@@ -274,7 +274,7 @@ def handle_compose_stacks_list():
     """GET /api/compose/stacks — list stacks (metadata only, no YAML)."""
     A.require_auth()
     stacks = A.load(A.COMPOSE_STACKS_FILE) or {}
-    devs = A.load(A.DEVICES_FILE) or {}
+    devs = A._load_ro(A.DEVICES_FILE) or {}
     # v6.2.2: confine to the caller's visible devices (role scope AND tenant).
     # This handler had no filter at all, so any authenticated user — including a
     # tenant admin or a scoped role — saw every tenant's stacks. Mirror the

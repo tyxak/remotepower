@@ -165,7 +165,7 @@ def handle_log_acks_list():
     visible to anyone who can read logs, since that is what they affect.
     """
     A.require_auth()
-    devs = A._scope_filter_devices(A.load(A.DEVICES_FILE) or {})
+    devs = A._scope_filter_devices(A._load_ro(A.DEVICES_FILE) or {})
     names = {d: (v.get('name') or d) for d, v in devs.items() if isinstance(v, dict)}
     out = []
     for key, e in (A._log_acks() or {}).items():

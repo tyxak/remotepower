@@ -28,7 +28,12 @@ sys.path.insert(0, str(CGI))
 
 import cve_fixes  # noqa: E402
 
-NOW = int(time.time())
+NOW = 0     # taken in setUpModule, when the tests start: a clock read at import is up to an hour old when discover gets to this module
+
+
+def setUpModule():
+    global NOW
+    NOW = int(time.time())
 
 
 def finding(vid, sev, status, fixed=""):

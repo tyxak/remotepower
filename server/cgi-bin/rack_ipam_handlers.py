@@ -97,7 +97,7 @@ def handle_racks():
         cmdb = A._cmdb_load()
         # Count only racks-worth-of-devices this caller can see, or the placed
         # figure discloses another tenant's fleet size.
-        _vis = A._scope_filter_devices(A.load(A.DEVICES_FILE) or {})
+        _vis = A._scope_filter_devices(A._load_ro(A.DEVICES_FILE) or {})
         counts = {}
         for did, rec in cmdb.items():
             if did not in _vis:

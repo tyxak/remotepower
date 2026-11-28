@@ -42,12 +42,21 @@ import upgrade_mode as um  # noqa: E402
 from test_v742_container_recovery import DEV as HB_DEV, _Base, _Captured, _Stdin  # noqa: E402
 from test_v742_container_recovery import api as hb_api  # noqa: E402  the base class execs its own copy of api
 
-NOW = int(time.time())
+NOW = 0     # taken by take_the_clock(), when the tests start: a clock read at import is up to an hour old when discover gets to this module
 STD_APT = "apt-get $ALT -y upgrade &&"
 FLAG = "--with-new-pkgs"
 
 
+def take_the_clock():
+    """The clock of the fixtures, and the times the fleet below carries, set from it in place. The module that imports FLEET (test_v749_upgrade_mode_drawer) calls it from its own setUpModule too."""
+    global NOW
+    NOW = int(time.time())
+    for h in FLEET.values():
+        h["last_seen"] = h["enrolled"] = NOW
+
+
 def setUpModule():
+    take_the_clock()
     # The request variables this module writes are put back by tearDownModule, so the next module of the process does not read them (tests/env_guard.py).
     __import__("sys").path.insert(0, __import__("os").path.dirname(__import__("os").path.abspath(__file__)))
     import env_guard

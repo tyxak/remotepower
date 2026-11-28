@@ -36,7 +36,12 @@ OLD2 = {'name': 'REPORTS', 'edition': 'Express', 'build': '12.0.6024.0'}
 NEW = {'name': 'SQL2022', 'edition': 'Developer', 'build': '16.0.4125.3'}
 RISKY = {'browser': 'chrome', 'user': 'alice', 'profile': 'Default', 'id': 'a' * 32, 'name': 'Proxy tool', 'permissions': ['proxy', 'cookies'], 'hosts': ['<all_urls>']}
 PLAIN = {'browser': 'firefox', 'user': 'bob', 'profile': 'x', 'id': 'plain@example.org', 'name': 'Dark mode', 'permissions': ['storage'], 'hosts': []}
-NOW = int(time.time())
+NOW = 0     # taken in setUpModule, when the tests start: a clock read at import is up to an hour old when discover gets to this module
+
+
+def setUpModule():
+    global NOW
+    NOW = int(time.time())
 
 
 def sql(*instances):

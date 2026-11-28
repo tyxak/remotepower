@@ -40,7 +40,12 @@ import api  # noqa: E402
 import drive_temp  # noqa: E402
 import srcpin  # noqa: E402
 
-NOW = int(time.time())
+NOW = 0     # taken in setUpModule, when the tests start: a clock read at import is up to an hour old when discover gets to this module
+
+
+def setUpModule():
+    global NOW
+    NOW = int(time.time())
 
 
 # ── the agent ────────────────────────────────────────────────────────────────────────────────────────────────────

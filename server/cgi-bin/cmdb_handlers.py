@@ -998,7 +998,7 @@ def handle_cmdb_list() -> None:
     A.require_auth()
     # v3.5.0 RBAC v2: a scoped role only sees CMDB metadata for in-scope assets
     # (mirrors the device-list filter — the per-device GET is already guarded).
-    devices = A._scope_filter_devices(A.load(A.DEVICES_FILE))
+    devices = A._scope_filter_devices(A._load_ro(A.DEVICES_FILE))      # 8.0.2 (perf): an entry of the list is a new dict built from fields of the host, which is never written into
     cmdb = A._cmdb_load()
     qs = urllib.parse.parse_qs(A._env('QUERY_STRING', ''))
     q = (qs.get('q', [''])[0] or '').strip().lower()
@@ -1825,7 +1825,7 @@ def handle_scoped_credentials_list() -> None:
     # it would match. Small, but it is fleet size leaking through an aggregate,
     # which is the shape this project keeps finding. `_scope_filter_devices`
     # folds in both role scope and tenancy, and is a no-op for an unscoped admin.
-    devices = A._scope_filter_devices(A.load(A.DEVICES_FILE) or {})
+    devices = A._scope_filter_devices(A._load_ro(A.DEVICES_FILE) or {})
     out = []
     for c in creds:
         if not isinstance(c, dict):

@@ -26,7 +26,6 @@ import os
 import re
 import sys
 import tempfile
-import time
 import unittest
 from pathlib import Path
 
@@ -45,7 +44,7 @@ _VPN_SRC = (_CGI / 'vpn_handlers.py').read_text()
 _JS = (_ROOT / 'server' / 'html' / 'static' / 'js' / 'app-vpn.js').read_text()
 _HTML = (_ROOT / 'server' / 'html' / 'index.html').read_text()
 
-NOW = int(time.time())
+NOW = 1_700_000_000       # a fixed instant: the verdict under test takes the time as an argument, so nothing here reads the clock
 OLD = NOW - 90000          # comfortably past the grace window
 TUN = {'enabled': True, 'listen_port': 51820}
 

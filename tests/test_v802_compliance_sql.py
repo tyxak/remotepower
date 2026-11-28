@@ -23,7 +23,14 @@ sys.path.insert(0, str(_HERE.parent / 'server' / 'cgi-bin'))
 import sql_server as sq  # noqa: E402
 from request_harness import RequestCase  # noqa: E402
 
-NOW = int(time.time())
+NOW = 0     # taken in setUpModule, when the tests start: a clock read at import is up to an hour old when discover gets to this module
+
+
+def setUpModule():
+    global NOW
+    NOW = int(time.time())
+
+
 OLD = {'name': 'MSSQLSERVER', 'edition': 'Standard', 'build': '12.0.2000.8'}
 NEW = {'name': 'SQL2022', 'edition': 'Developer', 'build': '16.0.4125.3'}
 

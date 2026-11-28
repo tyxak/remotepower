@@ -23,7 +23,7 @@ sys.path.insert(0, str(_HERE.parent / 'server' / 'cgi-bin'))
 import browser_extensions as be  # noqa: E402
 from request_harness import RequestCase  # noqa: E402
 
-NOW = int(time.time())
+NOW = 0     # taken in setUpModule, when the tests start: a clock read at import is up to an hour old when discover gets to this module
 RISKY = {'browser': 'chrome', 'user': 'alice', 'profile': 'Default', 'id': 'a' * 32, 'name': 'Proxy tool', 'permissions': ['proxy', 'cookies'], 'hosts': ['<all_urls>']}
 PLAIN = {'browser': 'firefox', 'user': 'bob', 'profile': 'x', 'id': 'plain@example.org', 'name': 'Dark mode', 'permissions': ['storage'], 'hosts': []}
 
@@ -39,6 +39,13 @@ DEVICES = {
     'silent': host('silent'),
     'junk': host('junk', browser_extensions=5),
 }
+
+
+def setUpModule():
+    global NOW
+    NOW = int(time.time())
+    for h in DEVICES.values():
+        h['last_seen'] = NOW
 
 
 class TestTheRow(RequestCase):

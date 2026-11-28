@@ -31,7 +31,7 @@ import win_host_support as S  # noqa: E402
 import windows_host as wh  # noqa: E402
 from request_harness import RequestCase  # noqa: E402
 
-NOW = int(time.time())
+NOW = 0     # taken in setUpModule, when the tests start: a clock read at import is up to an hour old when discover gets to this module
 _AGENT = S.load_agent('rp_os_support_agent')
 
 
@@ -60,6 +60,13 @@ DEVICES = {
     'w11': host('w11', 'Windows 11 Pro', win_build=win_build(26100, 2314, '24H2', 'Windows 11 Pro'), sql_server=sq.clean({'instances': []})),
     'bare': host('bare', ''),
 }
+
+
+def setUpModule():
+    global NOW
+    NOW = int(time.time())
+    for h in DEVICES.values():
+        h['last_seen'] = NOW
 
 
 class _Fleet(RequestCase):

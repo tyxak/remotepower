@@ -35,7 +35,12 @@ _spec = importlib.util.spec_from_file_location("api_v613_rel", _CGI / "api.py")
 api = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(api)
 
-NOW = int(time.time())
+NOW = 0     # taken in setUpModule, when the tests start: a clock read at import is up to an hour old when discover gets to this module
+
+
+def setUpModule():
+    global NOW
+    NOW = int(time.time())
 
 
 def _score(hw=None, smart_hist=None, health=None, uptime=None, sysinfo=None):

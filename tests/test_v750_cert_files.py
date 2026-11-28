@@ -30,7 +30,7 @@ import compliance  # noqa: E402
 import posture_signals as ps  # noqa: E402
 
 DAY = 86400
-NOW = int(time.time())
+NOW = 0     # taken in setUpModule, below: a clock read at import is up to an hour old when discover gets to this module
 SITE = "/etc/nginx/ssl/site.pem"
 LE = "/etc/letsencrypt/live/www.example/fullchain.pem"
 FAR = "/etc/apache2/ssl/old.crt"
@@ -76,6 +76,14 @@ def _fresh_api():
 
 WEB_FILES = {SITE: _when(-3), LE: _when(5), FAR: _when(400), CA: _when(-10)}
 DB_FILES = {"/etc/nginx/ssl/ok.pem": _when(200)}
+
+
+def setUpModule():
+    """The clock is taken when the tests start, and the certificates are dated from it in place: they expire in days from the moment the tests run."""
+    global NOW
+    NOW = int(time.time())
+    WEB_FILES.update({SITE: _when(-3), LE: _when(5), FAR: _when(400), CA: _when(-10)})
+    DB_FILES.update({"/etc/nginx/ssl/ok.pem": _when(200)})
 
 
 class _Base(unittest.TestCase):

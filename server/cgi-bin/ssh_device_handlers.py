@@ -81,7 +81,7 @@ def handle_device_ssh(dev_id):
     A.require_auth()
     if not A._validate_id(dev_id):
         A.respond(400, {'error': 'invalid host id'})
-    devs = A.load(A.DEVICES_FILE)
+    devs = A._load_ro(A.DEVICES_FILE)
     if dev_id not in devs:
         A.respond(404, {'error': 'Host not found'})
     m = A.method()

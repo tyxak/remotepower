@@ -233,7 +233,7 @@ def _build_fleet_report(site_id=None):
     When `site_id` is given, devices / patches / SLA / CVE / health are scoped to
     that site; compliance is scoped to the caller's visible devices (v6.3.1 —
     was fleet-wide, a cross-scope hostname leak via the evidence strings)."""
-    devices = A.load(A.DEVICES_FILE) or {}
+    devices = A._load_ro(A.DEVICES_FILE) or {}      # 8.0.2 (perf): the report counts and names hosts, it never writes into one
     if site_id is not None:
         devices = {k: v for k, v in devices.items()
                    if isinstance(v, dict) and (v.get('site') or '') == site_id}

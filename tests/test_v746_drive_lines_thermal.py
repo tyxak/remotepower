@@ -55,7 +55,14 @@ class TestTheRule(unittest.TestCase):
         self.assertEqual(drive_temp.LEVELS, ("ok", "hot", "critical"))
 
 
-NOW = int(time.time())
+NOW = 0     # taken in setUpModule, when the tests start: a clock read at import is up to an hour old when discover gets to this module
+
+
+def setUpModule():
+    global NOW
+    NOW = int(time.time())
+
+
 HDD = {"device": "/dev/sda", "serial": "SER-HDD", "media": "hdd", "temperature_c": 52}
 SSD = {"device": "/dev/sdb", "serial": "SER-SSD", "media": "ssd", "temperature_c": 60}
 
@@ -63,6 +70,7 @@ SSD = {"device": "/dev/sdb", "serial": "SER-SSD", "media": "ssd", "temperature_c
 class _Fleet(unittest.TestCase):
 
     def setUp(self):
+        setUpModule()      # the subclasses of other modules run this setUp, not the setUpModule of this one: the clock is taken for every test
         self._orig = {k: getattr(api, k) for k in ("require_auth", "_caller_scope", "_tenant_gate")}
         api.require_auth = lambda require_admin=False: "tester"
         api._caller_scope = lambda: None

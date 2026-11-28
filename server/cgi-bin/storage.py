@@ -1047,6 +1047,30 @@ def device_ids(path):
     return [r['id'] for r in conn.execute('SELECT id FROM devices')]
 
 
+def row_texts(path):
+    """8.0.2 (perf): `(key, stored text)` of every row of a store that is kept one row per host or per entry (the hosts store and the entity stores), in the order the table
+    gives them, with nothing parsed. None for a store that is kept another way.
+
+    The first half of `load(path)`. `api._load_uncached` keeps the parsed row of each key from one request to the next and parses a row again only when this text differs from
+    the text the row had at the last read, so a request pays for the rows that changed since and not for the whole store. An entity store without a row answers an empty list:
+    `load` serves a store that was promoted from a document whose rows are not split yet from that document."""
+    kind = _classify(path)
+    conn = _connect(_dir(path))
+    if kind == 'devices':
+        return [(r['id'], r['doc']) for r in conn.execute('SELECT id, doc FROM devices').fetchall()]
+    if kind == 'entity':
+        return [(r['k'], r['doc']) for r in conn.execute('SELECT k, doc FROM entity WHERE file=?', (_name(path),)).fetchall()]
+    return None
+
+
+def blob_text(path):
+    """8.0.2 (perf): the stored text of a store that is kept as one document (a row of `kv`), or None when there is none. See `row_texts`."""
+    if _classify(path) != 'cold':
+        return None
+    row = _connect(_dir(path)).execute('SELECT doc FROM kv WHERE path=?', (_name(path),)).fetchone()
+    return row['doc'] if row is not None else None
+
+
 def entity_get(path, key, default=None):
     conn = _connect(_dir(path))
     name = _name(path)

@@ -28,7 +28,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from request_harness import RequestCase  # noqa: E402
 
-NOW = int(time.time())
+NOW = 0     # taken in setUpModule, below: a clock read at import is up to an hour old when discover gets to this module
 
 FIELDS = ['device_id', 'device_name', 'group', 'site', 'os', 'monitored', 'vendor', 'model', 'serial', 'chassis', 'bios_vendor', 'bios_version', 'bios_date', 'bios_age_days',
           'cpu_model', 'cpu_count', 'mem_total_mb',
@@ -73,6 +73,18 @@ HARDWARE = {
     'lap01': {'hardware': {'system': {'manufacturer': 'LENOVO', 'product': 'ThinkPad T14 Gen 2', 'serial': 'PF-LAP01'}}, 'ts': NOW - 100},
     'g01': {'hardware': {'system': {'manufacturer': 'Dell Inc.', 'product': 'PowerEdge R640', 'serial': 'SN-GLOBEX'}}, 'ts': NOW - 50},
 }
+
+
+def setUpModule():
+    """The clock of the fixtures is taken when the tests start, and the times the fleet above carries are set from it in place."""
+    global NOW
+    NOW = int(time.time())
+    for h in DEVICES.values():
+        h['last_seen'] = NOW
+    for dev_id, age in (('web01', 600), ('web02', 300), ('lap01', 100), ('g01', 50)):
+        HARDWARE[dev_id]['ts'] = NOW - age
+
+
 ROLE_TOKENS = ('k', 'v', 'mc', 'au', 'fi', 'ops', 'rw', 'ro')           # every kind of caller of the default tenant, the scoped one last
 
 

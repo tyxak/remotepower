@@ -37,7 +37,12 @@ import sql_server as sq  # noqa: E402
 from request_harness import RequestCase  # noqa: E402
 
 NEW_EVENTS = ('os_support_ending', 'os_support_ended', 'os_support_restored', 'sql_support_ended', 'sql_support_restored', 'browser_extension_risky', 'browser_extension_cleared')
-NOW = int(time.time())
+NOW = 0     # taken in setUpModule, when the tests start: a clock read at import is up to an hour old when discover gets to this module
+
+
+def setUpModule():
+    global NOW
+    NOW = int(time.time())
 
 
 def verdict(status, label='Ubuntu 22.04', days=40, date='2027-06-01'):

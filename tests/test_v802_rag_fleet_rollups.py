@@ -27,7 +27,7 @@ import service_restarts as sr  # noqa: E402
 import sql_server as sq  # noqa: E402
 from request_harness import RequestCase  # noqa: E402
 
-NOW = int(time.time())
+NOW = 0     # taken in setUpModule, when the tests start: a clock read at import is up to an hour old when discover gets to this module
 RISKY = {'browser': 'chrome', 'user': 'alice', 'profile': 'Default', 'id': 'a' * 32, 'name': 'Proxy tool', 'permissions': ['proxy', 'cookies'], 'hosts': ['<all_urls>']}
 PLAIN = {'browser': 'firefox', 'user': 'bob', 'profile': 'x', 'id': 'plain@example.org', 'name': 'Dark mode', 'permissions': ['storage'], 'hosts': []}
 
@@ -54,6 +54,13 @@ DEVICES = {
     'off': dict(host('off01', 'Ubuntu 24.10', {'manager': 'apt', 'security_updates': 9}), monitored=False),
     'less': dict(host('sw01', 'Ubuntu 24.10', {'manager': 'apt', 'security_updates': 9}), agentless=True),
 }
+
+
+def setUpModule():
+    global NOW
+    NOW = int(time.time())
+    for h in DEVICES.values():
+        h['last_seen'] = NOW
 
 
 class _Rollups(RequestCase):

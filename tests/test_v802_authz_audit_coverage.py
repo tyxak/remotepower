@@ -68,8 +68,6 @@ EXEMPT = {
     ('api.py', 'handle_dashboard_kinds_set'): 'which kinds of Needs Attention item the Home page hides: a display filter; the findings stay on their own pages',
     ('api.py', 'handle_deadman_ping'): 'a job checking in with its own token (a curl line at the end of a backup script): it records one timestamp and can only make a job look healthy',
     ('api.py', 'handle_debug_log_post'): 'a batch of the browser\'s own debug lines, written to the debug log only while an administrator has debug logging on',
-    ('api.py', 'handle_device_host_config_current'): CACHE,
-    ('api.py', 'handle_device_host_config_get'): CACHE,
     ('api.py', 'handle_device_icon'): 'the icon a host is shown with in the lists: cosmetic, nothing about access or behaviour',
     ('api.py', 'handle_device_live_sample'): AGENT,
     ('api.py', 'handle_device_live_start'): 'arms a live-sample window of about half a minute for the Live tab of the viewer; no setting is changed',

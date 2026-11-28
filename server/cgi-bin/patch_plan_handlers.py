@@ -149,7 +149,7 @@ def handle_device_patch_preview(dev_id):
     if not A._validate_id(dev_id):
         A.respond(404, {'error': 'Host not found'})
     actor = A.require_perm('patch', [dev_id]) if verb == 'POST' else A.require_auth()
-    dev = (A.load(A.DEVICES_FILE) or {}).get(dev_id)
+    dev = (A._load_ro(A.DEVICES_FILE) or {}).get(dev_id)
     if not isinstance(dev, dict):
         A.respond(404, {'error': 'Host not found'})
     if verb == 'GET':

@@ -34,7 +34,12 @@ import winapp_cve as W  # noqa: E402
 import api  # noqa: E402
 
 CFG = {'rag': {'sources': {'live_state': True}}}
-NOW = int(time.time())
+NOW = 0     # taken in setUpModule, when the tests start: a clock read at import is up to an hour old when discover gets to this module
+
+
+def setUpModule():
+    global NOW
+    NOW = int(time.time())
 
 
 def host(name, os_text='Windows 11 Pro'):

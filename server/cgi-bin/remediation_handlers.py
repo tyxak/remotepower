@@ -257,7 +257,7 @@ def handle_remediation_log():
     newest first, restricted to devices the caller may see (RBAC scope +
     tenant), plus summary counts for the Automations page."""
     A.require_auth()
-    visible = A._scope_filter_devices(A.load(A.DEVICES_FILE) or {})
+    visible = A._scope_filter_devices(A._load_ro(A.DEVICES_FILE) or {})
     attempts = [a for a in ((A.load(A.REMEDIATIONS_FILE) or {}).get('attempts') or [])
                 if a.get('device_id') in visible]
     attempts = sorted(attempts, key=lambda a: -int(a.get('ts') or 0))[:200]

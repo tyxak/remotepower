@@ -1215,6 +1215,28 @@ def device_ids(path):
     return [r['id'] for r in conn.execute('SELECT id FROM devices').fetchall()]
 
 
+def row_texts(path):
+    """8.0.2 (perf): `(key, stored text)` of every row of the hosts store or of an entity store, with nothing parsed; None for a store that is kept another way. See the
+    storage.py equivalent.
+
+    A pure read, so it takes the read connection `load()` takes (the replica when one is configured)."""
+    kind = _classify(path)
+    conn = _read_conn(_dir(path))
+    if kind == 'devices':
+        return [(r['id'], r['doc']) for r in conn.execute('SELECT id, doc FROM devices').fetchall()]
+    if kind == 'entity':
+        return [(r['k'], r['doc']) for r in conn.execute('SELECT k, doc FROM entity WHERE file=%s', (_name(path),)).fetchall()]
+    return None
+
+
+def blob_text(path):
+    """8.0.2 (perf): the stored text of a store that is kept as one document (a row of `kv`), or None when there is none. See `row_texts`."""
+    if _classify(path) != 'cold':
+        return None
+    row = _read_conn(_dir(path)).execute('SELECT doc FROM kv WHERE path=%s', (_name(path),)).fetchone()
+    return row['doc'] if row is not None else None
+
+
 def entity_get(path, key, default=None):
     conn = _connect(_dir(path))
     name = _name(path)

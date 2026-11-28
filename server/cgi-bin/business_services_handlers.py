@@ -193,7 +193,7 @@ def _visible_ids(defs):
     """The ids of the services the caller may see: every host a service holds, directly or through a service inside
     it, has to be one the caller can see. A host that no longer exists is nobody's secret, and a service that still
     names it has to stay in reach so that someone can take the name out."""
-    everyone = A.load(A.DEVICES_FILE) or {}
+    everyone = A._load_ro(A.DEVICES_FILE) or {}
     hosts = set(A._scope_filter_devices(everyone))
     hidden = set(everyone) - hosts
     memo = {}

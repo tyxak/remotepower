@@ -21,7 +21,14 @@ sys.path.insert(0, str(ROOT / 'tests'))
 import ip_intel  # noqa: E402
 import threat_evidence as te  # noqa: E402
 
-NOW = int(time.time())
+NOW = 0     # taken in setUpModule, when the tests start: a clock read at import is up to an hour old when discover gets to this module
+
+
+def setUpModule():
+    global NOW
+    NOW = int(time.time())
+
+
 B_HOST_IP, ORDINARY = '45.33.32.200', '45.33.32.201'
 
 

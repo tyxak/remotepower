@@ -22,8 +22,13 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from test_v742_host_integrations import HUB, OTHER, _Base, _Call, api, inst, result  # noqa: E402
 
 H = 3600
-# A clock hour well in the past, so "the next hour" is never in the future of a real poll.
-T0 = (int(time.time()) // H) * H - 400 * H
+# A clock hour well in the past, so "the next hour" is never in the future of a real poll. Taken when the tests start (setUpModule), not when discover imports the module.
+T0 = 0
+
+
+def setUpModule():
+    global T0
+    T0 = (int(time.time()) // H) * H - 400 * H
 
 
 class TestTheFold(unittest.TestCase):

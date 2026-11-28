@@ -41,7 +41,7 @@ import query_engine  # noqa: E402
 NEW_FIELDS = ("cpu_iowait_pct", "cpu_steal_pct", "storage_degraded", "gateway_reachable", "last_oom_ts",
               "ecc_uncorrectable", "smart_failed", "temp_high", "ups_on_battery", "kernel_reboot")
 HARDWARE_FIELDS = ("smart_failed", "temp_high", "ups_on_battery", "kernel_reboot")
-NOW = int(time.time())
+NOW = 0     # taken in setUpModule, below: a clock read at import is up to an hour old when discover gets to this module
 
 
 def _pool(name, state, kind="zfs"):
@@ -53,7 +53,15 @@ def _pool(name, state, kind="zfs"):
 SICK = {"cpu_iowait": 38.5, "cpu_steal": 12.0,
         "storage_health": [_pool("tank", "ONLINE"), _pool("md0", "DEGRADED", "mdadm")],
         "gateway": {"ip": "192.0.2.1", "reachable": False},
-        "last_oom_ts": NOW - 600, "ecc": {"ce": 4, "ue": 2, "controllers": 1}}
+        "last_oom_ts": 0, "ecc": {"ce": 4, "ue": 2, "controllers": 1}}       # last_oom_ts is NOW - 600, set in setUpModule
+
+
+def setUpModule():
+    global NOW
+    NOW = int(time.time())
+    SICK["last_oom_ts"] = NOW - 600
+
+
 WELL = {"cpu_iowait": 1.2, "cpu_steal": 0.0,
         "storage_health": [_pool("tank", "ONLINE")],
         "gateway": {"ip": "192.0.2.1", "reachable": True},

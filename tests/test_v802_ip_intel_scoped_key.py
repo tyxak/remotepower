@@ -19,7 +19,14 @@ os.environ.setdefault('RP_DATA_DIR', tempfile.mkdtemp(prefix='rp-ipi-scope-'))
 sys.path.insert(0, str(CGI))
 sys.path.insert(0, str(ROOT / 'tests'))
 
-NOW = int(time.time())
+NOW = 0     # taken in setUpModule, when the tests start: a clock read at import is up to an hour old when discover gets to this module
+
+
+def setUpModule():
+    global NOW
+    NOW = int(time.time())
+
+
 SCOPE = {'type': 'groups', 'values': ['web']}
 
 

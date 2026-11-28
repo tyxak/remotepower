@@ -32,7 +32,12 @@ _GATE = browser_available() or browser_required.required()
 
 SAME_AS_KEY = {('CVEs', 'de')}          # the German word is the abbreviation itself, which is how the dictionary has had it; the page test holds that the entry is there
 EVIL = '<img src=x onerror=__pwned=1>'          # 29 characters: the brackets of a name hold up to 30, so a name of the catalog can carry it
-NOW = int(time.time())
+NOW = 0     # taken in setUpModule, when the tests start: a clock read at import is up to an hour old when discover gets to this module
+
+
+def setUpModule():
+    global NOW
+    NOW = int(time.time())
 
 
 def _nvd_record(vendor, product, ident, severity, fixed):

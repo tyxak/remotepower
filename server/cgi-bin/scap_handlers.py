@@ -276,7 +276,7 @@ def handle_scap_overview():
     # _scope_filter_devices folds in tenant isolation (a tenant admin has
     # scope=None but must not see other tenants' SCAP results). The
     # _device_in_scope checks below then just re-confirm role scope.
-    devices = A._scope_filter_devices(A.load(A.DEVICES_FILE) or {})
+    devices = A._scope_filter_devices(A._load_ro(A.DEVICES_FILE) or {})      # 8.0.2 (perf): the name and the group of a host are read
     store = A.load(A.SCAP_FILE) or {}
     rows = []
     for did, rec in store.items():

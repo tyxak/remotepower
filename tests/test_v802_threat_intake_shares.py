@@ -28,7 +28,14 @@ from request_harness import RequestCase  # noqa: E402
 import ip_intel  # noqa: E402
 import threat_evidence  # noqa: E402
 
-T0 = int(time.time()) - 6 * 3600
+T0 = 0      # six hours before the tests start, taken in setUpModule: a clock read at import is up to an hour old when discover gets to this module
+
+
+def setUpModule():
+    global T0
+    T0 = int(time.time()) - 6 * 3600
+
+
 HONEST = ['185.220.101.%d' % i for i in range(1, 4)]
 
 

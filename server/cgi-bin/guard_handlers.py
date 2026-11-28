@@ -73,7 +73,7 @@ def handle_guard_quarantine_list():
     every quarantined file the agents reported, scoped to what the caller can see
     (role scope + tenant, via _scope_filter_devices). Read-only; no secrets."""
     A.require_auth()
-    devs = A._scope_filter_devices(A.load(A.DEVICES_FILE) or {})
+    devs = A._scope_filter_devices(A._load_ro(A.DEVICES_FILE) or {})
     out = []
     for did, dev in devs.items():
         if not isinstance(dev, dict):
