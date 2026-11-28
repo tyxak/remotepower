@@ -77,7 +77,9 @@ class TestUpdateBanner(unittest.TestCase):
 
     def test_banner_shows_update_commands(self):
         chunk = js_function(self.js, 'checkServerVersion')
-        self.assertIn('install-server.sh', chunk)
+        # 8.0.2: the banner names `install.sh update`. install-server.sh provisions PostgreSQL, which an install that opted out of it does not want.
+        self.assertIn('install.sh update', chunk)
+        self.assertNotIn('install-server.sh', chunk)
         self.assertIn('update-steps', chunk)
 
     def test_banner_states_no_self_update(self):

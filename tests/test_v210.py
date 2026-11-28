@@ -377,9 +377,16 @@ class TestScriptCRUD(_TestBase):
         self.assertEqual(c.status, 400)
         self.assertIn('body', c.body['error'])
 
-    def test_add_oversized_body_truncated(self):
+    def test_add_oversized_body_refused(self):
+        # 8.0.2: a body over the limit used to be cut without a word (and a script cut inside a heredoc saved, then failed its own syntax check on the next
+        # save). It is refused with the limit now, and a body of exactly the limit is stored whole.
         big = 'echo ' + ('x' * (api.MAX_SCRIPT_BODY + 1000))
         c = self._add(name='big', body=big)
+        self.assertEqual(c.status, 400)
+        self.assertIn('64 KB', c.body['error'])
+        self.assertEqual(api.load(api.SCRIPTS_FILE).get('scripts') or [], [])
+        exact = 'echo ' + ('x' * (api.MAX_SCRIPT_BODY - 5))
+        c = self._add(name='exact', body=exact)
         self.assertEqual(c.status, 201)
         data = api.load(api.SCRIPTS_FILE)
         self.assertEqual(len(data['scripts'][0]['body']), api.MAX_SCRIPT_BODY)
