@@ -575,7 +575,8 @@ raises on text it should refuse, and an administrator's change that leaves no en
 the reason in a test, and the test fails when a new function breaks the rule. The tests are in the names below.
 
 The analysers found nothing that is a flaw. CodeQL, semgrep, ESLint, shellcheck and actionlint ran on the tree of 27 November, and ruff, black, isort, mypy, bandit, gitleaks and the check of the
-pinned actions ran again on the final tree.
+pinned actions ran again on the final tree. On that tree bandit reported one new issue, in the streamed parse of a DMARC report (it called the stream parser itself, where every other parse of
+untrusted XML goes through the shared guard that refuses a DTD or an entity over the whole buffer). The stream goes through the guard now, and bandit reports none.
 
 | Tool | What it covered | Result |
 |---|---|---|
