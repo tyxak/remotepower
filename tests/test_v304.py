@@ -675,19 +675,26 @@ class TestDeviceSaveBulk(_ApiTestBase):
         d = self.api.load(self.api.DEVICES_FILE)['d-1']
         self.assertEqual(d['services_watched'], ['nginx', 'sshd'])
 
-    def test_log_watch_filters_invalid_entries(self):
+    def test_log_watch_skips_a_blank_row_and_refuses_the_rest(self):
+        """8.0.2: a row with neither a unit nor a pattern is a blank row and is skipped. A rule with only one of them, or an entry that is not
+        a rule, used to be dropped from the list while the save answered 200, so the rule looked saved and never fired. The save is refused
+        now, with what a rule needs, and nothing is stored."""
+        keep = {'unit': 'sshd', 'pattern': 'Failed password'}
         try:
-            self._post('d-1', {'log_watch': [
-                {'unit': 'sshd', 'pattern': 'Failed password'},
-                {'unit': '', 'pattern': 'x'},      # empty unit dropped
-                {'unit': 'good', 'pattern': ''},   # empty pattern dropped
-                'not a dict',                       # non-dict dropped
-            ]})
+            self._post('d-1', {'log_watch': [keep, {'unit': '', 'pattern': ''}]})
         except self.api.HTTPError as e:
             self.assertEqual(e.status, 200)
         d = self.api.load(self.api.DEVICES_FILE)['d-1']
-        self.assertEqual(d['log_watch'],
-                          [{'unit': 'sshd', 'pattern': 'Failed password'}])
+        self.assertEqual(d['log_watch'], [keep])
+        for bad in ({'unit': '', 'pattern': 'x'},       # a pattern with no unit
+                    {'unit': 'good', 'pattern': ''},    # a unit with no pattern
+                    'not a dict'):                      # not a rule at all
+            with self.assertRaises(self.api.HTTPError, msg=repr(bad)) as cm:
+                self._post('d-1', {'log_watch': [keep, bad]})
+            self.assertEqual(cm.exception.status, 400, repr(bad))
+            self.assertIn('unit and a pattern', str(cm.exception.body), repr(bad))
+        d = self.api.load(self.api.DEVICES_FILE)['d-1']
+        self.assertEqual(d['log_watch'], [keep])        # the refused saves stored nothing
 
     def test_watched_files_requires_absolute_paths(self):
         try:
