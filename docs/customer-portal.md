@@ -71,10 +71,10 @@ Replies to a ticket that already exists are not held.
 
 - The customer submits their email. If it maps to a portal-enabled contact, a
   one-time link is emailed to them (over your existing SMTP). The answer is the
-  same whether or not the email is registered. **Known issue.** A registered address
-  can take longer to answer, because the server sends the mail before it replies, so
-  someone who times the answers could still tell which addresses belong to customers.
-  The limits under Security notes slow that down. They do not close it.
+  same whether or not the email is registered, and so is the time it takes: the server
+  sends the mail after it has replied (before 8.0.2 a registered address waited for the
+  mail server, so someone who timed the answers could tell which addresses belong to
+  customers). The limits under Security notes still apply.
 - The link works once and for 30 minutes. Clicking it starts a session held in a
   **HttpOnly cookie** — there is no token in the page's JavaScript, and the link token
   is stripped from the URL immediately after use. A session lasts an hour, and a

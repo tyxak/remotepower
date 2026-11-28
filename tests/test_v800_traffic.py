@@ -82,6 +82,15 @@ class TestTheRules(unittest.TestCase):
         self.assertEqual(T.clean_row(row(proc=None))['proc'], '')
         self.assertEqual(T.clean_row(row(n=0))['n'], 1, 'a row is at least one connection')
 
+    def test_a_row_the_server_stored_is_a_fixed_point_of_the_cleaner(self):
+        """8.0.2: found by the property test (tests/test_v800_properties.py). A name that is cut at 48 characters and has a space there kept it, so cleaning the stored row again changed it."""
+        for proc in ('x' * 47 + ' tail', 'x' * 47 + '   ', ' ' * 60 + 'a', [None, {'\x08': '', '00': -1000000000, '00000': None}]):
+            with self.subTest(proc=repr(proc)[:40]):
+                once = T.clean_row(row(proc=proc))
+                self.assertEqual(T.clean_row(once), once)
+                self.assertEqual(once['proc'], once['proc'].strip())
+        self.assertEqual(T.clean_row(row(proc='x' * 47 + ' tail'))['proc'], 'x' * 47, 'the trailing space of the cut is not kept')
+
     def test_a_sample_is_the_sum_of_its_rows_and_the_servers_clock(self):
         s = T.clean_sample(sample([row(tx=10, rx=20), row(ip=PUB2, tx=1, rx=2, n=3)], tx=10 ** 9, rx=10 ** 9, at=5), now=1000)
         self.assertEqual((s['tx'], s['rx'], s['conns'], s['at']), (11, 22, 4, 1000), 'the host sent its own totals and time; neither is read')

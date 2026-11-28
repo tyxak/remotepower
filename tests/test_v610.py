@@ -190,7 +190,10 @@ class TestWsgiAcceptsAnyMethod(unittest.TestCase):
         self.assertIn("@application.errorhandler(405)", src)
         i = src.index("@application.errorhandler(405)")
         body = src[i : i + 700]
-        self.assertIn("_run_request(request.environ)", body)
+        # 8.0.2: through `_answer`, which wraps `_run_request` and hands what a handler queued for after the response to the response
+        self.assertTrue("_run_request(request.environ)" in body or "_answer(request.environ)" in body, 'the 405 handler no longer runs the request')
+        if "_answer(request.environ)" in body:
+            self.assertIn("_run_request(environ)", src[src.index("def _answer"):], '_answer no longer runs the request')
 
 
 class TestPostgresMigrationGatedOnLiveData(unittest.TestCase):

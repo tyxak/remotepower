@@ -433,6 +433,16 @@ what it can see and reports the kernel it runs. The release page is [docs/v8.0.2
   clear". It stands down while Alerts is off now, and its receipts wait for verification until the module is back on. **Behaviour that changed for the operator:** an install that switched Alerts off and kept
   Autonomy on no longer gets receipts for the old rows. This is in 8.0.0. **Held by** `tests/test_v802_correct_autonomy.py`, and the module gate test lists two sites fewer.
 
+- **A traffic row that the server had stored was not a fixed point of its own cleaner.** The name of a program is cut to 48 characters after it is stripped, so a name with a space at the cut kept a trailing
+  space, and cleaning the stored row again changed it. Nothing displayed it differently, but the property test of the Traffic module (`tests/test_v800_properties.py`) found the case at random, with a list for a
+  name, and a gate that finds it at random is a gate that fails one run in some. It is stripped after the cut as well now. This is in 8.0.0. **Held by** `tests/test_v800_traffic.py`, which holds the case that was found.
+
+- **The time of the portal's sign-in answer told a customer's address from any other.** `POST /api/portal/magic-link` answers every address with the same sentence, but a portal contact's address waited for the
+  mail server before the answer, so someone who timed the answers could tell which addresses belong to customers (the limits made that slow, not impossible, and the portal guide listed it as a known issue). The
+  mail is sent after the response now: the handler queues it with `api._after_response`, and the WSGI shell hands it to the response's `call_on_close`, which the server runs once the body is written, in the
+  same worker thread (a fork from the threaded worker can deadlock, which is why the mail was sent inline before). A caller that has no shell, such as a test that calls the handler, still sends at once. **Held by**
+  `tests/test_v802_portal_magic_link_timing.py` (4 of its 6 tests fail on the old code).
+
 - **A backup monitor whose path is a repository address raised "Backup stale" for a backup that was fine.** A restic or borg repository on another machine is named `sftp:`, `rest:`, `s3:` and so on. The
   freshness check is the age of a file on the host, an address names no file there, and so the agent reported it missing on every beat. The server does not judge an address by age now, and an alert that an
   earlier beat raised is closed. **Verify** is what tells whether such a repository is sound. This is in 8.0.0. **Held by** `tests/test_v802_correct_backup_monitors.py`, which also holds the server's

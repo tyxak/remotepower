@@ -172,7 +172,9 @@ def _address(value: Any) -> str | None:
 
 def _program(value: Any) -> str:
     """The name of the program on the socket, cut to printable ASCII and 48 characters. It came from a host, so it is only ever shown with escaping."""
-    return _PROC_RX.sub("", str(value or "")).strip()[:48]
+    # 8.0.2: stripped AFTER the cut as well. A name whose 48th character was a space kept it, so a row that the server had stored was not a fixed point of this cleaner (the
+    # property test of tests/test_v800_properties.py found it with a list for a name: `str()` of it has a space where the cut falls).
+    return _PROC_RX.sub("", str(value or "")).strip()[:48].strip()
 
 
 def clean_row(raw: Any) -> dict[str, Any] | None:

@@ -13721,6 +13721,21 @@ def _read_cookie(name):
     return ''
 
 
+# 8.0.2: work that is to run once the response is on its way. The WSGI shell (wsgi.py) sets `pending` to a list for the length of one request and hands what was queued to the
+# response's `call_on_close`, which the server runs after the body has been written, in the same worker thread (no fork, no extra thread). Anything that calls a handler without
+# that shell (a test, a script) has no list, and the work runs at once, as it did before.
+_AFTER_RESPONSE = threading.local()
+
+
+def _after_response(fn):
+    """Run `fn()` after the response has been sent when the transport can, else now. `fn` must not need the request (it runs after `_end_request`): give it what it reads."""
+    pending = getattr(_AFTER_RESPONSE, 'pending', None)
+    if pending is None:
+        fn()
+        return
+    pending.append(fn)
+
+
 def _portal_enrolled_contact(email):
     """The portal-enabled contact whose email matches (case-insensitive), or
     None. Used only server-side — never leaks whether an email is enrolled."""
@@ -13833,19 +13848,25 @@ def handle_portal_magic_link():
         link = f'{base}/portal#token={nonce}'
         _mail_body = ('Click to sign in to the support portal (valid 30 minutes):'
                       f'\n\n{link}\n')
-        # Send synchronously. The anti-enumeration defenses are the CONSTANT
-        # response body + the per-IP and per-email rate limits above; the residual
-        # timing signal (an enrolled address incurs the SMTP round-trip) is
-        # accepted as LOW. NOTE: do NOT move this to a detached/forked send —
-        # os.fork() from the threaded WSGI worker is unsafe (a C-level lock held by
-        # another thread at the fork instant deadlocks the child → unsent sign-in
-        # emails).
-        try:
-            smtp_notifier.send_email(load(CONFIG_FILE) or {}, [contact['email']],
-                                     'Your RemotePower portal sign-in link', _mail_body,
-                                     extra_headers={'Auto-Submitted': 'auto-generated'})
-        except Exception:
-            pass      # never reveal delivery success/failure to the caller
+        # The anti-enumeration defenses are the CONSTANT response body + the per-IP and
+        # per-email rate limits above. 8.0.2: the third is the TIME of the answer. An
+        # enrolled address used to wait for the SMTP round trip and any other answered
+        # at once, so the response time said which addresses are portal contacts. The
+        # mail is sent after the response now (`_after_response`: the WSGI shell runs
+        # it when the body is written; no fork, which is unsafe from the threaded
+        # worker: a C-level lock held by another thread at the fork instant deadlocks
+        # the child and the sign-in mail is never sent). What the send reads is taken
+        # here, because it runs after the request has ended.
+        _cfg = dict(load(CONFIG_FILE) or {})
+        _to = contact['email']
+
+        def _send_link():
+            try:
+                smtp_notifier.send_email(_cfg, [_to], 'Your RemotePower portal sign-in link', _mail_body,
+                                         extra_headers={'Auto-Submitted': 'auto-generated'})
+            except Exception:
+                pass      # never reveal delivery success/failure to the caller
+        _after_response(_send_link)
     respond(200, _CONSTANT)
 
 

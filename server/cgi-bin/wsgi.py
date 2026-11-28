@@ -265,9 +265,31 @@ def _view(_path):
     # api._RCTX.environ (PATH_INFO), same as the pre-Flask bridge and the CGI
     # shim. Flask's routing here exists to make `application` a real Flask
     # app (gunicorn target, error handling, testability), not to re-route.
-    status, headers, out_body = _run_request(request.environ)
-    status_code = int(status.split(' ', 1)[0])
-    return Response(out_body, status=status_code, headers=headers)
+    return _answer(request.environ)
+
+
+def _answer(environ):
+    """Run the request and wrap the result. 8.0.2: whatever the handler queued with `api._after_response` runs when the server closes the response, after the body has been
+    written, in this worker thread (the portal's sign-in mail: its time must not tell an enrolled address from another). A queued job that fails is logged and goes no further."""
+    api._AFTER_RESPONSE.pending = []
+    try:
+        status, headers, out_body = _run_request(environ)
+    finally:
+        later = api._AFTER_RESPONSE.pending or []
+        api._AFTER_RESPONSE.pending = None
+    resp = Response(out_body, status=int(status.split(' ', 1)[0]), headers=headers)
+    for fn in later:
+        resp.call_on_close(_quietly(fn))
+    return resp
+
+
+def _quietly(fn):
+    def run():
+        try:
+            fn()
+        except Exception as exc:          # nothing to tell the client: the response has gone
+            sys.stderr.write(f'[remotepower] work after the response failed: {type(exc).__name__}\n')
+    return run
 
 
 @application.errorhandler(405)
@@ -279,6 +301,4 @@ def _method_not_allowed(_e):
     # WSGI bridge), which passed every REQUEST_METHOD through unconditionally
     # and let api.py's own routing/error format decide. Re-run the same
     # request through _run_request so behavior is unchanged for any method.
-    status, headers, out_body = _run_request(request.environ)
-    status_code = int(status.split(' ', 1)[0])
-    return Response(out_body, status=status_code, headers=headers)
+    return _answer(request.environ)
