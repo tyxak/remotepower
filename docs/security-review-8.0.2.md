@@ -15,6 +15,22 @@ It found **fourteen High issues, twenty-three Medium issues and twelve Low issue
 them is fixed.** Nothing rated Medium or higher is open. The tests written for this review fail on the code without its fix. The list of things that are not attacks and stay as
 they are is at the end.
 
+Four more rounds followed, each by someone who had not written what they read. They have a section each below: a last read of the newest commits and of the two newest features, a penetration test
+of the product as a person who holds an administrator's session and not their password, a read of every store and every route for whose data the caller may touch (the access findings), and two
+passes made from the code itself (the scanners and the lists made by syntax tree, and the guides and the data checked against the code). Every finding of them is fixed too. This is the count of each round:
+
+| Round | Findings (high / medium / low) |
+|---|---|
+| The first run and the second | 14 / 30 / 14 |
+| The last read and the second read | 0 / 12 / 33 |
+| The penetration test | 3 / 14 / 9 |
+| The access findings | 3 / 13 / 3 |
+| The scanners and the lists made from the code | 0 / 6 / 5 |
+| The guides and the data checked against the code | 0 / 1 / 10 |
+| All of them | 20 / 76 / 74 |
+
+The last read counts what each reviewer reported, and four pairs of its findings name one problem twice. One finding of the last read is rated Low to Medium and is counted as Low here.
+
 ## What changed that a reviewer should look at
 
 | Where | What | Who may use it |
@@ -35,6 +51,27 @@ they are is at the end.
 | `GET /api/ip-intel` and its clear and ban routes | the operator's view needs the whole fleet in scope | the platform operator without a host scope |
 | `GET /api/export` | every store is masked, three are left out | an administrator; with tenants, the platform operator |
 | `signin_sources.json` | a store of where people signed in from | none: it is read by Threat Intel only |
+| `GET /api/scripts`, `GET`, `PUT` and `DELETE /api/scripts/<id>`, `POST /api/scripts/<id>/dry-run`, the assistant's executor catalog | a script of the operator's organisation is "not found" for the account of a tenant | the operator's organisation and the platform operator; a tenant's own scripts stay its own |
+| `GET /api/report/archive`, `GET /api/report/evidence`, `GET /api/fleet/health/history`, `GET /api/compliance/baseline`, `GET /api/home` | the report archive, the compliance history and the fleet-wide compliance percentage need a caller that nothing limits; the health history is built from the caller's own hosts | a caller with no role scope, no key scope and no tenant isolation; everyone else gets less, and `limits` in the evidence pack says what was left out |
+| `GET /api/fleet/health`, `GET /api/metrics`, the Security Advisory, the compliance report | the figures are worked out over the caller's own hosts; the certificate targets and mail domains of the operator read "Not assessed" | every signed-in role, for its own hosts |
+| `POST /api/devices/<id>/containers/action`, `.../uninstall-agent`, `.../drift/fetch_content`, `POST /api/upgrade-device`, `POST /api/acme/<id>/issue` (renew and revoke too), `POST /api/backup-jobs/<id>/run` | answer 409 for a quarantined host or an agent in audit mode and 503 in maintenance mode, and queue nothing | the roles that could use them before |
+| `GET` and `POST /api/snmp/trap-rules`, `PATCH` and `DELETE /api/snmp/trap-rules/<id>`, `POST /api/snmp/trap-rules/test` | a tenant's users are refused; a key or role limited to some hosts makes a rule for its own hosts only, and a rule with no host answers 403 `beyond_key_scope` | the platform operator |
+| `GET /api/devices/<id>/host-config`, `.../host-config/current` | the text goes to an administrator; anyone else gets the verdict and `redacted: true` | a signed-in role, for hosts it may see |
+| `GET /api/host-config/export`, the IaC Generator | secrets of every shape are masked on the host and again on the server | the export: a signed-in role for hosts it may see; the generator: an administrator |
+| `POST /api/config` and the routes behind "managed by the platform operator" | a key or a role limited to part of the fleet answers 403 `beyond_key_scope`, with tenant isolation on or off | an administrator with no limit; with tenants, the platform operator |
+| an API key made before 6.1.1 | the first request ties it to the tenant of the account its label names; with tenants and no such account it answers 401 and is switched off, with `disabled_reason` in the key list | the key's owner |
+| `GET /api/integrations/status` | each result goes through the whitelist and the sanitizer of `GET /api/integrations` | a signed-in role of the operator's organisation |
+| `POST /api/devices/<id>/log-sweep/diagnose`, `POST /api/mitigate/<id>/ai/<alert>` | answer 409 `ai_privacy_switch_off` while "Send journal / log content" or "Send command output" is off | a role that may write, as before |
+| the LDAP sign-in | a directory group that maps to administrator does not make an account of the default tenant the platform operator; the refusal is `ldap_role_promotion_refused` in the audit log | everyone who signs in through the directory |
+| WG Access (the helper that writes the nftables rules) | each tunnel has an input chain: a client reaches the dashboard's ports, ping, the tunnel's resolver and the hosts the Reach names, and nothing else on the server | a client of a tunnel |
+| `GET /api/scripts/<id>`, `GET /api/custom-scripts/<id>`, `GET /api/cmd-library`, `GET /api/ansible/playbooks` | the text goes to an administrator and to a role that may run it (`command` or `script` for a saved script, `command` for a snippet, `script` for a playbook); the text of a monitoring script goes to administrators only; anyone else gets the record without it | a signed-in role |
+| `DELETE /api/automation/rules/<id>`, `DELETE /api/autopatch/<id>`, `DELETE /api/maintenance/<id>`, `DELETE /api/rollouts/<id>` | a key or role limited to part of the fleet removes only what stays inside that part, and gets 403 `beyond_key_scope` for the rest | an administrator, within its scope |
+| `POST /api/cmdb/vault/unlock`, `POST /api/cmdb/vault/change` | the unlock is for administrators; a wrong passphrase counts against the account with the sign-in ladder and is answered 429 once the account is locked | an administrator |
+| `DELETE /api/devices/<id>`, `POST /api/devices/bulk-delete`, `POST /api/wol`, `POST /api/reboot`, `POST /api/shutdown`, the Proxmox actions | write an audit entry | the roles that could use them before |
+| `DELETE /api/tickets/<id>` | removes the attachment files of the ticket's messages | the roles that could delete a ticket before |
+| `POST /api/taxonomy/groups/rename`, `/merge` and `/delete` | `orphan_references` counts only the auto-patch policies and rollouts that the caller's own tenant made | an administrator, for its own hosts |
+| `POST /api/schedule` and `PUT /api/schedule/<id>` | a one-shot time is at most 20 years ahead | an administrator |
+| `POST /api/mcp/acknowledge_alert`, `.../reboot_device`, `.../run_saved_script`, `.../force_package_scan`, `.../force_acme_rescan` | answer with the MCP module off, as they did before 8.0.0 (the module's prefix had taken them); every other route under `/api/mcp` is still the module's | an API key of the `mcp` role |
 
 ## How it was done
 
@@ -131,8 +168,9 @@ of items, and the fleet view worked out again on every call). The two matrices a
 ## The penetration test
 
 The last test drove the product as someone who holds an administrator's session and not their password, which is the person the fresh sign-in (the step-up) exists to stop. It ran
-against a seeded copy of the product, behind the nginx files that ship with it, on one machine. Nothing else was touched. It found two High issues, twelve Medium and nine Low so far. All
-are fixed, and each has a test that fails on the code without the fix.
+against a seeded copy of the product, behind the nginx files that ship with it, on one machine. Nothing else was touched. It found three High issues, fourteen Medium and nine Low. All
+are fixed, and each has a test that fails on the code without the fix. Three of them are in the agents and the satellite and were found first: a link that a person on a host puts on a path
+the agent acts on, and a connection that does nothing.
 
 The places that make a credential are found by reading the source, and a test holds the list. A handler that draws 16 or more random bytes, or calls a function that does, either asks for
 the fresh sign-in or is on a short list with the reason it does not: a sign-in, an enrolment token, an address that only takes events in, a ping, a proof the owner places, a key for
@@ -147,6 +185,15 @@ their own, held the same way.
   the caller ten new recovery codes. Setting up an authenticator, and confirming it, ask for a fresh sign-in now, and an API key answers 403. In 8.0.0.
 - **A passkey could be added with a session alone.** A passkey signs in without the password, so one added by a session outlives that session, the password change and the sign-out.
   Starting a passkey registration asks for a fresh sign-in now. In 8.0.0.
+- **A person with a login on a host could make the agent, which runs as root, move a file or write one wherever they chose.** Integrity Guard watches folders for new and changed files
+  and can quarantine them: the Linux agent moves the file into a vault that only root reads, and the Restore button puts it back. Both worked on the path as text, after checking it. A person
+  who owns a folder on that path could rename it away and put a link with its name in its place. The test did that three ways against the old agent. A new file called `passwd` in a watched
+  folder, the folder swapped for a link to the folder that holds the real `passwd`: the real one went into the vault. A quarantined file restored after its folder was replaced by a link:
+  it was written into the folder the link named. A link to nothing at the file's own name: a rename replaces a link but a copy opens it, so with the vault on another file system the
+  restore wrote the person's file to whatever the link named, a cron entry or an `authorized_keys` file among the places. The agent resolves the folder once, opens it without following
+  links, and moves the file by its name inside that open folder. A restore has to find the folder it recorded when the file was taken, and puts the file back with a hard link, or with an
+  exclusive create across file systems, so anything that stands at the name, a link to nothing included, counts as taken. A record kept by an older agent has no folder and is used only when no
+  link stands on the path. A web root that is itself a link (`/var/www` to `/srv/www`) still works. Update the Linux agent. In 8.0.0.
 
 ### Medium
 
@@ -238,6 +285,19 @@ their own, held the same way.
   one that has answered with verification has to every time after. A passkey registered before 8.0.2 that never verified a person still signs in on presence until it does once (a key that
   cannot verify would otherwise lock its owner out, and the password step asks for this very assertion); remove it and add it again to close that at once. In 8.0.0.
 
+- **The file manager of the Linux agent followed a link that a person on the host swapped in after its check.** The agent resolved the path, checked the result against the allowed folders, and
+  then opened the resolved text. The kernel resolves a text again at every open, so a person who owns a folder on the way (their own `~/.ssh`, a folder in a web root, a directory under
+  `/var/lib/<service>`) could rename it away and put a link with its name in its place between the check and the open. The write, the upload, the delete, the new folder, the read and the list
+  then followed the link as root. In the test an operator's write for one user's `~/.ssh/authorized_keys` landed in `/root/.ssh`. The agent opens the folder that holds the target one name at a
+  time from `/` without following links, and every operation goes through that open folder. A link on the way makes the open fail and the answer says so, and a swap after the open changes
+  nothing. A name that is taken is looked at without following it, so a link to nothing counts as taken for an upload that may not overwrite. Update the Linux agent. In 8.0.0.
+
+- **One client that sent nothing could stop the satellite's relay for every agent behind it.** A satellite relays the agents of a network segment that cannot reach the server. When it serves TLS,
+  the handshake of each new connection ran inside `accept()`, in the one thread that accepts, with no time limit. A client that opened a connection and said nothing held that thread, and with it
+  every other connection to the port. In the test a second request waited the full six seconds and failed while one idle connection was open. The handshake runs on the first read now, in the
+  thread of its own connection and under the relay's 60 second request timeout, and a handshake that fails is dropped without a traceback, so a client that sends plain HTTP to the port no
+  longer fills the log. Update the satellite. In 8.0.0.
+
 ### Low
 
 - **A one-time code worked for 90 seconds, and more than once.** A code that was read over a shoulder or kept in a log could be used again by anyone until its window closed. The
@@ -282,6 +342,303 @@ their own, held the same way.
   route that sends a signal to a process on a host refused every request as "invalid pid", and the two places that read the number of a parent ticket from `#RP-12` stripped nothing, so
   only a bare number found its parent. Nothing was let through that should not have been; a check that never matches is one that was never tested with a good value. A test reads the
   pattern of every regular-expression call in the product (1,353 of them) and fails on that shape, and the two behaviours are driven. In 8.0.0.
+
+## The access findings
+
+The first rounds kept finding one kind of mistake: a route that asks who the caller is and not whose data the caller is about to touch. A later read asked that question of every store and
+every route, and not of the ones it happened to open. It listed the code by syntax tree and printed the ratio, and then drove the real routes as the callers the rule is about: an
+administrator of one tenant, a viewer, a role limited to one group and a key limited to one group. Each finding was reproduced as one of those callers before it was fixed, and each has a test
+that fails on the code without the fix. Most of the tests also read the source for the rest of the class: they fail when a new function reads or writes the store without asking the
+question, unless the function is listed with the reason.
+
+| Area | Findings (high / medium / low) | Closed |
+|---|---|---|
+| Saved scripts | 1 / 0 / 0 | the operator's scripts, read, run and overwritten by a tenant |
+| API keys | 2 / 1 / 0 | a key made before the tenant stamp; a key limited to part of the fleet changing the settings of the installation and deleting what reaches every host |
+| Reports and figures | 0 / 2 / 0 | the report archive and the fleet history; the advisory, the compliance report and the metrics scrape |
+| Commands | 0 / 1 / 0 | quarantine, audit mode and maintenance mode, asked in one place |
+| Rules and configuration | 0 / 2 / 0 | the SNMP trap rules; the text of a host's configuration |
+| Integrations and sign-in | 0 / 2 / 0 | the integrations status; the directory group that maps to administrator |
+| The network | 0 / 1 / 0 | what a WireGuard client reaches on the server that runs the tunnel |
+| The assistant | 0 / 2 / 0 | the privacy switches; the module switches |
+| Stored code and the vault | 0 / 2 / 0 | the text of saved scripts, monitoring scripts and snippets for every role; the vault passphrase with no limit on guesses |
+| The audit log, tickets and groups | 0 / 0 / 3 | the deletion of a host and the power commands; the files of a deleted ticket; the count of the operator's objects on the groups page |
+
+### High
+
+- **A tenant's administrator could read, run and overwrite the operator's saved scripts.** A script that the platform operator saves belongs to no tenant, and so does a script whose author's
+  account is gone. The script library treated such a script as shared. Every signed-in user of every tenant could list it and read its body, the assistant's executor catalog offered it, and a
+  tenant's administrator could put it in a schedule, a batch run or a rollout of its own hosts, and could edit or delete it. The operator's own schedules, rollouts and rules then ran the
+  tenant's text as root on the operator's hosts. A script body is code that often carries credentials, and a check script that was assigned to no host was readable by anyone for the same
+  reason. A script that nobody owns belongs to the operator's organisation now: only its users and the platform operator can see, run or change it, and everyone else gets "not found" in every
+  route and in the assistant's executor catalog. A tenant keeps its own scripts, and a check script records its tenant when it is made. What the server runs on its own is held to the same rule:
+  a scheduled command is checked against the tenant of the account that made the job, and a rollout ring against the tenant the rollout was made for, so a job or a rollout that a tenant made
+  earlier with the operator's script stops running it. **Behaviour that changed for the operator:** a script you saved was visible to every tenant before 8.0.2 and is not any more. A tenant
+  that needs it saves its own copy. In 8.0.0.
+- **A key made before the tenant stamp could see the hosts of every tenant.** A key made since 6.1.1 carries the tenant of the administrator who made it. A key made before that carries none,
+  and its tenant was worked out at every request from the free-text `user` label on the key: the tenant of the account that has that name at that moment, and the platform operator's when no
+  account has it. The test drove three cases on an install with tenants. A key with the default label `api`, which no account bears, saw the hosts of every tenant. A key named after the
+  administrator of a tenant was confined to that tenant until the account was deleted, and then saw every tenant. A key named after a tenant's viewer followed a new account of that name, made in
+  another tenant, into that tenant. The routes that manage keys told another story and treated the same key as the default tenant's, which is the operator's organisation. The first request with such a key ties it to a tenant now:
+  the tenant of the account its label names at that moment, stored on the key. When tenant isolation is on and no account has that name, nothing says who made the key, so it is refused with 401
+  and switched off, and the reason is on its record, in the key list and in the audit log. With isolation off nothing changes. **Behaviour that changed for the operator:** a key from before 6.1.1
+  that names no account stops working on an install with tenants, and you make a new one. In 8.0.0.
+- **A key limited to part of the fleet could change the settings of the whole installation.** The scope of an administrator's key confines the hosts it sees, the keys and roles it makes, and the
+  rollouts and rules it sets going. The settings were left out. Driven with an administrator key limited to one group, fifteen routes that write the settings of the installation were tried and
+  most answered 200: the Threat Intel provider keys, blocking and reporting for every host, the shared lookup quota, the Cloudflare list, `POST /api/config` (the webhook, the SIEM and metrics
+  destinations, the proxy trust, maintenance mode), the AI provider and its key, the signing key, the report destinations, the metrics push target and a Terraform run on the server. Only the
+  read side of Threat Intel refused the key. A key limited to one group could read the data of every host through a destination of its own, and send every other group's alerts there. One
+  question and one refusal decide it now, in the helpers that the routes of the installation's settings already share, so a route added behind them is covered without a change. A key or a role
+  limited to part of the fleet is not the platform operator, with tenant isolation on or off, and gets 403 with `beyond_key_scope`. A caller with no limit is not affected. **Behaviour that
+  changed for the operator:** if a script changes settings with a key that has a scope, make a key without one for that. In 8.0.0.
+
+### Medium
+
+- **A tenant's administrator could read the operator's delivered reports, and the history of the whole installation.** The report archive lists every report the server mailed: its name, the site
+  it was for, its sections and the health score of the whole fleet. `GET /api/report/archive` refused a tenant's administrator and any role or key limited to some hosts, because a stored report
+  is a snapshot of the whole fleet and has no host in it to filter by. The evidence pack put the same list into the pack for every administrator and auditor, and its compliance history was the
+  whole installation's series. The health history, the Home page, the compliance baseline and the period block of the fleet report handed the same two daily series to every signed-in role,
+  tenant viewers included. The archive list, the compliance history and the fleet-wide compliance percentage are shown only to a caller whom nothing limits now: no role scope, no key scope and
+  no tenant isolation. For anyone else the evidence pack carries empty lists and a `limits` field that says what was left out, the health history is built from the hosts the caller may see (the
+  mean of their scores of each day), and the compliance history is empty. The scheduled report is built by the server and keeps the figures of the whole installation. A test reads every function
+  that names the archive or one of the two series and fails unless the function asks the question or is listed with the reason. In 8.0.0.
+- **The operator's monitors and the figures of the whole installation reached tenants and limited callers through the reports and the scrape.** The Security Advisory, the brief that Ask AI sends,
+  the compliance report, the fleet report and the evidence pack named the operator's monitored certificate targets and mail domains, although the pages for them (`/api/tls`, `/api/dmarc`) refuse
+  a tenant's users. The control "listening-port change detection" counted the baselines of every host of the installation, so a tenant with none of its own read that detection was active.
+  `GET /api/fleet/health` and the health block of Home cut the host rows down to the caller's hosts and recomputed the score, but kept the grade and the number of open items of the whole
+  installation: a tenant whose own host scored 100 read "fair" and the operator's open warnings. A scrape of `/api/metrics` with a session carried the whole installation's fleet score, its open
+  items and its framework compliance scores. Now only the organisation that runs the installation, and a caller who is not limited to part of the fleet, reads the monitored certificate targets
+  and mail domains in a report. For every other caller the controls that need them read "Not assessed". The port control counts the hosts of the caller's own view. The fleet health score, its
+  grade, the host count and the open-item counts are worked out over the caller's own hosts in the health route, on Home and in a scrape, and a caller with no host of its own gets no fleet score
+  (the scrape leaves the line out). The framework scores of a scrape are the ones of the caller's own compliance page. A test reads every store that the advisory and the compliance report read,
+  every function that names a monitor's store and every caller of the fleet health, and fails unless each is cut down to the caller, asks the question or is listed with the reason. In 8.0.0.
+- **A tenant's administrator could silence, change or read the SNMP trap rules of the whole installation.** A trap rule maps an OID prefix to a severity, or to "ignore", and a rule with no host
+  applies to every host of every tenant. The three routes asked for an administrator and nothing more, so a tenant's administrator made a rule that silenced the operator's link-down traps, changed
+  and deleted the operator's rules, and read the rule set. The global log rules, the custom checks and the settings already refused such a caller. All routes of the trap rules refuse a tenant's
+  users now, reads and the dry run included. A key or a role that is limited to some hosts makes, changes and deletes a rule only for a host of its own: a rule with no host answers 403 with
+  `beyond_key_scope`. A test lists every route that writes a store behind an administrator check and finds no other instance-wide rule store without a tenant or scope test. In 8.0.0.
+- **A viewer, a custom role or a role limited to one group read repository credentials, wireless passwords and sudoers lines from a host's configuration.** A host's configuration holds what the
+  host really has and what an administrator wants it to have: the lines of its repositories (a credential can sit in the address), its netplan files (with wireless passwords), its cron files,
+  its sudoers files and its users. `GET /api/devices/<id>/host-config` and `.../host-config/current` asked for a signed-in user and no more, so every role that may see the host read the text. Only
+  an administrator gets the text now. Anyone else who may see the host gets the verdict (which sections drift and when the state was collected) and `redacted: true`. The export of the
+  configurations (`GET /api/host-config/export`) masks every shape of secret instead; see the IaC Generator below. A test reads every function that touches the stored configuration and fails
+  unless it asks the question or is listed with the reason. In 8.0.0.
+- **`GET /api/integrations/status` gave a stored poll result as it was written to every role of the operator's organisation.** `GET /api/integrations` copies a short list of fields out of the last
+  poll of each integration and sanitizes the ones that come from a remote service (the user and address of a WordPress login, the top lists of a DNS blocker). The status route gave the stored
+  result whole, history included: the WordPress logins with whatever the remote log held (user names, addresses and any other field it added), the EDR product's list of up to 1,000 host names,
+  and every key a connector returns. Any signed-in role of the operator's organisation read them, a role limited to some hosts and a read-only key limited to a group included (a tenant's
+  users are refused the whole prefix). The two lists of a result that a page may show are one function now, and the status route gives each result through the same whitelist and the same
+  sanitizer as the list route: the id, label, type, status, detail, check time, version and numbers, the Proxmox Backup Server datastores that the Backups page reads, and the extras. The EDR host
+  names stay on the server, and the EDR coverage view reads them there. A test reads every function that reads the stored results and fails unless it projects them or is listed with the
+  reason. In 8.0.0.
+- **A quarantined host could be given commands, and a paused server kept sending them.** A host that is quarantined takes no commands, an agent in audit (read-only) mode refuses them, and a server
+  in maintenance mode pauses new ones. Most of the places that put a command on a host's queue asked for all three. The container action (start, stop, restart, pause, update and the log request),
+  the agent uninstall, the Upgrade packages button, the drift file fetch, ACME issue, renew and revoke, and the run-and-wait of a backup job asked for none of them: they answered 200 and queued
+  the command (21 of 21 combinations in the test). A quarantined host dropped it at its next check-in, with a success message shown first; an audit-mode agent refused it; during maintenance it went
+  out. Scheduled commands, the cron backup sweep, a rollout ring and an automation rule's script asked for some of them. The batch and the per-host map each carried their own copy of three of the
+  four refusals. Every path asks the same question now, with the same words everywhere. The routes answer 409 for a quarantined host or an audit-mode agent and 503 during maintenance mode, and
+  queue nothing. The sweeps skip the host and write the reason to the command history, and a rollout ring waits for maintenance mode to end. A test reads every function that writes the command
+  queue and fails unless the function asks the question or is listed with the reason. **Behaviour that changed for the operator:** the routes above answer 409 or 503 where they answered 200 and
+  queued the command. In 8.0.0.
+- **On an install with tenants, a directory group could make an existing account of the operator's organisation the platform operator.** The OpenID Connect and SAML sign-in have refused to
+  promote such an account since 7.0.3. The LDAP sign-in kept a copy of the promotion of its own and guarded only the branch that creates an account, so an existing viewer of the default tenant
+  whose directory entry sat in the group that maps to administrator became an administrator of the default tenant, which is the platform operator who sees every tenant. Both ask the same function
+  now. The promotion is refused and written to the audit log as `ldap_role_promotion_refused`, an account of a real tenant is promoted to that tenant's administrator, and an install without
+  tenants is unchanged. In 8.0.0.
+- **A client of a WireGuard tunnel limited to the dashboard could open every service of the server that runs the tunnel.** The helper that writes the rules built a forward chain and a masquerade chain
+  for each tunnel. A packet addressed to the server itself never takes the forward path, so the Reach of a tunnel (the dashboard only, a group, a tag, the whole fleet) limited what a client reached
+  through the server and nothing of what it reached on the server. Driven with real nftables and real packets in two namespaces, a client connected to SSH and to a database on the server and sent DNS to
+  it, whatever the Reach. Each tunnel has an input chain now. For what arrives on the tunnel's interface it accepts the return traffic of a connection that is already allowed, four ICMP types (ping and
+  path discovery), the dashboard's TCP ports (80 and 443, or the ports in `RP_WG_DASHBOARD_PORTS`, up to eight, and a value with no valid port is ignored so a mistake cannot lock the clients out), DNS
+  to the resolver the tunnel hands out, and everything addressed to a host that the Reach names (the server is a fleet host too, and a Reach that names it names it whole). It drops the rest. It only
+  removes access: another firewall's drop stays a drop, and the WireGuard handshake, which arrives from the internet and not on the tunnel's interface, is not looked at. A tunnel that an older helper
+  synced has no input chain, so the stats sweep syncs every enabled tunnel once more and marks it only after the helper took the sync. **Behaviour that changed for the operator:** a client of a
+  dashboard-only tunnel can no longer reach SSH, a database or any other service of the server. If a client needs one, put the server in the tunnel's Reach. In 8.0.0.
+- **The two AI privacy switches that said no logs and no command output were read by nothing.** Settings, AI assistant, Privacy has two switches, "Send journal / log content" and "Send command output",
+  and the page told the administrator that clear journal text and command output are sent only when you opt in. The server stored both and read neither. Find the problem, Full investigation, Diagnose
+  service, Explain output, Explain container logs and the fix suggested for a failing check sent the text they carried. The runbook snapshot carried a host's last 20 journal lines and the output of
+  its last commands. An automatic triage read the journal tail, the log search, the sweep and the output of recent commands on its own. The diagnosis of a log sweep and the analysis of a mitigation,
+  which runs by itself when the diagnostic completes, sent a log excerpt and command output. And the journal of every host, 30 lines, sat in the assistant's index and went to the embedding provider and
+  into every answer that retrieved it. The command output switch was on when nothing was stored. The places that put journal or output text into a prompt wrap it in a marked block, and the one function
+  that every request to the provider passes through takes the block out when its switch is off (a stand-in sentence says what was withheld) and only the markers when it is on. A marker inside the
+  text is removed first, so a log line cannot close the block early. Both switches are off when nothing is stored, and a value an administrator saved is kept. The two flows that exist to send that text
+  answer 409 `ai_privacy_switch_off` while their switch is off. A test lists every function that sends a prompt or a text to embed, and the prompts the page builds, and fails when a new one carries
+  host text and is not marked. **Behaviour that changed for the operator:** Diagnose from logs and the mitigation analysis were actions whose click was the consent. They need the switch now, and an
+  install that never saved the privacy section is told which one to turn on. In 8.0.0.
+- **The assistant's index held the knowledge base, the billing summary, the SSH gateway's sessions, the compliance posture, the SCAP results and the alert inbox while their modules were off.** The knowledge
+  base and billing helpers had returned `True` since 6.0.0, when the pages' own opt-in switches went. The module switches (Settings, Advanced, both off by default) came after and were never asked there. So the
+  knowledge base's articles and the billing summary (invoices by status, overdue numbers, quotes, unbilled time) went into the assistant's index whatever the module said, and from there into the prompt of every
+  answer for a caller whom nothing limits, and to the provider when it is not on this machine. The SSH gateway's session records did the same. A second read found three more sources of the same kind. With the
+  compliance module off (`/api/compliance` and `/api/scap` answer 404), the posture report of every framework and the SCAP summary stayed in the index. With the alerts module off nothing records or resolves an inbox
+  row any more, and the rows that were left, open or stale, went into every host's chunk and into the history source. All six ask their module switch now, and turning a module off changes the file the index is
+  built from, so the next rebuild no longer holds its chunks. A test lists the stores and reports that a switchable module owns and that the index builder reads, and fails unless each asks the switch or is listed. In 8.0.0.
+- **A viewer, an auditor, a finance account or an API key of the `mcp` role could read the text of every saved script.** A script body is code that runs as root, and it is where addresses, variables and
+  credentials end up. The playbook list has hidden its YAML from roles that cannot run playbooks since 7.5.0. Three other readers had not been brought along: the script library, the monitoring scripts and
+  the command library. One rule decides it now. An administrator reads the text, and so does a role that holds the permission to run it (`command` or `script` for a saved script, `command` for a snippet).
+  The monitoring scripts are the administrators' alone, because nobody else edits or runs one. Everyone else gets the record without the text: the name, the description, the length and the lint result of a
+  script, and the name and description of a snippet. A test lists every handler that reads a store of code and answers a caller who is only signed in, and fails unless the handler asks the rule or is listed
+  with the reason. **Behaviour that changed for the operator:** a viewer or an auditor does not see the text of a script any more. In 8.0.0.
+- **A key limited to one group could delete the automation rules, auto-patch policies, maintenance windows and rollouts that a person with no limit made.** Each of these objects acts later, on the hosts
+  that a stored selector names, so each carries the scope of the key that made it, and a key limited to a group could not change or run one that reaches more than its group. The delete of the same four
+  objects asked nothing. The key could remove the rule that pages for every host, the policy that patches the fleet, the window that holds the alerts of a change and the record of a rollout. The delete of
+  all four asks the same question as the edit now: a key limited to part of the fleet removes only what stays inside that part, and gets 403 with `beyond_key_scope` for the rest. A key still removes what it
+  made itself, and pausing or cancelling a rollout stays open to it, because that only stops it. A test lists every handler that writes one of the four stores and fails unless it stamps the scope or asks
+  it. In 8.0.0.
+- **Any signed-in account could guess the passphrase of the credential vault with no limit.** The passphrase is the one secret of the whole vault, and `POST /api/cmdb/vault/unlock` answered any signed-in
+  account. A tenant's viewer made twenty wrong guesses in 1.2 seconds, each answered 403 with an audit line that nobody reads, and the right guess returned the key. The key opens nothing for a role that is not
+  an administrator, so what the endpoint gave those roles was the answer to a guess. Only an administrator unlocks the vault now. A wrong passphrase, at the unlock and as the old passphrase of a change, counts
+  against the account that typed it with the ladder of the sign-in: ten wrong ones in five minutes lock the account for ten seconds, then for a minute, five minutes, thirty minutes and two hours, and a
+  locked account is answered 429 before the key is derived, even for the right passphrase. Another account is not locked by it. In 8.0.0.
+
+### Low
+
+- **A deleted host, a power command and a Proxmox action left nothing in the audit log.** The threat model said that every change writes an entry. A list of the route tables found the deletion of a host with
+  all its data, Wake-on-LAN, the Proxmox guest actions (start, shut down, stop), the Proxmox snapshot actions (create, roll back, delete) and the customer portal's sign-in link without one, and a reboot, a
+  shutdown, an agent update, a package upgrade, a network scan and a speed test only in the command history, which keeps the newest 200 rows and drops older ones on SQLite and PostgreSQL. Each of them
+  writes an audit entry now, with the account, the action and the host (the count and the first ids when a request names several, the first twelve names for a bulk delete), and never a token or a link. A
+  test reads the route tables and fails for any handler that changes something and writes neither an audit entry nor a command-history row, unless the handler is on a list with its reason. In 8.0.0.
+- **A tenant's administrator was told how many of the operator's objects name a group.** Renaming, merging or deleting a group changes the hosts that the caller sees and reports `orphan_references`, the
+  stores that still name the old group. The report read the whole installation: as the administrator of a tenant, it said that the operator's roles and settings, and the policies and rollouts of every tenant,
+  named a group of the same name. The numbers were small and the group name was the caller's own, and they still counted objects that are not the caller's. A tenant reads the auto-patch policies and the rollouts
+  that its own tenant made now, and no other store, since the roles, the smart groups and the settings belong to the installation. The organisation that runs the installation, and an installation without tenants, read all
+  five as before. In 8.0.0.
+- **Deleting a ticket left the files that its messages carried.** The ticket page says that a deleted ticket is gone for good. The attachment files of its e-mails and replies stayed in the attachment
+  folder, counted against the folder's size limit and went into every backup. They are removed with the ticket now, and a ticket that the caller may not see is not deleted and keeps its files. In 8.0.0.
+
+## What the scanners and the lists made from the code found
+
+The scanner pass ran the static analysers over the 8.0.2 code, and then listed the code by syntax tree for the classes that the first rounds had found in one place: a store that is read and
+saved without its lock, a connection that is opened without the address rule, a response that is read without a size, a reader that takes time in proportion to the square of a line, a parser that
+raises on text it should refuse, and an administrator's change that leaves no entry in the audit log. It also read the published advisories of the libraries the product depends on. Where a list said "so many do, so many do not", the ones that do not were fixed or listed with
+the reason in a test, and the test fails when a new function breaks the rule. The tests are in the names below.
+
+The analysers found nothing that is a flaw. CodeQL, semgrep, ESLint, shellcheck and actionlint ran on the tree of 27 November, and ruff, black, isort, mypy, bandit, gitleaks and the check of the
+pinned actions ran again on the final tree.
+
+| Tool | What it covered | Result |
+|---|---|---|
+| CodeQL 2.27.4 (the engine of the workflow's action at the time), Python and JavaScript, with the repository's configuration | the server, the agents, the sidecars and the front end | 0 findings in both languages. Without the reviewed filters it reports 82 results, all in six classes that were read: an address a daemon binds to (3), text written to a log (31) or to storage (32), a protocol (10), a weak hash (5) and one request forgery |
+| bandit 1.9.4, against the baseline | 175,408 lines of the server, the agents and the sidecars | no new issue and none of high severity |
+| gitleaks 8.21.2, with the repository's configuration | the working tree and every commit of the history | no leak. The allow list names only files that hold made-up values, such as the fixtures of the tests of the secret mask |
+| semgrep (the Python, JavaScript, secrets, OWASP, Dockerfile and shell packs) | the code without tests, docs and vendored files | 63 distinct results, each read and none a flaw: the mode of a private folder, a log line that names a file and not its content, the agent's own restart, a scanner that runs a container without a shell, SNMPv3's AES in CFB mode (the RFC asks for it), and three placeholders |
+| ruff 0.17.6 (undefined names and syntax errors, in two passes), black 26.10.1, isort 9.0.2 and mypy 2.4.1 | the 65 files of the lint baseline, and every other Python file for ruff | 0 findings; no file to change; no type error |
+| ESLint 10.7 (a correctness configuration) | 75 JavaScript files | 0 messages; a planted fault, run the same way, was found three times, so the 0 is a measurement |
+| shellcheck 0.11, actionlint 1.7.12 | 35 shell files, 3 workflows | 0 errors and warnings; two notes of the lowest level on a listing of files that the workflow names itself |
+| the check of the pinned actions | the 3 workflows | every action is pinned to a commit |
+
+| Area | Findings (high / medium / low) | Closed |
+|---|---|---|
+| Lost writes | 0 / 2 / 0 | the saved lists of many stores; the change of the vault passphrase |
+| Outbound and responses | 0 / 1 / 1 | a response read without a size; clients that opened `file:`, `ftp:` and `data:` |
+| Text and parsers | 0 / 1 / 1 | readers that took the square of a line; parsers that raised on odd input |
+| Receivers and schedules | 0 / 1 / 1 | one flow datagram; a one-shot time past the year 9999 |
+| Components | 0 / 1 / 1 | the SSH library that could freeze the gateway; the Python of the Windows installer |
+| The audit log | 0 / 0 / 1 | credential changes that wrote no entry |
+
+### Medium
+
+- **Two requests at once could undo each other, in many stores.** Many places read a list, changed one entry and saved the whole list. When two requests ran together, the second save put back what
+  the first had written. The first rounds closed the writers of four stores (the sessions, the command queue, the settings and the backup state), and a list of every function that reads a store and
+  saves it, made by syntax tree, found the rest. A satellite you had revoked could come back with its token when a create and a delete met. A credential you had rotated or deleted on one host could
+  return from a copy that another request held, because every save of the asset records wrote every host's record. An automatic patch policy you had switched off could be switched on again by the
+  job that fires the policies, and the hosts were patched and restarted. An Ansible playbook, a custom script or a backup job that you had edited or deleted could go back to the old version (a
+  playbook run takes up to 15 minutes and saved the copy it had read before it began). A scheduled command you had just added could be overwritten by the sweep that fires due commands, and a due
+  command could fire once for every request of that minute. The audit log clear wrote the archive and wiped the log in two steps, so an entry written between them was in neither. All of these read
+  and write under the lock of their store now, and the scheduled commands, the patch policies and the backup jobs are claimed under the lock first and run afterwards. A test reads every function of
+  the server and fails when one reads a store and saves it without that lock, unless the function is listed with the reason. In 8.0.0.
+- **The passphrase change of the vault could write over other saves.** The change re-encrypts three stores: the credentials of your hosts, the scoped credentials and the DNS provider tokens in the
+  settings. It worked from copies it made at the start and wrote them back at the end, so a setting or a login that someone else saved while it ran was written over, without an error. Two changes
+  that ran at the same time did the same to each other: the later one answered that it had worked, and its key opened nothing. Each store is re-encrypted under its own lock now, from what it holds at
+  that moment. A login that is saved while the change runs is re-encrypted with the rest, a setting stays, and the second of two changes that meet is refused with a sentence of its own. In 8.0.0.
+- **Responses were read without a size.** A server that kept sending could hold a worker and fill its memory. One of the places read the token reply of an image registry, which a host names in its own
+  report, so the host chose the server that would be listened to. The others read the discovery and token replies of the single sign-in provider, the cloud APIs, the vendor warranty look-up, the KEV
+  and EPSS feeds, the breached-password range, the health-check ping and the error bodies of Proxmox, OPNsense and RouterOS, and the web terminal read a file over SFTP to its end after a size that the
+  managed host had just stated. Every response the server reads is read up to a limit now, through one helper, and a test fails when a new client reads a response without one (three reads of the
+  server's own API on the loopback address are listed). In 8.0.0.
+- **Text that you do not control could take seconds to read.** Six readers took time in proportion to the square of a line of blanks, quotes or letters: the secret scrubber of the assistant's
+  index, the challenge header of an image registry, the brute-force patterns for web logs, the log prefix of a RouterOS firewall line, the options of an apt source and the error message of
+  Cloudflare. The text comes from a host's files and logs, from a registry that a host names and from a web server that anyone can send a request to. Each reads the text once now. In 8.0.0.
+- **One flow datagram could stop the flow receiver.** The receiver reads NetFlow, IPFIX and sFlow on a UDP port. It accepts a datagram when its source address is the address of an enrolled exporter,
+  and anyone who can reach the port can forge that address. A datagram of about 2 KB with a very long counter field made a number that the receiver could not write as JSON, and the error ended the
+  receiver. A counter, a port and a protocol are read as at most 8 bytes now, a window of flows that cannot be sent is dropped and logged, and a very long field no longer takes time in proportion to
+  the square of its length. In 8.0.0.
+- **A flaw in the SSH library could freeze the SSH gateway and the web terminal.** Both use `asyncssh`. Before version 2.24.0 it freezes its whole event loop when the other end of a channel open sends a
+  maximum packet size of 0 (CVE-2026-62949). A signed-in user could do that to the SSH gateway, and a managed host could do it to the web terminal, and every open session stopped with it. The installers
+  asked for `asyncssh>=2.14.2`, which pip counts as met by whatever is already installed, so an installer run against 2.11.0 called pip zero times and went on to start the gateway. The three installers
+  upgrade the library now, fall back to the old floor only on a host whose Python cannot take 2.24.0 (it needs 3.10), and warn when it is still older, and the Docker image names the floor. The two daemons
+  still start on 2.14.2, so an older distribution package is a warning and not an outage. The gateway runs with `scp` off and does not use `AuthorizedKeysFile`, so the two scp and key-file advisories of
+  2.23.x do not apply to it. `cryptography` 50.0.0 closes a PKCS#7 decryption oracle (CVE-2026-69247) that RemotePower does not call, and its floor keeps a build from taking an old wheel with an old
+  bundled OpenSSL. In 8.0.0.
+
+### Low
+
+- **The audit log missed credential changes.** Creating, editing and deleting an API key (only a rotation was logged), minting an enrolment PIN, changing the command allow-list or the monitored flag
+  of a host, adding or removing a scheduled command, changing the group, tags or site of a host, rotating the public status token, and changing the AI prompts and model parameters left no entry. They
+  write one now, and the entry says what changed and never holds the key, the PIN or the token. A test reads every administrator-gated handler that changes a store: 343 of the 355 write an audit
+  entry, and the 12 that do not are listed with the reason (a display filter, a note, a refresh). In 8.0.0.
+- **Parsers crashed on odd input.** A model reply of `-1`, the number `1e999` in three places, a timestamp beyond the year 292 billion and a truncated SNMPv3 reply raised an error where the parser should
+  have refused the input. They refuse it now, and a test calls the functions of the server that take text with 87 hostile strings. In 8.0.0.
+- **Outbound clients opened local files.** Every client that opens a URL refuses `file:`, `ftp:` and `data:` now. The S3 client and the breached-password check, which followed a redirect to `ftp:`, did
+  not, and the MCP client accepted a base URL that was not http or https. A test lists the openers and fails when a new one is added open. In 8.0.0.
+- **A scheduled command could be set so far ahead that the calendar feed stopped.** The time of a one-shot command only had to be in the future. One beyond the year 9999 was accepted, and the calendar
+  feed of the schedule failed for everyone who subscribed until the job was deleted. A one-shot time can be at most 20 years ahead now, and the feed shows a time that is out of range at the edge of the
+  range. In 8.0.0.
+- **The Windows installer fetched an old Python.** When winget is missing, the script downloads Python from python.org, and it asked for 3.12.7, three security releases behind. It asks for 3.12.10 now,
+  the last 3.12 release that python.org built a Windows installer for. The script exists twice, as a file and as the template that the server serves at `/install.ps1`, and a test holds both. In 8.0.0.
+
+## Found while the guides and the data were checked against the code
+
+Every guide was read against the code, a claim at a time, and every list that an agent sends was followed to the place that shows it. Where the code did not do what the guide said, the guide was
+corrected or, when the code was wrong, the code was. Most of what that found is in the release notes. These are the ones that touch a security control: a mask that did not mask, a switch that did
+nothing, a block that was recorded and never applied.
+
+| Area | Findings (high / medium / low) | Closed |
+|---|---|---|
+| Secrets in generated text | 0 / 1 / 0 | the IaC Generator and the host configuration export |
+| Controls that said more than they did | 0 / 0 / 4 | the WAF refusal count; a block the host refused; the release signing switch; a log rule that was dropped |
+| Inventories and scans | 0 / 0 / 3 | the SSH Keys page; a scan the agent skipped; the flags of a browser extension |
+| Alerts and the vault | 0 / 0 / 2 | the priority of Pushover and ntfy; the passphrase change after KMIP was enabled |
+| Install | 0 / 0 / 1 | the enrolment token on the command line |
+
+### Medium
+
+- **The IaC Generator and the host configuration export left credentials in what they stored and sent.** The page said that sensitive values are masked before they leave the host. Nothing was masked on
+  the host, and the server judged a string by the name before its first `=`: a whole environment file or crontab was one string, and a plain object, YAML, a URL with a password in it, a private key and the
+  body of an SSH key were not looked at. A node nested deeper than 50 levels was returned as it was. So a password on the third line of an environment file, in a crontab, in YAML, in JSON, in a URL,
+  in a command line or in a private key went into the stored record, the JSON download and the request to your AI provider, and `GET /api/host-config/export`, which any signed-in role may call for the
+  hosts it may see, carried the same text. One helper masks every one of those shapes now: on the host, again when the server stores the answer and again when the request for the AI provider is built,
+  and in the export. It is linear in the size of the text. The public SSH keys of an export stay, so a changed key still shows in a diff. The generator's own category for RemotePower read two keys that
+  no record has, so it never held a host's custom scripts or its desired configuration. It does now. In 8.0.0. Update the Linux agent for the mask on the host.
+
+### Low
+
+- **"Report after WAF refusals" counted every request a rule matched.** The setting is meant to report an address that the web application firewall refused. The count came from every request on which a
+  ModSecurity rule matched, so one warning on a harmless request (a `Host` header that is a number) reported the address as "blocked by the WAF". It counts the requests the WAF refused now, so a WAF in
+  detection mode, or a rule that only warns, reports nothing on this route. A saved setting keeps its value. In 8.0.0.
+- **A block that Threat Intel decided and the host refused stayed in the table of blocks.** The block was written when it was decided and the command was queued after, and a refusal of the queue
+  (maintenance mode, a quarantined host, an agent in audit mode, a full queue) took nothing back. The page said "blocked on 1" for an address nothing blocked, and the next sweep answered "already
+  blocked" for 24 hours. The entry of that sweep is taken back out now when the queue refuses it, and the next sweep tries again. In 8.0.0.
+- **The Release Signing page showed a switch that did nothing.** An "Enable enforcement" switch and an "Enforcement on" pill stored a flag that no code read, so the pill said enforcement was on whether or not any
+  agent enforced anything. Each agent enforces from the release key that is pinned on its host. The switch and the pill are gone, and the guide says what enforces. In 8.0.0.
+- **A log rule that the server could not keep was dropped, and the save said it worked.** Two writers of a host's log rules (the services settings and the host settings) left out any rule with a
+  threshold outside 1 to 100 or with no unit or pattern, and answered 200. Both refuse the rule with what a rule needs now, and both keep up to 50 rules (the services settings kept 10). Nothing that was
+  accepted before is refused. In 8.0.0.
+- **The SSH Keys page misread a key that starts with options.** An `authorized_keys` line such as `command="..." ssh-ed25519 AAAA... comment` was read as a key of type `command=...`: the page showed the options
+  as the type and the comment as the fingerprint, did not flag a weak key behind options, could not revoke it by fingerprint, and took a comment line for a key. The first collection of a host also raised
+  `ssh_key_added` for every key it already had. One reader of a line serves the page, the alert, the revoke and the advisory now, and the first collection of a host is the baseline. In 8.0.0.
+- **A scan that the agent skipped ended as done with no findings.** The lynis scan on the container agent, which has no `lynis` to run, answered "skipped", and the scan went green with a note. It ends as
+  failed with the agent's reason now, so a clear result is a result. In 8.0.0.
+- **A padded manifest could hide a risky browser extension from a card.** The agent keeps 40 permissions and 20 host patterns of an extension for the page, and works the flags out over up to 200 words of
+  each when the list comes in. The Patches card worked the flags out again from the cut lists, so a manifest padded with unknown names showed `debugger` and `<all_urls>` to the count that says an
+  extension deserves a look and showed nothing on the card and its filter for risky ones. The card and the Data Explorer read the flags that were stored with the row now. In code new in 8.0.2.
+- **Pushover and ntfy read the priority on a scale the events do not use.** Every event carries a priority from 2 (low) to 5 (urgent). Pushover's table read a scale of 0 to 2, so every real event went out at
+  normal priority and a warning or a critical alert never came through your quiet hours, and ntfy sent the two priority-2 notices (the controller was upgraded, a flow export resumed) as urgent. Priority 5 and
+  4 go out as Pushover's high priority now, never its emergency tier, which repeats until somebody acknowledges, and the rest as normal. In 8.0.0.
+- **The one-line install commands passed the enrolment token or PIN as a command-line argument.** The commands for Linux and Windows that the server serves, and `install-client.sh`, gave the agent the
+  value as an argument, which any account on the host could read in the process list for the seconds that enrolment took, although the installer scripts of the agents pass it in the environment. They hand
+  it to the agent in its environment for that one call now, and the Windows one removes it afterwards. In 8.0.0.
+- **Changing the vault passphrase failed on a server where the KMIP server had been enabled.** The change tried to open the KMIP keys with the vault key. They are under the KMIP server's own master key, so
+  the change stopped with a 409 before it wrote anything, and the passphrase could not be changed there. No data was lost. The KMIP stores are not part of the change now. In 8.0.0.
 
 ## Open
 
@@ -363,6 +720,28 @@ Nothing that is an attack. The remainders are in the next sections.
 - **An MSI file does whatever its installer does, as SYSTEM.** The address and the SHA-256 are the operator's, the command waits for approval like any that runs as SYSTEM, and
   the SHA-256 holds the file to what the operator checked. Advice: pin only files you have checked.
 - **Windows hosts: what starts by itself is the host's own word.** The persistence inventory reports what the host says; nothing in it is run by the server.
+- **A role or a key limited to some hosts, inside the operator's organisation, still opens the organisation's own pages.** The scope limits hosts and not pages. The certificate list (`/api/tls`)
+  and the mail-domain page (`/api/dmarc`) belong to the organisation that runs the installation, and such a caller reads them and sees the fleet-level items of Needs Attention. The reports and the
+  metrics scrape do leave them out for it. Advice: if the caller must not read them, give it a tenant.
+- **An agent checks the signature of a self-update only when a release key is pinned on its host.** Without a key, the SHA-256 that the server supplies is a check of integrity and not of where the
+  file came from, so a server that is compromised could push a binary. Advice: pin the release key on every host of an installation that faces the internet or has tenants, and create the
+  `require-signed-updates` marker so that an agent without a key refuses to update.
+- **A scheduled active scan does not look for a maintenance window.** The time of day you chose when you made the schedule is its window, and you attested then that you may scan the target. A one-off
+  scan has no such choice and asks. A rule that skipped a firing outside a window would stop every active schedule made before it without a word. The scan records `window_overridden`. Advice: pick a time
+  inside a window.
+- **Validators that end in `$` accept one trailing line break.** `$` also matches before a final line feed, so a value that such a pattern checks can carry one. Of the 1,332 patterns that the product's Python
+  files give to the regular expression module as a literal, 216 end in `$`, and 211 of those are used with `match`, `search` or a compiled pattern (`fullmatch` does not have the problem). The penetration
+  test looked for a place where one of these values is written on a line of its own, such as a log line, a header or a line of a file, without its control characters removed first, and found none. A
+  test does not hold this. Advice: none; a new validator for a value that is written on a line should use `fullmatch` or `\Z`.
+- **The rate limiters by address and by key let a request through when their store cannot be written.** This keeps a full disk from locking every operator out. The write blocks and does not fail under
+  load, so a client cannot make it fail.
+- **The change of the vault passphrase is not one transaction.** It re-encrypts the stores one after the other. A server process that is killed in the few milliseconds it runs can leave a store that was
+  not finished, and what was already re-encrypted cannot be opened again. A login saved with the old passphrase in the same moment has to be entered again. Advice: take a backup of the vault before you
+  change the passphrase.
+- **The flow receiver accepts a datagram by its source address.** A network without ingress filtering lets anyone forge the address of an exporter. Advice: bind the receiver to one interface and let only
+  your exporters reach the port.
+- **On an install that runs the maintenance jobs from the request path, two requests at the edge of an interval can run the same job twice.** The default runs them from one scheduler, where this cannot
+  happen. Nothing an operator edited is lost.
 
 ## Not found
 
@@ -375,6 +754,23 @@ can see one.
 No SQL injection, command injection or path traversal was found in the routes added in this release. No new outbound connection was added without the address rule. The
 agents' new readers were fed hostile registry values, task XML, event text, plists and folder layouts; the findings above are all they produced.
 
+The penetration test also tried these on its seeded copy, and they gave nothing to fix:
+
+- **The scope of a key.** 1,003 routed operations, listed by importing the route registry, were sent with eight keys: a viewer, an `mcp` key, an auditor, a finance key, a custom read-only role, a key limited
+  to one group, a tenant viewer's key and a tenant administrator's key. No operation answered 2xx to a read-only key on a route that the gate refuses. A write that was not refused when the body was empty
+  was read in the source: 21 writes of the caller's own account (preferences, sessions, push address, authenticator, password and passkey), the alert actions behind the setting that lets viewers acknowledge,
+  and routes that ask for the permission after the look-up. The key routes ignore `tenant_id`, `tenant`, `user`, `scope`, `key_hash` and `active` in a body.
+- **A marker in every host name.** 553 GET routes were read with the three seeded hosts filled in where an id is templated, as 15 callers: an operator, a tenant administrator and a tenant viewer, the
+  administrator of a second tenant, an administrator key and a viewer key of each tenant, the auditor, finance and `mcp` roles of a tenant (as accounts and as keys) and a key limited to one group. Each
+  caller of a tenant saw its own marker and neither the operator's nor the other tenant's, and the key limited to a group saw the host of its group and not the other.
+- **The transport.** 150 requests through nginx: no traversal, no source or map files, `.json` and `.tmp` files denied, request-smuggling shapes (both `Content-Length` and `Transfer-Encoding`, a doubled
+  `Content-Length`, a bare line feed, an obsolete line fold, a NUL byte, a very large header) refused or normalised, and a forged `X-Forwarded-For` ignored (the rightmost entry is used). Of the 13 routes
+  that answer 400 to a valid body sent with no credential, 12 answer 401 first, and `install-file` checks the address text first; none reaches an action.
+- **The cost of a read.** 421 GET routes with heavy parameters, as a viewer: the slowest answer took 0.17 seconds.
+- **A template scanner.** nuclei 3.11.1 with its 13,861 templates, over the front, the application and the TLS port: nothing above info. The info results are fingerprints of words in the page text (the product
+  names of other software), the public `security.txt`, example addresses in the text, and a missing `Cross-Origin-Embedder-Policy` (the page loads nothing from another origin, so `require-corp` would
+  enable nothing it uses). The one low result is the lab's own self-signed certificate.
+
 ## Not run for this review
 
 - The shipped nginx snippets were checked as text and against a model of nginx's location rules by the first part of the review, not on a running nginx: none is installed on the machine. The
@@ -382,3 +778,6 @@ agents' new readers were fed hostile registry values, task XML, event text, plis
 - The full release gate was not run on this tree. The modules of the areas above, the guards that cover the whole product (the ratchets, the shape registry, the host purge,
   the translations, the JavaScript budget) and the reproductions were.
 - The agents were exercised against stand-ins for the registry, the event log, `wevtutil`, plists and Homebrew, not against a Windows or macOS machine.
+- The library's own checks of a SAML response (the signature, the audience and the validity window) were not run: the machine has no `xmlsec1`, and a binary that was fetched to run it was refused. The
+  parse step of the library was run on hostile XML, and the glue around it was driven with the verify step replaced.
+- The tests behind the access findings, the scanner findings and the penetration test ran on the JSON and SQLite stores, and not on PostgreSQL.

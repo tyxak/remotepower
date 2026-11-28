@@ -34,9 +34,11 @@ test suite on every storage backend. The write-ups for the last three releases
 are kept:
 
 - [security-review-8.0.2.md](security-review-8.0.2.md) — a review of the release and of the rule that is missed in one or two places: the high, medium and low
-  issues of two full runs and of a last read of the newest commits, all of them fixed. Among them are an API key that could set an
+  issues of two full runs, of a last read of the newest commits, of a penetration test, of a read of every store and route for whose data a caller may touch, and of the
+  scanners and the guides checked against the code, all of them fixed. Among them are an API key that could set an
   administrator's password, a key that lifted its own scope, an export that carried credentials of every store, `RP_CONFIG_KEY` that sealed one field of seven, a revoked
-  session that came back, and tenants reading each other's Threat Intel and vulnerability data. Most of it was in 8.0.0.
+  session that came back, a stolen administrator session that made itself a second factor, tenants reading each other's Threat Intel and vulnerability data and the operator's
+  saved scripts, and a person with a login on a host who could make the agent move a file as root. Most of it was in 8.0.0.
 - [security-review-8.0.0.md](security-review-8.0.0.md) — the release that added the Traffic view, the app finder, four handshake monitors, a
   read-only MCP endpoint and automatic image updates: one high issue, nine medium ones, eight low ones and one informational one, all of
   them fixed. Among them are a host settings form that cleared what it never showed, three ways to run code on a host that ignored
@@ -190,7 +192,7 @@ the extended subsystems (WebTerm handshake, CMDB vault, LDAP, TOTP, API keys, AI
 provider, Proxmox/OPNsense/RouterOS integrations, SSRF-guarded outbound calls,
 backup/restore, host-config, and the RBAC scope model). The full reviews live in
 `docs/security-review-*.md`; the latest is
-[security-review-8.0.0.md](security-review-8.0.0.md). The codebase is also
+[security-review-8.0.2.md](security-review-8.0.2.md). The codebase is also
 scanned with a combined **SAST + DAST** pipeline (see *Security testing* below):
 CodeQL reports zero in both languages under the configuration production runs,
 Bandit reports nothing new against its baseline and no high-severity finding,
@@ -296,6 +298,36 @@ defences in place (kept current):
   `X-Token` — if you suspect Bearer-bearing requests have been logged
   upstream, rotate the affected API keys.
 
+### Who sees and changes what
+
+Some of these rules need tenant isolation and the others do not. A test holds each one and reads the code for the rest of its class: it fails when a new function breaks the rule,
+unless the function is listed with the reason. [security-review-8.0.2.md](security-review-8.0.2.md) has the findings behind them.
+
+- **Scripts that nobody owns belong to the operator's organisation** (8.0.2). A script that the platform operator saves, or whose author's account is gone, can be listed, read, run, changed and
+  deleted only by the users of the operator's organisation and by the platform operator. Everyone else gets "not found", in the routes and in the assistant's executor catalog. A tenant keeps scripts of
+  its own, and a tenant that needs one of the operator's saves a copy. A scheduled command and a rollout ring check, when they fire, that whoever started them may use the script.
+- **A key or a role with a scope is not the operator** (8.0.2). A key limited to some hosts or to a group cannot change what belongs to the whole installation: where alerts and reports are sent, the Threat
+  Intel and AI provider keys, the signing key, the proxy trust, maintenance mode, Terraform on the server. It answers 403 `beyond_key_scope`, with tenant isolation on or off. Make a key without a
+  scope for that work. It removes only the automation rules, auto-patch policies, maintenance windows and rollouts that stay inside its scope, as it changes only those.
+- **The text of stored code goes to those who may run it** (8.0.2). The body of a saved script, the text of a monitoring script and a command snippet go to an administrator and to a role that holds
+  the permission to run them, as the playbook list has done since 7.5.0. A viewer, an auditor, a finance account and an `mcp` key get the record without the text.
+- **A key made before 6.1.1 is tied to a tenant the first time it is used** (8.0.2). Its tenant used to be worked out from the account its label named at every request, so deleting that account, or
+  making one of that name in another tenant, moved the key. With tenants, a key whose label names no account is refused and switched off, and the reason is in the key list.
+- **Reports and figures follow the caller** (8.0.2). The report archive, the compliance history and the fleet-wide compliance percentage go only to a caller that nothing limits. The health score and its
+  grade, the open items, the metrics scrape and the advisory are worked out over the caller's own hosts, and the operator's monitored certificates and mail domains read "Not assessed" for everyone else.
+- **Host configuration text goes to administrators** (8.0.2). A viewer, a custom role or a role limited to a group gets the verdict and `redacted: true`. The configuration export and the IaC Generator mask
+  passwords, tokens, credentials in a URL and private keys of every shape.
+- **A command asks the same questions on every path** (8.0.2). A quarantined host, an agent in audit mode and maintenance mode refuse a command whether it comes from a button, a schedule, a rule, a
+  rollout or a backup job: the routes answer 409 or 503 and queue nothing, and a sweep skips the host and says why in the command history.
+- **The assistant sends logs and command output only when you switch them on** (8.0.2). "Send journal / log content" and "Send command output" are off until you set them, and the server applies them on every
+  path that puts a host's logs or output into a request, the embedding of the index included. The index also leaves out the knowledge base, the billing summary and the SSH gateway's sessions while their
+  modules are off.
+- **A WireGuard client reaches what its Reach names** (8.0.2). On the server that runs the tunnel it reaches the dashboard's ports, ping and the tunnel's resolver, and every other service there is
+  dropped, unless the Reach names the server itself.
+- **An administrator's change leaves an entry in the audit log** (8.0.2). A test reads every handler that changes a store behind an administrator check, and the entry says what changed and never holds a
+  key, a PIN or a token. The deletion of a host, a Wake-on-LAN, a Proxmox action, a reboot, a shutdown, an agent update, a package upgrade, a network scan and a speed test are in the audit log as well as
+  in the command history, which keeps only the newest rows.
+
 ### CSRF / cross-origin
 
 - The `X-Token` header scheme is CSRF-safe by construction: custom headers
@@ -367,6 +399,8 @@ file check. The regular expression engine cannot be interrupted, so a pattern th
   returned to the browser, sent back on every operation in the `X-RP-Vault-Key`
   header, and used to encrypt/decrypt in a single request scope.
 - Vault keys do not appear in audit logs, debug logs, or backup exports.
+- Only an administrator unlocks the vault (8.0.2), and a wrong passphrase, at the unlock and as the old passphrase of a change, counts against the account with the ladder of the sign-in: ten wrong
+  ones in five minutes lock the account for ten seconds, then for longer, up to two hours. A locked account is answered 429 before the key is derived.
 
 ### Agent
 
@@ -385,6 +419,10 @@ file check. The regular expression engine cannot be interrupted, so a pattern th
   posture for hosts that demand signed updates. A signed release that is older
   than the running agent is refused unless that host has an `allow-downgrade` file
   (`/etc/remotepower/allow-downgrade` on Linux and macOS, and in the data folder on Windows).
+- **A person with a login on a host cannot redirect the agent with a link** (8.0.2). The file manager and the Integrity Guard of the Linux agent open the folder that holds their target one name at a time
+  from `/`, without following links, and act through that open folder, so a link swapped in after the check changes nothing. A restore of a quarantined file has to find the folder it recorded, and a
+  link to nothing at its name counts as taken. A satellite finishes the TLS handshake of a connection on that connection's own thread, under the relay's request timeout, so one idle connection cannot
+  stop the relay.
 - A host keeps at most 512 log units and 16 MiB of log lines on the server (8.0.2), the oldest
   lines going first, so a host with a token cannot make the buffer of every host grow without
   limit. The heartbeat and the other agent routes cut every list at a cap of their own.
@@ -456,7 +494,7 @@ RemotePower is reviewed and scanned on an ongoing basis:
 
 - **Manual security reviews** of the server and agent every release
   (see the `docs/security-review-*.md` files; latest:
-  [security-review-8.0.0.md](security-review-8.0.0.md)).
+  [security-review-8.0.2.md](security-review-8.0.2.md)).
 - **SAST** — **CodeQL** with GitHub's query suites (also run on every push),
   [Bandit](https://bandit.readthedocs.io/), [semgrep](https://semgrep.dev/),
   [gitleaks](https://github.com/gitleaks/gitleaks) and an undefined-name check.
