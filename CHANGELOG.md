@@ -433,6 +433,13 @@ what it can see and reports the kernel it runs. The release page is [docs/v8.0.2
   clear". It stands down while Alerts is off now, and its receipts wait for verification until the module is back on. **Behaviour that changed for the operator:** an install that switched Alerts off and kept
   Autonomy on no longer gets receipts for the old rows. This is in 8.0.0. **Held by** `tests/test_v802_correct_autonomy.py`, and the module gate test lists two sites fewer.
 
+- **Three SOC 2 rows of the compliance report cited a criterion whose text is about something else.** The patch row stood under CC6.7 (the transmission and movement of information), the TLS row under CC6.6
+  (threats from outside the boundary) with a title that is CC6.7's own wording, and the reboot row under CC7.4 (incident response). The compliance guide's capability table already put vulnerability management
+  under CC7.1 and encryption in transit under CC6.7, so the report and the guide disagreed. The rows are CC7.1d (patching), CC6.7 (TLS) and CC7.1e (security reboots) now, in the same order as before; nothing
+  stored is keyed by them (the history holds daily percentages). The Drift card of the in-app documentation named CC6.1 and CC6.6 and ISO 27001:2013 numbers for configuration management; it names CC7.1 and CC8.1
+  and ISO 27001:2022 A.8.9 and A.8.32 now. The criteria were read from the descriptions that several vendors and the Cloud Security Alliance quote, not from the AICPA text, which this machine could not fetch: check
+  the three ids against your auditor's copy. **Held by** `tests/test_v802_soc2_ids_match_criteria.py` (each row's control must be one the table of the test allows under its criterion; 3 of its 4 tests fail on the old table).
+
 - **A Windows or macOS host could enrol while agent mutual TLS was required, and was then turned away on every beat.** Only the Linux agent can present a client certificate. Settings already refused to turn the
   requirement on while such a host was enrolled; the other order was open: the host enrolled, every request of it got a 403, and it sat in the list as offline with nothing on the page to say why.
   `POST /api/enroll/register` refuses it now, with a message that names the setting, before a PIN or a use of a token is taken (the credential still works once the setting is off), and the self-test has an

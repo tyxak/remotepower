@@ -66,7 +66,7 @@ SECURITY_PENDING_FAIL = 10
 
 
 def _patch_control(facts):
-    """Applicable security patches are installed (PCI DSS 6.3.3, SOC 2 CC6.7, Essential Eight E8-2, SMB1001 S-patch).
+    """Applicable security patches are installed (PCI DSS 6.3.3, SOC 2 CC7.1d, Essential Eight E8-2, SMB1001 S-patch).
 
     Fails for a host over the pending-update threshold, for a host that does not patch itself and has SECURITY_PENDING_FAIL or
     more security updates waiting, and for a host in breach of the operator's own patch SLA. A host that patches itself is not an
@@ -626,9 +626,9 @@ _CONTROLS = [
      'Store secrets in the encrypted vault.'),
     ('soc2', 'CC6.1b', 'Logical access — hardened remote administration', _remote_access_control,
      'Deny root login and password authentication in sshd.'),
-    ('soc2', 'CC6.6', 'Restrict transmission to authorized TLS',     _tls_control,
+    ('soc2', 'CC6.7', 'Restrict transmission to authorized TLS',     _tls_control,
      'Renew expiring certificates.'),
-    ('soc2', 'CC6.7', 'Manage vulnerabilities (patching)',           _patch_control,
+    ('soc2', 'CC7.1d', 'Manage vulnerabilities (patching)',          _patch_control,
      'Apply pending updates.'),
     ('soc2', 'CC6.8', 'Prevent/detect unauthorized software (CVEs)', _cve_control,
      'Remediate outstanding CVEs.'),
@@ -640,7 +640,7 @@ _CONTROLS = [
      'Enable audit logging.'),
     ('soc2', 'A1.2',  'Availability — recoverability (backups)',     _backup_control,
      'Restore backup freshness.'),
-    ('soc2', 'CC7.4', 'Remediation — apply security reboots',        _reboot_control,
+    ('soc2', 'CC7.1e', 'Remediation — apply security reboots',       _reboot_control,
      'Reboot hosts pending update activation.'),
     # v7.0.3
     ('soc2', 'CC7.1c', 'Configuration baselines are applied and verified', _benchmark_control,

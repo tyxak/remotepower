@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""PCI 6.3.3, SOC 2 CC6.7, E8-2 and CC7.4 no longer pass a host that is visibly behind.
+"""PCI 6.3.3, SOC 2 CC7.1d, E8-2 and CC7.1e no longer pass a host that is visibly behind.
 
 The patch control compared the TOTAL pending count with one threshold (50 by default) and the reboot control read
 `reboot_required` alone. A host with 30 security updates waiting, a newer kernel installed and not running, and no
@@ -119,7 +119,7 @@ class TestSecurityUpdates(_F):
     def test_every_framework_that_maps_the_control_sees_it(self):
         rep = compliance.build_report(self.facts({"a": host("web01", sec=30, upg=30, autoupdate=False)}))
         by = {(fw, c["id"]): c["status"] for fw, d in rep["frameworks"].items() for c in d["controls"]}
-        for key in (("pci", "6.3.3"), ("soc2", "CC6.7"), ("e8", "E8-2"), ("smb1001", "S-patch")):
+        for key in (("pci", "6.3.3"), ("soc2", "CC7.1d"), ("e8", "E8-2"), ("smb1001", "S-patch")):
             self.assertEqual(by[key], compliance.FAIL, key)
 
 

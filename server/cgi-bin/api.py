@@ -52957,7 +52957,7 @@ def _compliance_facts(devices=None):
     pending_bad, reboot = [], []
     # 7.5.0: the patch and reboot controls counted the TOTAL pending number against one threshold (50) and `reboot_required`
     # alone. A host with 30 security updates waiting, a newer kernel installed and not running, and no automatic updates passed
-    # PCI 6.3.3, SOC 2 CC6.7, E8-2 and CC7.4. These add what the product already collects for exactly that question.
+    # PCI 6.3.3, SOC 2 CC7.1d, E8-2 and CC7.1e. These add what the product already collects for exactly that question.
     security_bad, security_waiting, security_data_devices = [], 0, 0
     _hw_all = _load_ro(HARDWARE_FILE) if backend_exists(HARDWARE_FILE) else {}
     accounts_blank, accounts_uid0, accounts_data_devices = [], [], 0

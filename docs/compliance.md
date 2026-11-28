@@ -206,14 +206,14 @@ password is read from `/etc/shadow`, so it needs the agent to run as root. On a 
 agent does not, only the UID 0 test applies. The control is not a review of who holds
 sudo.
 
-**Patching** *(v7.5.0)*. The patch control (PCI DSS 6.3.3, SOC 2 CC6.7, Essential Eight
+**Patching** *(v7.5.0)*. The patch control (PCI DSS 6.3.3, SOC 2 CC7.1d, Essential Eight
 E8-2, SMB1001 S-patch) fails for a host over the pending-update threshold, for a host that
 **does not patch itself** and has **ten or more security updates** waiting (the count your
 distribution flags as security fixes), and for a host in breach of **your own patch SLA**
 (the **Patch SLA** card on **Patching → Patches → Catalog and SLA**). A host that patches
 itself is not an offender for the updates that are about to apply, a few waiting is a
 normal cycle, and a host that reports no security count (Windows, a package manager that
-does not flag them) is not counted as zero. The reboot control (SOC 2 CC7.4, E8-6b) lists
+does not flag them) is not counted as zero. The reboot control (SOC 2 CC7.1e, E8-6b) lists
 a host with a newer kernel installed and not running, which has no `/run/reboot-required`
 to say so. The evidence names the hosts.
 
