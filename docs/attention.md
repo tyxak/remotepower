@@ -54,9 +54,10 @@ more there are with a link through to the full list. Everything else is here.
 - **Nothing is queued.** The list is recomputed from current fleet state on every
   load, so an item disappears the moment its cause clears — there is no "resolve"
   button because there is nothing stored to resolve.
-- The list is **scoped to what you can see**. A role- or tenant-scoped operator
-  gets only items for their own hosts; fleet-level items (TLS expiry and
-  friends, which have no host to attribute) are kept for everyone.
+- The list is **scoped to what you can see**. A role- or key-scoped operator
+  gets only items for their own hosts, and the items that name no host (a
+  certificate watch, a monitor, an integration), which belong to the installation.
+  A tenant's user gets only the items that name its own hosts.
 
 `GET /api/attention` returns `{items, counts, total}` — `counts` is the
 per-severity tally, `total` the number of items after scoping.

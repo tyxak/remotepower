@@ -36,14 +36,14 @@ holds long-form docs that don't fit there.
  multi-node, relay satellites, PgBouncer, retention, and the encryption matrix.
 - **[ha.md](ha.md)** — High availability: the active/passive reference topology
  (Postgres streaming replication, keepalived floating IP, the scheduler-singleton
- rule), the promote runbook, and the capacity target + load-test recipe *(v6.4.0)*.
+ rule), the promote runbook, and the capacity target and load-test recipe.
 - **[satellites.md](satellites.md)** — Relay satellites for segmented networks:
  add one, encrypt the agent→satellite hop, point agents at it, revoke.
-- **[push.md](push.md)** — Experimental opt-in agent push channel: near-
- instant command dispatch via a companion WebSocket daemon, off by default.
+- **[push.md](push.md)** — The opt-in agent push channel: near-instant command dispatch
+ via a companion WebSocket daemon, off by default.
 - **[upgrading.md](upgrading.md)** — One command (`install.sh update`) for
- every upgrade, self-detecting whether that's a plain code update or a
- pre-6.1.0 CGI/SCGI-to-gunicorn/Flask conversion.
+ every upgrade. It detects whether the install needs a plain code update or the
+ move from the retired CGI or SCGI transport to gunicorn and Flask.
 - **[troubleshooting.md](troubleshooting.md)** — Common issues and
  diagnostics.
 
@@ -100,8 +100,10 @@ holds long-form docs that don't fit there.
  the hardening template catalog, and troubleshooting.
 - **[firewall.md](firewall.md)** — Fleet firewall + fail2ban: view posture and
  drift, edit nftables/iptables/ufw/firewalld rules, ban/unban IPs and start/stop jails.
-- **[compliance.md](compliance.md)** — Host-security compliance: PCI/HIPAA/SOC2
- profiles, OpenSCAP + CIS baseline scoring, remediation.
+- **[compliance.md](compliance.md)** — What RemotePower gives an auditor: a map of its controls to
+ SOC 2 and ISO/IEC 27001, data-subject requests, what stays your responsibility, and the
+ Compliance page (PCI DSS, HIPAA, SOC 2, Essential Eight and SMB1001 checks, the CIS-style
+ baseline and OpenSCAP scans).
 - **[data-retention.md](data-retention.md)** — What each store keeps and for how
  long: the seven retention knobs and their real defaults (most keep everything
  forever), what the audit archive does instead of deleting, and litigation hold.
@@ -114,23 +116,23 @@ holds long-form docs that don't fit there.
 - **[dmarc.md](dmarc.md)** — DMARC/SPF/DKIM email-posture monitor + IP reputation
  (DNSBL) checks.
 - **[time-billing.md](time-billing.md)** — Time-tracking &amp; billing: billable
- hours, weekly timesheet, per-customer invoices, **quotes** *(v6.2.0)*, rate card /
+ hours, weekly timesheet, per-customer invoices, **quotes**, rate card /
  VAT, the finance role.
-- **[ai-executor.md](ai-executor.md)** — The governed AI executor *(v6.2.0)*: it
+- **[ai-executor.md](ai-executor.md)** — The governed AI executor: it
  proposes a remediation from a catalog of your own scripts, a human approves, and
  what you approve is what runs. Off by default.
-- **[pii-scan.md](pii-scan.md)** — Regulated-data (PII) scan *(v6.2.0)*: where your
+- **[pii-scan.md](pii-scan.md)** — Regulated-data (PII) scan: where your
  emails / card numbers / national IDs live, reported by file — never the values.
 - **[secret-scan.md](secret-scan.md)** — Exposed-secrets-on-disk scan (redacted
  findings — keys/tokens/passwords by rule, path and fingerprint, never the value)
  and canary (honeytoken) decoy files with the critical `canary_accessed` tripwire.
-- **[edr-coverage.md](edr-coverage.md)** — EDR coverage *(v6.2.0)*: Wazuh /
+- **[edr-coverage.md](edr-coverage.md)** — EDR coverage: Wazuh /
  CrowdStrike / SentinelOne connectors cross-referenced to name the hosts with no
  EDR at all.
-- **[dns-control.md](dns-control.md)** — DNS-blocker control *(v6.2.0)*: pause
+- **[dns-control.md](dns-control.md)** — DNS-blocker control: pause
  Pi-hole / AdGuard blocking for a bounded, self-restoring window.
 - **[wsgi.md](wsgi.md)** — The gunicorn/Flask app server + out-of-band scheduler:
- the only server since v6.1.0, installed and enabled by default. Tuning workers,
+ the only app server, installed and enabled by default. Tuning workers,
  threads and the scheduler.
 - **[mcp.md](mcp.md)** — MCP server setup, Claude Desktop config, the
  17 read + 5 guarded write tools, security model, troubleshooting.
@@ -160,11 +162,11 @@ holds long-form docs that don't fit there.
  HTTP receiver and the native `remotepower-syslogd` UDP listener.
 - **[flow.md](flow.md)** — Agentless network flow visibility: the
  `remotepower-flowd` NetFlow/IPFIX receiver, exporter setup, and the per-host
- top-talkers/conversations view *(v6.4.0)*.
+ top-talkers/conversations view.
 - **[kmip.md](kmip.md)** — The built-in KMIP key server: keep Synology DSM /
  TrueNAS / vSphere encryption keys off the appliance that holds the encrypted
  data. Sidecar install, the client wizard, the security model and the encrypted
- recovery bundle *(v6.4.1)*.
+ recovery bundle.
 - **[tls-monitor.md](tls-monitor.md)** — Server-side TLS / DNS expiry
  probes.
 - **[monitors.md](monitors.md)** — Active synthetic checks (ping/tcp/http/dns/db),
@@ -240,8 +242,9 @@ holds long-form docs that don't fit there.
 - **[security-scans.md](security-scans.md)** — Authorized vulnerability
  scanning (the Pentest page): tools, profiles, target ownership
  verification, scheduling, the scanner satellite.
-- **[webhooks.md](webhooks.md)** — Outbound webhook destinations, the
- event catalog, channel routing, inbound webhooks.
+- **[webhooks.md](webhooks.md)** — Outbound webhook destinations: the supported formats (Discord,
+ Slack, Teams, ntfy, Pushover, PagerDuty, Opsgenie, Jira and more), per-destination filters, signed
+ deliveries, the dead-letter queue and replay, email, and one-click acknowledgement from alert emails.
 - **[wg-access.md](wg-access.md)** — WG Access: a built-in WireGuard
  road-warrior VPN (tunnels → clients, reach scopes, browser keygen + QR).
 - **[acme.md](acme.md)** — ACME / Let's Encrypt certificate tracking
@@ -262,7 +265,7 @@ holds long-form docs that don't fit there.
  keyboard navigation.
 - **[ux.md](ux.md)** — Working the interface: undo instead of confirm,
  the notification center, drafts, tables, selection, deep links, charts
- and the posture radar (the v6.3.0 UX program in one guide).
+ and the posture radar.
 - **[accessibility.md](accessibility.md)** — Accessibility conformance
  statement: what is supported against WCAG 2.1 AA, what is partially
  supported, and the known limitations — for procurement reviews.
@@ -344,7 +347,8 @@ index — a doc nobody can find is a doc nobody reads.)
 - **[patch-snapshots.md](patch-snapshots.md)** — Freeze the fleet's package versions
  into a named snapshot, diff two, promote one as a tag's reference state, and see
  which hosts have drifted from it.
-- **[software-policy.md](software-policy.md)** — Allowed/forbidden software policy.
+- **[software-policy.md](software-policy.md)** — Software policy: banned packages, required packages and
+ minimum versions, checked on every host, with an alert for each rule a host breaks.
 
 - **[users-and-roles.md](users-and-roles.md)** — Admin → Users: accounts, the built-in roles, custom roles with a scope, access preview and timesheet watchers.
 - **[approvals.md](approvals.md)** — Change approval (maker-checker): which changes wait for a second administrator, and the Automation → Confirmations page.
@@ -365,8 +369,8 @@ index — a doc nobody can find is a doc nobody reads.)
 - **[navigation.md](navigation.md)** — Finding your way around: the All-pages
  map, the sidebar, the command palette and the search box, and which to use
  when.
-- **[fleet-query.md](fleet-query.md)** — Fleet Query: the quick host-only
- filter in the toolbar.
+- **[fleet-query.md](fleet-query.md)** — Fleet Query (Fleet → Query): filter the whole fleet by
+ criteria in six groups, read a live table of the matching hosts, and save a query.
 - **[data-explorer.md](data-explorer.md)** — Data Explorer: nested AND/OR
  conditions across hosts, CVEs, drift, packages, listening ports, services,
  containers and alerts; the host fields you can query (posture, telemetry,

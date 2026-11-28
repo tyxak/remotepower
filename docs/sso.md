@@ -51,9 +51,10 @@ whole deployment) and only a platform superadmin may change it.
 A provider makes administrators of the accounts whose group it names, so the
 settings that decide who the provider is are the same kind of step as promoting
 an account. Turning OIDC, SAML or LDAP on, and setting the issuer, the client,
-the client secret, the provider's address, its certificate, the attributes that
-name the account and its groups, an admin group, the address of the LDAP server,
-the map of groups to roles or the tenant that new accounts land in, ask you to
+the client secret, the provider's entity ID and address, its certificate, the
+attributes that name the account and its groups, an admin group, IdP-initiated
+sign-in, the address of the LDAP server, the map of groups to roles or the tenant
+that new accounts land in, ask you to
 confirm your own password or a one-time code first (a "step-up"). An API key
 cannot, so it cannot point sign-in at another provider or directory. Turning a
 provider off, clearing a value and saving the form again with the values it
@@ -154,7 +155,7 @@ from your IdP:
 
 | Field | Config key | Notes |
 |-------|-----------|-------|
-| Enable SAML sign-in | `saml_enabled` | |
+| Enable SAML sign-in | `saml_enabled` | Enabling requires the entity ID, the SSO URL and the certificate. |
 | IdP entity ID | `saml_idp_entity_id` | |
 | IdP SSO URL (HTTP-Redirect) | `saml_idp_sso_url` | |
 | IdP signing certificate | `saml_idp_x509_cert` | X.509, PEM or bare base64. |
@@ -215,7 +216,8 @@ Two test buttons: **Test connection** (`POST /api/ldap/test`) verifies the
 service-account bind — the body may override saved config for
 try-before-save; **Test user login** (`POST /api/ldap/test-user`) runs the
 full authentication path for one user and reports the resolved DN/role
-without creating a session.
+without creating a session. Both are for the platform operator: on a
+multi-tenant install a tenant's administrator is refused.
 
 LDAP users are auto-provisioned on first login (placeholder password hash, so
 every later login goes back through LDAP) and are promoted on later logins —
@@ -253,7 +255,7 @@ while SCIM is disabled, so it doesn't advertise itself):
 | Method | Path | Notes |
 |--------|------|-------|
 | GET/POST | `/api/scim/v2/Users` | List (supports `?filter=userName eq "x"`) / create. An email-style `userName` becomes the local part. New users start as **viewer**, JIT-compatible. |
-| GET/PUT/PATCH/DELETE | `/api/scim/v2/Users/{id}` | `DELETE` and `active: false` **deactivate** (set `disabled`) rather than hard-delete — the audit trail survives, login and existing sessions die. Refuses to deactivate the last enabled admin. |
+| GET/PUT/PATCH/DELETE | `/api/scim/v2/Users/{id}` | `DELETE` and `active: false` **deactivate** (set `disabled`) rather than hard-delete — the audit trail survives, login and existing sessions die. Refuses to deactivate the last enabled admin. `PUT` and `PATCH` change only `active` (a `PUT` without it counts as `true`); the name, e-mail and role are not changed through them. |
 | GET | `/api/scim/v2/Groups` | Groups are RemotePower **roles** 1:1 (built-ins + custom roles). `POST` returns 501 — roles are defined in RemotePower, not by the IdP. |
 | GET/PUT/PATCH | `/api/scim/v2/Groups/{role}` | PATCH members add/remove assigns/clears that role (removal reverts the user to `viewer`); refuses to strip the last admin. This is the push-style alternative to the JIT group→role matrix. |
 | GET | `/api/scim/v2/ServiceProviderConfig`, `/ResourceTypes`, `/Schemas` | Discovery documents some IdPs require. |
@@ -283,8 +285,12 @@ multi-tenancy enforced, `sso_default_tenant` unset, mapped role `admin` — the
 account is created as a **viewer** and the audit log records the demotion and
 its reason. Set the field (to `default` if a platform operator really is what
 you want, or to a tenant id for an admin scoped to it) and the mapped role
-applies. With multi-tenancy off it changes nothing: everyone already resolves
-to the default tenant.
+applies to a new account. A viewer that already exists in the default tenant is
+not promoted to admin by an OIDC, SAML or LDAP group on such an install, whatever
+this field says; the audit log records `oidc_role_promotion_refused`,
+`saml_role_promotion_refused` or `ldap_role_promotion_refused`. Move the account
+into a tenant, or promote it by hand. With multi-tenancy off it changes nothing: everyone already resolves to
+the default tenant.
 
 **`POST /api/users` and Admin → Users stamp the creator's tenant**: an account a
 platform superadmin creates by hand lands in `default`, and one a tenant admin

@@ -8,6 +8,13 @@
 > and covers the roughly 100 you're likely to reach for.
 
 All authenticated endpoints require: `X-Token: <session_token_or_api_key>`.
+
+The **Auth** column of the tables says who may call a route. Blank means any signed-in account. `-` means no sign-in. `admin` means an
+administrator, and `admin/auditor` an administrator or an auditor. A permission name (`scan`, `shutdown`, `reboot`, `patch`, `command`) means an
+administrator or a role that holds that permission ([Users and roles](users-and-roles.md)). `host` is the host's own token, `token` is the
+receiver token in the URL, and `ack policy` follows the setting **Let every signed-in user acknowledge, resolve and assign alerts**. Where
+tenancy is enforced, a route that belongs to the whole installation (the custom checks, for one) answers a tenant's administrator with 403 and
+is the platform operator's alone.
 Every route is also reachable under the permanent `/api/v1/...` alias.
 
 ## Behaviour that applies to every endpoint
@@ -64,11 +71,11 @@ Every route is also reachable under the permanent `/api/v1/...` alias.
 ### Commands (support `device_id`, `device_ids[]`, `tag`, or `group`)
 | Method | Endpoint | Auth | Description |
 |--------|----------|------|-------------|
-| `POST` | `/api/shutdown` | admin | Queue shutdown |
-| `POST` | `/api/reboot` | admin | Queue reboot |
-| `POST` | `/api/update-device` | admin | Queue agent self-update |
+| `POST` | `/api/shutdown` | shutdown | Queue shutdown |
+| `POST` | `/api/reboot` | reboot | Queue reboot |
+| `POST` | `/api/update-device` | patch | Queue agent self-update |
 | `POST` | `/api/wol` | admin | Send WoL magic packet |
-| `POST` | `/api/exec` | admin | Queue custom shell command |
+| `POST` | `/api/exec` | command | Queue custom shell command |
 | `POST` | `/api/exec/wait` | admin | Long-poll exec (up to 120 s) |
 
 ### Enrollment & Heartbeat
@@ -171,7 +178,7 @@ Every route is also reachable under the permanent `/api/v1/...` alias.
 | `DELETE` | `/api/webauthn/credentials/:id` | | Remove one of your passkeys |
 | `POST` | `/api/webauthn/login/begin` | - | Start a passkey sign-in (rate-limited) |
 | `POST` | `/api/webauthn/login/complete` | - | Finish a passkey sign-in → session token |
-| `GET` | `/api/saml/available` | any | Is SAML SSO configured (boolean only) |
+| `GET` | `/api/saml/available` | | Is SAML SSO configured (boolean only) |
 | `GET` | `/api/saml/metadata` | - | SP metadata XML for your IdP |
 | `GET` | `/api/audit-log/verify` | admin/auditor | Walk the audit hash-chain; report tampering |
 | `GET` | `/api/audit-log/archive` | admin/auditor | Download the gzipped archive of evicted audit entries |
@@ -218,7 +225,7 @@ Every route is also reachable under the permanent `/api/v1/...` alias.
 | `GET` | `/api/security/advisory` | | "What to fix first" — the prioritized cross-layer list; `?scope=` for fleet / group / tag / host. See [security-advisory.md](security-advisory.md) |
 | `POST` | `/api/security/advisory/brief` | | Server-side-redacted brief for the optional AI ordering pass (titles/severities/counts only — never evidence) |
 | `POST` | `/api/devices/:id/snmp/walk` | admin | SNMP **OID browser** — walk any subtree with the host's stored credentials; audited, capped per walk *(v6.4.1)*. See [monitors.md](monitors.md) |
-| `POST` | `/api/devices/:id` | | Save host settings from the drawer, including the display **name** *(rename, v6.4.1)* |
+| `POST` | `/api/devices/:id` | admin | Save host settings from the drawer, including the display **name** *(rename, v6.4.1)* |
 | `POST` | `/api/devices/:id/approve` | admin | Let a host that enrolled with a token made with `require_approval` in; 409 for a host that is not waiting *(8.0.2)*. See [install.md](install.md#hold-new-hosts-for-approval) |
 | `POST` | `/api/devices/:id/reject` | admin | Turn such a host away: it is deleted and its token stops working; 409 for a host that is not waiting *(8.0.2)* |
 | `GET` | `/api/devices/:id/settings` | admin | What the drawer's Host settings form edits, under the names the save takes: `watched_services`, `watched_files`, `log_watch`, `cmd_allowlist`, `reachability`, `manual_status`, `ssh_user`, `ssh_port` and `quarantined`. The host list does not carry them *(8.0.0)* |

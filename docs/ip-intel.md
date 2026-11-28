@@ -463,7 +463,7 @@ tick **Count refusals by a rule that also blocks an IP list**.
 An address is reported after **Report after Cloudflare refusals** refusals by
 Cloudflare, which is 1 unless you change it: the refusal is a block your own
 rules or Cloudflare's already made. A host's WAF has **Report after WAF
-refusals**, also 1 by default (it counts the rule matches the WAF logged, see
+refusals**, also 1 by default (only a request the WAF refused counts, see
 [When an address is reported](#when-an-address-is-reported)). A weaker mechanism
 (Bot Fight Mode, Browser Integrity Check, a user-agent rule) only counts towards
 **Report after attempts**. The reason an address has not been reported yet names
