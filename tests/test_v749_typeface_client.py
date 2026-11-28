@@ -225,7 +225,8 @@ class TestTheWiring(unittest.TestCase):
         self.assertLess(i_tf, i_theme)
 
     def test_the_new_markup_has_no_inline_style(self):
-        row = _HTML[_HTML.index("<!-- 7.4.9: the typeface."):_HTML.index('<p class="hint">Pick a theme for this browser.')]
+        # the paragraph after the row carries data-i18n-html (its sentence goes on around <strong>), so the end of the row is found by the start of its text
+        row = _HTML[_HTML.index("<!-- 7.4.9: the typeface."):_HTML.index('>Pick a theme for this browser.')]
         self.assertNotIn("style=", row)
         self.assertNotRegex(row, r"\son[a-z]+=")
 
