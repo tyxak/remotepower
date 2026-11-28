@@ -28,6 +28,19 @@ case "$remote_url" in
     *)                   is_prod=0 ;;
 esac
 
+# ── Secrets: scan every commit that no remote has yet ──────────────────────
+# Runs for the test and the prod remote alike. A commit made with --no-verify, or before the commit hook existed, is caught here before it leaves the machine.
+root_for_scan=$(git rev-parse --show-toplevel)
+if command -v gitleaks >/dev/null 2>&1; then
+    if ! gitleaks detect --redact --no-banner -c "$root_for_scan/.gitleaks.toml" --log-opts="HEAD --not --remotes" >&2; then
+        echo "✗ pre-push: gitleaks found a possible secret in commits that are not on any remote yet." >&2
+        echo "  Remove it from history before pushing (a pushed secret is a leaked secret), and rotate it if it was real." >&2
+        exit 1
+    fi
+else
+    echo "⚠ pre-push: gitleaks is not installed, so the outgoing commits were NOT scanned for secrets." >&2
+fi
+
 # ── Workflow-file pushes need the SSH remote (OAuth token lacks `workflow`) ──
 case "$remote_url" in
     https://*)

@@ -98,3 +98,26 @@ C:*
 .coverage
 .coverage.*
 
+# Credentials and key material that must never be tracked, whatever their name.
+# .env and *.pem / *.key are above; these are the other common carriers.
+id_rsa*
+id_ed25519*
+id_ecdsa*
+*.p12
+*.pfx
+*.kdbx
+*.jks
+*.keystore
+.npmrc
+.pypirc
+.netrc
+.aws/
+.ssh/
+credentials.json
+service-account*.json
+client_secret*.json
+*.tfstate
+*.tfstate.*
+*.ovpn
+secrets/
+

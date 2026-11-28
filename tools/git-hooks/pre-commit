@@ -9,5 +9,18 @@
 # Bypass (emergencies only): git commit --no-verify
 
 root=$(git rev-parse --show-toplevel) || exit 0
+
+# A secret in the staged diff stops the commit. gitleaks reads only what is staged, so it takes a second or two, and it uses the repo's .gitleaks.toml (the same allowlist CI uses).
+# Without gitleaks installed the hook warns and carries on, so a fresh clone is never locked out.
+if command -v gitleaks >/dev/null 2>&1; then
+    if ! gitleaks protect --staged --redact --no-banner -c "$root/.gitleaks.toml" >&2; then
+        echo "✗ pre-commit: gitleaks found a possible secret in the staged changes (values are redacted above)." >&2
+        echo "  Remove it, rotate it if it was ever real, or allowlist a documented fake in .gitleaks.toml." >&2
+        exit 1
+    fi
+else
+    echo "⚠ pre-commit: gitleaks is not installed, so staged changes were NOT scanned for secrets." >&2
+fi
+
 [ -f "$root/tools/bump-stamp.py" ] || exit 0
 exec python3 "$root/tools/bump-stamp.py" --check
