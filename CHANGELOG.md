@@ -1393,6 +1393,14 @@ what it can see and reports the kernel it runs. The release page is [docs/v8.0.2
   services, Problems, Repositories, Containers, Image updates, Links and others) set a minimum of 240 px after `.input-filter` had set 260 px, and the Checks filter's placeholder needs 228 px in a box that had 224
   when its row was full. The tab labels spilled in 8.0.0 too (the new test fails on that tag). Held by `tests/test_v802_settings_tabs_narrow_e2e.py` (the real strip, stylesheet and engine in seven languages at 390 and
   360 px; fails on the old rule) and by the placeholder walk in `tests/test_sidebar_pages_rendered_e2e.py`.
+- **The guides, the features table and the in-app Documentation page were read against the code.** Every topic guide, the rows of `docs/features.md` and the 89 cards of the Documentation page were read next to
+  the handler, agent and page code, and some of the guides were driven for real (the file manager's operating system gate, the sidebar order in a headless browser, `rp` against a scratch data folder, the
+  custom-script limits, the Nagios plugin reader, the self-test states, push under sandbox mode, the mitigation playbooks, the OpenAPI spec). What they said that the code did not do is corrected, in many
+  cards (backup and restore on the Postgres default, where a tar of the data folder misses the database; containers are not read-only; the Tasks card describes a board and not a checklist; IaC masking; the
+  number of webhook formats and connectors; the default drift files; the paths of the SSH preferences and of two-factor sign-in; the Settings tab names Install and Alerting) and in many guides. A defect that
+  came out of it and is not a wording is fixed in code, or is a known issue in the guide that has it: the file manager of a Windows host cannot be used from the page, because the server accepts paths that start
+  with `/` only, and the site view of the status board titles its tiles with site ids. The guard tests that read the docs (`tests/test_v802_docs_match_the_product.py` and the others of its kind) held through
+  it, and `docs/features.md` is still tables only.
 
 ### Performance
 
