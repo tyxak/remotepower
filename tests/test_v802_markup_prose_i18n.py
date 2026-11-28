@@ -41,6 +41,7 @@ KEPT_ENGLISH = {
     'CIS / PCI-DSS / STIG / OSPP': 'the names of compliance profiles',
     'ECDSA P-384': 'an algorithm name',
     'Essential Eight': 'the name of a framework',
+    'Google Cloud': 'a provider name',
     'Grafana Loki': 'a product name',
     'Grafana legacy alerting': 'a product feature name',
     'Hetzner Cloud': 'a provider name',
@@ -64,7 +65,7 @@ KEPT_ENGLISH = {
 # that URL into it."), a bracket or a dash that opens one ("— traffic records ..."), an option that is a name ("Cloudflare"). The engine translates a text node by its whole text, so a paragraph
 # whose first node has an entry and whose rest has none reads half in one language, which the first population cannot see. A name or a keyword is listed with its reason.
 KEPT_FRAGMENTS = {
-    'AbuseIPDB': 'a service name', 'Authentik': 'a product name', 'Chocolatey': 'a product name', 'Cloudflare': 'a provider name', 'DKIM': 'a standard', 'Debian': 'a distribution name',
+    'AbuseIPDB': 'a service name', 'Authentik': 'a product name', 'Azure': 'a provider name', 'Chocolatey': 'a product name', 'Cloudflare': 'a provider name', 'DKIM': 'a standard', 'Debian': 'a distribution name',
     'Debian/Ubuntu': 'distribution names', 'DeepSeek': 'a provider name', 'DigitalOcean': 'a provider name', 'Elasticsearch': 'a product name', 'GitHub': 'a service name',
     'HEAD': 'an HTTP method', 'HIPAA': 'the name of a standard', 'Lenovo': 'a vendor name', 'MTTR': 'a standard metric abbreviation', 'OPNsense': 'a product name', 'OpenAI': 'a provider name',
     'PKCS#12': 'a file format', 'PostgreSQL': 'a product name', 'PowerShell': 'a product name', 'Pushgateway': 'a product name', 'RHEL/Fedora': 'distribution names', 'RemotePower': 'the product name',

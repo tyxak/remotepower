@@ -25422,7 +25422,7 @@ function renderCloudAccounts(accounts) {
     <div class="isl-617">
       <span class="cmd-badge">${escHtml(a.provider || 'aws')}</span>
       <span class="isl-618">${escHtml(a.region || '')}</span>
-      <span class="hint"><code>${escHtml(a.access_key_id || '')}</code></span>
+      <span class="hint"><code>${escHtml(a.access_key_id || a.subscription_id || a.project_id || '')}</code></span>
       <span class="hint">${a.secret_key_set ? 'secret set' : '<span class="c-red">no secret</span>'}</span>
       <button class="btn-icon c-red" data-action="removeCloudAccount" data-arg="${i}" title="Remove">${_icon('trash',14)}</button>
     </div>`).join('');
@@ -25441,29 +25441,45 @@ async function _saveCloudAccounts() {
   return api('POST', '/config', { cloud_accounts: payload });
 }
 // W6-44: AWS needs region + access key; Hetzner/DO need only an API token.
+// 8.0.2: Azure and Google Cloud too (the server has taken them since 6.4.2, `_CLOUD_PROVIDER_FIELDS`). `groups` are the input groups that a provider shows.
+const _CLOUD_FORM = {
+  aws:          { groups: ['region', 'akid'], secret: 'Secret access key' },
+  azure:        { groups: ['tenant', 'client', 'sub'], secret: 'Client secret' },
+  gcp:          { groups: ['project', 'email'], secret: 'Private key' },
+  hetzner:      { groups: [], secret: 'API token' },
+  digitalocean: { groups: [], secret: 'API token' },
+};
+const _CLOUD_GROUPS = ['region', 'akid', 'tenant', 'client', 'sub', 'project', 'email'];
 function cloudProviderChanged() {
   const p = document.getElementById('cloud-provider')?.value || 'aws';
-  const isAws = p === 'aws';
-  document.getElementById('cloud-region-grp')?.classList.toggle('hidden', !isAws);
-  document.getElementById('cloud-akid-grp')?.classList.toggle('hidden', !isAws);
+  const spec = _CLOUD_FORM[p] || _CLOUD_FORM.aws;
+  for (const g of _CLOUD_GROUPS) document.getElementById(`cloud-${g}-grp`)?.classList.toggle('hidden', !spec.groups.includes(g));
   const lbl = document.getElementById('cloud-secret-label');
-  if (lbl) lbl.textContent = isAws ? 'Secret access key' : 'API token';
+  if (lbl) lbl.textContent = spec.secret;
 }
 async function addCloudAccount() {
   const provider = document.getElementById('cloud-provider')?.value || 'aws';
-  const region = (document.getElementById('cloud-region')?.value || '').trim();
-  const akid = (document.getElementById('cloud-akid')?.value || '').trim();
+  const val = (g) => (document.getElementById(`cloud-${g}`)?.value || '').trim();
   const secret = document.getElementById('cloud-secret')?.value || '';
+  const acct = { provider, secret_key: secret, secret_key_set: !!secret };
+  const refuse = (msg) => toast(msg, 'error', {transient: true});
   if (provider === 'aws') {
-    if (!region || !akid) { toast('Region and access key ID required', 'error', {transient: true}); return; }
-  } else if (!secret) { toast('API token required', 'error', {transient: true}); return; }
-  _cloudAccounts.push({ provider, region: provider === 'aws' ? region : '',
-    access_key_id: provider === 'aws' ? akid : '', secret_key: secret, secret_key_set: !!secret });
+    if (!val('region') || !val('akid')) { refuse('Region and access key ID required'); return; }
+    acct.region = val('region'); acct.access_key_id = val('akid');
+  } else if (provider === 'azure') {
+    if (!val('tenant') || !val('client') || !val('sub')) { refuse('Tenant ID, client ID and subscription ID required'); return; }
+    if (!secret) { refuse('Client secret required'); return; }
+    acct.tenant_id = val('tenant'); acct.client_id = val('client'); acct.subscription_id = val('sub');
+  } else if (provider === 'gcp') {
+    if (!val('project') || !val('email')) { refuse('Project ID and service account e-mail required'); return; }
+    if (!secret) { refuse('Private key required'); return; }
+    acct.project_id = val('project'); acct.client_email = val('email');
+  } else if (!secret) { refuse('API token required'); return; }
+  _cloudAccounts.push(acct);
   const r = await _saveCloudAccounts();
   if (r?.ok) {
     toast('Cloud account added', 'success');
-    document.getElementById('cloud-region').value = '';
-    document.getElementById('cloud-akid').value = '';
+    for (const g of _CLOUD_GROUPS) { const el = document.getElementById(`cloud-${g}`); if (el) el.value = ''; }
     document.getElementById('cloud-secret').value = '';
     loadSettings();
   } else { _cloudAccounts.pop(); failToast(r); }

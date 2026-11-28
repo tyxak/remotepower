@@ -433,6 +433,12 @@ what it can see and reports the kernel it runs. The release page is [docs/v8.0.2
   clear". It stands down while Alerts is off now, and its receipts wait for verification until the module is back on. **Behaviour that changed for the operator:** an install that switched Alerts off and kept
   Autonomy on no longer gets receipts for the old rows. This is in 8.0.0. **Held by** `tests/test_v802_correct_autonomy.py`, and the module gate test lists two sites fewer.
 
+- **The Cloud import card has a form for Azure and Google Cloud.** The server has taken both since 6.4.2 and imports from them, but the card offered AWS, Hetzner and DigitalOcean only, so those two clouds could be
+  set up through the API and nowhere else. The provider list has five entries now, and each shows the fields it needs: Azure a tenant ID, a client ID, a subscription ID and a client secret; Google Cloud a project ID,
+  the e-mail of a service account and its private key (the one-line text of the JSON key file). A missing field is refused before anything is sent, with a message that says which, and the list row shows the
+  subscription or the project where only an AWS key id used to show. The labels, the hint and the messages are in the six languages. **Held by** `tests/test_v802_cloud_import_azure_gcp_form.py` (the markup, the
+  script under node for every provider, and the payloads posted to the real application: the accounts come back with their identifiers and no secret, and a save without the secrets keeps them).
+
 - **The Auth column of the API reference is held against the handlers.** The column says who may call a route (any signed-in account, an administrator, a permission, the host's own token), a reader plans a role
   or a key by it, and it had been read by hand and never checked. A test now resolves the handler of each of the 124 documented routes from the route table, reads the strictest authorization call of its body and compares:
   111 agree, 5 differ in a way the vocabulary of the page cannot say (a fresh step-up, the acknowledgement switch) and each row names it, and 9 routes need no sign-in or check a token of their own. No cell was wrong.

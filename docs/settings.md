@@ -154,7 +154,7 @@ Everything that connects RemotePower to other systems:
 - **Homelab software integrations** and **connector plugins** (third-party
   connectors dropped into `connectors.d/` on the server, with no upload from the
   browser).
-- **Cloud import** (AWS EC2, Hetzner, DigitalOcean), **metrics push** (Prometheus),
+- **Cloud import** (AWS EC2, Azure, Google Cloud, Hetzner, DigitalOcean), **metrics push** (Prometheus),
   and **GitOps** for drift profiles.
 - **Status endpoint** and **Public status page**, see
   [status-board.md](status-board.md).

@@ -464,6 +464,8 @@ _DELIBERATE_ENGLISH = {
     "AWS EC2",
     "Anthropic (Claude)",
     "Authentik",
+    "Azure",
+    "Google Cloud",
     "Cloudflare",
     "DKIM",
     "DeepSeek",

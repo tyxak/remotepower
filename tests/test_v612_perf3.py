@@ -432,7 +432,11 @@ class TestEagerJsPayload(unittest.TestCase):
         # badge, the Backup Server colours), app-self.js 1,528 (the Skipped files row, the hollow archive text, the restart command's scan worker, the mute links of an administrator),
         # app-network.js 806 (the hosts the edit dialog showed, the two refusals, the count line), app-power.js 322, app-dmarc.js 111, app-storage.js 99, app-trends.js 96 and
         # app-drift.js 95. The translations are in i18n.js and the markup in index.html, which this sum does not count. The budget is 2_851_000, 3,109 over what is measured.
-        self.assertLess(total, 2_851_000,
+        # 8.0.2 the Azure and Google Cloud form of the Cloud import card: 2_854_000. The payload was 2_847_891 at the last measurement and is 2_851_634 now, 3,743 bytes more than that,
+        # and about 2,100 of them are this form, all in app.js: the table of what each provider shows (`_CLOUD_FORM`), the visibility of the input groups, the add with a refusal for
+        # each provider that says what is missing, and the list row that shows the subscription or the project. The rest came with main's own changes. The labels are in index.html and the
+        # translations in i18n.js, which this sum does not count. The budget is 2_854_000, 2,366 over what is measured.
+        self.assertLess(total, 2_854_000,
                         'the eager JS payload regressed past its budget')
 
 
