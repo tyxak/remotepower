@@ -233,7 +233,6 @@ def parse_aggregate_report(xml_bytes):
     # ingestion.
     if safe_xml.has_dtd(xml_bytes):
         return None
-    import io as _io
 
     def _t(el, tag, default=''):
         if el is None:
@@ -249,7 +248,7 @@ def parse_aggregate_report(xml_bytes):
     root = None
     depth = 0
     try:
-        for event, el in ET.iterparse(_io.BytesIO(xml_bytes), events=('start', 'end')):
+        for event, el in safe_xml.iterparse(xml_bytes, events=('start', 'end')):
             if event == 'start':
                 depth += 1
                 if root is None:

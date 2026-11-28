@@ -40,6 +40,18 @@ def has_dtd(data):
     return False
 
 
+def iterparse(data, events=('end',)):
+    """Like ET.iterparse over a bytes buffer, but raises ValueError on ANY DTD/entity declaration, with the same whole-buffer scan as fromstring().
+
+    8.0.2: the DMARC report is read as a stream (the tree of a crafted report cost memory in proportion to its unpacked size). The streamed parse is routed through
+    here so that the one guard stays the one mitigation; the caller catches ParseError and ValueError as for fromstring()."""
+    if has_dtd(data):
+        raise ValueError('XML with a DTD/entity declaration is not allowed '
+                         '(entity-expansion DoS guard)')
+    import io
+    return _ET.iterparse(io.BytesIO(bytes(data)), events=events)  # nosec B314
+
+
 def fromstring(data):
     """Like ET.fromstring, but raises ValueError on ANY DTD/entity declaration.
 
