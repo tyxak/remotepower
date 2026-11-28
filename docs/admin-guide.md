@@ -107,6 +107,11 @@ wizard or the Docker image generates the password, it is printed once (in the co
 log for Docker) and not stored anywhere, so copy it then. If RemotePower shows a banner
 asking you to change a default password, do it straight away (see section 4.1).
 
+A server that you started yourself, for example from the AUR package, has no account yet. It creates
+`admin` with a random one-time password and writes the password to `first-run-admin-password` in the
+data directory. Run `sudo cat /var/lib/remotepower/first-run-admin-password`, sign in as `admin` and
+choose your own password. The file is deleted when you do.
+
 ---
 
 ## 3. Installing agents

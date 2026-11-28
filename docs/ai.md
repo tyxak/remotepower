@@ -230,6 +230,11 @@ Two limits, both per user, both under **Settings → AI assistant → Limits**:
   log diagnosis and alert triage run counts as one request, even though a triage run makes
   several provider calls. Automatic triage has its own daily cap.
 
+Three reads make the server ask the provider without costing a daily request: the model list
+and the provider's status on the AI page, and the query embedding of a knowledge search. Each
+account can make 30 of them a minute, together. Past that the model list and the status answer
+"Too many requests, slow down", and a knowledge search still answers from the words alone.
+
 The daily counter resets at midnight on the server's clock. It lives in `ai_usage.json`,
 which is cleaned up daily so it does not grow. The buttons ask for a shorter reply than the
 global cap (roughly 500 to 2000 tokens, 4000 for a generated script) so a short answer

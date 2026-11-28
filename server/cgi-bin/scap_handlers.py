@@ -203,13 +203,16 @@ def scap_ticket_ok(dev_id, ticket, now=None):
 
 def handle_scap_report_ticket(dev_id):
     """POST /api/scap/<dev_id>/report-ticket — a link to the host's report that works for one minute.
-    Auth: require_auth + host scope, as for the report itself."""
-    A.require_auth()
+    Auth: require_auth + host scope, as for the report itself.
+
+    8.0.2: the link opens the report without a session, so the person who asked for it is the one the log can name: this is where the entry is written."""
+    actor = A.require_auth()
     if not A._validate_id(dev_id):
         A.respond(400, {'error': 'invalid host id'}); return
     A._scope_block_device(dev_id, strict=True)
     if not (A.SCAP_REPORTS_DIR / f'{dev_id}.html.gz').exists():
         A.respond(404, {'error': 'no report on file for this host'}); return
+    A._audit_host_action(actor, 'scap_report_link', [dev_id])
     A.respond(200, {'url': f'/api/scap/{dev_id}/report?ticket={scap_ticket_make(dev_id)}', 'expires_in': SCAP_TICKET_TTL})
 
 
@@ -222,15 +225,19 @@ def handle_scap_report_download(dev_id):
         A.respond(400, {'error': 'invalid host id'}); return
     qs = urllib.parse.parse_qs(A._env('QUERY_STRING', '') or '')
     ticket = (qs.get('ticket') or [''])[0]
+    actor = None
     if ticket:
         if not scap_ticket_ok(dev_id, ticket):
             A.respond(403, {'error': 'Invalid or expired report link'}); return
     else:
-        A.require_auth()
+        actor = A.require_auth()
         A._scope_block_device(dev_id, strict=True)   # v3.5.0 RBAC v2: per-device read scope
     path = A.SCAP_REPORTS_DIR / f'{dev_id}.html.gz'
     if not path.exists():
         A.respond(404, {'error': 'no report on file for this host'}); return
+    if actor:
+        # 8.0.2: a report taken with a session is a person's act. One taken with a link was written down when the link was made (handle_scap_report_ticket).
+        A._audit_host_action(actor, 'scap_report_download', [dev_id])
     try:
         # Bounded on the way out as well as in: a report stored before v7.0.2
         # was never size-checked, and this handler is the place it would go off.

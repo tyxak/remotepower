@@ -280,9 +280,9 @@ admin, clears only the sessions they could see.
 | Everything | **Settings → Advanced → Optional modules**: untick **SSH Gateway**. The gateway refuses every login. |
 | One server | Untick **Allow SSH** for it. Its tunnel closes within minutes. |
 | One person | Remove their key (admins can remove anyone's), or take `ssh` off their role. |
-| From the server itself | `touch /etc/remotepower/sshgw-disabled`. The agent refuses to open a tunnel, whatever RemotePower says. |
+| From the server itself | `touch /etc/remotepower/sshgw-disabled`. The agent closes a tunnel that is open (within a second or two) and opens none, whatever RemotePower says. Remove the file and the tunnel comes back within a few seconds. |
 
-The agent also refuses to open a tunnel in audit (read-only) mode, and when it
+The agent also closes the tunnel when audit (read-only) mode starts, and opens none while it is on. It opens none when it
 runs in a container, because a container's loopback isn't the host's sshd.
 
 ## Good to know

@@ -143,7 +143,12 @@ def _oncall_now(cfg, now=None):
 def _escalation_tick(now=None):
     """Re-notify open, unacknowledged alerts that have aged past an escalation
     tier. Idempotent per (alert, tier) via the alert's `escalated_tiers` list.
-    Best-effort; never raises into the caller."""
+    Best-effort; never raises into the caller.
+
+    8.0.2: with the Alerts module off the rows are left alone. Nobody can acknowledge a row of an inbox that is switched off (its pages answer 404), so the tiers
+    would page the on-call person about rows that cannot be answered, every tier of every open row, until they recover."""
+    if not A._module_on('alerts'):
+        return
     now = int(now or time.time())
     try:
         cfg = A.load(A.CONFIG_FILE) or {}

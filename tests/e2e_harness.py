@@ -26,6 +26,12 @@ _ROOT = Path(__file__).parent.parent
 _CGI = _ROOT / 'server' / 'cgi-bin'
 _HTML = _ROOT / 'server' / 'html'
 
+# The first-run account of a server that starts with no accounts has a random password since 8.0.2, written to a file. The browser tests sign in
+# as `admin` with this one instead: RP_DEFAULT_ADMIN_PASSWORD is the setting for development, tests and automation, and it goes to the
+# server and to the one-shot fix-up below. A test module that signs in as the default account without going through this harness has to set it
+# itself (tests/test_v802_authz_first_run_account.py reads every module for that).
+DEFAULT_ADMIN_PASSWORD = 'remotepower'
+
 
 _BROWSER_OK = None
 
@@ -141,7 +147,7 @@ def start_stack(data_dir=None):
          '--timeout', '120',
          '--bind', f'127.0.0.1:{gunicorn_port}', 'wsgi:application'],
         cwd=str(_CGI),
-        env=dict(os.environ, RP_DATA_DIR=data_dir),
+        env=dict(os.environ, RP_DATA_DIR=data_dir, RP_DEFAULT_ADMIN_PASSWORD=DEFAULT_ADMIN_PASSWORD),
         stderr=errlog)
     deadline = time.time() + 60
     while True:
@@ -187,7 +193,8 @@ def start_stack(data_dir=None):
                 'api.save(api.USERS_FILE, u)',
                 str(_CGI)]
     for attempt in range(5):
-        fix = subprocess.run(_fix_cmd, env=dict(os.environ, RP_DATA_DIR=data_dir),
+        fix = subprocess.run(_fix_cmd, env=dict(os.environ, RP_DATA_DIR=data_dir,
+                                                RP_DEFAULT_ADMIN_PASSWORD=DEFAULT_ADMIN_PASSWORD),
                               capture_output=True, timeout=120)
         if fix.returncode != 0:
             worker.terminate()

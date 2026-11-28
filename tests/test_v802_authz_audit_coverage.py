@@ -130,7 +130,6 @@ EXEMPT = {
     ('kmip_handlers.py', 'handle_kmip_daemon_state'): 'the KMIP daemon reading the clients it should accept; the daemon signs in with its own secret',
     ('proxmox_handlers.py', 'handle_proxmox_test'): TEST,
     ('scap_handlers.py', 'handle_scap_report'): AGENT,
-    ('scap_handlers.py', 'handle_scap_report_ticket'): 'a link that works for one minute to a report that the same caller can already read through the route that the link opens',
     ('smart_group_handlers.py', 'handle_smart_group_preview'): READ,
     ('snmp_device_handlers.py', 'handle_snmp_trap_rule_test'): TEST,
     ('sshgw_handlers.py', 'handle_sshgw_agent_check'): AGENT,
@@ -233,6 +232,60 @@ def _real_sources():
     return {p.name: p.read_text(encoding='utf-8') for p in sorted(_CGI.glob('*.py'))}
 
 
+# ── the downloads ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+# A request that hands a data set to a person as a file is a person's act (the audit log is mostly changes, by design, and a download is the one read that takes the data away): `GET /api/logs/export`
+# gave every host's logs, the SCAP report download a host's report, the fleet SBOM, the patch report as CSV and XML, the host configuration export and a network device's configuration revision
+# were taken away with no line to say who did. The backup, the full export, the evidence pack, the audit archive, the diagnostics bundle, the file archive and the KMIP export had one.
+AGENT_FILE = 'the agent file that the product publishes: its own code, the same for every installation, fetched by every install and update; it holds none of the installation\'s data'
+CALENDAR_FEED = 'a calendar feed of maintenance windows that a calendar program polls every few minutes; a line for each poll would fill the log, and it names a window, not a data set'
+DOWNLOAD_EXEMPT = {      # (file, handler) -> why no entry is written. Shrink-only, like EXEMPT.
+    ('api.py', 'handle_agent_download'): AGENT_FILE,
+    ('api.py', 'handle_win_agent_download'): AGENT_FILE,
+    ('api.py', 'handle_calendar_ics'): CALENDAR_FEED,
+    ('api.py', 'handle_schedule_ics'): CALENDAR_FEED,
+}
+
+PRINTERS_DEPTH = 3
+
+
+def download_printers(sources):
+    """The functions that write a `Content-Disposition` header to the response: a `print(...)` or a `.write(...)` with the header in its arguments. (An e-mail attachment sets the header of
+    a MIME part with `add_header`, which is not a download.)"""
+    out = set()
+    for text in sources.values():
+        for fn in ast.parse(text).body:
+            if not isinstance(fn, (ast.FunctionDef, ast.AsyncFunctionDef)):
+                continue
+            for n in ast.walk(fn):
+                if isinstance(n, ast.Call) and _callee(n) in ('print', 'write'):
+                    for part in ast.walk(n):
+                        if isinstance(part, ast.Constant) and isinstance(part.value, (str, bytes)) and 'Content-Disposition' in (part.value.decode('latin-1') if isinstance(part.value, bytes) else part.value):
+                            out.add(fn.name)
+    return out
+
+
+def download_survey(sources, routed, depth=DEPTH):
+    """{(file, handler): audited?} for every routed handler that is, or reaches within three calls, a function that writes a download header."""
+    funcs = parse(sources)
+    printers = download_printers(sources)
+    pop = {}
+    for name in routed:
+        if name not in funcs:
+            continue
+        if name in printers or reach(funcs, name, printers, PRINTERS_DEPTH):
+            pop[(funcs[name][0][0], name)] = reach(funcs, name, AUDIT, depth)
+    return pop, printers
+
+
+if __name__ == '__main__' and '--print-downloads' in sys.argv:
+    _pop, _printers = download_survey(_real_sources(), routed_methods())
+    print(len(_printers), 'functions write a download header:', sorted(_printers))
+    for (_f, _n), _v in sorted(_pop.items()):
+        print(f'{"audits " if _v else "NO     "} {_f:28s} {_n:40s} {"exempt" if (_f, _n) in DOWNLOAD_EXEMPT else ""}')
+    print(len(_pop), 'download handlers;', sum(1 for v in _pop.values() if v), 'audit')
+    sys.exit(0)
+
+
 class TestEveryChangeIsAuditedOrListed(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
@@ -322,6 +375,71 @@ class TestTheSurveyFindsAPlantedHandler(unittest.TestCase):
         self.assertEqual(routed['handle_device_delete'], {'DELETE'})
         self.assertEqual(routed['handle_proxmox_action'], {'POST'})
         self.assertIn('GET', routed['handle_vpn_clients_list'])
+
+
+class TestEveryDownloadIsAuditedOrListed(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.pop, cls.printers = download_survey(_real_sources(), routed_methods())
+
+    def test_the_survey_looked_at_the_code(self):
+        """Control: a survey that found no downloads, or none that audit, would make the assertions below pass."""
+        self.assertGreaterEqual(len(self.printers), 20, 'functions that write a download header')
+        self.assertGreater(len(self.pop), 24, 'routed handlers that are, or reach, one')
+        self.assertGreater(sum(1 for v in self.pop.values() if v), 18, 'of them that reach an audit entry')
+
+    def test_every_download_audits_or_is_listed_with_the_reason(self):
+        missing = sorted(k for k, v in self.pop.items() if not v and k not in DOWNLOAD_EXEMPT)
+        yes = sum(1 for v in self.pop.values() if v)
+        print('\n  downloads: %d routed handlers hand a file to a person; %d leave an audit entry, %d are listed with a reason, %d are neither' % (len(self.pop), yes, len(DOWNLOAD_EXEMPT), len(missing)),
+              file=sys.stderr)
+        self.assertEqual(missing, [], 'a routed handler sends a file (a `Content-Disposition` header) and writes no audit entry: `_audit_host_action(actor, "name", ids, extra=...)` for hosts, or '
+                                      '`audit_log(actor, "name", detail=...)`, before the response is written (the request ends there). Never a line of the data in the detail. Or list it in DOWNLOAD_EXEMPT.')
+
+    def test_every_listed_download_is_still_unaudited_and_still_a_download(self):
+        gone = sorted(k for k in DOWNLOAD_EXEMPT if k not in self.pop)
+        audited = sorted(k for k in DOWNLOAD_EXEMPT if self.pop.get(k) is True)
+        self.assertEqual(gone, [], 'not routed any more, or no longer a download: remove from DOWNLOAD_EXEMPT')
+        self.assertEqual(audited, [], 'these write an entry now: remove from DOWNLOAD_EXEMPT')
+        for k, why in DOWNLOAD_EXEMPT.items():
+            self.assertGreater(len(why), 40, k)
+
+    def test_the_downloads_that_were_fixed_are_in_the_population_and_audit(self):
+        for name in ('handle_logs_export', 'handle_scap_report_download', 'handle_host_config_export', 'handle_sbom_fleet', 'handle_sbom_device', 'handle_patch_report_csv',
+                     'handle_patch_report_xml', 'handle_device_netconfig_revision', 'handle_fleet_query', 'handle_billing_worksheet', 'handle_debug_log_download',
+                     'handle_fleet_report', 'handle_site_report'):
+            hits = [v for (f, n), v in self.pop.items() if n == name]
+            self.assertEqual(hits, [True], name)
+
+    def test_an_email_attachment_is_not_a_download(self):
+        """The mail code names the header of a MIME part (`add_header`, `.get`); only a `print` or a `write` of the header is a response."""
+        self.assertNotIn('send_email', self.printers)
+        self.assertNotIn('_email_attachments', self.printers)
+
+
+class TestTheDownloadSurveyFindsAPlantedHandler(unittest.TestCase):
+    def pop(self, src, extra=''):
+        return download_survey({'planted.py': src + extra}, {'handle_x': {'GET'}, 'handle_y': {'GET'}})[0]
+
+    def test_a_handler_that_prints_the_header_with_no_entry_is_found(self):
+        src = 'def handle_x():\n    require_auth()\n    print("Content-Disposition: attachment; filename=a.csv")\n    sys.exit(0)\n'
+        self.assertEqual(self.pop(src), {('planted.py', 'handle_x'): False})
+
+    def test_a_handler_that_reaches_a_printer_through_a_helper_is_found(self):
+        src = 'def _emit(f):\n    print(f"Content-Disposition: attachment; filename={f}")\ndef handle_x():\n    require_auth()\n    _emit("a")\n'
+        self.assertEqual(self.pop(src), {('planted.py', 'handle_x'): False})
+
+    def test_an_entry_before_the_file_counts(self):
+        src = 'def handle_x():\n    actor = require_auth()\n    audit_log(actor, "x_download")\n    sys.stdout.buffer.write(b"Content-Disposition: attachment\\r\\n")\n'
+        self.assertEqual(self.pop(src), {('planted.py', 'handle_x'): True})
+
+    def test_an_entry_one_helper_away_counts(self):
+        src = 'def _note(a):\n    audit_log(a, "x")\ndef handle_x():\n    a = require_auth()\n    _note(a)\n    print("Content-Disposition: attachment")\n'
+        self.assertEqual(self.pop(src), {('planted.py', 'handle_x'): True})
+
+    def test_a_json_answer_and_a_mail_header_are_not_downloads(self):
+        src = 'def handle_x():\n    require_auth()\n    respond(200, {"a": 1})\ndef handle_y():\n    part.add_header("Content-Disposition", "attachment")\n'
+        self.assertEqual(self.pop(src), {})
 
 
 # ── the fixed handlers, driven through the real routes ───────────────────────────────────────────────────────────────────────────────
@@ -518,6 +636,126 @@ class TestAPortalSessionIsAudited(_Base):
         st, _body = S.call('POST', '/api/portal/session', {'token': 'no-such-link'})
         self.assertEqual(st, 401)
         self.assertEqual(self.entries('portal_session_open'), [])
+
+
+class TestTheDownloadsLeaveAnEntry(_Base):
+    """Each file that a person takes away is written down: who, which action, how many hosts and in which format. Never a line of the data, and a refused request leaves none."""
+    STORES = _Base.STORES + ('LOG_WATCH_FILE', 'NETCONFIG_ARCHIVE_FILE', 'SITES_FILE', 'PACKAGES_FILE', 'SCAP_FILE')
+
+    def setUp(self):
+        super().setUp()
+        self.seed_device('h1', name='web01', group='prod', sysinfo={'packages': {'manager': 'apt', 'upgradable': 2}})
+        self.seed_device('h2', name='web02', group='prod', sysinfo={'packages': {'manager': 'apt', 'upgradable': 0}})
+        self.add_user('vic', 'viewer', 'Passw0rd!-vic')
+        self.viewer = self.sign_in('vic', 'Passw0rd!-vic')
+
+    def get(self, path, token=None, query=''):
+        st, raw = S.call('GET', path, token=token or self.admin, raw=True, query=query)
+        return st, raw
+
+    def one(self, action):
+        ents = self.entries(action)
+        self.assertEqual(len(ents), 1, (action, [e.get('action') for e in self.entries()]))
+        return ents[0]
+
+    def test_the_logs_export_names_who_how_many_hosts_and_lines_and_never_a_line(self):
+        marker = 'the-log-line-that-must-not-reach-the-audit-log'
+        api.save(api.LOG_WATCH_FILE, {'h1': {'units': {'sshd': [{'ts': self.now - 5, 'line': marker + ' one'}, {'ts': self.now - 4, 'line': marker + ' two'}]}},
+                                       'h2': {'units': {'sshd': [{'ts': self.now - 3, 'line': marker + ' three'}]}}})
+        api._LOAD_CACHE.clear()
+        st, raw = self.get('/api/logs/export', token=self.viewer, query='format=ndjson')
+        self.assertEqual(st, 200, raw[:200])
+        self.assertIn(marker.encode(), raw)
+        ent = self.one('logs_export')
+        self.assertEqual(ent['actor'], 'vic', 'any signed-in role may export, and the entry names it')
+        self.assertEqual(ent['detail'], 'count=2 devices=h1,h2 lines=3 format=ndjson')
+        self.assertNotIn(marker, json.dumps(self.entries()))
+        st, raw = self.get('/api/logs/export', query='device=h1&format=csv')
+        self.assertEqual(st, 200)
+        self.assertEqual(self.entries('logs_export')[-1]['detail'], 'device=h1 lines=2 format=csv')
+
+    def test_a_refused_logs_export_leaves_none(self):
+        st, _raw = self.get('/api/logs/export', query='device=h9')
+        self.assertEqual(st, 404)
+        self.assertEqual(self.entries('logs_export'), [])
+
+    def test_a_scap_report_taken_with_a_session_is_written_down_and_one_taken_with_a_link_is_written_down_when_the_link_is_made(self):
+        api.SCAP_REPORTS_DIR.mkdir(parents=True, exist_ok=True)
+        (api.SCAP_REPORTS_DIR / 'h1.html.gz').write_bytes(__import__('gzip').compress(b'<html>scap report</html>'))
+        st, raw = self.get('/api/scap/h1/report', token=self.viewer)
+        self.assertEqual(st, 200, raw[:200])
+        ent = self.one('scap_report_download')
+        self.assertEqual((ent['actor'], ent['detail']), ('vic', 'device=h1'))
+        st, body = S.call('POST', '/api/scap/h1/report-ticket', token=self.viewer)
+        self.assertEqual(st, 200, body)
+        link = self.one('scap_report_link')
+        self.assertEqual((link['actor'], link['detail']), ('vic', 'device=h1'))
+        self.assertNotIn('ticket=', json.dumps(self.entries()), 'the link itself is not in the log')
+        st, raw = S.call('GET', body['url'].split('?')[0], raw=True, query=body['url'].split('?', 1)[1])
+        self.assertEqual(st, 200, raw[:200])
+        self.assertEqual(len(self.entries('scap_report_download')), 1, 'the link was written down when it was made, not again when it was used')
+        st, _raw = self.get('/api/scap/h9/report')
+        self.assertIn(st, (404,))
+        self.assertEqual(len(self.entries('scap_report_download')), 1)
+
+    def test_the_fleet_files_name_the_hosts_and_the_format(self):
+        for path, query, action, detail in (('/api/sbom', 'format=cyclonedx', 'sbom_export', 'count=2 devices=h1,h2 format=cyclonedx'),
+                                            ('/api/devices/h1/sbom', 'format=spdx', 'sbom_download', 'device=h1 format=spdx'),
+                                            ('/api/patch-report/csv', '', 'patch_report_export', 'count=2 devices=h1,h2 format=csv'),
+                                            ('/api/fleet/query', 'format=csv', 'fleet_query_export', 'count=2 devices=h1,h2 format=csv')):
+            with self.subTest(path=path):
+                st, raw = self.get(path, token=self.viewer, query=query)
+                self.assertEqual(st, 200, (path, raw[:200]))
+                ent = self.one(action)
+                self.assertEqual((ent['actor'], ent['detail']), ('vic', detail))
+        st, raw = self.get('/api/patch-report/xml', token=self.viewer)
+        self.assertEqual(st, 200)
+        self.assertEqual(self.entries('patch_report_export')[-1]['detail'], 'count=2 devices=h1,h2 format=xml')
+
+    def test_what_the_page_draws_leaves_none(self):
+        """Control: the JSON that the pages read is not a download (the log is for changes and for files that leave)."""
+        for path, query in (('/api/fleet/query', ''), ('/api/report/fleet', ''), ('/api/patch-report', '')):
+            st, _raw = self.get(path, token=self.viewer, query=query)
+            self.assertEqual(st, 200, path)
+        self.assertEqual([e for e in self.entries() if e.get('action') in ('fleet_query_export', 'report_download', 'patch_report_export')], [])
+
+    def test_the_report_files_name_the_report_and_the_format(self):
+        api.save(api.SITES_FILE, {'s1': {'name': 'Acme HQ'}})
+        api._LOAD_CACHE.clear()
+        st, raw = self.get('/api/report/fleet', query='format=csv')
+        self.assertEqual(st, 200, raw[:200])
+        st, raw = self.get('/api/report/site/s1', query='format=csv')
+        self.assertEqual(st, 200, raw[:200])
+        self.assertEqual(self.details('report_download'), ['report=fleet format=csv', 'report=site site=s1 format=csv'])
+
+    def test_the_host_configuration_export_names_the_hosts(self):
+        devs = api.load(api.DEVICES_FILE)
+        devs['h1']['host_config'] = {'desired': {'sudoers': 'alice ALL=(ALL) ALL'}}
+        api.save(api.DEVICES_FILE, devs)
+        api._LOAD_CACHE.clear()
+        st, raw = self.get('/api/host-config/export', token=self.viewer)
+        self.assertEqual(st, 200, raw[:200])
+        ent = self.one('host_config_export')
+        self.assertEqual((ent['actor'], ent['detail']), ('vic', 'device=h1'))
+        self.assertNotIn('sudoers', json.dumps(self.entries()))
+
+    def test_the_billing_worksheet_and_the_debug_log_and_a_network_configuration_are_written_down(self):
+        self.set_cfg(billing_enabled=True)
+        api.save(api.SITES_FILE, {'s1': {'name': 'Acme HQ'}})
+        api.DEBUG_LOG_FILE.write_text('debug line one\n')
+        api.save(api.NETCONFIG_ARCHIVE_FILE, {'h1': [{'id': 'r1', 'ts': self.now, 'text': 'hostname core-switch\nenable secret 5 $1$abc', 'bytes': 40}]})
+        api._LOAD_CACHE.clear()
+        st, raw = self.get('/api/billing/worksheet', query='site=s1&month=2026-01&format=csv')
+        self.assertEqual(st, 200, raw[:200])
+        self.assertEqual(self.one('billing_worksheet_export')['detail'], 'site=s1 month=2026-01 lines=0')
+        st, raw = self.get('/api/debug-log')
+        self.assertEqual(st, 200, raw[:200])
+        self.assertEqual(self.one('debug_log_download')['detail'], 'bytes=15')
+        st, raw = self.get('/api/devices/h1/netconfig/r1', query='format=download')
+        self.assertEqual(st, 200, raw[:200])
+        ent = self.one('netconfig_download')
+        self.assertEqual(ent['detail'], 'device=h1 revision=r1 bytes=%d' % len('hostname core-switch\nenable secret 5 $1$abc'))
+        self.assertNotIn('core-switch', json.dumps(self.entries()))
 
 
 if __name__ == '__main__':

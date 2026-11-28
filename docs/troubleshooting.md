@@ -87,9 +87,12 @@ sudo python3 /var/www/remotepower/cgi-bin/remotepower-passwd   # option 1: set t
 ```
 
 The folder also held the backend marker, so a SQLite install comes back on the JSON backend. On an
-empty data folder the server creates the account `admin` with the password `remotepower` and makes
-you change it at the first sign-in. Set a password with `remotepower-passwd` before the server is
-reachable from a network you do not trust.
+empty data folder the server creates the account `admin` with a random one-time password and writes
+it to `first-run-admin-password` in the data folder, a file that only the service user and root can
+read. Read it with `sudo cat /var/lib/remotepower/first-run-admin-password`, sign in as `admin` and
+choose your own password; the file is deleted then. Option 1 of `remotepower-passwd` sets the password
+from the console and deletes the file as well. Nobody can sign in as `admin` without that password,
+so a visitor who reaches the sign-in page first cannot take the account over.
 
 On PostgreSQL, which is the default of `install-server.sh`, the data lives in the
 database. Do not empty the folder there: it holds the backend marker with the connection

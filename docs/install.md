@@ -168,8 +168,9 @@ sudo bash install-server.sh        # nginx + gunicorn/Flask + Postgres + schedul
 finish setup as the package prints (enable `remotepower-wsgi.service` and the two
 `remotepower-server-restart.path` and `remotepower-server-update.path` units that the Restart and Update buttons need, drop the
 sample vhost from `/usr/share/doc/remotepower-server/` into `/etc/nginx/conf.d/`
-with your `server_name`/TLS, and `remotepower-passwd` to create the admin). Or
-use the Docker image (below).
+with your `server_name`/TLS, then sign in as `admin` with the one-time password that the first start
+wrote to `/var/lib/remotepower/first-run-admin-password`, or set a password of your own with
+`remotepower-passwd`). Or use the Docker image (below).
 
 The installer asks for an admin username and password, then prints the URL. Open it in a browser and log in.
 
@@ -286,6 +287,11 @@ PBKDF2-HMAC-SHA256 when bcrypt is missing or the password is longer than 72 byte
 backends: it opens the account store through the server's own storage layer, reads the backend and the PostgreSQL connection string
 from `/etc/remotepower/api.env` as the server does, and tells you which backend it opened before it changes anything. Run it as root, or
 as the account that owns the data folder. It is the way back in when nobody can sign in, and it asks for no current password.
+
+A server that starts with no accounts creates `admin` with a random one-time password and writes it to `first-run-admin-password` in the data folder
+(only the service user and root can read it). The tool tells you when that file still exists, and deletes it when you set a password for `admin` or
+delete the account. The same file goes when `admin` changes the password on the sign-in page. Installers and the Docker image create the first
+account with a password you give them or one they generate, so they leave no such file.
 
 #### The app server and the out-of-band scheduler
 

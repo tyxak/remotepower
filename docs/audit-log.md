@@ -36,6 +36,17 @@ entry is written when the request arrives, so a request that is refused (a quara
 a server in maintenance mode) leaves its entry too. The command history keeps the command
 itself. A customer who opens a session from a portal link writes `portal_session_open`.
 
+A file that a person takes away is written down too, because a download is the one read that
+removes data from the server. The entry says who, which kind of file, how many hosts and the
+format, and never a line of the data: `logs_export` (with the number of lines), `scap_report_download`
+and `scap_report_link` (the link that opens a report for a minute is written when it is made),
+`sbom_download` and `sbom_export`, `patch_report_export`, `fleet_query_export`, `host_config_export`,
+`report_download` (the fleet and site reports as CSV, XLSX or PDF), `billing_worksheet_export`,
+`netconfig_download` (an appliance's configuration), `debug_log_download`, and the backup, the full
+export, the evidence pack, the audit archive and the diagnostics bundle as before. The agent files
+and the calendar feeds are not written down: they hold no data of yours, or they are polled every
+few minutes by a calendar program. The JSON that a page draws is a read, and a read leaves no entry.
+
 ## The page
 
 **Compliance → Audit** shows the log, newest first, in a table with the columns **Time**,

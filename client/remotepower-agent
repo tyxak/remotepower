@@ -879,10 +879,13 @@ def _sshgw_blocked_locally():
     return ''
 
 
-async def _sshgw_serve(ws, stop_event, port, connect=None):
+async def _sshgw_serve(ws, stop_event, port, connect=None, blocked=None):
     """Relay gateway streams over one connected WebSocket until it closes or
     stop_event is set. `connect` is injectable for tests; by default it opens
-    loopback TCP to the local sshd."""
+    loopback TCP to the local sshd. `blocked` is a function that answers a reason
+    (text) while this host refuses the tunnel: the tunnel is closed as soon as it
+    does (8.0.2: the host owner's switch used to be looked at only before a tunnel
+    was opened, so creating the file left an open tunnel up)."""
     import struct as _struct
     hdr = _struct.Struct('>BI')
     if connect is None:
@@ -946,6 +949,8 @@ async def _sshgw_serve(ws, stop_event, port, connect=None):
 
     async def watch_stop():
         while not stop_event.is_set():
+            if blocked is not None and blocked():
+                break
             await asyncio.sleep(1)
         await ws.close()
 
@@ -1007,11 +1012,21 @@ def _sshgw_tunnel_thread(server_url, dev_id, token, stop_event):
 
     async def _run():
         backoff = 5
+        said = False
         while not stop_event.is_set():
             why = _sshgw_blocked_locally()
             if why:
-                log.info(f'sshgw: tunnel not started: {why}')
-                return
+                if not said:
+                    log.info(f'sshgw: tunnel not started: {why}')
+                    said = True
+                # 8.0.2: wait and look again instead of ending the thread for good (the heartbeat starts it once, so a thread that had returned could
+                # not come back until the agent restarted): taking the file away, or leaving audit mode, brings the tunnel back within five seconds
+                for _ in range(5):
+                    if stop_event.is_set():
+                        break
+                    await asyncio.sleep(1)
+                continue
+            said = False
             try:
                 kw = dict(ping_interval=20, ping_timeout=20, open_timeout=10,
                           ssl=(_SSL_CTX if _secure else None),
@@ -1020,7 +1035,7 @@ def _sshgw_tunnel_thread(server_url, dev_id, token, stop_event):
                 async with _WS_CONNECT(url, **kw) as ws:
                     backoff = 5
                     log.info('sshgw: tunnel connected')
-                    await _sshgw_serve(ws, stop_event, port)
+                    await _sshgw_serve(ws, stop_event, port, blocked=_sshgw_blocked_locally)
             except Exception as e:
                 log.debug(f'sshgw: tunnel: {type(e).__name__}: {e}')
             if stop_event.is_set():

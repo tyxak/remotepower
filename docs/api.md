@@ -26,7 +26,12 @@ Every route is also reachable under the permanent `/api/v1/...` alias.
   Compliance, Pentest, AI executor, Autonomous remediation, SSH Gateway, MCP endpoint, Traffic, Detections)
   makes every route under its prefix return **404** at the
   dispatcher — e.g. all of `/api/tickets/*` with Tickets off. The module is
-  off, not merely hidden from the sidebar.
+  off, not merely hidden from the sidebar. The routes of a module that sit under another prefix
+  go with it: the customer portal's ticket routes (`/api/portal/tickets`, `/api/portal/ticket-queue`)
+  with Tickets, the inbound alert webhook and the ITSM callback (`/api/webhook/in`, `/api/itsm/in`)
+  with Alerts, and the scan targets and schedules (`/api/scan-targets`, `/api/scan-schedules`)
+  with Pentest. Work that runs on a timer stops with its module too: a scan schedule that comes due
+  starts nothing while Pentest is off.
 - **Tenant isolation.** Where tenancy is enforced, a host id belonging to another
   tenant returns **404** `Host not found` (not 403: a 403 would confirm the id exists), the same answer
   as an id that no host has, and every fleet-wide aggregate is filtered to your tenant. This holds

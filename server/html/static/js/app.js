@@ -17120,9 +17120,19 @@ function openScriptAdd() {
   document.getElementById('script-edit-desc').value = '';
   document.getElementById('script-edit-body').value = '#!/usr/bin/env bash\nset -euo pipefail\n\n';
   document.getElementById('script-edit-lint').style.display = 'none';
+  _scriptEditTextHidden(false);
   openModal('script-edit-modal');
   _maybeOfferScriptDraft();   // v6.3.0 (wave 7): offer an unsaved draft
   setTimeout(() => document.getElementById('script-edit-name').focus(), 50);
+}
+
+// 8.0.2: a role that may not read a script's text is answered the record with the text left out (`redacted: true`). The box stays empty and read-only for it,
+// and the sentence under it says why, so an empty box is not taken for an empty script.
+function _scriptEditTextHidden(hidden) {
+  const note = document.getElementById('script-edit-redacted-note');
+  if (note) note.classList.toggle('d-none', !hidden);
+  const body = document.getElementById('script-edit-body');
+  if (body) body.readOnly = !!hidden;
 }
 
 async function openScriptEdit(id) {
@@ -17133,9 +17143,10 @@ async function openScriptEdit(id) {
   document.getElementById('script-edit-name').value = data.name || '';
   document.getElementById('script-edit-desc').value = data.description || '';
   document.getElementById('script-edit-body').value = data.body || '';
+  _scriptEditTextHidden(!!data.redacted);
   _renderLintIntoBox('script-edit-lint', data.last_lint || null);
   openModal('script-edit-modal');
-  _maybeOfferScriptDraft();   // v6.3.0 (wave 7): offer an unsaved draft
+  if (!data.redacted) _maybeOfferScriptDraft();   // v6.3.0 (wave 7): offer an unsaved draft; there is no text to put a draft beside when the text is hidden
 }
 
 function _renderLintIntoBox(boxId, lint) {

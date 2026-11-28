@@ -30,6 +30,7 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 _ROOT    = Path(__file__).parent.parent
 _CGI_BIN = _ROOT / "server" / "cgi-bin"
@@ -98,15 +99,18 @@ class TestDefaultUserHardening(unittest.TestCase):
         api.USERS_FILE = self._tmp / 'users.json'
 
     def test_default_user_not_bare_sha256(self):
-        # Re-seed a fresh users.json and check the hash format.
-        api.ensure_default_user()
+        # Re-seed a fresh users.json and check the hash format. Since 8.0.2 the first-run password is random unless
+        # RP_DEFAULT_ADMIN_PASSWORD names one (development, tests, automation), so this test names the old one; the random
+        # case has tests/test_v802_authz_first_run_account.py.
+        with mock.patch.dict(os.environ, {'RP_DEFAULT_ADMIN_PASSWORD': 'remotepower'}):
+            api.ensure_default_user()
         users = api.load(api.USERS_FILE)
         h = users['admin']['password_hash']
         # Must be bcrypt or pbkdf2 — never the old bare sha256 of
         # b'remotepower'
         self.assertTrue(h.startswith('$2') or h.startswith('pbkdf2$'))
         self.assertNotEqual(h, hashlib.sha256(b'remotepower').hexdigest())
-        # The documented default password still works
+        # The password that the variable names is the one the account has
         self.assertTrue(api.verify_password('remotepower', h))
 
     def test_default_user_flagged_must_change(self):

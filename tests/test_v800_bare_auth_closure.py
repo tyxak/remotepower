@@ -75,11 +75,14 @@ class TestTheClosureOfTheBareAuthRule(unittest.TestCase):
     REVIEWED = {
         # read-through caches and rollups, recomputed when the page is read; the write is a cache file, not authority the caller exercises
         "handle_alerts_list", "handle_attention", "handle_home", "handle_fleet_health", "handle_taxonomy_list", "handle_problems",
-        "handle_fleet_report", "handle_site_report", "handle_fleet_chargeback",
+        "handle_fleet_chargeback",
         # ask the AI model for text; the only write is the usage counter and the audit line. handle_device_doc_draft and handle_device_runbook sit under
         # /api/devices/<id>/, so _enforce_device_scope() has already refused a host outside the caller's tenant or role scope; handle_ai_anomaly filters the
         # fleet it summarises with _scope_filter_devices(); handle_ai_cron sends no fleet data at all.
         "handle_ai_anomaly", "handle_ai_cron", "handle_device_doc_draft", "handle_device_runbook",
+        # 8.0.2: the model list and the provider's status make the server ask the provider, so each account is held to 30 such calls a minute. The only write is that
+        # account's own counter in the rate-limit store (`_ai_provider_read_allowed` -> `_ip_ratelimit`), the same bookkeeping as the login counters; nothing is stored about the fleet.
+        "handle_ai_models", "handle_ai_stats",
     }
 
     def test_every_handler_that_reaches_a_writer_further_down_has_been_read(self):

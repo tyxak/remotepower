@@ -229,6 +229,9 @@ class TestBareRequireAuthMutations(unittest.TestCase):
         # state-mutating action by the caller.
         "handle_ticket_attachment",
         "handle_scoped_credentials_reveal",
+        # 8.0.2: a CSV, XLSX or PDF of the fleet or of one site leaves an audit entry (who, which report, which format), as a download does elsewhere. Before that these two were
+        # listed in tests/test_v800_bare_auth_closure.py as read-through rollups, and they still are: the rest of each handler recomputes a cache on read.
+        "handle_fleet_report", "handle_site_report",
         # read-through caches / derived rollups recomputed on read
         "handle_fleet_checks", "handle_reliability_overview",
         "handle_risk_overview", "handle_ai_rag_search",

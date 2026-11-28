@@ -861,8 +861,10 @@ def handle_fleet_report():
 
     Auth: require_auth (read-only summary, no secrets). The printable view is the
     static report.html page, which fetches this JSON and renders a light document
-    with external CSS/JS (CSP-clean) for the browser's Print / Save-as-PDF."""
-    A.require_auth()
+    with external CSS/JS (CSP-clean) for the browser's Print / Save-as-PDF.
+
+    8.0.2: a CSV, XLSX or PDF is a file that a person takes away, and leaves an entry (who, which report, which format). The JSON that the page draws does not."""
+    actor = A.require_auth()
     qs = A.urllib.parse.parse_qs(A._env('QUERY_STRING', '') or '')
     fmt = (qs.get('format') or ['json'])[0].lower()
     report = A._build_fleet_report()
@@ -876,6 +878,7 @@ def handle_fleet_report():
         _attach_report_summary(report, _want)
     if fmt in ('csv', 'xlsx', 'pdf'):
         data, ctype, ext = _fleet_report_file(report, fmt, title='Fleet posture report')
+        A.audit_log(actor, 'report_download', detail=f'report=fleet format={fmt}')
         _send_report_file(data, ctype, f"fleet-report-{A.time.strftime('%Y%m%d-%H%M%S')}.{ext}")
     A.respond(200, report)
 
@@ -884,7 +887,7 @@ def handle_site_report(site_id):
     """GET /api/report/site/{site_id}?format=json|csv|xlsx|pdf — per-site (customer)
     posture report: the same fleet report scoped to one site. RBAC-scoped — a
     caller can only pull a site whose devices fall within their scope."""
-    A.require_auth()
+    actor = A.require_auth()
     if not isinstance((A.load(A.SITES_FILE) or {}).get(site_id), dict):
         A.respond(404, {'error': 'site not found'})
     # v5.0.1 (SECURITY): a whole-SITE posture report requires site-level scope.
@@ -902,6 +905,7 @@ def handle_site_report(site_id):
     if fmt in ('csv', 'xlsx', 'pdf'):
         _name = str(report.get('site_name') or site_id)
         data, ctype, ext = _fleet_report_file(report, fmt, title='Posture report: ' + _name)
+        A.audit_log(actor, 'report_download', detail=f'report=site site={site_id} format={fmt}')       # 8.0.2: the file is a person's act
         _send_report_file(data, ctype, f"site-report-{A._site_slugify(report.get('site_name', site_id))}-{A.time.strftime('%Y%m%d-%H%M%S')}.{ext}")
     A.respond(200, report)
 

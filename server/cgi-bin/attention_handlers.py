@@ -547,6 +547,10 @@ def handle_mcp_acknowledge_alert():
     user = A.require_mcp_action('acknowledge_alert')
     if A.method() != 'POST':
         A.respond(405, {'error': 'Method not allowed'})
+    # 8.0.2: this write tool is one of the five paths that stay open when the MCP module is off (`_MODULE_OPEN_PATHS`), and it writes the alert inbox, which is
+    # another module's store: with the Alerts module off the dispatcher cannot see that, so the handler asks.
+    if not A._module_on('alerts'):
+        A.respond(404, {'error': 'Not found', 'module_disabled': 'alerts'})
     body = A.get_json_obj()
     alert_id = str(body.get('alert_id') or '').strip()
     if not alert_id:

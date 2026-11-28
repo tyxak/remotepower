@@ -583,7 +583,7 @@ def handle_device_netconfig(dev_id):
 def handle_device_netconfig_revision(dev_id, rev_id):
     """GET /api/devices/<id>/netconfig/<rev>[?format=download|diff&against=<id>]
     — one archived config, or a unified diff against another revision."""
-    A.require_admin_auth()      # the body is the appliance's full config
+    actor = A.require_admin_auth()      # the body is the appliance's full config
     if not A._validate_id(dev_id):
         A.respond(400, {'error': 'invalid host id'})
     revs = (A.load(A.NETCONFIG_ARCHIVE_FILE) or {}).get(dev_id) or []
@@ -615,6 +615,8 @@ def handle_device_netconfig_revision(dev_id, rev_id):
     if fmt == 'download':
         data = str(rev.get('text') or '').encode('utf-8', 'replace')
         stamp = time.strftime('%Y%m%d-%H%M%S', time.localtime(int(rev.get('ts') or 0)))
+        # 8.0.2: an appliance's whole configuration is taken away by a person: the entry names who, which host and which revision (never a line of the text)
+        A._audit_host_action(actor, 'netconfig_download', [dev_id], extra=f'revision={rev.get("id")} bytes={len(data)}')
         print("Status: 200 OK")
         print("Content-Type: text/plain; charset=utf-8")
         print(f"Content-Disposition: attachment; filename=netconfig-{dev_id}-{stamp}.txt")

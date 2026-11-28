@@ -795,6 +795,10 @@ def run_ai_triage_if_due():
     at = cfg.get('auto_triage') or {}
     if not (cfg.get('enabled') and at.get('enabled')):
         return
+    # 8.0.2: the alerts are the inbox's rows and the loop sends them (host names, titles, command output) to the AI provider. With the Alerts module off
+    # nobody is reading the inbox and nothing leaves for it: the rows that are left stay as they are.
+    if not A._module_on('alerts'):
+        return
     now = int(time.time())
     cap = int(at.get('daily_cap') or 20)
     today = time.strftime('%Y-%m-%d', time.gmtime(now))

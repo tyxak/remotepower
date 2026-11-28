@@ -31,6 +31,10 @@ A customer is simply a **contact that has been given a site and portal access**.
 Give a contact those two things and their email can use the portal; remove portal
 access and they can't.
 
+The portal needs the ticket system. With Tickets switched off, every portal route answers
+404, the sign-in link included, so a customer cannot open or follow a ticket and nothing is
+written to the helpdesk.
+
 ## Turning it on
 
 1. **Enable the ticket system** if you haven't already (**Settings → Advanced →

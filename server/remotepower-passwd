@@ -133,6 +133,29 @@ def open_store():
         sys.exit(1)
     api = _api
     print(f"Account store: the {backend} backend, data folder {DATA_DIR}")
+    _say_first_run_file()
+
+
+def _first_run_file():
+    """The file that holds the one-time password of the first start, when the server wrote one and it still exists (None otherwise, and for a server too old to write it)."""
+    path = getattr(api, 'FIRST_RUN_PASSWORD_FILE', None)
+    return path if path is not None and Path(path).is_file() else None
+
+
+def _say_first_run_file():
+    """The first start of the server makes the account 'admin' with a random password in a file. Say so, because this tool is where an operator who has no
+    password yet looks, and say what removes the file."""
+    path = _first_run_file()
+    if path is not None:
+        print(f"The account '{api.FIRST_RUN_USER}' still has the one-time password of the first start, in {path}.\n"
+              f"Set your own with option 1 (the file is deleted then), or add your own account and delete '{api.FIRST_RUN_USER}'.")
+
+
+def _first_run_account_changed(username):
+    """The password of an account was just set, or the account deleted: when it is the first-run account, its one-time password file goes."""
+    reconcile = getattr(api, 'first_run_password_reconcile', None)
+    if reconcile is not None and username == getattr(api, 'FIRST_RUN_USER', None):
+        reconcile(changed=True)
 
 
 def load():
@@ -182,6 +205,7 @@ def cmd_change():
             print(f"User '{username}' not found.")
             sys.exit(1)
         locked[username]['password_hash'] = stored
+    _first_run_account_changed(username)
     print(f"Password updated for '{username}' ({hash_type(stored)}).")
 
 def cmd_add():
@@ -222,6 +246,7 @@ def cmd_delete():
                 print("Cannot delete the last admin user.")
                 sys.exit(1)
             locked.pop(username, None)
+        _first_run_account_changed(username)
         print(f"User '{username}' deleted.")
     else:
         print("Aborted.")

@@ -7,8 +7,10 @@ and PGP-verified against the maintainer key before packaging.
 Unlike `remotepower-agent`, the server is **not turnkey** — the package installs
 the code + deps + a *sample* nginx vhost + the shared locations snippet + a
 tmpfiles-managed data dir, and the operator finishes setup (nginx `server_name`
-/ TLS, enable `remotepower-wsgi.service`, create the admin with
-`remotepower-passwd`). The `.install` scriptlet prints the exact steps.
+/ TLS, enable `remotepower-wsgi.service`, sign in as `admin` with the one-time
+password that the first start wrote to `/var/lib/remotepower/first-run-admin-password`,
+or set a password with `remotepower-passwd`). The `.install` scriptlet prints the
+exact steps.
 
 What it installs:
 

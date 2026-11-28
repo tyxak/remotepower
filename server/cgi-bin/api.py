@@ -6683,25 +6683,141 @@ def _save_held(path, data):
         raise
 
 
+# ── The first-run account ──────────────────────────────────────────────────────
+# A server that starts with no accounts makes one, so that somebody can sign in. Until 8.0.2 it was `admin` with the fixed password
+# `remotepower`, and whoever reached the sign-in page before the owner did could use it: the forced change of the password only means
+# that person chose the password. Now the password is random and is written to a file that only the service user can read (and root),
+# the log says where the file is, and the file goes away when the password changes. An installer or the Docker entrypoint that makes
+# the first account itself never gets here. RP_DEFAULT_ADMIN_PASSWORD names a password instead, for development, tests and automation.
+FIRST_RUN_USER = 'admin'
+FIRST_RUN_PASSWORD_ENV = 'RP_DEFAULT_ADMIN_PASSWORD'
+FIRST_RUN_PASSWORD_FILE = DATA_DIR / 'first-run-admin-password'
+
+
+class _FirstRunNotSeeded(Exception):
+    """Raised inside the users lock when the one-time password cannot be written, so that nothing is saved and no account exists
+    whose password nobody can read."""
+
+
+def _first_run_password_write(password):
+    """Put the one-time password in FIRST_RUN_PASSWORD_FILE. It is created at 0600 under a name of its own and then moved into place,
+    so a reader never sees half of it and a link left at the final name is replaced, never followed. Raises OSError."""
+    path = FIRST_RUN_PASSWORD_FILE
+    tmp = path.with_name(f'.{path.name}.tmp.{os.getpid()}.{secrets.token_hex(4)}')
+    fd = os.open(str(tmp), os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
+    try:
+        with os.fdopen(fd, 'w') as f:
+            f.write(password + '\n')
+            f.flush()
+            try:
+                os.fsync(f.fileno())
+            except OSError:
+                pass            # tmpfs and a few other filesystems cannot fsync; the rename below is what publishes the file
+        os.replace(str(tmp), str(path))
+    except BaseException:
+        try:
+            os.unlink(str(tmp))
+        except OSError:
+            pass
+        raise
+
+
+def _first_run_password_read():
+    """The password in FIRST_RUN_PASSWORD_FILE, or None when there is no file, it cannot be read or it is empty. A link is not followed."""
+    try:
+        fd = os.open(str(FIRST_RUN_PASSWORD_FILE), os.O_RDONLY | os.O_NOFOLLOW)
+    except OSError:
+        return None
+    try:
+        with os.fdopen(fd, 'r', errors='replace') as f:
+            return f.read(512).strip() or None
+    except OSError:
+        return None
+
+
+def first_run_password_reconcile(changed=False):
+    """Delete the first-run password file unless it still holds the password of the account `admin` that nobody has changed yet.
+
+    The file is true only while the account carries the must-change flag and its stored hash verifies the file's password: a change by the
+    owner (which clears the flag), a reset by another administrator (a new password), the deletion of the account and a restore of the
+    users from a backup each end it, and this one function decides all of them. It costs one `lstat` when there is no file, and one
+    password check while there is. Called when the server starts, after a password change, after an account is deleted and by remotepower-passwd.
+    A caller that has just changed or deleted the account passes changed=True: the file goes without the check (the check would keep it for
+    an owner who chose the one-time password as the new password, and a password they chose is not one the file should keep naming)."""
+    path = FIRST_RUN_PASSWORD_FILE
+    try:
+        os.lstat(str(path))
+    except OSError:
+        return
+    keep = False
+    if not changed:
+        try:
+            password = _first_run_password_read()
+            rec = (_load_ro(USERS_FILE) or {}).get(FIRST_RUN_USER)
+            keep = bool(password and isinstance(rec, dict) and rec.get('must_change_password')
+                        and verify_password(password, rec.get('password_hash') or ''))
+        except Exception:
+            keep = False
+    if keep:
+        return
+    try:
+        os.unlink(str(path))
+    except FileNotFoundError:
+        pass
+    except OSError as exc:
+        sys.stderr.write(f'[remotepower] could not delete {path}: {exc}. The password in it is no longer the one of the account '
+                         f'{FIRST_RUN_USER!r}; delete the file by hand.\n')
+
+
 def ensure_default_user():
     # v6.4.3: check-then-seed under the lock. Every gunicorn worker imports this
     # module and calls this at import time, so two workers could both observe an
     # empty store and both seed. That is the race the e2e harness documents from
     # the other side: a straggler worker re-seeding `must_change_password: True`
     # immediately after another process had cleared it.
-    with _LockedUpdate(USERS_FILE) as users:
-        if not users:
-            # v2.3.2: seed via hash_password() (bcrypt or salted PBKDF2)
-            # instead of a bare unsalted sha256. The password is still the
-            # documented default 'remotepower' — the operator MUST change
-            # it on first login; `must_change_password` drives a warning
-            # banner in the UI until they do.
-            users['admin'] = {
-                'password_hash': hash_password('remotepower'),
-                'created': int(time.time()),
-                'role': 'admin',
-                'must_change_password': True,
-            }
+    #
+    # 8.0.2: the password is random (see FIRST_RUN_USER above), and the file that holds it is written under the same lock, before the
+    # account is saved: a worker that finds the account also finds the file that matches it.
+    explicit = os.environ.get(FIRST_RUN_PASSWORD_ENV) or ''
+    seeded = None
+    refused = None
+    try:
+        with _LockedUpdate(USERS_FILE) as users:
+            if not users:
+                # v2.3.2: seed via hash_password() (bcrypt or salted PBKDF2), never a bare sha256. `must_change_password` holds every
+                # route but the change itself until the person who signs in has chosen a password.
+                password = explicit or secrets.token_urlsafe(18)          # random: 24 characters, 144 bits
+                password_hash = hash_password(password)
+                if not explicit:
+                    try:
+                        _first_run_password_write(password)
+                    except OSError as exc:
+                        raise _FirstRunNotSeeded(str(exc))
+                users[FIRST_RUN_USER] = {
+                    'password_hash': password_hash,
+                    'created': int(time.time()),
+                    'role': 'admin',
+                    'must_change_password': True,
+                }
+                seeded = 'env' if explicit else 'file'
+    except _FirstRunNotSeeded as exc:
+        refused = exc
+    if refused is not None:
+        sys.stderr.write(f'[remotepower] first start: no account was created, because the one-time password could not be written to '
+                         f'{FIRST_RUN_PASSWORD_FILE} ({refused}). Make the data folder writable by the service user, or create the '
+                         f'first account with remotepower-passwd.\n')
+    elif seeded == 'file':
+        sys.stderr.write(f'[remotepower] first start: created the account {FIRST_RUN_USER!r} with a one-time password. The password is in '
+                         f'{FIRST_RUN_PASSWORD_FILE} (readable by the service user and root only). Sign in with it and choose your own '
+                         f'password; the file is deleted then.\n')
+    elif seeded == 'env':
+        sys.stderr.write(f'[remotepower] first start: created the account {FIRST_RUN_USER!r} with the password in '
+                         f'{FIRST_RUN_PASSWORD_ENV}. Change it at the first sign-in.\n')
+    if seeded == 'env':
+        # an explicit password has no file, and a file from an earlier first start no longer matches the account that was just made
+        first_run_password_reconcile(changed=True)
+    elif seeded is None and refused is None:
+        first_run_password_reconcile()      # the store has accounts: a file that is not true any more goes (a restore, an edit by hand)
 
 ensure_default_user()
 
@@ -12957,9 +13073,13 @@ def _portal_enabled():
 
 
 def _portal_gate():
-    """404 (feature-invisible) when the portal is disabled fleet-wide."""
+    """404 (feature-invisible) when the portal is disabled fleet-wide, or when the Tickets module is off. The portal is how a customer opens and follows a
+    ticket, so a portal with the helpdesk off has nothing to show and nothing it may write: its ticket routes are in the module's prefixes (`_MODULES`),
+    and this covers the sign-in routes beside them, so a link to a portal that does nothing is not mailed."""
     if not _portal_enabled():
         respond(404, {'error': 'Not found'})
+    if not _module_on('tickets'):
+        respond(404, {'error': 'Not found', 'module_disabled': 'tickets'})
 
 
 # ── v6.1.2: optional modules ────────────────────────────────────────────────
@@ -12988,16 +13108,21 @@ _MODULES = {
     # on upgrade, with no warning. A fresh key sidesteps that with no migration
     # marker and no guessing at intent. `billing_enabled` / `kb_enabled` ARE safe
     # to reuse: they're still live opt-ins today with exactly these semantics.
+    # 8.0.2: the routes that WRITE the module's own store from outside its prefix are listed too. An inbound alert webhook and the ITSM callback
+    # write the alert inbox with a token in the URL and no session, so with the inbox switched off they still wrote it. The same for the portal's
+    # ticket routes below: a customer's session could open a ticket while the helpdesk was off. tests/test_v802_authz_module_gate.py enumerates the
+    # routes and the sweeps that reach a store a module owns, and fails for one that neither asks the switch nor is listed with the reason.
     'alerts':     ('alerts_enabled',         True,  ('/api/alerts', '/api/alert-mutes',
-                                                     '/api/alert-tuning')),
-    'tickets':    ('tickets_module_enabled', True,  ('/api/tickets',)),
+                                                     '/api/alert-tuning', '/api/webhook/in', '/api/itsm/in')),
+    'tickets':    ('tickets_module_enabled', True,  ('/api/tickets', '/api/portal/tickets', '/api/portal/ticket-queue')),
     # v6.2.0: '/api/quotes' MUST be listed here — a new route under a gated module
     # that isn't in its prefix tuple silently escapes the kill switch entirely.
     'billing':    ('billing_enabled',        False, ('/api/billing', '/api/invoices',
                                                      '/api/quotes')),
     'kb':         ('kb_enabled',             False, ('/api/kb',)),
     'compliance': ('compliance_enabled',     True,  ('/api/compliance', '/api/scap')),
-    'pentest':    ('pentest_enabled',        True,  ('/api/scans',)),
+    # 8.0.2: the targets and the schedules are the Pentest page's own (app-scans.js), and a schedule starts scans, so they sit behind the switch with /api/scans.
+    'pentest':    ('pentest_enabled',        True,  ('/api/scans', '/api/scan-targets', '/api/scan-schedules')),
     # v6.2.0: the governed AI executor. DEFAULT OFF, and off means 404 at the
     # dispatcher — an enterprise that wants zero AI-initiated actions must be able
     # to make that structurally true, not merely a UI preference.
@@ -14956,8 +15081,11 @@ def _apply_alert_recovery_to_tickets(tids, event, payload):
     in its untouched 'ongoing' state and auto-resolve isn't disabled) mark it
     resolved so a self-healed incident closes itself. A ticket a human is already
     working (moved to pending_*) or already resolved/closed only gets the note.
-    Fires ticket_resolved AFTER the lock (self-locking recorder)."""
-    if not tids:
+    Fires ticket_resolved AFTER the lock (self-locking recorder).
+
+    8.0.2: with the Tickets module off nothing is written to the helpdesk, a note and a status change included. The ticket keeps the state it had
+    when the module was switched off, and the next recovery after it is switched on closes it."""
+    if not tids or not _module_on('tickets'):
         return
     note = ('Source alert recovered — ' + (_alert_title(event, payload) or 'the alert cleared')[:200]
             + '\nThe condition that opened this ticket has cleared.')
@@ -19750,7 +19878,7 @@ def handle_billing_worksheet():
     — the pre-invoice billing worksheet for one site (admin/finance)."""
     if not _billing_enabled():
         respond(404, {'error': 'billing is disabled'})
-    require_admin_or_finance_auth()
+    actor = require_admin_or_finance_auth()
     qs = urllib.parse.parse_qs(_env('QUERY_STRING', '') or '')
     site = (qs.get('site') or [''])[0].strip()
     sites = load(SITES_FILE) or {}
@@ -19772,6 +19900,8 @@ def handle_billing_worksheet():
     ws['site_name'] = sites.get(site, {}).get('name', site)
     ws['month'] = month
     if (qs.get('format') or [''])[0].strip().lower() == 'csv':
+        # 8.0.2: the worksheet leaves as a file: the entry names who, for which site and period, and how many lines (never an amount)
+        audit_log(actor, 'billing_worksheet_export', detail=f'site={site} month={month or "-"} lines={len(ws.get("line_items") or [])}')
         _csv_worksheet(ws)   # exits
     respond(200, {'ok': True, 'worksheet': ws})
 
@@ -38461,6 +38591,8 @@ def handle_user_delete(username):
         if len(admins) <= 1 and users[username].get('role', 'admin') == 'admin':
             respond(400, {'error': 'Cannot delete last admin'})
         del users[username]
+    if username == FIRST_RUN_USER:
+        first_run_password_reconcile(changed=True)          # the account that the one-time password belongs to is gone, and its file goes with it
     # v6.4.2: deleting the account used to leave the avatar JPEG on disk and
     # the session rows in tokens.json. The tokens were inert (verify_token
     # returns None once the user record is gone) but both are still storage
@@ -38734,6 +38866,8 @@ def handle_user_passwd():
     # On the record, with whose password and who changed it, never the password or its hash. An administrator's reset is the step that
     # takes an account over, and it left no line at all.
     audit_log(requester, 'password_change' if username == requester else 'password_reset', f'username={username}')
+    if username == FIRST_RUN_USER:
+        first_run_password_reconcile(changed=True)          # the one-time password of the first start is not this account's password any more
 
     # Sign the account out of its sessions on a password change. 7.5.0: a person who changes their OWN password keeps the session they
     # did it in, which is what the page says ("signs out every other session"), what the guide says, and what the page assumes (it
@@ -49990,6 +50124,19 @@ def handle_ai_config_set():
     respond(200, _ai_cfg_for_display(_ai_cfg()))
 
 
+# 8.0.2: three routes make the server ask the AI provider for any signed-in role: the model list, the provider's status and the embedding of a knowledge search. None of them
+# asked the daily cap that the chat has, so one account could keep the server calling the provider (and spend the provider's quota, or the money of a cloud embedding
+# provider) as fast as it could send requests. The daily cap is the wrong tool for them, because the AI page and the command palette call them on every page open and
+# every few keystrokes and would use up the day's chat requests; a per-minute limit for each account is the right size. 30 a minute is far more than a person makes.
+AI_PROVIDER_READS_PER_MINUTE = 30
+
+
+def _ai_provider_read_allowed(actor):
+    """True while `actor` is within AI_PROVIDER_READS_PER_MINUTE calls a minute that make the server ask the AI provider something (the model list, its status, the
+    embedding of a query). The count is the account's, across the three routes, so another account is not slowed by it. Records the call it allows."""
+    return _ip_ratelimit('ai_provider_read', 'u:' + str(actor), AI_PROVIDER_READS_PER_MINUTE, window=60)
+
+
 def _ai_rate_limit_check(actor, cfg):
     """Returns (allowed, used, cap). Bumps the counter on allow."""
     cap = int(cfg.get('limits', {}).get('max_requests_per_user_day', 100))
@@ -51347,7 +51494,7 @@ def handle_ai_rag_reindex():
 def handle_ai_rag_search():
     """POST /api/ai/rag/search — debug/standalone retrieval, no LLM call.
     Body: {"query": "...", "top_n": optional int}. Any authed user."""
-    require_auth()
+    actor = require_auth()
     if method() != 'POST':
         respond(405, {'error': 'Method not allowed'})
     # v6.4.2 (SECURITY): the RAG corpus is fleet-wide and NOT per-scope tagged —
@@ -51377,7 +51524,9 @@ def handle_ai_rag_search():
         top_n = int(rag.get('max_chunks', 8))
     idx = _rag_get_index(cfg)
     query_vec = None
-    if _rag_embeddings_active(cfg) and idx.has_embeddings():
+    # 8.0.2: the embedding of the query is a call to the provider (and a charge on a cloud one). Past the per-minute limit the search still answers, from the words alone
+    # (`semantic` says so), so the command palette, which asks on every few keystrokes, is never refused.
+    if _rag_embeddings_active(cfg) and idx.has_embeddings() and _ai_provider_read_allowed(actor):
         res = ai_provider.embed(cfg, [query])
         if res.get('ok') and res.get('vectors'):
             query_vec = res['vectors'][0]
@@ -52767,12 +52916,14 @@ def handle_compliance():
 # Read-only by everyone with auth; doesn't expose the API key.
 
 def handle_ai_models():
-    require_auth()
+    actor = require_auth()
     if method() != 'GET':
         respond(405, {'error': 'Method not allowed'})
     cfg = _ai_cfg()
     if not cfg.get('enabled'):
         respond(400, {'error': 'AI is disabled. Configure in Settings → AI assistant.'})
+    if not _ai_provider_read_allowed(actor):
+        respond(429, {'error': 'Too many requests, slow down'})
     result = ai_provider.list_models(cfg)
     if not result.get('ok'):
         respond(502, {'error': result.get('error', 'list_models failed')})
@@ -52780,12 +52931,14 @@ def handle_ai_models():
 
 
 def handle_ai_stats():
-    require_auth()
+    actor = require_auth()
     if method() != 'GET':
         respond(405, {'error': 'Method not allowed'})
     cfg = _ai_cfg()
     if not cfg.get('enabled'):
         respond(400, {'error': 'AI is disabled. Configure in Settings → AI assistant.'})
+    if not _ai_provider_read_allowed(actor):
+        respond(429, {'error': 'Too many requests, slow down'})
     st = ai_provider.provider_stats(cfg)
     # v6.3.1: triage scoreboard — how much investigation the AI has done and
     # how operators rated it (the feedback loop's aggregate).
@@ -63331,7 +63484,11 @@ def _apply_scan_results(scan_id, status, findings_raw, error, by, restrict_devic
 def _claim_agent_scan(dev_id):
     """Claim (queued→running) the oldest agent-run host scan for this device.
     Returns {id, tool} to hand the agent, or None. Called POST-lock in the
-    heartbeat — SCANS_FILE has its own lock, so no nesting with DEVICES."""
+    heartbeat — SCANS_FILE has its own lock, so no nesting with DEVICES.
+
+    8.0.2: with the Pentest module off no agent is handed a scan. A job that was queued before the switch stays queued, and goes out when the module is on again."""
+    if not _module_on('pentest'):
+        return None
     # v4.2.0 sweep (perf): lock-free peek first. This runs on every heartbeat,
     # and _LockedUpdate rewrites the whole scans store (which can hold 500
     # scans × 1000 findings) on exit even when nothing was claimed. Only take
@@ -63646,7 +63803,12 @@ def _create_scheduled_scan(sc):
 
 def run_scheduled_scans_if_due():
     """Heartbeat hook: fire any due scan schedule. Cheap 60s check-gate; the
-    per-schedule next_run is the real throttle."""
+    per-schedule next_run is the real throttle.
+
+    8.0.2: with the Pentest module off a schedule that comes due starts nothing. The routes of the module answer 404, and a switch that stopped them while the
+    schedules kept starting scans would not be off. A schedule that fell due meanwhile fires once when the module is switched on again."""
+    if not _module_on('pentest'):
+        return
     try:
         scheds = load(SCAN_SCHEDULES_FILE)
     except Exception:
@@ -64808,7 +64970,7 @@ def handle_fleet_query():
       restart_services=1 (a service that still runs code an update replaced). A host that never sent the list is not matched.
       format=csv|xml downloads the filtered set (JSON otherwise; the print/PDF
       view fetches the JSON). Auth: require_auth (scoped to the caller's devices)."""
-    require_auth()
+    actor = require_auth()
     qs = urllib.parse.parse_qs(_env('QUERY_STRING', '') or '')
     def q(k):
         return (qs.get(k) or [''])[0].strip()
@@ -65174,6 +65336,7 @@ def handle_fleet_query():
     # PDF is produced client-side via the standalone print page (fleet-query.html),
     # which fetches this same endpoint as JSON — so the strict CSP isn't broken.
     if fmt in ('csv', 'xml'):
+        _audit_host_action(actor, 'fleet_query_export', [r['device_id'] for r in rows], extra=f'format={fmt}')     # 8.0.2: the file is a person's act
         _fleet_query_export(rows, fmt)
     respond(200, {'total': len(rows), 'devices': rows})
 
@@ -66025,8 +66188,9 @@ def _csv_safe(value):
 
 def handle_patch_report_csv():
     """Return patch report as CSV."""
-    require_auth()
+    actor = require_auth()
     devices = _filter_devices_for_export()
+    _audit_host_action(actor, 'patch_report_export', list(devices), extra='format=csv')       # 8.0.2: the file is a person's act
     now = int(time.time())
     import csv, io
     buf = io.StringIO()
@@ -66066,8 +66230,9 @@ def handle_patch_report_csv():
 
 def handle_patch_report_xml():
     """Return patch report as XML."""
-    require_auth()
+    actor = require_auth()
     devices = _filter_devices_for_export()
+    _audit_host_action(actor, 'patch_report_export', list(devices), extra='format=xml')       # 8.0.2: the file is a person's act
     now = int(time.time())
     from xml.etree.ElementTree import Element, SubElement, tostring
     root = Element('PatchReport')
@@ -67768,9 +67933,12 @@ def run_incident_promotion_if_due():
     clusters. Opt-in, off by default on TWO axes would be overkill here
     (unlike UPS auto-shutdown this has no destructive blast radius — an
     incident is just a status-page announcement) so a single config flag
-    gates it."""
+    gates it.
+
+    8.0.2: the clusters are made of the inbox's rows, and the incident is announced on the status page. With the Alerts module off no row is new and nobody is
+    looking at the rest, so nothing is announced for them."""
     cfg = _config_ro()
-    if not cfg.get('incident_auto_promote_enabled'):
+    if not cfg.get('incident_auto_promote_enabled') or not _module_on('alerts'):
         return
     now = int(time.time())
     # PERF: cheap read-only pre-gate before the write lock (see _maybe_sample_*)
@@ -75926,7 +76094,7 @@ def handle_sbom_diff(dev_id):
 
 def handle_sbom_device(dev_id):
     """GET /api/devices/{id}/sbom?format=cyclonedx|spdx — SBOM for one host."""
-    require_auth()
+    actor = require_auth()
     if not _validate_id(dev_id):
         respond(404, {'error': 'Host not found'})
     devices = load(DEVICES_FILE)
@@ -75935,15 +76103,17 @@ def handle_sbom_device(dev_id):
         respond(404, {'error': 'Host not found'})
     fmt = _sbom_format_from_query()
     doc = _build_sbom_doc(dev_id, dev, fmt)
+    _audit_host_action(actor, 'sbom_download', [dev_id], extra=f'format={fmt}')       # 8.0.2: the file is a person's act
     _stream_json_download(doc, sbom_mod.filename_for(dev, fmt))
 
 
 def handle_sbom_fleet():
     """GET /api/sbom?format=cyclonedx|spdx[&group=&device_id=] — a ZIP of
     per-host SBOMs across the (filtered) fleet."""
-    require_auth()
+    actor = require_auth()
     fmt = _sbom_format_from_query()
     devices = _filter_devices_for_export()
+    _audit_host_action(actor, 'sbom_export', list(devices), extra=f'format={fmt}')       # 8.0.2: the file is a person's act
     import io, zipfile
     buf = io.BytesIO()
     used = set()
@@ -84132,7 +84302,7 @@ def handle_host_config_export():
     desired + current host config and drift. For audit / backup / diffing.
     Passwords, tokens, credentials in URLs and private keys are masked (secret_mask.py);
     the public SSH keys stay, so a changed key shows in a diff."""
-    require_auth()
+    actor = require_auth()
     devices = _scope_filter_devices(load(DEVICES_FILE) or {})
     out = []
     for dev_id, dev in devices.items():
@@ -84167,6 +84337,7 @@ def handle_host_config_export():
     bundle = json.dumps({'exported_at': int(time.time()),
                          'server_version': SERVER_VERSION,
                          'count': len(out), 'devices': out}, indent=2)
+    _audit_host_action(actor, 'host_config_export', [r['device_id'] for r in out])       # 8.0.2: the file is a person's act
     print("Status: 200 OK")
     print("Content-Type: application/json")
     print(f'Content-Disposition: attachment; filename="host-configs-{stamp}.json"')
@@ -84179,12 +84350,13 @@ def handle_host_config_export():
 
 def handle_debug_log_download():
     """GET /api/debug-log — stream the server-side debug log file."""
-    require_admin_auth()
+    actor = require_admin_auth()
     if not DEBUG_LOG_FILE.exists():
         respond(404, {'error': 'No debug log file found. Enable debug logging first.'})
         return
     try:
         content = DEBUG_LOG_FILE.read_bytes()
+        audit_log(actor, 'debug_log_download', detail=f'bytes={len(content)}')       # 8.0.2: the server's own log leaves as a file: a person's act
         import sys
         sys.stdout.buffer.write(
             b'Content-Type: text/plain\r\n'

@@ -216,6 +216,13 @@ defences in place (kept current):
   uses accents, symbols or other scripts) is refused with a 400 that says so, in the page and in the API. An account made at
   install, or with `remotepower-passwd`, with a longer password is stored with PBKDF2 and signs in as usual; the upgrade at
   sign-in leaves it as it is.
+- **The first account.** A server that starts with no accounts creates `admin` with a random password of 24 characters and writes it to
+  `first-run-admin-password` in the data directory, a file that only the service user and root can read (mode 0600). The log says where the file
+  is and never shows the password. The account has to choose a new password at its first sign-in, and the file is deleted when the password
+  changes: when `admin` changes it, when another administrator resets it, when `remotepower-passwd` sets it and when the account is deleted. The
+  installers and the Docker image create the first account themselves, with a password you give them or one they generate, and leave no file.
+  Before 8.0.2 this account had the fixed password `remotepower`, so whoever reached the sign-in page before you did could take the installation
+  over. `RP_DEFAULT_ADMIN_PASSWORD` names a password instead, for development, tests and automation.
 - **Password policy** (**Settings → Security → Password policy**). Each rule is off until you set it. A minimum length
   (0 to 256 characters; 12 or more is recommended), three of four character classes and a breach-list check apply to new
   passwords once you turn them on. Whatever you set, a password cannot equal the user name or run past 72 bytes. Two more
@@ -573,7 +580,8 @@ Recommended for production deployments beyond the secure defaults:
       `server/conf/remotepower.conf` once HTTPS is verified.
 - [ ] Enable the `limit_req` rate-limit zones at the nginx level — the config
       ships with commented-out examples.
-- [ ] Change the default admin password on first login (a banner reminds you).
+- [ ] If the server made its own first account (the AUR package, a manual start), sign in as `admin` with the password in
+      `first-run-admin-password`, choose your own, and check that the file is gone (a banner reminds you to change it).
 - [ ] Enable TOTP 2FA for every admin account: **Settings → Security → TOTP**.
 - [ ] Rotate or expire any API keys you no longer use.
 - [ ] If your deployment must never POST webhooks to the server's own loopback

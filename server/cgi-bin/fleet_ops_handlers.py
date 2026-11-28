@@ -773,7 +773,7 @@ def handle_logs_export():
     set only. CSV cells go through _csv_safe, so a log line beginning ``=``,
     ``+``, ``-`` or ``@`` (trivially attacker-controlled — it is remote log
     content) cannot execute as a spreadsheet formula."""
-    A.require_auth()
+    actor = A.require_auth()
     if A.method() != 'GET':
         A.respond(405, {'error': 'Method not allowed'})
     qs = A.urllib.parse.parse_qs(A._env('QUERY_STRING', ''))
@@ -844,6 +844,8 @@ def handle_logs_export():
             A.respond(400, {'error': 'the pattern takes too long on these lines; write a simpler one'})
         rows = [rows[i] for i in found]
 
+    # 8.0.2: the download is a person's act, and so it leaves an entry: who, how many hosts, how many lines, which format (never a line of the logs)
+    A._audit_host_action(actor, 'logs_export', targets, extra=f'lines={len(rows)} format={fmt}')
     ts_label = A.time.strftime('%Y%m%d-%H%M%S')
     if fmt == 'ndjson':
         import json as _json
