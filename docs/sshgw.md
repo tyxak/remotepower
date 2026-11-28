@@ -40,8 +40,11 @@ them up causes most of the problems people hit:
 Every connection is checked when it is opened, against:
 
 - **Your key.** It must be registered on your RemotePower account.
-- **Your role.** It needs the `ssh` permission, which admins always have.
-  For a custom role, tick **ssh** under Users → Roles.
+- **Your role.** It needs the `sshgw` permission, which admins always have.
+  For a custom role, tick **sshgw** under Users → Roles. The `ssh` permission
+  also works, but it does more: it lets the role add, lock and delete accounts
+  and keys on every host in its scope, so a role that only connects should hold
+  `sshgw` and not `ssh`. A role that already held `ssh` before 8.0.2 keeps its access.
 - **Your role's scope** (groups, tags or sites) and your **tenant**.
 - **The server.** An admin must have ticked **Allow SSH** for it, and it must
   not be quarantined or decommissioned.
@@ -255,7 +258,7 @@ Answer `yes` only when the fingerprint matches.
 
 The small SSH icon next to a host's name builds `ssh user@ip` and copies it. A server that allows the gateway shows a second icon in the accent colour. It builds `ssh user@name.rp` instead, using the default username under **Settings → Security → SSH preferences**, and copies that command too. It works from anywhere, because the gateway carries the connection.
 
-The second icon appears when the gateway module is on, the server is allowed, and your role has the `ssh` permission. It uses the server's name when no other server you can reach answers to the same name, and the host id when one does. It needs the `Host *.rp` block above in your `~/.ssh/config`.
+The second icon appears when the gateway module is on, the server is allowed, and your role has the `sshgw` (or `ssh`) permission. It uses the server's name when no other server you can reach answers to the same name, and the host id when one does. It needs the `Host *.rp` block above in your `~/.ssh/config`.
 
 ## What gets recorded
 
@@ -279,7 +282,7 @@ admin, clears only the sessions they could see.
 |---|---|
 | Everything | **Settings → Advanced → Optional modules**: untick **SSH Gateway**. The gateway refuses every login. |
 | One server | Untick **Allow SSH** for it. Its tunnel closes within minutes. |
-| One person | Remove their key (admins can remove anyone's), or take `ssh` off their role. |
+| One person | Remove their key (admins can remove anyone's), or take `sshgw` and `ssh` off their role. |
 | From the server itself | `touch /etc/remotepower/sshgw-disabled`. The agent closes a tunnel that is open (within a second or two) and opens none, whatever RemotePower says. Remove the file and the tunnel comes back within a few seconds. |
 
 The agent also closes the tunnel when audit (read-only) mode starts, and opens none while it is on. It opens none when it

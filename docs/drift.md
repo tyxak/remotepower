@@ -21,6 +21,10 @@ first fetch is your reference, and a fetch after the next change shows what
 moved. `/etc/shadow`, `/etc/gshadow` and their rotated copies are never
 fetched. Only files on the host's watch list can be fetched.
 
+The stored text goes to administrators and to roles that hold `command`, the permission that fetches it. Any other role sees the
+hashes that say a file changed, and where the text would be the page says that it is hidden for the role. A configuration file is where
+addresses, variables and credentials end up.
+
 ## What gets watched
 
 The default watched list (configurable):
@@ -270,6 +274,7 @@ POST   /api/devices/<id>/drift/ignore      — ignore or un-ignore one file
 POST   /api/devices/<id>/drift/fetch_content — queue a read of a watched file's current text
                                               body: {paths: [...]} (for Show diff; denied for secret files)
 GET    /api/devices/<id>/drift/content?path=…  — the stored text of a file, up to two captures
+                                              (`{captures: [], redacted: true}` for a role without `command`)
 DELETE /api/devices/<id>/drift             — wipe drift state (re-bootstrap)
 GET    /api/drift-policies                 — enforcement policies
 PUT    /api/drift-policies                 — replace the policy list

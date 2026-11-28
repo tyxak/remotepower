@@ -44,7 +44,7 @@ class _Base(unittest.TestCase):
         self.audits = []
         self._orig = {n: getattr(api, n) for n in
                       ("require_admin_auth", "require_auth", "audit_log",
-                       "respond", "method", "get_json_obj", "_get_client_ip",
+                       "respond", "method", "get_json_obj", "_get_client_ip", "verify_token",
                        "_ip_ratelimit")}
         api.require_admin_auth = lambda: "jakob"
         api.require_auth = lambda *a, **k: "jakob"
@@ -103,6 +103,8 @@ class TestBeaconRoundTrip(_Base):
                       api._build_exact_routes())
 
     def test_ring_stays_bounded(self):
+        # 8.0.2: reports of a signed-in session fill the ring (those with no session have a smaller bound of their own, tested below)
+        api.verify_token = lambda *a, **k: ("alice", "admin")
         for i in range(api.MAX_CLIENT_ERRORS + 25):
             self._call("POST", {"message": f"e{i}"})
         store = api.load(api.CLIENT_ERRORS_FILE)
@@ -110,6 +112,18 @@ class TestBeaconRoundTrip(_Base):
         # ring semantics: oldest evicted, newest kept
         self.assertEqual(store["errors"][-1]["message"],
                          f"e{api.MAX_CLIENT_ERRORS + 24}")
+        self.assertFalse(any(e.get("anon") for e in store["errors"]), "a report of a session is not marked")
+
+    def test_reports_with_no_session_have_a_smaller_bound_of_their_own(self):
+        """8.0.2: the beacon takes a report with no sign-in; the ring keeps 40 of those, the newest, marked `anon`
+        (tests/test_v802_authz_client_error_ring.py drives it through the route table)."""
+        api.verify_token = lambda *a, **k: (None, None)
+        for i in range(api.MAX_ANON_CLIENT_ERRORS + 25):
+            self._call("POST", {"message": f"a{i}"})
+        errs = api.load(api.CLIENT_ERRORS_FILE)["errors"]
+        self.assertEqual(len(errs), api.MAX_ANON_CLIENT_ERRORS)
+        self.assertTrue(all(e.get("anon") for e in errs))
+        self.assertEqual(errs[-1]["message"], f"a{api.MAX_ANON_CLIENT_ERRORS + 24}")
 
 
 class TestUiConsumesTheRing(unittest.TestCase):

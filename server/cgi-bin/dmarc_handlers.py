@@ -224,8 +224,18 @@ def _fetch_dmarc_reports() -> dict:
             # Dovecot box with a private CA). Skips hostname + chain verification.
             _ctx.check_hostname = False
             _ctx.verify_mode = _ssl.CERT_NONE
-        M = (imaplib.IMAP4_SSL(host, port, ssl_context=_ctx, timeout=20)
-             if use_ssl else imaplib.IMAP4(host, port, timeout=20))
+        if use_ssl:
+            M = imaplib.IMAP4_SSL(host, port, ssl_context=_ctx, timeout=20)
+        else:
+            M = imaplib.IMAP4(host, port, timeout=20)
+            # 8.0.2: without SSL/TLS the sign-in used to go out as plain text on every poll (the code never asked for STARTTLS). Upgrade the connection first. A server that offers no
+            # STARTTLS is refused, so that nobody on the path can strip the offer and read the password, unless the operator has unticked "Verify TLS certificate": that box is how an
+            # internal server that has no certificate worth checking is declared, and the sign-in is sent as it was.
+            if 'STARTTLS' in (getattr(M, 'capabilities', ()) or ()):
+                M.starttls(ssl_context=_ctx)
+            elif verify_tls:
+                raise RuntimeError('The server does not offer STARTTLS, so the password was not sent '
+                                   '(turn on SSL/TLS, or untick Verify TLS certificate to allow it)')
         M.login(str(c.get('username') or ''), str(c.get('password') or ''))
         M.select(folder, readonly=False)
         try:
@@ -348,6 +358,9 @@ def handle_dmarc_imap_save() -> None:
         port = 993
     if not (1 <= port <= 65535):
         A.respond(400, {'error': 'port must be 1-65535'})
+    use_ssl = body.get('use_ssl', True) is not False
+    if not use_ssl and port == 993:
+        port = 143      # 8.0.2: 993 is the port that speaks TLS from the first byte; the dialog kept it when the box was unticked, and a plain connection to it never worked
     try:
         interval = max(300, int(body.get('interval', 900) or 900))
     except (TypeError, ValueError, OverflowError):
@@ -360,7 +373,7 @@ def handle_dmarc_imap_save() -> None:
             'host':     host, 'port': port,
             'username': A._no_ctrl(A._sanitize_str(body.get('username', ''), 255)),
             'folder':   A._no_ctrl(A._sanitize_str(body.get('folder', 'INBOX') or 'INBOX', 128)),
-            'use_ssl':  body.get('use_ssl', True) is not False,
+            'use_ssl':  use_ssl,
             'verify_tls': body.get('verify_tls', True) is not False,
             'interval': interval,
             'password': (str(new_pw)[:512] if new_pw else cur.get('password', '')),

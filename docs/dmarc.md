@@ -180,6 +180,10 @@ RemotePower can collect and parse those reports for you:
    (993 by default), username, password and folder (`INBOX` by default). Tick **Enabled**. The
    dialog also has **Use SSL/TLS**, **Verify TLS certificate** (untick it for an internal server
    with a self-signed certificate) and **Poll interval** (900 seconds by default, 300 at least).
+   Without **Use SSL/TLS** the connection is upgraded with STARTTLS before the password is sent
+   (the port becomes 143 when you leave it at 993). A server that offers no STARTTLS is refused and
+   the mailbox line says so, unless you untick **Verify TLS certificate**: unticking it is how you
+   say that the server is internal and may be reached without encryption.
 3. RemotePower **polls that mailbox on the interval you set, and when you click
    Fetch reports now**. It downloads each report attachment, decompresses the gzip or zip
    payload, and parses the XML.

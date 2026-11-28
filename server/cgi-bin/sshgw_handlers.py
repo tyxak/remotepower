@@ -116,16 +116,19 @@ def _user_may_reach(username, user_rec, dev):
 
     The gateway has no request token for the user — the SSH key is the
     credential — so this evaluates the account's own role record directly,
-    with the same rules require_perm('ssh', …) and the tenant gate apply to a
+    with the same rules require_perm(…) and the tenant gate apply to a
     logged-in caller.
+
+    8.0.2: the permission is `sshgw` (reach hosts through the gateway and nothing more) or `ssh` (manage the accounts and keys of a host, which already puts a key on the host,
+    so it keeps its gateway access).
     """
     if not isinstance(user_rec, dict) or user_rec.get('disabled'):
         return False, 'account disabled'
     role = user_rec.get('role') or 'viewer'
     rd = A._resolve_role(role)
     if not rd.get('admin'):
-        if 'ssh' not in rd.get('permissions', set()):
-            return False, "role lacks the 'ssh' permission"
+        if not (A._SSHGW_PERMS & set(rd.get('permissions', set()))):
+            return False, "role lacks the 'sshgw' permission"
         scope = rd.get('scope') or {'type': 'all'}
         if scope.get('type', 'all') != 'all' and not A._device_in_scope(scope, dev):
             return False, 'host outside role scope'
@@ -278,7 +281,7 @@ def handle_sshgw_status():
         'public_port': int(cfg.get('sshgw_public_port') or 2222),
         'daemon_secret_set': bool(_daemon_secret()),
         'username': actor,
-        'can_connect': bool(rd.get('admin') or 'ssh' in rd.get('permissions', set())),
+        'can_connect': bool(rd.get('admin') or A._SSHGW_PERMS & set(rd.get('permissions', set()))),
         'is_admin': bool(rd.get('admin')),
         'key_count': len(_user_keys(users.get(actor))),
         'target_suffix': sshgw.TARGET_SUFFIX,
@@ -318,7 +321,7 @@ def _sshgw_is_linux(dev):
 
 def handle_device_sshgw(dev_id):
     """GET /api/devices/<id>/sshgw — opt-in state. PATCH {enabled} — admin only:
-    turning it on gives every user whose role holds 'ssh' a path to this host's
+    turning it on gives every user whose role holds 'sshgw' or 'ssh' a path to this host's
     sshd. The host's own sshd still decides who may log in."""
     if not A._validate_id(dev_id):
         A.respond(400, {'error': 'invalid host id'})
@@ -427,7 +430,7 @@ def handle_sshgw_authorize():
     Without a target: is this key registered to this account? (SSH login.)
     With a target: may the account reach it right now? (each direct-tcpip
     channel.) The answer is re-derived every time, so revoking a key, removing
-    the 'ssh' permission or opting a device out takes effect on the next
+    the 'sshgw' and 'ssh' permissions or opting a device out takes effect on the next
     channel without restarting anything.
     """
     if A.method() != 'POST':

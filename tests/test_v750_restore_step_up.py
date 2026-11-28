@@ -56,6 +56,7 @@ PAIRS = {
     "mfa_required_roles": (["admin"], []),
     "sso_only": (True, False),
     "ip_allowlist": (["10.0.0.0/8"], []),
+    "ip_allowlist_enabled": (True, False),          # 8.0.2: whether the list is asked at all
     "audit_worm_path": ("/var/log/worm", ""),
     "audit_log_retention_days": (365, 30),
     "audit_forward_enabled": (True, False),
@@ -107,7 +108,7 @@ class TestWhatCountsAsAChange(unittest.TestCase):
 
     def test_a_key_the_revision_does_not_have_counts_as_its_default(self):
         """A revision saved before a switch existed carries no key: restoring it removes the switch."""
-        for key in ("change_approval_enabled", "mfa_required_roles", "sso_only", "ip_allowlist", "audit_worm_path",
+        for key in ("change_approval_enabled", "mfa_required_roles", "sso_only", "ip_allowlist", "ip_allowlist_enabled", "audit_worm_path",
                     "audit_forward_enabled", "tenancy_enforced", "litigation_hold", "change_approval_no_self", "scim_enabled", "scim_token",
                     "oidc_enabled", "oidc_issuer", "oidc_client_id", "oidc_client_secret", "oidc_admin_group", "saml_enabled", "saml_idp_entity_id",
                     "saml_idp_sso_url", "saml_idp_x509_cert", "saml_attr_username", "saml_attr_groups", "saml_admin_group", "saml_allow_unsolicited",

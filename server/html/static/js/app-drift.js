@@ -559,6 +559,16 @@ async function _refreshDriftDiff() {
       document.getElementById('drift-diff-fetch-btn').style.display = 'none';
       return;
     }
+    if (data.redacted) {
+      // 8.0.2: the text of a watched file goes to an administrator and to a role that may run commands; the others are told why they see none
+      body.innerHTML = `<div class="empty-state">
+        <div class="empty-state-icon">${_icon('lock',32)}</div>
+        <div class="empty-state-title">The text of this file is hidden for your role</div>
+        <div class="empty-state-body">The text of a watched file is shown only to administrators and to roles that may run commands.</div>
+      </div>`;
+      document.getElementById('drift-diff-fetch-btn').style.display = 'none';
+      return;
+    }
     const captures = data.captures || [];
     if (captures.length === 0) {
       body.innerHTML = `<div class="empty-state">

@@ -183,14 +183,32 @@ def _ignored_visible():
     tenant could read the names of another's hidden hosts and hide another's
     host from its Containers page. Same rule as every device-keyed store: keep a
     fleet-level entry, an entry whose host no longer exists, and an entry for a
-    host this caller can see (role scope and tenant both)."""
+    host this caller can see (role scope and tenant both).
+
+    8.0.2: a Needs Attention entry that names no host is the ignore of an item that belongs to the installation (a monitor, a certificate watch, an integration). Since 7.4.9 a
+    tenant does not see such an item, so it does not see the ignore either: the label of the entry names the monitor and its target, and lifting it brings the item back for the
+    operator. Only the operator's organisation sees and lifts it."""
     all_devs = A._load_ro(A.DEVICES_FILE) or {}
     visible = set(A._scope_filter_devices(all_devs))
+    operator = A._caller_in_operator_org()
 
     def ok(cat, entry):
         did = _ignored_entry_device(cat, entry)
-        return not did or did not in all_devs or did in visible
+        if not did:
+            return operator if cat == 'needs_attention' else True
+        return did not in all_devs or did in visible
     return ok
+
+
+def _live_item_of_key(key):
+    """The item of the caller's own Needs Attention digest (the hosts it may see, and the installation's items for the operator's organisation) that has this ignore key, or None.
+
+    8.0.2: the key is a hash of the item's kind, host name and text, so anybody who can guess a host's name could make the key of an item that is not theirs, and an ignore hides the
+    item for everyone who reads the digest."""
+    for item in (A._attention_for_caller().get('items') or []):
+        if item.get('_ignore_key') == key:
+            return item
+    return None
 
 
 def handle_ignored_list():
@@ -218,14 +236,33 @@ def handle_ignored_add():
     if _did:
         A._scope_block_device(_did, strict=True)
     now  = int(A.time.time())
+    # 8.0.2: what an ignore may name. A key is accepted for an item that is in the caller's own digest now (the entry then carries the id of that item's host, whatever the body says),
+    # or for an entry that the caller may already see in the list (a longer or shorter snooze). Anything else is answered as an item that does not exist, which is what it is to this
+    # caller: the key of an item of another tenant, or of the installation, tells nothing. This is also what bounds the list: an entry stands for an item that was there.
+    key = ''
+    na_item = None
+    ok_entry = None
+    if cat == 'needs_attention':
+        key = A._sanitize_str(str(body.get('key', '')), 32)
+        if not key:
+            A.respond(400, {'error': 'key required'}); return
+        na_item = _live_item_of_key(key)
+        ok_entry = _ignored_visible()
     with A._LockedUpdate(A.IGNORED_ITEMS_FILE) as data:
         for k in ('needs_attention', 'stale_containers', 'devices'):
             if not isinstance(data.get(k), list):
                 data[k] = []
         if cat == 'needs_attention':
-            key = A._sanitize_str(str(body.get('key', '')), 32)
-            if not key:
-                A.respond(400, {'error': 'key required'}); return
+            if na_item is not None:
+                host_id = str(na_item.get('device_id') or '')
+                existing = next((e for e in data['needs_attention']
+                                 if e.get('key') == key and str(e.get('device_id') or '') == host_id), None)
+            else:
+                existing = next((e for e in data['needs_attention']
+                                 if e.get('key') == key and ok_entry(cat, e)), None)
+                if existing is None:
+                    A.respond(404, {'error': 'Not found'}); return
+                host_id = str(existing.get('device_id') or '')
             # v3.2.3: optional `expires_at` (epoch seconds) for snoozes.
             # When set, the entry auto-disappears from the ignore list
             # after that time and the alert returns to Needs Attention.
@@ -243,8 +280,6 @@ def handle_ignored_add():
                     expires_at = min(expires_at, now + 30 * 86400)
                     if expires_at <= now:
                         expires_at = None
-            existing = next((e for e in data['needs_attention']
-                             if e.get('key') == key), None)
             if existing:
                 # Re-snoozing extends or shortens; permanent ignore
                 # (no expires_at posted) clears the snooze.
@@ -262,9 +297,9 @@ def handle_ignored_add():
                 }
                 # v6.4.0 #2: remember the device so the device-removal prune can
                 # target this ignore (the NA key itself is an opaque hash).
-                _did = A._sanitize_str(str(body.get('device_id', '')), 64)
-                if _did:
-                    entry['device_id'] = _did
+                # 8.0.2: the host is that of the item the key names, not the one the body says, and the entry hides the item on that host only (_na_ignore_index).
+                if host_id:
+                    entry['device_id'] = A._sanitize_str(host_id, 64)
                 if expires_at:
                     entry['expires_at'] = expires_at
                 data['needs_attention'].append(entry)
@@ -412,11 +447,12 @@ def handle_suppressions():
     # 2 + 3. Needs-Attention per-item ignores and class-level rules.
     try:
         data = A._ignored_load()
+        _ign_ok = _ignored_visible()      # 8.0.2: the one rule of /api/ignored (an entry that names no host is the operator's organisation's)
         for cat, entries in (data or {}).items():
             if not isinstance(entries, list):
                 continue
             for e in entries:
-                if not isinstance(e, dict):
+                if not isinstance(e, dict) or not _ign_ok(cat, e):
                     continue
                 add('na_ignore', f"{cat}: {e.get('id') or e.get('key') or '?'}",
                     'Hidden from Needs attention',

@@ -179,7 +179,7 @@ To make a new state-derived condition show in NA:
 
 The decorator step at the end of `_compute_attention` automatically:
 
-- adds `device_id` (looked up from the host-name reverse map),
+- gives each item the id of its host, stamped where the item is made (two hosts of one name stay two hosts; an item that names no host, such as a monitor or a certificate watch, has none),
 - adds `mitigation_kind` / `mitigation_target` if the kind is in
   `_MITIGATE_PLAYBOOKS`,
 - filters items through the channel-routing matrix, the global Ignored list,
@@ -189,3 +189,5 @@ The decorator step at the end of `_compute_attention` automatically:
 ## With multi-tenancy
 
 The suppression rules hide whole kinds of item for the fleet, a group, a tag or a host, so they belong to the organisation that runs the installation. With tenant isolation on, only users of the default tenant can read them and only the platform operator can add or remove one. A tenant sees the items that name its own hosts.
+
+Hiding an item (the **×** or the bell) works on the items you can see. A key that is not one of your items is answered `404 Not found`, so you cannot hide another tenant's item, or one of the installation's, by guessing it. An ignore hides the item on its own host only: two tenants that each have a host called `web01` do not hide each other's. The ignore of an item that names no host (a monitor, a certificate watch) belongs to the operator's organisation, which is the only one that sees it in **Settings → Ignored items** and can lift it. `GET /api/attention` does not return the cache's own fields (`fp`, `ts`) any more.

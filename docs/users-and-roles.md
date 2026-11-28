@@ -113,7 +113,8 @@ dialog:
   | `packages` | Install and uninstall packages |
   | `containers` | Start, stop and restart containers and compose stacks |
   | `services` | Manage watched systemd services |
-  | `ssh` | Manage host accounts and SSH keys |
+  | `ssh` | Manage host accounts and SSH keys (add, lock, unlock and delete an account, add and revoke an authorised key). It also reaches hosts through the [SSH gateway](sshgw.md), because a role that can put a key on a host can already log in |
+  | `sshgw` | Reach hosts through the [SSH gateway](sshgw.md) with your own key, and nothing else. Give this to a support role that only needs to connect: it cannot add or change an account or a key on any host |
   | `mitigate` | Run security investigate and remediate actions and antivirus scans |
   | `scan` | Run and schedule authorised security scans (the Pentest page) |
 

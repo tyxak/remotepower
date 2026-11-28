@@ -220,6 +220,7 @@ MAX_DEVICES = 50000
 # v5.4.1 (F4): frontend error beacon ring (window.onerror / unhandledrejection).
 CLIENT_ERRORS_FILE = DATA_DIR / 'client_errors.json'
 MAX_CLIENT_ERRORS = 200
+MAX_ANON_CLIENT_ERRORS = 40       # 8.0.2: of those, the reports that came with no valid session (see handle_client_error)
 # v5.4.1: ticket attachments. Binary blobs live on the filesystem (a real dir,
 # NOT a logical storage key) keyed by an opaque random id; only the metadata
 # (id/filename/content_type/size) is recorded on the ticket message. Download
@@ -8616,8 +8617,13 @@ def require_mcp_action(action_name):
 # names ('exec', 'upgrade') from v3.4.2 are still accepted on stored roles and
 # expanded to their granular members, so existing roles.json keeps working.
 _RBAC_PERMS = ('command', 'script', 'reboot', 'shutdown', 'patch',
-               'packages', 'containers', 'services', 'ssh', 'mitigate',
+               'packages', 'containers', 'services', 'ssh', 'sshgw', 'mitigate',
                'scan')   # v4.2.0 (B5): launch authorized security scans
+# 8.0.2: `ssh` manages the accounts and keys of a host (add, lock, delete an account, add or revoke an authorized key: as root, through the agent) and, since 7.1.0, also let a
+# role reach hosts through the SSH gateway. Ticking `ssh` so that a support role could connect therefore also let it plant its own key for any account on every host in its scope,
+# which makes the gateway's promise that the host's own sshd decides who may log in untrue for that role. `sshgw` is the permission to reach hosts through the gateway and nothing else.
+# A role that holds `ssh` keeps its gateway access (it could already put a key on the host, so reaching it adds nothing), so a role saved before 8.0.2 works as it did.
+_SSHGW_PERMS = frozenset({'ssh', 'sshgw'})
 _PERM_ALIASES = {
     # legacy 'exec' covered everything that wasn't power/upgrade
     'exec':    frozenset({'command', 'script', 'packages', 'containers',
@@ -17748,7 +17754,7 @@ def handle_devices_list():
         try:
             _u, _r = verify_token(get_token_from_request())
             _rd = _resolve_role(_r) if _u else {}
-            _ssh_gw_ok = bool(_rd.get('admin') or 'ssh' in (_rd.get('permissions') or ()))
+            _ssh_gw_ok = bool(_rd.get('admin') or _SSHGW_PERMS & set(_rd.get('permissions') or ()))
         except Exception:
             _ssh_gw_ok = False
     _tgate   = _tenant_gate()    # v3.14.0 P2: tenant isolation (None = off / superadmin)
@@ -33900,6 +33906,7 @@ _GOVERNANCE_CONFIG_KEYS = (
     'mfa_required_roles',           # who must carry a second factor
     'sso_only',                     # whether local passwords still work
     'ip_allowlist',                 # where the API may be reached from
+    'ip_allowlist_enabled',         # 8.0.2: and whether that list is asked at all (see _governance_keys_touched: only switching it off asks)
     'audit_worm_path',              # the append-only evidence sink
     'audit_log_retention_days',     # how long the evidence survives
     'audit_forward_enabled',        # whether the SIEM keeps getting it
@@ -34014,6 +34021,12 @@ def _governance_keys_touched(body, cfg):
             # refused by the save itself.
             after = _normalized_gated_kinds(body.get(k))
             if after is not None and set(_approval_gated_kinds(cfg)) - set(after):
+                out.append(k)
+        elif k == 'ip_allowlist_enabled':
+            # 8.0.2: switching the list off drops the control as surely as emptying its entries, which has asked since 6.4.2, and an administrator key (which can never
+            # step up) or a stolen session on an allowed address could do it with one save. The key is absent until the first save and the Settings page posts the unticked
+            # box again with every save, so only a switch from on to off asks; switching it on tightens the control (the list it uses is the one that asked to be changed).
+            if body.get(k) is not None and not bool(body[k]) and bool(cfg.get(k)):
                 out.append(k)
         elif k == 'scim_enabled':
             # Switching it on hands out the power to set roles; switching it off takes it back, and a prompt for that would only teach
@@ -57080,6 +57093,43 @@ def _log_alert_acked(payload):
         return False
 
 
+class _AttentionItems(list):
+    """The items of the Needs Attention digest, each stamped with the id of the host it is about at the moment it is added.
+
+    8.0.2: the id used to be looked up afterwards by the item's host NAME (the first host of that name). A name is not unique: two tenants can each have a web01, and a monitor, a
+    certificate watch, an API key or a Proxmox guest can carry a host's name. So an item took the id of the wrong host: a tenant read "Offline for 60 minutes" about another tenant's
+    host, read a monitor's address under its own host's name, and the health score, the mutes and the maintenance holds followed the wrong host.
+
+    A loop over hosts says which host it is on (`for dev_id, dev in items.hosts(monitored)`), and an item that is added meanwhile and is labelled with that host's name (or its id)
+    takes its id. An item that is added outside such a loop (a certificate watch, a monitor, an API key, an integration) has no host."""
+
+    def __init__(self, devices):
+        super().__init__()
+        self._devices = devices
+        self._host = None
+        self._labels = frozenset()
+
+    def hosts(self, mapping):
+        try:
+            for dev_id, value in mapping.items():
+                dev = self._devices.get(dev_id)
+                name = dev.get('name') if isinstance(dev, dict) else None
+                self._host = dev_id
+                self._labels = frozenset(x for x in (dev_id, name) if isinstance(x, str) and x)
+                yield dev_id, value
+        finally:
+            self._host, self._labels = None, frozenset()
+
+    def append(self, item):
+        if self._host is not None and isinstance(item, dict) and not item.get('device_id') and isinstance(item.get('device'), str) and item['device'] in self._labels:
+            item['device_id'] = self._host
+        super().append(item)
+
+    def extend(self, more):
+        for item in more:
+            self.append(item)
+
+
 def _compute_attention():
     """Build the fleet-wide list of things needing attention.
 
@@ -57090,8 +57140,8 @@ def _compute_attention():
     hosts, dev boxes) are skipped entirely: the same gate the webhook
     pipeline and the old dashboard digest applied.
     """
-    items = []
     devices = load(DEVICES_FILE) or {}
+    items = _AttentionItems(devices)
     # v3.3.0: load CONFIG_FILE once here and pass through. Previously
     # this function loaded it 4× during a single call.
     cfg = load(CONFIG_FILE) or {}
@@ -57120,7 +57170,7 @@ def _compute_attention():
                  if _watched(dev)}
 
     # Offline devices (has heartbeated before).
-    for dev_id, dev in monitored.items():
+    for dev_id, dev in items.hosts(monitored):
         last = dev.get('last_seen', 0)
         if last and (now - last) > ttl:
             mins = (now - last) // 60
@@ -57136,7 +57186,7 @@ def _compute_attention():
     # reading only a top-level `dev['upgradable']` (never populated in practice)
     # meant pending updates never dented the health score. Prefer the nested
     # count, fall back to a top-level value if present.
-    for dev_id, dev in monitored.items():
+    for dev_id, dev in items.hosts(monitored):
         up = ((dev.get('sysinfo') or {}).get('packages') or {}).get('upgradable')
         if up is None:
             up = dev.get('upgradable')
@@ -57186,18 +57236,18 @@ def _compute_attention():
             if fixable:
                 summary += f' · {fixable} fixable'
             items.append({'severity': 'critical', 'kind': 'cve',
-                           'device': name, 'summary': summary})
+                           'device': name, 'device_id': dev_id, 'summary': summary})
         elif high:
             summary = f'{high} high-severity CVE{"s" if high != 1 else ""}'
             if fixable:
                 summary += f' · {fixable} fixable'
             items.append({'severity': 'warning', 'kind': 'cve',
-                           'device': name, 'summary': summary})
+                           'device': name, 'device_id': dev_id, 'summary': summary})
 
     # Configuration drift. Read from DRIFT_STATE_FILE once for the sweep —
     # nothing writes a drift map onto the device record.
     _drift_all = _drift_state_ro()
-    for dev_id, dev in monitored.items():
+    for dev_id, dev in items.hosts(monitored):
         drifted = _drifted_for(dev_id, _drift_all)
         if drifted:
             items.append({
@@ -57210,7 +57260,7 @@ def _compute_attention():
 
     # Mailbox threshold breaches (re-uses the alerted flags set by
     # _ingest_mailbox_counts — no recomputation).
-    for dev_id, dev in monitored.items():
+    for dev_id, dev in items.hosts(monitored):
         state = dev.get('mailbox_state') or {}
         alerted = state.get('alerted') or {}
         counts = state.get('counts') or {}
@@ -57243,6 +57293,7 @@ def _compute_attention():
                     age_str = f'{age_h:.0f}h old' if age_h else 'missing'
                     items.append({'severity': 'critical', 'kind': 'backup',
                                   'device': dev.get('name', dev_id_s),
+                                  'device_id': dev_id_s if dev_id_s in monitored else None,
                                   'summary': f'Backup "{label}" is {age_str} (threshold: {max_h:.0f}h)'})
         except Exception:
             pass
@@ -57251,7 +57302,7 @@ def _compute_attention():
     # devices.json). Thresholds resolve per device/mount via
     # _resolve_metric_thresholds below (the old default_warn/overrides locals
     # were dead since the v3.0.2 resolver migration).
-    for dev_id, dev in monitored.items():
+    for dev_id, dev in items.hosts(monitored):
         si = dev.get('sysinfo') or {}
         mounts = si.get('mounts') or []
         for mnt in mounts:
@@ -57275,7 +57326,7 @@ def _compute_attention():
     # v3.12.0: mount-point problems (fstab-vs-mount + stalled NFS/SMB). The agent
     # reports these in sysinfo.mount_issues and a mount_issue event fires; surface
     # them here too so they actually show up on Needs Attention (and dent health).
-    for dev_id, dev in monitored.items():
+    for dev_id, dev in items.hosts(monitored):
         for mi in ((dev.get('sysinfo') or {}).get('mount_issues') or []):
             if not isinstance(mi, dict):
                 continue
@@ -57298,7 +57349,7 @@ def _compute_attention():
     # The metric_state dict is keyed by f"{kind}:{target}" with values
     # 'ok'/'warning'/'critical'; surface every non-ok entry that isn't disk
     # (which we already did above with full percent context).
-    for dev_id, dev in monitored.items():
+    for dev_id, dev in items.hosts(monitored):
         mstate = dev.get('metric_state') or {}
         if not isinstance(mstate, dict):
             continue
@@ -57383,7 +57434,7 @@ def _compute_attention():
         # exactly the v6.1.2 lesson about applying mutes at the digest.
         c_mutes  = _container_mute_set()
         c_excl   = _container_alert_excluder()      # v7.4.2 (#43): the operator's exclusions too
-        for dev_id, entry in cstore.items():
+        for dev_id, entry in items.hosts(cstore):
             if dev_id not in monitored:
                 continue
             if dev_id in ig_devs:
@@ -57443,7 +57494,7 @@ def _compute_attention():
     # the agent's parse of acme.sh's account.conf / renewal log.
     try:
         acme_state = load(ACME_STATE_FILE) or {}
-        for dev_id, dev_acme in (acme_state.get('devices') or {}).items():
+        for dev_id, dev_acme in items.hosts(acme_state.get('devices') or {}):
             if dev_id not in monitored:
                 continue
             if not isinstance(dev_acme, dict) or not dev_acme.get('available'):
@@ -57469,7 +57520,7 @@ def _compute_attention():
             if _bf_enabled:
                 bf_data = load(BRUTE_FORCE_FILE) or {}
                 cutoff  = now - _bf_window
-                for dev_id, units in bf_data.items():
+                for dev_id, units in items.hosts(bf_data):
                     dev_name = monitored.get(dev_id, {}).get('name', dev_id)
                     for unit, ips in units.items():
                         for src_ip, timestamps in ips.items():
@@ -57542,7 +57593,7 @@ def _compute_attention():
         pass
 
     # v2.6.1: pending reboot (Debian/Ubuntu /run/reboot-required).
-    for dev_id, dev in monitored.items():
+    for dev_id, dev in items.hosts(monitored):
         si = dev.get('sysinfo') or {}
         if si.get('reboot_required'):
             items.append({'severity': 'warning', 'kind': 'reboot',
@@ -57553,7 +57604,7 @@ def _compute_attention():
     # in sysinfo; v3.8.0 finally persists it, so surface it as an attention
     # signal (it also feeds the fleet health score, like every NA item, and
     # is AI-investigable via the failed_units playbook).
-    for dev_id, dev in monitored.items():
+    for dev_id, dev in items.hosts(monitored):
         si = dev.get('sysinfo') or {}
         fu = si.get('failed_units') or []
         if isinstance(fu, list) and fu:
@@ -57565,7 +57616,7 @@ def _compute_attention():
                                      f'{"s" if len(fu) != 1 else ""}: {shown}{more}'})
 
     # v2.6.1: stale agent version.
-    for dev_id, dev in monitored.items():
+    for dev_id, dev in items.hosts(monitored):
         agent_ver = dev.get('agent_version') or dev.get('version') or ''
         if agent_ver and agent_ver != SERVER_VERSION:
             items.append({'severity': 'info', 'kind': 'agent_version',
@@ -57579,7 +57630,7 @@ def _compute_attention():
         _eol_pkg_store = load(PACKAGES_FILE) or {}
     except Exception:
         _eol_pkg_store = {}
-    for dev_id, dev in monitored.items():
+    for dev_id, dev in items.hosts(monitored):
         eol = _device_os_eol(dev, _eol_pkg_store.get(dev_id) or {})
         if not eol or eol['status'] == 'ok':
             continue
@@ -57594,7 +57645,7 @@ def _compute_attention():
 
     # 8.0.2: a SQL Server release that Microsoft no longer patches is the finding an operating system past its end of life is, and has its kind (so the same page, the same
     # weight in the fleet health and no Investigate button: that playbook reads /etc/os-release). The Checks row says it in red; this puts it in front of whoever reads the digest.
-    for dev_id, dev in monitored.items():
+    for dev_id, dev in items.hosts(monitored):
         for rel in sql_server_mod.lifecycle((dev.get('sysinfo') or {}).get('sql_server'), now):
             if rel['support'] == 'ended':
                 items.append({'severity': 'warning', 'kind': 'os_eol', 'device': dev.get('name', dev_id),
@@ -57609,7 +57660,7 @@ def _compute_attention():
         _cmdb_store = _cmdb_load() or {}
     except Exception:
         _cmdb_store = {}
-    for dev_id, dev in monitored.items():
+    for dev_id, dev in items.hosts(monitored):
         for v in _device_contract_status(_cmdb_store.get(dev_id) or {}):
             sev = 'info' if v['status'] == 'soon' else 'warning'
             if v['status'] == 'expired':
@@ -57628,7 +57679,7 @@ def _compute_attention():
     # v6.2.2: AV signature-staleness threshold is operator-configurable (Settings
     # → Alert parameters → Lifecycle); 7 days stays the default.
     _av_stale = int(_config_ro().get('av_sig_stale_days', 7))
-    for dev_id, dev in monitored.items():
+    for dev_id, dev in items.hosts(monitored):
         av = _av_store.get(dev_id) or {}
         clam = av.get('clamav') or {}
         rk = av.get('rkhunter') or {}
@@ -57683,6 +57734,7 @@ def _compute_attention():
                 'severity': 'critical' if r['level'] == 'critical' else 'warning',
                 'kind': 'reliability',
                 'device': dev.get('name', r['device_id']),
+                'device_id': r['device_id'],
                 'summary': f"Likely to fail (reliability {r['score']}/100) — {top}",
             })
     except Exception:
@@ -57735,7 +57787,7 @@ def _compute_attention():
                 continue
             age = int((now - anchor) / 86400)
             if age > rad:
-                items.append({'severity': 'info', 'kind': 'cred_rotation', 'device': dname,
+                items.append({'severity': 'info', 'kind': 'cred_rotation', 'device': dname, 'device_id': _dev_id,
                               'summary': f"Credential '{c.get('label','?')}' is {age}d old "
                                          f"(rotate every {rad}d)"})
 
@@ -57763,7 +57815,7 @@ def _compute_attention():
     # the canonical published build on the current version (tamper / partial
     # update / corruption). Critical: it's a security signal.
     _canonical_agent_sha = _get_agent_sha256()
-    for dev_id, dev in monitored.items():
+    for dev_id, dev in items.hosts(monitored):
         if dev.get('agentless'):
             continue
         # The hash comparison needs the canonical build to compare against; if we
@@ -57812,7 +57864,7 @@ def _compute_attention():
         services_store = load(SERVICES_FILE) or {}
     except Exception:
         services_store = {}
-    for dev_id, dev in monitored.items():
+    for dev_id, dev in items.hosts(monitored):
         entry = services_store.get(dev_id) or {}
         for svc in (entry.get('services') or []):
             active = svc.get('active')
@@ -57859,7 +57911,7 @@ def _compute_attention():
     # v3.0.1 (attention audit): custom_script_fail. Failing scripts show in
     # Recent Activity but not in NA — flip that. Results are stored inside
     # each device record under `custom_script_results: {script_id: {...}}`.
-    for dev_id, dev in monitored.items():
+    for dev_id, dev in items.hosts(monitored):
         script_results = dev.get('custom_script_results') or {}
         if not isinstance(script_results, dict):
             continue
@@ -57892,7 +57944,7 @@ def _compute_attention():
     _cc_defs = {str(c.get('id')): c for c in (_config_ro().get('custom_checks') or [])
                 if isinstance(c, dict)}
     _cc_disabled_all = _config_ro().get('host_checks_disabled') or {}
-    for dev_id, dev in monitored.items():
+    for dev_id, dev in items.hosts(monitored):
         cc_state = dev.get('custom_check_state') or {}
         if not isinstance(cc_state, dict):
             continue
@@ -58041,6 +58093,7 @@ def _compute_attention():
             items.append({
                 'severity': 'warning', 'kind': 'new_port',
                 'device':   dev_name,
+                'device_id': did,
                 'summary':  f'New listening port {proto}/{port} — '
                             f'{payload.get("process", "unknown process")}',
             })
@@ -58053,6 +58106,7 @@ def _compute_attention():
             items.append({
                 'severity': 'critical', 'kind': 'ssh_key',
                 'device':   dev_name,
+                'device_id': did,
                 'summary':  f'New SSH key for {user} — fingerprint {fp}',
             })
 
@@ -58064,7 +58118,7 @@ def _compute_attention():
     try:
         hw_all = load(HARDWARE_FILE) or {}
         _cf_days = posture_signals.cert_file_days(cfg)
-        for dev_id, dev in monitored.items():
+        for dev_id, dev in items.hosts(monitored):
             rec = hw_all.get(dev_id) or {}
             bad = [d for d in (rec.get('smart') or []) if _smart_disk_failed(d)]
             if bad:
@@ -58107,7 +58161,7 @@ def _compute_attention():
     try:
         mh_all = load(METRICS_HIST_FILE) or {}
         _min_r2 = _forecast_min_r2()
-        for dev_id, dev in monitored.items():
+        for dev_id, dev in items.hosts(monitored):
             samples = (mh_all.get(dev_id) or {}).get('samples') or []
             for m in forecast.forecast_mounts(samples, min_r2=_min_r2):
                 d2f = m.get('days_to_full')
@@ -58146,33 +58200,26 @@ def _compute_attention():
 
     # v3.0.1: filter per-item ignores. Annotate each surviving item with
     # its stable key so the frontend can render an × button.
-    ignored = _ignored_keys('needs_attention')
+    ignored = _na_ignore_index()
     filtered = []
     _live_na_keys = set()          # v6.4.0 (#1): RAW keys, for the ignore GC
     for i in items:
         key = _attention_item_key(i)
         _live_na_keys.add(key)
-        if key in ignored:
+        if _na_item_ignored(ignored, key, i.get('device_id')):
             continue
         i['_ignore_key'] = key
         filtered.append(i)
     items = filtered
     _stash_live_attention_keys(_live_na_keys)   # v6.4.0 (#1): feed the prune sweep
 
-    # v3.0.1: decorate with device_id (looked up by device-name reverse map)
-    # and mitigation_kind iff the alert kind has a playbook. Pre-existing
-    # items.append calls don't include device_id — adding it here keeps the
-    # change in one place. TLS items use a URL host for `device` (no real
-    # device behind it) so they don't get a device_id, which is fine —
-    # they're not mitigable anyway (covered by the ACME page).
-    name_to_id = {}
-    for did, dev in devices.items():
-        nm = dev.get('name')
-        if nm and nm not in name_to_id:
-            name_to_id[nm] = did
+    # v3.0.1: decorate with mitigation_kind iff the alert kind has a playbook. The device_id of an item is the id of the host that the loop of the item was on (`_AttentionItems`,
+    # 8.0.2; it was looked up by the host's NAME here, and a name is not unique). TLS items use a URL host for `device` (no real device behind it) so they have no device_id, which is
+    # fine: they're not mitigable anyway (covered by the ACME page).
+    name_to_id = {}          # kept for the class-level suppression below, which is also handed items by tests that name no id
     _mitigable_kinds = set(_MITIGATE_PLAYBOOKS.keys()) if '_MITIGATE_PLAYBOOKS' in globals() else set()
     for i in items:
-        i['device_id'] = name_to_id.get(i.get('device'))
+        i.setdefault('device_id', None)
         # The end-of-life playbook reads /etc/os-release and runs do-release-upgrade: a Windows or macOS host has an end-of-life item and no such playbook.
         if (i.get('kind') in _mitigable_kinds and i.get('device_id')
                 and not (i.get('kind') == 'os_eol' and _device_os_family(devices.get(i['device_id'])) != 'linux')):
@@ -58440,9 +58487,13 @@ def _attention_for_caller(payload=None):
     per-device items for a device the caller can't see are dropped and the
     counts/total recomputed (and, for a tenant, the items that name no host at all: 7.4.9). NO-OP for a single-org admin (scope None, tenant
     None) — `_scope_filter_devices` returns the whole fleet, so nothing is
-    filtered and the digest is byte-identical to before."""
+    filtered and the digest is the installation's.
+
+    8.0.2: `fp` and `ts` are the cache's own bookkeeping (the modification times of four stores and a fingerprint of the host set, and when the digest was built). They were
+    in every answer to every signed-in role, and nothing reads them, so the caller's view leaves them out."""
     if payload is None:
         payload = _attention_payload()
+    payload = {k: v for k, v in payload.items() if k not in ('fp', 'ts')}
     scope = _caller_scope()
     if scope is None and _tenant_gate() is None:
         return payload
@@ -62592,6 +62643,10 @@ def handle_drift_get_content(dev_id):
     and can render a diff.
 
     Response: {captures: [{ts, rc, content, sha256}], path, denied}
+
+    8.0.2: the text of a file the host watched is read as the text of stored code is: by an administrator and by a role that may run commands, which is what it takes to fetch
+    it (`handle_drift_fetch_content`). It was handed to every signed-in role, the viewer, the auditor, the finance account and the MCP key among them, and a configuration file is
+    where addresses, variables and credentials end up. The others get `{path, captures: [], redacted: true}`; the hashes that say a file changed stay on the drift page.
     """
     require_auth()
     if not _validate_id(dev_id):
@@ -62609,6 +62664,8 @@ def handle_drift_get_content(dev_id):
                       'content retrieval is refused regardless of role.',
             'denied': True, 'path': path,
         })
+    if not _caller_may_read_code_text('command'):
+        respond(200, {'path': path, 'captures': [], 'redacted': True})
     store = load(DRIFT_CONTENTS_FILE)
     captures = (store.get(dev_id) or {}).get(path) or []
     # Add sha256 of each capture so the UI can confirm which capture
@@ -64092,11 +64149,28 @@ def handle_client_error():
     }
     if not entry['message']:
         respond(200, {'ok': True})
+    # 8.0.2: the beacon takes a report with no sign-in (the login page has errors too), so any address could write 30 entries a minute into the ring that administrators read and push the
+    # errors of real sessions out of it. A report that carries no valid session is marked `anon`. The ring keeps at most MAX_ANON_CLIENT_ERRORS of those, and when it is over its size the
+    # anonymous ones go first, so a flood fills slots of its own and evicts no report of a session.
+    try:
+        _reporter = verify_token(get_token_from_request())[0]
+    except Exception:
+        _reporter = None
+    if not _reporter:
+        entry['anon'] = True
     with _LockedUpdate(CLIENT_ERRORS_FILE) as store:
         errs = store.setdefault('errors', [])
         errs.append(entry)
-        if len(errs) > MAX_CLIENT_ERRORS:
-            del errs[:len(errs) - MAX_CLIENT_ERRORS]
+        anon = [i for i, e in enumerate(errs) if isinstance(e, dict) and e.get('anon')]
+        drop = set(anon[:max(0, len(anon) - MAX_ANON_CLIENT_ERRORS)])
+        over = len(errs) - len(drop) - MAX_CLIENT_ERRORS
+        if over > 0:
+            drop.update([i for i in anon if i not in drop][:over])                  # the oldest anonymous reports first
+            over = len(errs) - len(drop) - MAX_CLIENT_ERRORS
+            if over > 0:
+                drop.update([i for i in range(len(errs)) if i not in drop][:over])   # then the oldest of all, as before
+        if drop:
+            errs[:] = [e for i, e in enumerate(errs) if i not in drop]
     respond(200, {'ok': True})
 
 
@@ -85019,6 +85093,32 @@ def _attention_item_key(item):
     ])
     return hashlib.sha1(raw.encode('utf-8', errors='replace'),
                         usedforsecurity=False).hexdigest()[:16]
+
+
+def _na_ignore_index():
+    """8.0.2: key -> the host ids that the ignore entries of that key name, or None when one of them names no host.
+
+    The key of an item is a hash of its kind, the host's NAME and its text, so two hosts of one name (two tenants may each have a web01) make two items of one key. An entry made
+    since 8.0.2 carries the id of the host of the item it hides and hides that host's item only; an entry without a host (made before 8.0.2, or of an item that names none) hides
+    every item of its key, as it always did."""
+    index = {}
+    for e in (_ignored_load().get('needs_attention') or []):
+        if not isinstance(e, dict) or not e.get('key'):
+            continue
+        key, did = e['key'], str(e.get('device_id') or '')
+        if not did:
+            index[key] = None
+        elif index.get(key, set()) is not None:
+            index.setdefault(key, set()).add(did)
+    return index
+
+
+def _na_item_ignored(index, key, device_id):
+    """True when an ignore entry of `index` (see _na_ignore_index) hides the item with this key on this host."""
+    if key not in index:
+        return False
+    hosts = index[key]
+    return hosts is None or str(device_id or '') in hosts
 
 
 _NA_GC_GRACE = 3 * 86400          # keep a moot NA ignore this long before pruning

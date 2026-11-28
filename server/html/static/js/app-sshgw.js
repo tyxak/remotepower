@@ -65,7 +65,7 @@ async function loadSshgw() {
   const notes = [];
   if (!st.public_host) notes.push('No public hostname is set yet, so the block below shows a placeholder.');
   if (!st.daemon_secret_set) notes.push('The gateway service is not connected to RemotePower yet. Install it with install-server.sh --with-sshgw.');
-  if (!st.can_connect) notes.push('Your role does not have the ssh permission, so the gateway will refuse your connections.');
+  if (!st.can_connect) notes.push('Your role has neither the sshgw nor the ssh permission, so the gateway will refuse your connections.');
   // One element per note, so each is a whole text node the i18n engine can match.
   if (stateEl) stateEl.innerHTML = notes.map(n => `<div>${escHtml(n)}</div>`).join('');
   const admin = document.getElementById('sshgw-admin-card');

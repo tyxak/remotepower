@@ -9,8 +9,16 @@ tenant's host from that tenant's Containers page and Needs attention, and GET
 Found when the exemption list was re-justified.
 
 Drives the real handlers (only verify_token and the tenant lookup are stubbed),
-in both directions: the other tenant's entries are gone, the caller's own and the
-fleet-level ones stay, and an install without tenancy sees everything.
+in both directions: the other tenant's entries are gone, the caller's own stay,
+and an install without tenancy sees everything.
+
+8.0.2: the entries that name no host stopped being kept for a tenant. They were
+"fleet-level" and every tenant read them, which was right while nothing in them
+was a tenant's business; since 7.4.9 an item that names no host (a monitor, a
+certificate watch) is the installation's and a tenant does not see it, so a
+tenant does not see its ignore either (the label names the monitor and its
+target), and cannot lift it (tests/test_v802_authz_attention_hosts.py drives it
+through the route table).
 """
 import importlib.util
 import os
@@ -93,11 +101,11 @@ class _Base(unittest.TestCase):
 
 class TestTheListKeepsToTheTenant(_Base):
 
-    def test_a_tenant_sees_its_own_and_fleet_level_entries_only(self):
+    def test_a_tenant_sees_its_own_entries_and_not_the_installations(self):
         self._as('tenantA')
         status, data = self._call(self.api.handle_ignored_list)
         self.assertEqual(status, 200)
-        self.assertEqual(sorted(e['key'] for e in data['needs_attention']), ['na-a', 'na-fleet'])
+        self.assertEqual(sorted(e['key'] for e in data['needs_attention']), ['na-a'], 'na-fleet names no host: it is the operator organisation\'s since 8.0.2')
         self.assertEqual([e['device_id'] for e in data['stale_containers']], ['devA'])
         self.assertEqual(sorted(e['id'] for e in data['devices']), ['devA', 'devGone'])
         self.assertNotIn('b-host', repr(data))
