@@ -182,6 +182,113 @@ what it can see and reports the kernel it runs. The release page is [docs/v8.0.2
   refused by the agent and by the server, since Chocolatey reads them as something other than a package. This is in 8.0.0 (the `winget:` command has
   been there since 6.2.0). **Held by** `tests/test_v802_windows_install_review.py`.
 
+- **A stolen administrator session could make itself the second factor, and then an administrator.** The fresh sign-in (the step-up) asks for the account's password or a code
+  of its authenticator. Setting up an authenticator asked for neither, and a code of the account's own authenticator counts as the proof. So a session alone could give itself
+  an authenticator, pass the step-up with it and create an administrator account with a password it chose. The same enrolment replaced the owner's authenticator, which locked the
+  owner out, and handed the caller ten new recovery codes. Setting up an authenticator and confirming it ask for a fresh sign-in now, and an API key answers 403. An account that
+  signs in only through an identity provider and has no authenticator yet is let through once, because the first authenticator is the only way it can ever step up. This is in 8.0.0.
+  **Held by** `tests/test_v802_pentest_stolen_session.py`.
+
+- **A passkey could be added with a session alone.** A passkey signs in without the password, so one added by a stolen session outlives that session, the password change and the
+  sign-out. Starting a passkey registration asks for a fresh sign-in now. This is in 8.0.0. **Held by** `tests/test_v802_pentest_stolen_session.py`.
+
+- **An administrator API key could be made without the fresh sign-in, by three routes.** Creating an administrator account asks for it. Creating a key with the same power did not,
+  and a key lasts for ever by default. The first fix closed the route that creates a key and left two: editing a read-only key to the administrator role, and rotating an administrator
+  key, whose answer carries the secret of the new one. All three ask now. An API key cannot answer, so it makes, edits and rotates keys of the other roles, and no administrator key.
+  This is in 8.0.0. **Held by** `tests/test_v802_pentest_stolen_session.py`.
+
+- **A one-time code worked for 90 seconds, and more than once.** A code that was read over a shoulder or kept in a log could be used again by anyone until its window closed. The
+  sign-in and the step-up take a code once now, as RFC 6238 asks: the last step an account used is kept, and the same code or an earlier one is refused. The code that confirms an
+  enrolment is spent too. This is in 8.0.0. **Held by** `tests/test_v802_pentest_stolen_session.py`.
+
+- **A read-only account could make the server call a service on the server itself.** Every signed-in account can set a personal webhook and a browser push address. The personal
+  webhook was delivered by the code that delivers the destinations an administrator configures, and those may point at a sidecar on the server (`webhook_allow_loopback` is on by
+  default) or at a chat server on the LAN. So a viewer could make the server post each alert it may see to a path of its choosing on any local service and to any private address, and
+  the account of a tenant could do that to the platform's own network. The push address was open to private addresses in the same way. A personal address is never the server itself or
+  a link-local or cloud metadata address now, and the account of a tenant may not point it at a private network either. The address is checked when it is saved, when it is delivered (so
+  one saved before the rule is not called) and at the connection, which catches a name that changes where it points. The destinations an administrator configures are unchanged. This is in
+  8.0.0. **Held by** `tests/test_v802_pentest_personal_destinations.py`.
+
+- **A stolen administrator session could take every key out of the KMIP server, or destroy them.** The key server holds the encryption keys of storage appliances. Nothing on it asked for
+  a fresh sign-in, although everything that guards a sign-in or a restore elsewhere does. With a session and no password a caller could download the recovery bundle (every key and the
+  master key, under a passphrase of its own), issue a client certificate and its key, read the secret that opens the sidecar's routes, destroy a key (which cannot be undone), put a bundle of
+  its own back, reset the server or empty its activity log. Each of those asks for the step-up now, on the page as well, and an API key cannot do them. Showing the lists, revoking a client and
+  clearing the rows of keys that are already destroyed ask nothing: they give nothing out or only take access away. This is in 8.0.0. **Held by**
+  `tests/test_v802_pentest_kmip_step_up.py`, which lists the 20 handlers by syntax tree.
+
+- **An e-mail address typed by an account could be more than one address.** Every signed-in account sets its own address for personal notifications. The mail code took line breaks out of
+  every value that reaches a header or a command, and seven shapes of header and command injection sent to a recording mail server did not get through. An address such as
+  `a@example.com>, <b@example.com` is one line, though, and went into the recipient command and the `To` header as typed, so a server that reads more than one address there would have
+  delivered the alert to the second. An address that is not one plain address is refused when it is saved and is left out when a message is sent. **Held by**
+  `tests/test_v802_pentest_mail_recipients.py`.
+
+- **Every handler that makes a credential asks for the fresh sign-in or is on a short list with its reason.** The places that make a credential are found by reading the source, and a test
+  holds the list: a handler that draws 16 or more random bytes, or calls a function that does, either asks or is listed (a sign-in, an enrolment token, an address that only takes events in,
+  a ping, a proof the owner places, a key for another system). A new handler of that kind fails the test until its author says which it is. **Held by**
+  `tests/test_v802_pentest_credential_inventory.py`.
+
+- **Two requests at once could undo each other.** Many places read a list, changed one entry and saved the whole list, and when two requests ran together the second save put back what the
+  first had written. A satellite you had revoked could come back with its token; a credential you had rotated or deleted on one host could return from a copy another request held; an automatic
+  patch policy you had switched off could be switched on again by the job that fires the policies, and the hosts were patched and restarted; an Ansible playbook, a custom script or a backup
+  job you had edited or deleted could go back to the old version; a scheduled command you had just added could be overwritten by the sweep that fires due commands, and a due command could
+  fire once for every request of that minute; and the audit log clear wrote the archive and wiped the log in two steps, so an entry written between them was in neither. All of these read and
+  write under the lock of their store now, and the scheduled commands, the patch policies and the backup jobs are claimed under the lock first and run afterwards. A test reads every function of
+  the server and fails when one reads a store and saves it without that lock, unless the function is listed with the reason. **Held by**
+  `tests/test_v802_every_store_is_read_and_saved_under_its_lock.py`, `tests/test_v802_store_write_locks.py`, `tests/test_v802_batch_jobs_locked.py` and
+  `tests/test_v802_command_queue_writers_lock.py`.
+
+- **The audit log missed credential changes.** Creating, editing and deleting an API key (only a rotation was logged), minting an enrolment PIN, changing the command allow-list or the
+  monitored flag of a host, adding or removing a scheduled command, changing the group, tags or site of a host, rotating the public status token, and changing the AI prompts and model
+  parameters left no entry. They write one now. **Held by** `tests/test_v802_admin_changes_are_audited.py`.
+
+- **Responses were read without a size.** A server that kept sending could hold a worker and fill its memory. One of the places read the token reply of an image registry, which a host names in
+  its own report. Every response the server reads, and the file a managed host serves over SFTP in the web terminal, is read up to a limit now. **Held by**
+  `tests/test_v802_http_responses_are_read_with_a_limit.py`.
+
+- **Text that you do not control could take seconds to read.** Four readers took time in proportion to the square of a line of blanks, quotes or letters: the secret scrubber of the AI knowledge
+  index, the challenge of an image registry, the brute-force patterns for web logs and the log prefix of a RouterOS firewall line, plus the options of an apt source and a Cloudflare error message.
+  Each reads the text once now. **Held by** `tests/test_v802_hostile_text_linear.py` and `tests/test_v802_redaction_linear.py`.
+
+- **Parsers crashed on odd input.** A model reply of `-1`, the number `1e999` in three places, a timestamp beyond the year 292 billion and a truncated SNMPv3 reply raised an error where the parser
+  should have refused the input. They refuse it now, and a test calls every function of the server that takes text with 87 hostile strings. **Held by**
+  `tests/test_v802_parsers_survive_hostile_text.py`.
+
+- **Outbound clients opened local files.** Every client that opens a URL refuses `file:`, `ftp:` and `data:` now. The S3 client and the breached-password check did not, and the MCP client accepted a
+  base URL that was not http or https. **Held by** `tests/test_v802_outbound_clients_refuse_local_schemes.py`.
+
+- **The passphrase change of the vault could write over other saves.** The change re-encrypts five stores: the logins of your hosts, the shared logins, the DNS provider tokens in the settings and
+  the keys of the KMIP server. It worked from copies it made at the start and wrote them back at the end, so a setting or a login that someone else saved while it ran was written over, without an
+  error. Each store is rewritten under its own lock now. **Held by** `tests/test_v802_vault_rotation_under_the_locks.py`.
+
+- **One flow datagram could stop the flow receiver.** The receiver reads NetFlow, IPFIX and sFlow on a UDP port. It accepts a datagram when its source address is the address of an enrolled exporter,
+  and anyone who can reach the port can forge that address. A datagram of about 2 KB with a very long counter field made a number that the receiver could not write as JSON, and the error ended the
+  receiver. A counter, a port or a time out of range is cut to the range now and the datagram is read on. **Held by** `tests/test_v802_flow_datagram_cannot_end_the_receiver.py`.
+
+- **A scheduled command could be set so far ahead that the calendar feed stopped.** The time of a one-shot command only had to be in the future. One beyond the year 9999 was accepted, and the
+  calendar feed of the schedule failed for everyone who subscribed until the job was deleted. A one-shot time can be at most 20 years ahead now, and the feed shows any time that is out of range at
+  the edge of the range. **Held by** `tests/test_v802_a_far_time_does_not_stop_the_calendar_feed.py`.
+
+- **A tenant could read, run and overwrite the operator's saved scripts.** A script that the platform operator saves belongs to no tenant, and so does a script whose author's account is gone. The script library treated such a script as shared:
+  every signed-in user of every tenant could list it and read its body, the assistant's executor catalog offered it, and a tenant's administrator could put it in a schedule, a batch run or a rollout of its own hosts, and could edit or delete it.
+  The operator's own schedules, rollouts and rules then ran the tenant's text as root on the operator's hosts. A body is code that routinely carries credentials; custom (check) scripts assigned to no host were readable by anyone for the same reason.
+  A script that nobody owns belongs to the operator organisation now: only the users of the default tenant and the platform operator can see, run or change it, and everyone else gets "not found" in every route and in the assistant's executor catalog.
+  A tenant keeps its own scripts, a custom script records its tenant when it is made, a scheduled command is checked against the tenant of the account that made the job, and a rollout ring against the tenant the rollout was made for. **This changes what an
+  operator could rely on:** a script saved by the operator is not visible to every tenant any more, and a tenant that needs it saves its own copy. This is in 8.0.0. **Held by** `tests/test_v802_authz_scripts.py` (8 of its 14 tests fail on the old code) and a
+  check that reads every function that touches a store of scripts.
+
+- **A tenant's administrator could read the operator's delivered reports.** The report archive lists every report the server mailed (name, site, sections, the health score of the whole fleet). `GET /api/report/archive` refused a tenant's administrator and any role or
+  key limited to some hosts, but the evidence pack put the same list into the pack for every administrator and auditor, its compliance history was the whole installation's series, and the health history, the Home page, the compliance baseline and the fleet report
+  handed the same two daily series to every signed-in role. The archive, the compliance history and the fleet-wide compliance percentage are shown only to a caller whom nothing limits (no role scope, no key scope, no tenant isolation) now; for anyone else the
+  evidence pack carries empty lists and a `limits` field that says what was left out, and the health history is built from the hosts the caller may see. The operator's monitors and the whole installation's figures no longer reach a tenant or a key limited to
+  some hosts through the reports and the metrics scrape either. This is in 8.0.0. **Held by** `tests/test_v802_authz_reports.py` and a check that reads every function naming the archive or one of the two series.
+
+- **A quarantined host could be given commands, and a paused server kept sending them.** A quarantined host takes no commands, an agent in audit (read-only) mode refuses them and a server in maintenance mode pauses new ones. Most places that queue a command asked for
+  all three. The container action (start, stop, restart, pause, update and the log request), the agent uninstall, the Upgrade packages button, the drift file fetch, ACME issue, renew and revoke and the run-and-wait of a backup job asked for none: they answered 200 and
+  queued the command (21 of 21 combinations in the test). Scheduled commands, the cron backup sweep, a rollout ring and an automation rule's script asked for some. One function decides now, with the same words everywhere: the routes answer 409 for a quarantined host or an
+  audit-mode agent and 503 during maintenance and queue nothing, the sweeps skip the host and write the reason to the command history, and a rollout ring waits for maintenance mode to end. This is in 8.0.0. **Held by** `tests/test_v802_authz_command_gate.py`
+  (22 tests, 40 failures on the old code), which reads all 30 functions that write the command queue (21 ask, 9 are listed with a reason).
+
+
 ### Enrolment and sign-in
 
 - **One enrolment token can enrol many hosts.** Group policy, golden images and autoscaling groups run one install command on many hosts, and a token
@@ -343,6 +450,12 @@ what it can see and reports the kernel it runs. The release page is [docs/v8.0.2
   a tenant's administrator included, sees the counts for the hosts they may see and no price. **Held by** `tests/test_software_metering_cost.py`
   (exact amounts worked out by hand, hostile costs, who reads what), `tests/test_software_metering_cost_ui.py` and, in a browser,
   `tests/test_software_metering_cost_e2e.py`.
+
+- **Fleet Query** has three more boxes, SQL Server out of support, Services to restart and Browser extensions that deserve a look; they answer from the same counts as the Data Explorer and the Checks rows.
+- **Checks** has a row "Operating system support": critical once the vendor's security updates have ended, a warning inside the window you set, ok before that.
+- **Alerts:** seven events tell you when a host's operating system support ends or is about to, when an instance of SQL Server falls out of support and when a browser extension that deserves a look appears or clears. The first look at a host raises nothing.
+- **Risk score:** browser extensions that deserve a look (2 points each, capped at 6) and services that still run replaced code (1 point each, capped at 3) count, and an administrator can tune the weights on the Alert parameters page.
+
 
 ### Notifications and settings
 
@@ -965,6 +1078,28 @@ what it can see and reports the kernel it runs. The release page is [docs/v8.0.2
 
 - **`tests/test_agent_twin_drift.py` was red since the browser extension commit** (17 functions of the block are the same text in the Windows and macOS agents and were not
   declared). They are declared.
+
+- **Pushover and ntfy read the priority on the scale the events use.** Every event carries a priority from 2 (low) to 5 (urgent) and Pushover's table read a 0 to 2 scale, so every real event went out at normal priority and a warning or critical alert never came through
+  the quiet hours the guide promises. Priority 5 and 4 go out as Pushover's high priority (never its emergency tier, which repeats until somebody acknowledges), the rest as normal. ntfy sent the two priority-2 notices (the controller was upgraded, a flow export resumed)
+  as urgent; they are low now. Held by `tests/test_v802_correct_notify_priority.py`, which lists every builder with a priority parameter from the syntax tree.
+- **The IaC Generator and the host configuration export mask every shape of secret.** The page said sensitive values are masked before they leave the host, but nothing was masked on the host and the server masked a string only when it was one `NAME=value` with a secret's name,
+  so a password on the third line of an environment file, in a crontab, in YAML, in JSON, in a URL, in a command line or in a private key went into the stored record, the raw JSON download and the AI provider. One helper now masks them on the host, when the server stores
+  the answer and when the request for the AI provider is built, and the host configuration export hides the same. The category of the generator that carries a host's custom scripts and desired host configuration read keys that no record has: it carries them now.
+  Held by `tests/test_v802_correct_iac_masking.py`.
+- **A Windows host with Docker Desktop lists its containers**, a compose or App Catalog deploy the server cannot queue says why and leaves the stack as it was, and the digest, the assistant and the fleet query count a restarting container against the line set under Alert parameters.
+  Held by `tests/test_v802_correct_containers.py`.
+- **The log search and the log export give the newest lines.** With more matches than the limit they gave the first lines they met, and the page said "newest first".
+- **Autonomy tells the truth about what it did.** A receipt says verified only when the agent reported the command and the host's checks did not get worse, an alert that stays open is one receipt that counts its passes, an automation rule whose script is still waiting in the
+  host's queue no longer starts a second verify window, and a host counts as a sibling in the blast radius only when it does the same named job and is online. Held by `tests/test_v802_correct_autonomy.py`.
+- **The install script does what its flags and help say**, `remotepower-passwd` works on SQLite and PostgreSQL installs, and the update script reads the settings its header names. Held by `tests/test_v802_correct_install.py`.
+
+### Performance
+
+- **A request no longer copies the session, user and settings stores five or six times just to find out who is asking:** nine to seventeen copies per request are none for the four gates and the session check. The next run of ten schedules on the Home page takes 0.6 ms instead of
+  83.4 ms (a lookup in a set replaces a walk of up to 64,800 minutes; the answers are identical, tested against the old walk). Held by `tests/test_v802_perf_request_floor.py` and `tests/test_v802_perf_cron_next.py`.
+- **A store is copied with a plain recursive copy instead of `copy.deepcopy`:** the copy of an 800-host document takes 34 ms instead of 86 ms, and the 26 heaviest routes cost 17% less CPU (9,357 ms to 7,738 ms on the same data; the disk-health page 511 to 310 ms).
+- **An alert raised by a check-in reads the host and the hosts it depends on, not the whole fleet:** one metric alert costs 3.3 ms of CPU at 800 hosts on SQLite instead of 134.8 ms. A per-host transaction that changed nothing writes nothing (SQLite and PostgreSQL).
+
 
 ### Tests and tooling
 
