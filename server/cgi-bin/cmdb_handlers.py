@@ -1750,6 +1750,8 @@ def handle_scoped_credentials_add() -> None:
         A.respond(400, {'error': 'scope_type must be site, group or tag'})
     if not scope_value:
         A.respond(400, {'error': 'scope_value required'})
+    if scope_type == 'site':
+        scope_value = A._site_id_or_400(scope_value)     # 8.0.2: a host carries the id of its site; a name typed in the box is stored as that id, and one that names no site is refused
     if not label:
         A.respond(400, {'error': 'label required'})
     if not isinstance(password, str) or not password:

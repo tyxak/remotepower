@@ -40,7 +40,7 @@ and `-v` or `--version` (version).
 > no source checkout does not, so run `sudo rp repair` there.
 
 A **component** is a stack unit named without the `remotepower-` prefix —
-`wsgi` (the gunicorn app server), `scheduler`, `scanner`, `push`, `webterm`,
+`wsgi` (the gunicorn app server), `scheduler`, `scanner`, `push`, `sshgw`, `webterm`,
 plus the optional ingest/key sidecars `syslogd`, `flowd` and `kmipd`. With
 no component, the lifecycle verbs act on the whole stack (started in dependency
 order, stopped in reverse). `nginx` and `postgresql` are shown as host services

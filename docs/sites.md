@@ -19,11 +19,9 @@ and IP planning, see [ipam.md](ipam.md).
   **Rename** edits the name, note and coordinates. Give both coordinates or none:
   saving with one of them empty removes both and takes the site off the map.
   **Delete** removes the site and leaves its hosts unassigned.
-- **Assign a host** with **Assign site** in the host drawer, where you pick the
-  site by name. The **Site** box of the bulk **Edit attributes** dialog on the
-  Hosts page takes the site's id instead (see [Typing a site](#typing-a-site)),
-  and an id that does not exist is refused with `unknown site`, so create the site
-  first. Only admins can assign. Auto-placement rules (below) assign new hosts
+- **Assign a host** with **Assign site** in the host drawer, where you pick the site by name, or in bulk with the **Site** box of the bulk
+  **Edit attributes** dialog on the Hosts page, where you type the site's name or its id (see [Typing a site](#typing-a-site)). A site that
+  does not exist is refused with `unknown site`, so create the site first. Only admins can assign. Auto-placement rules (below) assign new hosts
   when they enrol.
 - **Site report.** The **Report (CSV)**, **Report (Excel)**, **Report (PDF)** and **JSON** buttons on a site's row
   download a posture report for that site alone: hosts, patches, SLA, CVEs and
@@ -31,6 +29,22 @@ and IP planning, see [ipam.md](ipam.md).
   you can send one to a customer on a schedule by choosing the site in a
   report definition on the Reports page. A role limited to some hosts, groups or
   tags cannot pull a whole-site report. Only a role that covers the site can.
+
+## Typing a site
+
+Where a box asks for a site, type the site's **name**. Its slug works too, and so does its id. Capital letters and spaces around the name do not matter. The box saves the
+id of the site, so renaming the site later does not break it. A value that names no site is refused, and nothing is saved.
+
+These are the places that take a typed site:
+
+- the site field of the bulk attributes dialog and the site of an auto-placement rule;
+- **Only these sites** in a custom role, and the scope of an API key;
+- the site of a maintenance window, of an auto-patch policy and of a ring in a staged rollout (the auto-patch policy's own rings too);
+- the scope of a notification destination, of an e-mail route and of your own notification subscription;
+- the reach of a VPN tunnel and of the default tunnel template;
+- the scope of a scoped credential, and the site rule of a smart group (through the API).
+
+A value that an older version saved as a name still matches no host. Open the box and save it again, and it is stored as the id. If two sites have the same slug, type the name.
 
 ## Site map
 

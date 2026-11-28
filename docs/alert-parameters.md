@@ -293,10 +293,10 @@ online TTL (s, flap floor) [150].
 ### Compliance & CIS
 
 The windows the compliance report looks back over, the CIS disk and swap ceilings, and
-the lowest DMARC pass rate that counts.
+the lowest `pct=` that a domain's DMARC record may publish (the share of mail its policy applies to; the setting reads the record, not the reports).
 
 Fields: Compliance TLS expiring (days) [21], Compliance lookback (days) [30], CIS disk
-under % [90], CIS swap under % [80], DMARC min pass % [100].
+under % [90], CIS swap under % [80], DMARC min pct [100].
 
 ### RemotePower self-health
 

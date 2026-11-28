@@ -33,6 +33,10 @@ async function loadWan() {
     body.textContent = 'Could not load WAN status.';
     return;
   }
+  if (!d || d.error) {      // 8.0.2: a refusal (403 for another tenant) resolves with its error body, which is not "off"
+    body.textContent = 'Could not load WAN status.';
+    return;
+  }
   body.innerHTML = '';
   if (!d.enabled) {
     const p = document.createElement('div');
@@ -108,6 +112,10 @@ async function loadDeadman() {
   try {
     d = await api('GET', '/deadman');
   } catch (e) {
+    el.textContent = 'Could not load job check-ins.';
+    return;
+  }
+  if (!d || d.error) {      // 8.0.2: a refusal is not an empty list
     el.textContent = 'Could not load job check-ins.';
     return;
   }
@@ -218,7 +226,7 @@ async function loadMdns() {
   if (!svcs.length) {
     const p = document.createElement('div');
     p.className = 'hint';
-    p.textContent = 'Nothing discovered yet. Agents report on their next heartbeat, and need avahi-browse installed.';
+    p.textContent = 'Nothing discovered yet. An agent looks for services on its first poll and on every 60th poll after that, and needs avahi-browse installed.';
     el.appendChild(p);
     return;
   }
@@ -441,8 +449,11 @@ async function loadNetmap() {
   });
   renderNetmap();
   const scoped = !!(act.site || act.group || act.tag);
+  // 8.0.2: the word follows its number ("1 node", "3 of 40 nodes"); plural() was handed " of N" and read it as zero
+  const _nShown = _netmapData.nodes.length;
+  const _nAll = scoped && data.total ? data.total : _nShown;
   document.getElementById('netmap-stats').textContent =
-    `${_netmapData.nodes.length}${plural(scoped && data.total ? ' of ' + data.total : '', 'node', 'nodes')}, ` +
+    `${scoped && data.total ? `${_nShown} of ${data.total}` : _nShown} ${_nAll === 1 ? 'node' : 'nodes'}, ` +
     `${plural(_netmapData.edges.length, 'link', 'links')}, ${plural(_netmapData.tunnels.length, 'tunnel', 'tunnels')}` +
     (scoped ? ' — scoped' : '');
 }
@@ -731,7 +742,9 @@ async function netmapEditSaveAll() {
     const orig = (s.getAttribute('data-original') || '').split(',').filter(Boolean).sort().join(',');
     const chosen = Array.from(s.selectedOptions).map(o => o.value).filter(Boolean);
     if (chosen.slice().sort().join(',') === orig) continue;
-    const r = await api('PUT', `/devices/${encodeURIComponent(deviceId)}/depends-on`, {depends_on: chosen});
+    // 8.0.2: under a Scope filter only some hosts were shown; naming them lets the server keep the dependencies on the others
+    const within = Array.from(s.options).map(o => o.value).filter(Boolean);
+    const r = await api('PUT', `/devices/${encodeURIComponent(deviceId)}/depends-on`, {depends_on: chosen, within});
     if (r && r.ok) { changed++; s.setAttribute('data-original', chosen.join(',')); }
     else { failed++; }
   }
@@ -762,7 +775,7 @@ async function tunnelRenderList() {
   const list = document.getElementById('tun-list');
   const tunnels = await api('GET', '/network-map/tunnels');
   if (!Array.isArray(tunnels) || !tunnels.length) {
-    list.innerHTML = '<div class="empty-state"><div class="empty-icon">' + _icon('shield', 28) + '</div><div class="empty-title">No tunnels yet</div><div class="empty-text">Create a WireGuard tunnel to issue road-warrior client configs for secure remote access.</div></div>';
+    list.innerHTML = '<div class="empty-state"><div class="empty-icon">' + _icon('shield', 28) + '</div><div class="empty-title">No tunnels yet</div><div class="empty-text">Add a tunnel to record a link between two hosts on the map, such as a VPN or a leased line.</div></div>';
     return;
   }
   // Build a name lookup for friendlier rendering

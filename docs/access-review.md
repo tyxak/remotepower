@@ -26,8 +26,10 @@ fields a recertification needs:
 | `created` | How long the account has existed. |
 
 The endpoint is tenant-filtered, so on a multi-tenant install each tenant admin
-reviews their own roster and sees nobody else's. Any signed-in role can read the
-roster of its own tenant, so an auditor can pull it without an administrator.
+reviews their own roster and sees nobody else's. Only administrators and the auditor role
+get these fields *(8.0.2)*. Any other signed-in role, a read-only API key included, gets
+`username`, `team` and `disabled` for each account, which is what the pickers need
+(assign an alert, assign a ticket, mention).
 
 Do the same for machine identities — the **API keys** page — which are the ones
 reviews usually forget. Only an administrator can list them. Each key carries its host **scope**, source-IP

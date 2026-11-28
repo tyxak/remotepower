@@ -17,22 +17,34 @@ same noise gate, runs over the non-disk series to give **resource headroom**.
   [AI assistant](ai.md) why it is filling and what to clean (it needs the assistant switched on).
 - **Used** — current used / total GB, and the percent in the next column.
 - **Trend** — growth in GB/day from the fitted line. Hover for the rate over the last
-  seven days.
+  seven days. When the date follows the recent rate instead (see below), the cell adds `(recent N)`.
 - **Fills in** — the days-to-full estimate, or one of:
   - `growth stalled` — the long-run trend is up, but the last seven days have
     flattened, so no date is projected. A past spike does not keep projecting a fill
     that is not coming.
   - `fluctuating` — the trend is too noisy (low R²) to trust a date; the row is
     kept because current usage is still useful, but no date is invented.
+  - `growth stalled` — the long-run trend is up, but growth has flattened over the
+    last seven days, so no date is shown.
   - `>2 yr` — the mount *does* fill, but more than ~2 years out. That's not an
     actionable risk, so the date is suppressed rather than shown as a misleading
     "fills 2031". (Mounts that are flat or shrinking show `no fill`.)
 - **Fill date** — the projected calendar date, when one is shown.
 
-If the recent rate is slower than the long-run trend, the date is worked out from the recent
-rate, which gives a realistic horizon. If it is faster, the page keeps the long-run rate, so a
-disk that has just started to fill quickly can read `>2 yr` here for a while. The **Checks**
-row looks at the last 14 days only (see [Where the forecast is used](#where-the-forecast-is-used)).
+## Which rate the date follows
+
+The date follows the long-run line, except when the last seven days say otherwise:
+
+- **Growth that slowed.** The gentler recent rate is used, so an old burst does not
+  keep the date close.
+- **Growth that sped up.** When the last seven days are a steady climb that is faster
+  than the long-run line, the date follows the recent rate. A disk that grew 0.2 GB a
+  day for months and now grows 12 GB a day reads about three weeks, not `>2 yr`. A
+  climb is steady when it has at least three samples over two days or more, fits a
+  clean line (the same R² floor) and its typical day grew by at least half the fitted
+  rate, and when it starts at the highest usage the mount has had. A one-off jump (a
+  restore), the climb back after a clean-up and the rising half of a cycle do not
+  count, so they do not move the date.
 
 ## The page
 
@@ -142,7 +154,7 @@ and neither does a host you do not monitor.
 - `GET /api/forecast` — the fleet-wide forecast that backs the page. Each mount
   carries `device_id`, `device_name`, `path`, `network`, `current_gb`, `total_gb`,
   `current_percent`, `trend_gb_per_day`, `recent_gb_per_day`,
-  `days_to_full` (null when flat / noisy / stalled / beyond the horizon), `fill_date_ts`,
+  `projected_gb_per_day` (the rate the date follows, null when there is no date), `days_to_full` (null when flat / noisy / stalled / beyond the horizon), `fill_date_ts`,
   `stalled`, `noisy`, `beyond_horizon`, `r2`, `points`, `shared_mounts` (the mountpoints folded into
   the row) and the chartable `series` / `slope` / `intercept` / `t0_ts`.
   Each `resources` row carries `metric`, `label`, `current`, `ceiling`, `floor`,

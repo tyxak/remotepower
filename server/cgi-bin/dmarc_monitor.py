@@ -75,11 +75,25 @@ def parse_dmarc(records):
 
 
 def parse_spf(records):
-    """Return ``{record, all}`` for the v=spf1 record (``all`` is -/~/?/+/'')."""
+    """Return ``{record, all[, redirect]}`` for the v=spf1 record (``all`` is -/~/?/+/'').
+
+    8.0.2: read term by term. The record was searched for the text `-all` anywhere in it, so `include:mail-all.example.net +all` read as a hard fail (the `-all` of a host name) and graded ok
+    although `+all` lets anyone send, and `v=spf1 redirect=_spf.example.net`, which delegates the whole record, read as having no `all` and graded weak. The qualifier is that of the
+    first `all` term (the terms after it are never reached), a bare `all` is `+all`, and a record that only redirects names the target and is not graded for `all`."""
     for s in records:
         if s.strip().lower().startswith('v=spf1'):
-            m = re.search(r'([~\-+?])all\b', s.lower())
-            return {'record': s.strip()[:512], 'all': (m.group(1) if m else '')}
+            qual, redirect = '', ''
+            for term in s.strip().lower().split()[1:]:
+                m = re.fullmatch(r'([~\-+?]?)all', term)
+                if m:
+                    qual = m.group(1) or '+'
+                    break
+                if term.startswith('redirect=') and not redirect:
+                    redirect = term[len('redirect='):][:253]
+            out = {'record': s.strip()[:512], 'all': qual}
+            if redirect and not qual:
+                out['redirect'] = redirect
+            return out
     return {}
 
 
@@ -113,6 +127,8 @@ def grade(dmarc, spf, dkim, dkim_checked, pct_min=100):
             reasons.append('no aggregate-report (rua) address')
     if not spf:
         reasons.append('no SPF record')
+    elif spf.get('redirect') and not spf.get('all'):
+        pass                                  # 8.0.2: the record hands the whole policy to another domain's; its `all` is not this record's to grade
     elif spf.get('all') not in ('-', '~'):
         reasons.append(f"SPF all-qualifier '{spf.get('all') or '?'}' (use -all or ~all)")
     if dkim_checked and not dkim.get('present'):
@@ -148,6 +164,12 @@ def check_domain(domain, dkim_selector='', pct_min=100):
             out['dkim'] = parse_dkim(_txt_records(f'{dkim_selector}._domainkey.{domain}'))
         except Exception as e:
             out['errors']['dkim'] = str(e)[:120]
+    if out['errors']:
+        # 8.0.2: a lookup that failed (a timeout, SERVFAIL) left the record empty, and `grade` read an empty record as a missing one: "no DMARC record", fail, and the compliance
+        # controls then said the domain was spoofable because a resolver was slow. The record is not known, so the result says so and names the lookups that failed.
+        out['status'] = 'unknown'
+        out['reasons'] = [f'the {name.upper()} lookup failed: {msg}' for name, msg in sorted(out['errors'].items())]
+        return out
     out['status'], out['reasons'] = grade(out['dmarc'], out['spf'], out['dkim'], dkim_checked, pct_min)
     return out
 
@@ -161,7 +183,11 @@ _SELECTOR_RE = re.compile(r'^[A-Za-z0-9._-]{1,128}$')
 # SEMI-UNTRUSTED — anyone can email the RUA address — so the XML parse is
 # DOCTYPE/ENTITY-guarded (XXE / billion-laughs) and the decompression is capped.
 
-MAX_REPORT_XML_BYTES = 50 * 1024 * 1024   # decompression-bomb cap
+# Decompression-bomb cap. 8.0.2: it was 50 MB, and the parse built the whole element tree of what it was given, so memory followed the unpacked size, not the size of the mail
+# (8 MB of tiny elements, 7.9 KB gzipped, took 187 MB; the old cap allowed about six times that). A real aggregate report is well under 1 MB; the cap is 5 MB, and the parse below keeps
+# no more of the tree than the record it is reading.
+MAX_REPORT_XML_BYTES = 5 * 1024 * 1024
+MAX_REPORT_RECORDS = 5000
 
 
 def extract_report_xml(data, filename=''):
@@ -205,12 +231,9 @@ def parse_aggregate_report(xml_bytes):
     # refuses it before parsing — the shared guard (v6.1.2) that also fixed the
     # 4 KB-window bypass in cloud_import; the buffer is already size-capped at
     # ingestion.
-    try:
-        root = safe_xml.fromstring(xml_bytes)
-    except (ET.ParseError, ValueError):
+    if safe_xml.has_dtd(xml_bytes):
         return None
-    if root.tag.rsplit('}', 1)[-1] != 'feedback':
-        return None
+    import io as _io
 
     def _t(el, tag, default=''):
         if el is None:
@@ -218,8 +241,61 @@ def parse_aggregate_report(xml_bytes):
         f = el.find(tag)
         return (f.text or '').strip() if (f is not None and f.text) else default
 
-    meta_el = root.find('report_metadata')
-    pol_el = root.find('policy_published')
+    # 8.0.2: streamed. The tree of the whole document was built and the first 5000 records sliced out of it afterwards, so a crafted report cost memory in proportion to its
+    # unpacked size. Each element that ends directly under the root is read when it ends and then dropped from the tree, and the parse stops at the 5000th record.
+    meta_el = pol_el = None
+    records = []
+    total = passed = failed = 0
+    root = None
+    depth = 0
+    try:
+        for event, el in ET.iterparse(_io.BytesIO(xml_bytes), events=('start', 'end')):
+            if event == 'start':
+                depth += 1
+                if root is None:
+                    root = el
+                    if root.tag.rsplit('}', 1)[-1] != 'feedback':
+                        return None
+                continue
+            depth -= 1
+            if depth != 1:
+                continue                      # a child of a child: kept until its parent ends
+            tag = el.tag.rsplit('}', 1)[-1]
+            if tag == 'report_metadata':
+                meta_el = el
+                continue                      # read below, after the loop; kept (a few elements)
+            if tag == 'policy_published':
+                pol_el = el
+                continue
+            if tag == 'record':
+                row = el.find('row')
+                pe = row.find('policy_evaluated') if row is not None else None
+                cnt = _int(_t(row, 'count'), 0)
+                dkim = _t(pe, 'dkim').lower()
+                spf = _t(pe, 'spf').lower()
+                aligned = (dkim == 'pass' or spf == 'pass')   # DMARC passes if either aligns
+                records.append({
+                    'source_ip':   _t(row, 'source_ip')[:45],
+                    'count':       cnt,
+                    'disposition': _t(pe, 'disposition').lower(),
+                    'dkim':        dkim,
+                    'spf':         spf,
+                    'header_from': _t(el.find('identifiers'), 'header_from')[:253],
+                    'pass':        aligned,
+                })
+                total += cnt
+                if aligned:
+                    passed += cnt
+                else:
+                    failed += cnt
+                if len(records) >= MAX_REPORT_RECORDS:
+                    break
+            el.clear()                        # records and everything else that is not the metadata: dropped as soon as it was read
+            root.remove(el)
+    except (ET.ParseError, ValueError):
+        return None
+    if root is None or root.tag.rsplit('}', 1)[-1] != 'feedback':
+        return None
     dr = meta_el.find('date_range') if meta_el is not None else None
     meta = {
         'org_name':   _t(meta_el, 'org_name')[:128],
@@ -229,29 +305,6 @@ def parse_aggregate_report(xml_bytes):
         'date_begin': _int(_t(dr, 'begin'), 0),
         'date_end':   _int(_t(dr, 'end'), 0),
     }
-    records = []
-    total = passed = failed = 0
-    for rec in root.findall('record')[:5000]:
-        row = rec.find('row')
-        pe = row.find('policy_evaluated') if row is not None else None
-        cnt = _int(_t(row, 'count'), 0)
-        dkim = _t(pe, 'dkim').lower()
-        spf = _t(pe, 'spf').lower()
-        aligned = (dkim == 'pass' or spf == 'pass')   # DMARC passes if either aligns
-        records.append({
-            'source_ip':   _t(row, 'source_ip')[:45],
-            'count':       cnt,
-            'disposition': _t(pe, 'disposition').lower(),
-            'dkim':        dkim,
-            'spf':         spf,
-            'header_from': _t(rec.find('identifiers'), 'header_from')[:253],
-            'pass':        aligned,
-        })
-        total += cnt
-        if aligned:
-            passed += cnt
-        else:
-            failed += cnt
     return {
         'meta': meta,
         'records': records,

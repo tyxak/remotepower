@@ -72,7 +72,6 @@ EXEMPT = {
     ('api.py', 'handle_device_live_sample'): AGENT,
     ('api.py', 'handle_device_live_start'): 'arms a live-sample window of about half a minute for the Live tab of the viewer; no setting is changed',
     ('api.py', 'handle_device_notes'): 'a free-text note on a host: a label, not access or behaviour',
-    ('api.py', 'handle_drift_ignore'): 'hides a drift item from the Needs Attention list (a display filter; the drift stays on its page)',
     ('api.py', 'handle_enroll_token_list'): 'a listing that drops the tokens that have expired; nothing an administrator chose changes',
     ('api.py', 'handle_favorites_set'): PREF,
     ('api.py', 'handle_files_archive_chunk'): AGENT,

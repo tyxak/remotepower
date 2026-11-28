@@ -33,6 +33,7 @@ How the rules decide:
 
 - **Called** means the host started the connection. A server is visited by scanners all day, and the brute-force alerts already name them, so a visitor is not counted as a call.
 - **New** has the same meaning as on the Traffic tab: the first hour a host reports is its baseline, and after that an address the host first used in the last 24 hours is new.
+- **A busy host.** The agent sends the 100 busiest rows of a sample, and a reverse shell moves few bytes. The agent also sends, in a list of its own (up to 100 rows), the rows these rules read that are not among the busiest: a shell, a network tool, a database or a mail service calling out, an address it first saw in the last day, and the visitors of a port it first saw listening in the last day. A host with hundreds of busy connections is judged on them as well. What was there when sampling started is not new, so a restart flags nothing.
 - **Public** means an address that is routed on the Internet. Private networks, a carrier's shared address range, link-local, loopback and multicast addresses are not.
 - **Marked as bad** means an address on the Threat Intel **Attackers** list: one that has attacked a host here, your edge or a honeypot. It counts when its score (the higher of the AbuseIPDB and SniffCat scores) is at or over the line, or when it last attacked within the number of days you set. An address nobody has seen attack is not on the list, so a high score somewhere else does not make it bad.
 - Programs that fetch updates and the time (`apt`, `dnf`, `pacman`, `chronyd` and a few more) do not count as a new destination after a way back in: they reach a new mirror most days.
@@ -81,7 +82,6 @@ Only the platform operator changes the rules, because they belong to the install
 ## What it does not do
 
 - It reads the Traffic samples: one every 60 seconds by default, which you can set from 30 to 3,600 in the **Watch list** card of the Traffic tab. A connection that opens and closes between two samples is not seen, and only TCP connections are read.
-- **Known issue.** A sample keeps the 100 busiest rows of a host, by bytes moved, and folds the rest into one line. A shell moves few bytes, so on a host with more than 100 busier rows a reverse shell can fall outside the sample and no rule sees it.
 - It reads only Linux hosts. The connection samples and the login sources both come from the Linux agent, so a Windows or macOS host has no finding. Agentless and decommissioned hosts are not read either.
 - A host remembers the 300 public addresses it used most recently for the first time. The look back at old connections reaches only those.
 - The activity feed keeps the newest 1,000 events. If your fleet makes more than that inside the time a rule looks back, the older event is gone and the rule cannot pair it with the newer one.

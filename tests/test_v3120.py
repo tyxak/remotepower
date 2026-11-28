@@ -1018,7 +1018,7 @@ class TestGranularRBAC(unittest.TestCase):
     def setUp(self):
         self.d = Path(tempfile.mkdtemp())
         self._saved = {}
-        for a in ('ROLES_FILE', 'DEVICES_FILE'):
+        for a in ('ROLES_FILE', 'DEVICES_FILE', 'SITES_FILE'):
             self._saved[a] = getattr(api, a)
             setattr(api, a, self.d / Path(getattr(api, a)).name)
         self._auth = (api.get_token_from_request, api.verify_token, api.respond)
@@ -1064,11 +1064,15 @@ class TestGranularRBAC(unittest.TestCase):
         self.assertIn('sites', api._RBAC_SCOPE_TYPES)
 
     def test_clean_role_body_site_scope(self):
+        # 8.0.2: the sites of a role are sites that exist (a name is stored as the id)
+        api.save(api.SITES_FILE, {'hq': {'name': 'HQ', 'slug': 'hq'}, 'dc2': {'name': 'DC 2', 'slug': 'dc-2'}})
+        api._LOAD_CACHE.clear()
         clean, err = api._clean_role_body({'name': 'site-ops',
             'permissions': ['containers', 'services'],
             'scope': {'type': 'sites', 'values': ['hq', 'dc2']}})
         self.assertIsNone(err)
         self.assertEqual(clean['scope']['type'], 'sites')
+        self.assertEqual(clean['scope']['values'], ['hq', 'dc2'])
         self.assertEqual(set(clean['permissions']), {'containers', 'services'})
 
     def test_require_perm_granular(self):

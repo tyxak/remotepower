@@ -370,7 +370,10 @@ class TestAgentMtls(unittest.TestCase):
                       py_function(API_SRC, "handle_heartbeat"))
 
     def test_config_wiring(self):
-        self.assertIn("cfg['require_agent_mtls'] = bool(body['require_agent_mtls'])", API_SRC)
+        # 8.0.2: the save reads the value into `_want_mtls` first, because it refuses to turn the switch on while a Windows or macOS host is enrolled (their agents cannot present a
+        # certificate); tests/test_v802_correct_mtls_switch.py drives that
+        self.assertIn("_want_mtls = bool(body['require_agent_mtls'])", API_SRC)
+        self.assertIn("cfg['require_agent_mtls'] = _want_mtls", API_SRC)
         self.assertIn("safe.setdefault('require_agent_mtls', False)", API_SRC)
 
     def test_agent_presents_client_cert(self):

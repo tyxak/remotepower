@@ -134,18 +134,38 @@ def handle_dmarc_scan() -> None:
         A.respond(405, {'error': 'Method not allowed'})
     targets = A._dmarc_targets()
     results = A._dmarc_results()
+    # 8.0.2: the checks of one request are bounded in time and saved as they are made. Each domain asks three lookups of up to five seconds, so 200 domains behind a resolver that does
+    # not answer ran for up to 50 minutes inside one request, and a request ended by the web server saved nothing. The domains that did not fit wait for the next scan.
+    deadline = time.time() + DMARC_FETCH_BUDGET_S
+    scanned = 0
     for tid, t in targets.items():
         if not isinstance(t, dict):
             continue
+        if time.time() > deadline:
+            break
         try:
-            results[tid] = dmarc_monitor.check_domain(
+            new = dmarc_monitor.check_domain(
                 t.get('domain', ''), t.get('dkim_selector', ''),
                 int(A._config_ro().get('dmarc_pct_min', 100)))
         except Exception as e:
             sys.stderr.write(f'[remotepower] dmarc check failed {t.get("domain")}: {e}\n')
+            scanned += 1
+            continue
+        old = results.get(tid) if isinstance(results.get(tid), dict) else {}
+        if new.get('status') == 'unknown' and new.get('errors') and old.get('status') in ('ok', 'weak', 'fail'):
+            # a check that could not look the records up does not replace one that could: the last answer stays, with what went wrong this time
+            kept = dict(old)
+            kept['lookup_errors'] = new['errors']
+            kept['lookup_failed_at'] = new.get('checked_at')
+            kept['reasons'] = list(old.get('reasons') or []) + [r + ' (this check; the result above is from the check before)' for r in new.get('reasons') or []]
+            results[tid] = kept
+        else:
+            results[tid] = new
+        A.save(A.DMARC_RESULTS_FILE, results)
+        scanned += 1
     A.save(A.DMARC_RESULTS_FILE, results)
-    A.audit_log(actor, 'dmarc_scan', detail=f'domains={len(targets)}')
-    A.respond(200, {'ok': True, 'scanned': len(targets)})
+    A.audit_log(actor, 'dmarc_scan', detail=f'domains={scanned}/{len(targets)}')
+    A.respond(200, {'ok': True, 'scanned': scanned, 'remaining': max(0, len(targets) - scanned)})
 
 
 # ── DMARC aggregate-report (RUA) ingestion via IMAP + mailbox monitor ────────
@@ -162,6 +182,23 @@ def _dmarc_imap_cfg() -> dict:
 def _dmarc_reports_state() -> dict:
     s = A.load(A.DMARC_REPORTS_FILE)
     return s if isinstance(s, dict) else {}
+
+
+# 8.0.2: the source table grew with whatever a sender put in `source_ip` (any string of up to 45 characters), and nothing cut it: anyone who can mail the public rua address could grow
+# the store without limit (20 reports of 5000 invented rows made 100,000 sources and 12 MB, and every read of the page loaded all of it). A source is an address, the table holds at
+# most this many, and a source that has not been seen for this long is dropped before a fetch.
+MAX_DMARC_SOURCES = 2000
+DMARC_SOURCE_MAX_AGE_S = 90 * 86400
+DMARC_FETCH_BUDGET_S = 25            # one fetch reads at most this long; the rest waits for the next poll
+
+
+def _dmarc_source_ip(value):
+    """The address in canonical form, or '' when the text is not one."""
+    import ipaddress as _ipa
+    try:
+        return str(_ipa.ip_address(str(value or '').strip()))
+    except ValueError:
+        return ''
 
 
 def _accumulate_dmarc_report(rep, reports, sources, seen_ids) -> bool:
@@ -181,9 +218,11 @@ def _accumulate_dmarc_report(rep, reports, sources, seen_ids) -> bool:
     })
     now = int(time.time())
     for r in rep.get('records', []):
-        ip = r.get('source_ip') or ''
+        ip = _dmarc_source_ip(r.get('source_ip'))
         if not ip:
-            continue
+            continue                         # not an address: nothing to tally it under
+        if ip not in sources and len(sources) >= MAX_DMARC_SOURCES:
+            continue                         # the table is full: a new source waits until an old one ages out
         src = sources.setdefault(ip, {'pass': 0, 'fail': 0, 'domains': [], 'last_seen': 0})
         src['pass' if r.get('pass') else 'fail'] += r.get('count', 0)
         src['last_seen'] = now
@@ -208,7 +247,12 @@ def _fetch_dmarc_reports() -> dict:
         return {'ok': False, 'error': 'IMAP not configured', 'ingested': 0}
     reports = state.get('reports') or []
     sources = state.get('sources') or {}
+    # 8.0.2: sources that have not been seen for 90 days (and any entry that is not an address, from before this release) go before a fetch adds new ones
+    _cut = int(time.time()) - DMARC_SOURCE_MAX_AGE_S
+    sources = {ip: v for ip, v in sources.items()
+               if isinstance(v, dict) and _dmarc_source_ip(ip) == ip and int(v.get('last_seen') or 0) >= _cut}
     seen_ids = {r.get('report_id') for r in reports if isinstance(r, dict)}
+    _deadline = time.time() + DMARC_FETCH_BUDGET_S
     use_ssl = c.get('use_ssl', True) is not False
     verify_tls = c.get('verify_tls', True) is not False
     host = str(c.get('host'))[:255]
@@ -251,6 +295,8 @@ def _fetch_dmarc_reports() -> dict:
         typ, data = M.uid('search', None, 'ALL')
         uids = [int(x) for x in data[0].split() if x.isdigit()] if (typ == 'OK' and data and data[0]) else []
         for uid in [u for u in sorted(uids) if u > last_uid][:300]:
+            if time.time() > _deadline:
+                break                        # 8.0.2: out of time for this poll; the messages after this one are read by the next (last_uid stays where it is)
             try:
                 typ, md = M.uid('fetch', str(uid), '(RFC822)')
                 raw = next((it[1] for it in (md or []) if isinstance(it, tuple) and len(it) == 2), None)
@@ -281,7 +327,8 @@ def _fetch_dmarc_reports() -> dict:
                   'last_uid': last_uid, 'last_fetch': int(time.time()),
                   'updated': int(time.time())})
     A.save(A.DMARC_REPORTS_FILE, state)
-    return {'ok': not mb['error'], 'ingested': ingested, 'mailbox': mb}
+    # 8.0.2: the error is also at the top of the answer, where the page looks for it (it was only in `mailbox`, so a failed fetch could only say "check IMAP settings")
+    return {'ok': not mb['error'], 'ingested': ingested, 'mailbox': mb, **({'error': mb['error']} if mb['error'] else {})}
 
 
 def run_dmarc_imap_if_due() -> None:

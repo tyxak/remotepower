@@ -135,7 +135,7 @@ class _Base(unittest.TestCase):
     def setUp(self):
         self.d = Path(tempfile.mkdtemp())
         self._files = {}
-        for attr in ("DEVICES_FILE", "ROLLOUTS_FILE", "CONFIG_FILE"):
+        for attr in ("DEVICES_FILE", "ROLLOUTS_FILE", "CONFIG_FILE", "SITES_FILE"):
             self._files[attr] = getattr(api, attr)
             setattr(api, attr, self.d / Path(getattr(api, attr)).name)
         self.cap = {}
@@ -190,8 +190,14 @@ class TestCreateAcceptsThem(_Base):
         self.assertEqual(r["rollout"]["rings"][0]["selector"], {"type": "remaining"})
 
     def test_site_and_smart_are_accepted(self):
+        # 8.0.2: the site of a ring is a site that exists (the id or the name of one is stored as the id)
+        api.save(api.SITES_FILE, {"fra": {"name": "Frankfurt", "slug": "frankfurt"}})
+        api._invalidate_load_cache(api.SITES_FILE)
         r = self.create([{"selector": {"type": "site", "value": "fra"}}])
         self.assertTrue(r and r.get("ok"), r)
+        self.assertEqual(r["rollout"]["rings"][0]["selector"], {"type": "site", "value": "fra"})
+        r = self.create([{"selector": {"type": "site", "value": "frankfurt"}}])
+        self.assertEqual(r["rollout"]["rings"][0]["selector"], {"type": "site", "value": "fra"}, "the slug is stored as the id")
 
     def test_a_non_numeric_percent_is_rejected_not_silently_zero(self):
         """Left to resolve, "ten" becomes 0 hosts: a 201, a success toast, and a

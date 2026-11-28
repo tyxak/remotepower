@@ -340,7 +340,8 @@ class TestStrings(unittest.TestCase):
         "An entry is a file, a folder ending in /, or a pattern such as /etc/apt/sources.list.d/*. Start with @defaults "
         "to add to the global default list, and use -/path to remove one of its entries.",
         "One entry per line: a file, a folder ending in /, or a pattern such as /etc/apt/sources.list.d/*. Start with "
-        "@defaults to add to the list this host would otherwise get, and use -/path to remove one of its entries.",
+        "@defaults to add to the list this host would otherwise get, and use -/path to remove one of its entries. "
+        "Leave the box empty to follow the default list or the host's drift profile.",
         "Only a host or a profile list can use @defaults and - exclusions",
         "A - exclusion needs @defaults in the same list, to say what it removes from",
     )

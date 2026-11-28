@@ -400,6 +400,10 @@ class TestHandlers(unittest.TestCase):
     def test_default_template_save_and_reload(self):
         api.method = lambda: 'POST'
         api.save(api.CONFIG_FILE, {})
+        # 8.0.2: the reach of a tunnel is a site that exists (the id or the name of one)
+        _prev_sites = api.load(api.SITES_FILE)
+        api.save(api.SITES_FILE, {'HQ': {'name': 'Headquarters', 'slug': 'headquarters'}})
+        self.addCleanup(api.save, api.SITES_FILE, _prev_sites)
         api.get_json_obj = lambda: {'allow_internet': False, 'reach_scope_type': 'site',
                                     'reach_scope_value': 'HQ', 'dns': '10.0.0.1'}
         with self.assertRaises(_Responded) as cm:

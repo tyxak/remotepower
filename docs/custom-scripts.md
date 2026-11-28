@@ -259,11 +259,11 @@ when you assign a new script to many hosts at once.
 | Run cadence | Every fifth check-in (5 minutes at the default poll interval) |
 | Timeout | 30 seconds |
 
-**Known issue.** Neither of the two host limits is checked when you save. You can assign an
-eleventh script to a host and the save succeeds, but a host is sent only 10 of its scripts, and
-the ones left out are picked by script id, not by age, so an older script can be the one that
-never runs. The same goes for a host list over 100: it is cut to the first 100 without a
-message. Keep to the limits.
+Both host limits are checked when you save. A host runs at most 10 scripts: assigning an
+eleventh is refused and the message shows which host, and so is applying a monitoring profile
+that would do it, counting all the scripts of the profile together (nothing is applied). A script
+is assigned to at most 100 hosts: a longer list is refused, not cut. A host that was given more
+than 10 scripts before the check existed is sent the 10 oldest.
 
 ---
 

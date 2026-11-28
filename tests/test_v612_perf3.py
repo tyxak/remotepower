@@ -426,7 +426,13 @@ class TestEagerJsPayload(unittest.TestCase):
         # 8.0.2 the precheck sweep's last round (the billing note on a fee that is already on an invoice, the Windows and macOS collectors' Fleet Query and Data Explorer entries, the
         # security news entity, the table-head alignment classes, the stale-margin sweep): 2_842_000. The payload was 2_835_777 at the last bump and is 2_839_123 now: 3,346 bytes more,
         # all in app.js and app-billing.js. The translations are in i18n.js and the markup in index.html, which this sum does not count. The budget is 2_842_000, 2,877 over what is measured.
-        self.assertLess(total, 2_842_000,
+        # 8.0.2 the correctness sweep (the fix-correct branch): 2_851_000. The payload is 2_847_891 after the merge of main, 8,768 over the 2_839_123 above (7,659 of it is this branch,
+        # the rest came with main's own changes since that bump): app.js 2,833 (the forecast's rate cell and its chart line, the cloud accounts' identifiers, the filtered ids of the Hosts
+        # page, the page of the kinds that fell through to the dashboard, the Fleet Query and Evidence pack toasts), app-backups.js 1,769 (the Hosts field of a backup monitor, its
+        # badge, the Backup Server colours), app-self.js 1,528 (the Skipped files row, the hollow archive text, the restart command's scan worker, the mute links of an administrator),
+        # app-network.js 806 (the hosts the edit dialog showed, the two refusals, the count line), app-power.js 322, app-dmarc.js 111, app-storage.js 99, app-trends.js 96 and
+        # app-drift.js 95. The translations are in i18n.js and the markup in index.html, which this sum does not count. The budget is 2_851_000, 3,109 over what is measured.
+        self.assertLess(total, 2_851_000,
                         'the eager JS payload regressed past its budget')
 
 

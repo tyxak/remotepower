@@ -459,7 +459,7 @@ class TestTheJoinTablesNameRealThings(unittest.TestCase):
         cls.checks_src = (CGI / "checks.py").read_text()
         cls.handlers_src = (CGI / "problems_handlers.py").read_text()
         cls.table = cls._table(cls.handlers_src, "CHECK_FAMILY")
-        cls.metric_kinds = {"cpu", "memory", "swap", "disk"}
+        cls.metric_kinds = {"cpu", "memory", "swap", "disk", "inode", "fd", "conntrack"}   # the kinds the metric loop emits by a variable (8.0.2: inodes, file descriptors and the connection table joined them)
 
     @staticmethod
     def _table(src, name):

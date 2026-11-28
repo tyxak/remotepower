@@ -162,12 +162,14 @@ class TestSidecarWatch(unittest.TestCase):
         api.get_server_name = lambda: "rp"
         api.shutil = _ShutilProxy("/usr/bin/systemctl")
         self.status = {}
+        self.load_state = {}
 
         class _R:
             def __init__(s, o): s.stdout = o
 
+        # 8.0.2: `systemctl show -p LoadState` asks whether a unit that answered inactive is installed here ("loaded") or runs on another host ("not-found")
         api.subprocess = type("P", (), {"run": staticmethod(
-            lambda cmd, **k: _R(self.status.get(cmd[-1], "inactive")))})()
+            lambda cmd, **k: _R(self.load_state.get(cmd[-1], "loaded") if cmd[1] == "show" else self.status.get(cmd[-1], "inactive")))})()
         api.save(api.KMIP_FILE, {})
         api.save(api.INBOUND_WEBHOOKS_FILE, {"tokens": []})
         api.save(api.SIDECAR_STATE_FILE, {})

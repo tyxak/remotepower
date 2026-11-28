@@ -408,6 +408,8 @@ def handle_vpn_default_template() -> None:
     rsv = A._sanitize_str(body.get('reach_scope_value', ''), 128) if rst in ('site', 'group', 'tag') else ''
     if rst in ('site', 'group', 'tag') and not rsv:
         A.respond(400, {'error': 'reach_scope_value required'})
+    if rst == 'site':
+        rsv = A._site_id_or_400(rsv)        # 8.0.2: a host carries the id of its site; a name typed in the box is stored as that id, and one that names no site is refused
     dns = A._sanitize_str(body.get('dns', ''), 45)
     if dns and not wg_access.valid_host_ip(dns):
         A.respond(400, {'error': 'dns must be an IP address'})
@@ -441,6 +443,8 @@ def handle_vpn_tunnel_create() -> None:
     rsv = A._sanitize_str(body.get('reach_scope_value', ''), 128) if rst in ('site', 'group', 'tag') else ''
     if rst in ('site', 'group', 'tag') and not rsv:
         A.respond(400, {'error': 'reach_scope_value required'})
+    if rst == 'site':
+        rsv = A._site_id_or_400(rsv)        # 8.0.2: as on the default template
     dns = A._sanitize_str(body.get('dns', ''), 45)
     if dns and not wg_access.valid_host_ip(dns):
         A.respond(400, {'error': 'dns must be an IP address'})
@@ -532,6 +536,8 @@ def handle_vpn_tunnel_update(tid) -> None:
             t['reach_scope_value'] = A._sanitize_str(body.get('reach_scope_value', ''), 128)
         if t.get('reach_scope_type') in ('site', 'group', 'tag') and not t.get('reach_scope_value'):
             A.respond(400, {'error': 'reach_scope_value required for this scope'})
+        if t.get('reach_scope_type') == 'site' and ('reach_scope_value' in body or 'reach_scope_type' in body):
+            t['reach_scope_value'] = A._site_id_or_400(t.get('reach_scope_value'))     # 8.0.2: as on create (an edit that leaves both fields alone keeps what is stored)
         if 'dns' in body:
             dns = A._sanitize_str(body.get('dns', ''), 45)
             if dns and not wg_access.valid_host_ip(dns):

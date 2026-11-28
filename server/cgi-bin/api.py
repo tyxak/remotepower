@@ -3312,7 +3312,7 @@ EVENT_REGISTRY = {
         tags='white_check_mark,key'),
     'scan_finding': dict(
         lifecycle='point',
-        label='An authorized security scan found a high/critical issue', kind='scan',
+        label='A scheduled security scan finished with findings', kind='scan',      # 8.0.2: a scheduled scan with findings of ANY severity (it said high/critical), as an informational alert
         title='Security Scan Findings', severity=None),
     'integration_down': dict(
         label='An integration target is unhealthy or unreachable', kind='integration',
@@ -9089,6 +9089,8 @@ def _validate_key_scope(raw):
             clean.append(s)
     if not clean:
         respond(400, {'error': 'scope.values must contain at least one non-empty value'})
+    if t == 'sites':
+        clean = _site_ids_or_400(clean)       # 8.0.2: an id or a name; a name is stored as the id, and a value that names no site is refused
     return {'type': t, 'values': clean}
 
 
@@ -10793,6 +10795,14 @@ def _webpush_send_all(title, body_text, url_hint='', event=None, payload=None):
         subs = {u: s for u, s in subs.items() if _account_may_see(u, users, did, event, payload)}
         if not subs:
             return 0
+    # 8.0.2: notification sandbox mode sends nothing real. The webhook writes a dry-run line and the mail sender holds every message, but this loop never read the flag,
+    # so a staging copy of a backup pushed its high and critical alerts to the browsers of the real accounts that had subscribed.
+    if (_config_ro() or {}).get('notifications_test_mode'):
+        try:
+            _log_webhook(event or 'push', '(browser push)', 'dry-run', 'test mode — matched, not sent')
+        except Exception:
+            pass
+        return 0
     try:
         import webpush as _wp
     except Exception:
@@ -11573,6 +11583,8 @@ def _clean_scope_filter(raw):
     vals = [v for v in vals if v]
     if not vals:
         return None
+    if t == 'sites':
+        vals = _site_ids_or_400(vals)    # 8.0.2: a host carries the id of its site; a name typed here is stored as that id, and one that names no site is refused
     return {'type': t, 'values': vals}
 
 
@@ -12092,6 +12104,7 @@ CHANNEL_KIND_DEFS = (
     ('memory', 'Memory pressure (NA)', 'informational'),
     ('swap', 'Swap pressure (NA)', 'informational'),
     ('cpu', 'CPU loadavg (NA)', 'informational'),
+    ('system_limits', 'File descriptors and connection tracking (NA)', 'informational'),   # 8.0.2: the fd and conntrack items of the digest had no switch
     ('agent_version', 'Stale agent version (NA)', 'informational'),
     ('os_eol', 'End of support: operating system and SQL Server', 'operational'),   # 8.0.2: events too now (it was the digest's item alone, labelled NA)
     # v3.5.0: lifecycle contract expiry (NA — same shape as os_eol)
@@ -12136,6 +12149,11 @@ NA_KIND_ALIAS = {
     'service_down':       'service',
     'monitor_down':       'monitor',
     'custom_script_fail': 'script',
+    # 8.0.2: the digest's items for the share of the inodes of a mount (a disk problem), of the file descriptors and of the connection tracking table in use had no row in
+    # the routing matrix, so the switch of a channel could not hold them back.
+    'inode':              'disk',
+    'fd':                 'system_limits',
+    'conntrack':          'system_limits',
     # disk/memory/swap/cpu/agent_version/acme map identity (their NA
     # kind matches the matrix kind directly).
 }
@@ -17473,7 +17491,8 @@ def handle_security_diag():
         'webhook_log_retention_days':     int(cfg.get('webhook_log_retention_days') or 0),
         'monitor_history_retention_days': int(cfg.get('monitor_history_retention_days') or 0),
         'alerts_retention_days':          int(cfg.get('alerts_retention_days') or 0),
-        'metric_samples_retention_days':  int(cfg.get('metric_samples_retention_days') or 30),  # v3.14.0
+        # 8.0.2: unset is 0 = no age limit, which is what _purge_old_data applies (it said 30 here while the sweep kept every sample)
+        'metric_samples_retention_days':  int(cfg.get('metric_samples_retention_days') or 0),  # v3.14.0
         'csp_report_logging':             bool(cfg.get('csp_report_logging', True)),
         'csp_report_throttle_per_minute': int(cfg.get('csp_report_throttle_per_minute', 10) or 0),
         'csp_reports_last_24h':           csp_24h,
@@ -18454,6 +18473,7 @@ def handle_device_save_bulk(dev_id):
 
         dev = devices[dev_id]
         updates = {}
+        drop = []        # keys that a null takes off the host (the host then follows the profile or the default)
 
         # group — alphanumeric + - _ /, max MAX_GROUP_LEN
         if 'group' in body:
@@ -18624,10 +18644,15 @@ def handle_device_save_bulk(dev_id):
         # what the host would otherwise be watching. The same validator the drift
         # profiles and the host profiles use: this was the fourth inline copy.
         if 'watched_files' in body:
-            raw_wf = body.get('watched_files') or []
-            if not isinstance(raw_wf, list):
+            raw_wf = body.get('watched_files')
+            if raw_wf is None:
+                # 8.0.2: null takes the host's own list away, so the host follows the profile or the default again. An empty list is a list of its own that watches nothing,
+                # and the form used to send one whenever it was saved for a host that had no list.
+                drop.append('watched_files')
+            elif not isinstance(raw_wf, list):
                 respond(400, {'error': 'watched_files must be a list'})
-            updates['watched_files'] = _validate_drift_files(raw_wf, inherit=True)
+            else:
+                updates['watched_files'] = _validate_drift_files(raw_wf, inherit=True)
 
         # cmd_allowlist — list of command strings.
         # Storage name is `allowed_commands` because that's what
@@ -18641,13 +18666,15 @@ def handle_device_save_bulk(dev_id):
             cmds = [str(c)[:512] for c in raw_al[:50] if str(c).strip()]
             updates['allowed_commands'] = cmds
 
-        if not updates:
+        if not updates and not drop:
             respond(400, {'error': 'no recognised settings fields in body'})
 
         # Single atomic write. If `monitored` is being turned off, mirror
         # the per-field handler's side effect and clear any pending
         # offline notification so we don't ping about an opt-out device.
         dev.update(updates)
+        for _k in drop:
+            dev.pop(_k, None)
     if updates.get('monitored') is False:
         # v6.4.2: locked RMW. An unlocked load/mutate/save of the WHOLE config
         # blob races every other config writer — the loser's keys are silently
@@ -18662,9 +18689,9 @@ def handle_device_save_bulk(dev_id):
     # Audit the bulk save with the field list (not values — keeps the
     # audit log compact and avoids logging long allowlists unchanged)
     audit_log(actor, 'device_save_bulk',
-              f'dev={dev_id} fields={",".join(sorted(updates.keys()))}')
+              f'dev={dev_id} fields={",".join(sorted(list(updates.keys()) + drop))}')
 
-    respond(200, {'ok': True, 'updated': sorted(updates.keys())})
+    respond(200, {'ok': True, 'updated': sorted(list(updates.keys()) + drop)})
 
 
 # v1.11.10: per-device metric threshold overrides
@@ -19326,6 +19353,8 @@ def _validate_smart_rules(raw):
     for k in ('group', 'site', 'os_contains', 'agent_version_contains', 'tag'):
         if raw.get(k):
             out[k] = _sanitize_str(str(raw[k]), 128)
+    if out.get('site'):
+        out['site'] = _site_id_or_400(out['site'])       # 8.0.2: a host carries the id of its site; a name is stored as that id, and one that names no site is refused
     for k in ('group_in', 'tags_any', 'tags_all'):
         if isinstance(raw.get(k), list):
             vals = [_sanitize_str(str(x), 128) for x in raw[k][:50] if str(x).strip()]
@@ -19547,6 +19576,63 @@ def _normalize_mac(raw):
 def _site_slugify(name):
     s = re.sub(r'[^a-z0-9]+', '-', (name or '').lower()).strip('-')
     return s[:48] or 'site'
+
+
+def _resolve_site(value, sites=None):
+    """The id of the site that `value` names, as a person types it: the id itself, else the one site whose name equals it, else the one whose slug does, without regard to
+    case or to the spaces around it. '' for an empty value (no site); None for a value that names no site, or a name or slug that two sites share.
+
+    8.0.2. A site's id is a random token that no page shows, while every page shows its name, and the boxes that take a site compared what was typed with the ids: the bulk
+    Edit attributes box refused a name, an auto-placement rule stored the typed text as the host's site, and a role, a maintenance window, an auto-patch policy, a rollout ring, a
+    notification scope and a VPN tunnel's reach that were given a name matched no host. Every place that saves a typed site asks this one function and stores the id."""
+    s = str(value or '').strip()
+    if not s:
+        return ''
+    if sites is None:
+        sites = _load_ro(SITES_FILE) or {}
+    if s in sites:
+        return s
+    low = re.sub(r'\s+', ' ', s).lower()
+    for field in ('name', 'slug'):
+        hits = [sid for sid, rec in sites.items()
+                if isinstance(rec, dict) and re.sub(r'\s+', ' ', str(rec.get(field) or '')).strip().lower() == low]
+        if hits:
+            return hits[0] if len(hits) == 1 else None
+    return None
+
+
+# one sentence for every save that takes a site (the dictionary has it in six languages)
+_SITE_VALUES_UNKNOWN = 'each site must be the id or the name of a site that exists'
+
+
+def _resolve_sites(values, sites=None):
+    """([ids, in the order typed, each once], [the values that name no site]) for a list of typed sites."""
+    if sites is None:
+        sites = _load_ro(SITES_FILE) or {}
+    ids, unknown = [], []
+    for v in (values if isinstance(values, (list, tuple)) else []):
+        sid = _resolve_site(v, sites)
+        if sid is None:
+            unknown.append(str(v)[:64])
+        elif sid and sid not in ids:
+            ids.append(sid)
+    return ids, unknown
+
+
+def _site_id_or_400(value, sites=None):
+    """The id of the one site that `value` names. A value that names none, or an empty one, answers 400 with the sentence the pages translate."""
+    sid = _resolve_site(value, sites)
+    if not sid:
+        respond(400, {'error': _SITE_VALUES_UNKNOWN, 'site': str(value or '')[:64]})
+    return sid
+
+
+def _site_ids_or_400(values, sites=None):
+    """The ids of the sites that `values` name, each once. One that names no site, or none at all, answers 400."""
+    ids, unknown = _resolve_sites(values, sites)
+    if unknown or not ids:
+        respond(400, {'error': _SITE_VALUES_UNKNOWN, 'site': (unknown or [''])[0]})
+    return ids
 
 
 # ═════════════════════════════════════════════════════════════════════════════
@@ -20981,7 +21067,7 @@ def handle_site_create():
     actor = require_admin_auth()
     if method() != 'POST':
         respond(405, {'error': 'Method not allowed'})
-    _read_valid(request_models.SiteCreateRequest)
+    _body = _read_valid(request_models.SiteCreateRequest)
     name = _sanitize_str(get_json_obj().get('name', ''), MAX_SITE_NAME_LEN)
     name = name.strip()
     if not name:
@@ -20995,6 +21081,8 @@ def handle_site_create():
             respond(409, {'error': 'a site with that name already exists'})
         sites[site_id] = {'name': name, 'slug': _site_slugify(name),
                           'created': int(time.time()), 'created_by': actor}
+        if _body.get('note'):
+            sites[site_id]['note'] = _sanitize_str(str(_body['note']), 1024)     # 8.0.2: the dialog sends the note with the name, and the save dropped it
         if lat is not None and lng is not None:
             sites[site_id]['lat'] = lat
             sites[site_id]['lng'] = lng
@@ -21018,6 +21106,9 @@ def handle_site_update(site_id):
     with _LockedUpdate(SITES_FILE) as sites:
         if site_id not in sites:
             respond(404, {'error': 'site not found'})
+        # 8.0.2: names are unique, as the create call and the guide say. Rename did not ask, so two sites could end up with one name, and a name typed in a box then named neither.
+        if any(sid != site_id and str(s.get('name', '')).lower() == name.lower() for sid, s in sites.items() if isinstance(s, dict)):
+            respond(409, {'error': 'a site with that name already exists'})
         sites[site_id]['name'] = name
         sites[site_id]['slug'] = _site_slugify(name)
         if 'note' in _body:
@@ -22219,6 +22310,12 @@ def handle_device_files(dev_id):
         parts.append(_base64.urlsafe_b64encode(raw).decode())
         parts.append('1' if _fm_overwrite else '0')
     command = ':'.join(parts)
+    if op not in _FILE_MGR_OPS_WRITE:
+        # 8.0.2: a read stays allowed under quarantine and audit mode (an investigation needs it), but a host whose agent has no file manager is told so at once, as a write is:
+        # the list or read was queued for a Windows or macOS agent, which answered "unsupported command" or a path error, and the page showed "malformed result".
+        _um = _verb_unsupported_message(devices[dev_id], command)
+        if _um:
+            respond(409, {'error': _um})
     if op in _FILE_MGR_OPS_WRITE:
         # 7.5.0: a write is a change made as root. It is parked for a second admin when `exec` is among the gated kinds (see
         # _command_kind), and refused in maintenance mode like every other command. Nothing waits for the agent when it is parked.
@@ -23124,6 +23221,8 @@ def handle_autopatch_create():
         respond(400, {'error': 'target.type must be all|device|group|tag|site'})
     if ttype != 'all' and not tval:
         respond(400, {'error': 'target.value required for this target type'})
+    if ttype == 'site':
+        tval = _site_id_or_400(tval)       # 8.0.2: a host carries the id of its site; a name typed in the box is stored as that id, and one that names no site is refused
     if not cron or not _valid_cron(cron):
         respond(400, {'error': 'a valid cron schedule is required'})
     pol = {'id': secrets.token_urlsafe(8), 'name': name,
@@ -23190,6 +23289,8 @@ def handle_autopatch_update(pol_id):
             tt = str(body['target'].get('type', 'all'))
             tv = _sanitize_str(str(body['target'].get('value', '')), 64)
             if tt in ('all', 'device', 'group', 'tag', 'site'):
+                if tt == 'site':
+                    tv = _site_id_or_400(tv)       # 8.0.2: as on create
                 pol['target'] = {'type': tt, 'value': tv}
                 # SEC (v6.4.0): re-stamp the tenant gate to the editor's scope when the
                 # target changes, so an edited target can't reach another tenant.
@@ -23278,6 +23379,9 @@ def _autopatch_clean_rings(raw):
             clean['value'] = _sanitize_str(str(sel.get('value', '')), 128)
             if not clean['value']:
                 continue
+            if st == 'site':
+                # 8.0.2: the id or the name of a site. A ring that names none is refused, not dropped: a staged run that lost its canary ring would patch the rest first
+                clean['value'] = _site_id_or_400(clean['value'])
         out.append({'name': _sanitize_str(str(r.get('name', '')), 40) or f'ring {len(out)+1}',
                     'selector': clean})
     return out
@@ -23631,7 +23735,9 @@ def handle_ansible_playbook_run(pb_id):
     if target.get('type') == 'all' and not ids:
         ids = list(_visible.keys())
     elif target.get('type') == 'site':
-        ids = [d for d, dev in _visible.items() if dev.get('site', '') == target.get('value')]
+        # 8.0.2: the id or the name of a site; the text as it was typed still matches a host whose site holds that text (an auto-placement rule used to store it)
+        _tsites = {s for s in (_resolve_site(target.get('value')), str(target.get('value') or '')) if s}
+        ids = [d for d, dev in _visible.items() if dev.get('site', '') in _tsites]
     # v3.8.0: honour device quarantine — the runner reaches hosts over SSH
     # directly (not the agent queue), so the quarantine gate must be applied here.
     ids = [i for i in ids if i in devices and devices[i].get('ip')
@@ -24497,7 +24603,7 @@ def _apply_enrol_rules(hostname, ip, group, tags):
         if not group and r.get('group'):
             group = _sanitize_str(str(r['group']), MAX_GROUP_LEN)
         if r.get('site'):
-            site = _sanitize_str(str(r['site']), 64)
+            site = _resolve_site(str(r['site'])[:200]) or ''     # 8.0.2: a rule saved with a name places the host in that site; a site that is gone places it in none
         for t in (r.get('tags') or [])[:20]:
             t = _sanitize_str(str(t), 32)
             if t and t not in tags:
@@ -27118,10 +27224,10 @@ def handle_heartbeat():
                         # (we only read backup_monitors and never mutate it).
                         _bak_monitors = _config_ro().get('backup_monitors') or []
                         # Index monitors by path once (first-wins) instead of an O(monitors)
-                        # scan per reported backup path.
+                        # scan per reported backup path. 8.0.2: only the monitors that concern this host.
                         _mon_by_path = {}
                         for _m in _bak_monitors:
-                            if isinstance(_m, dict):
+                            if isinstance(_m, dict) and _backup_monitor_applies(_m, saved_dev):
                                 _mon_by_path.setdefault(str(_m.get('path', '')), _m)
                         for entry in _backup_status:
                             _path   = str(entry.get('path', ''))
@@ -27205,13 +27311,19 @@ def handle_heartbeat():
                         _bv_state = _bak_state
                         _bv_mons = _config_ro().get('backup_monitors') or []  # v5.0.1 perf: read-only, no deepcopy
                         _bv_label_by_path = {}
+                        _bv_not_mine = set()      # 8.0.2: monitors whose scope leaves this host out: their reports are not read
                         for _m in _bv_mons:
                             if isinstance(_m, dict):
+                                if not _backup_monitor_applies(_m, saved_dev):
+                                    _bv_not_mine.add(str(_m.get('path', '')))
+                                    continue
                                 _bv_label_by_path.setdefault(str(_m.get('path', '')), _m.get('label'))
                         for entry in _backup_verify:
                             if not isinstance(entry, dict):
                                 continue
                             _path = str(entry.get('path', ''))
+                            if _path in _bv_not_mine and _path not in _bv_label_by_path:
+                                continue
                             _vstatus = str(entry.get('verify_status', 'unknown'))
                             _voutput = str(entry.get('verify_output', ''))[:200]
                             _state_key = f'{dev_id}:{_path}'
@@ -27252,13 +27364,19 @@ def handle_heartbeat():
                         _rd_state = _bak_state
                         _rd_mons = _config_ro().get('backup_monitors') or []
                         _rd_label = {}
+                        _rd_not_mine = set()      # 8.0.2: as for the integrity checks above
                         for _m in _rd_mons:
                             if isinstance(_m, dict):
+                                if not _backup_monitor_applies(_m, saved_dev):
+                                    _rd_not_mine.add(str(_m.get('path', '')))
+                                    continue
                                 _rd_label.setdefault(str(_m.get('path', '')), _m.get('label'))
                         for entry in _drills:
                             if not isinstance(entry, dict):
                                 continue
                             _path = str(entry.get('path', ''))
+                            if _path in _rd_not_mine and _path not in _rd_label:
+                                continue
                             _dstatus = str(entry.get('drill_status', 'unknown'))
                             _doutput = str(entry.get('drill_output', ''))[:200]
                             _state_key = f'{dev_id}:{_path}'
@@ -27619,7 +27737,7 @@ def handle_heartbeat():
     # of two full-config deepcopies. MUST NOT mutate _sec_cfg / its nested data.
     _sec_cfg = _config_ro()
     # v2.8.1: push backup monitor list so agent can report file ages
-    _bak_cfg = _sec_cfg.get('backup_monitors') or []
+    _bak_cfg = [m for m in (_sec_cfg.get('backup_monitors') or []) if _backup_monitor_applies(m, saved_dev)]    # 8.0.2: the monitors that concern this host
     if _bak_cfg:
         common_resp['backup_monitors'] = _bak_cfg
     # v3.14.0 #35: opt-in secrets scan. Only advertised when enabled fleet-wide;
@@ -28859,6 +28977,17 @@ def _verb_unsupported_on(dev, command):
     return None if fam in _VERB_OS_SUPPORT[verb] else (verb, fam)
 
 
+def _verb_unsupported_message(dev, command):
+    """The sentence for a verb that this host's agent does not implement, or None when it does (or when the verb is not in the table)."""
+    _vu = _verb_unsupported_on(dev, command)
+    if not _vu:
+        return None
+    _verb, _fam = _vu
+    _ok = ', '.join(_OS_LABEL.get(f, f) for f in _VERB_OS_SUPPORT[_verb])
+    return (f'The {_fam and _OS_LABEL.get(_fam, _fam)} agent does not implement '
+            f'"{_verb.rstrip(":")}" \u2014 it is available on {_ok} hosts only.')
+
+
 def _command_block_reason(dev, command, maintenance=True):
     """v6.2.0: the shared, NON-responding pre-flight for any path that queues a
     command on a host. Returns (status, message) when the command must not be
@@ -28894,12 +29023,9 @@ def _command_block_reason(dev, command, maintenance=True):
     # v6.4.3: same reasoning as audit mode one line up — the agent would answer
     # "unsupported command", so refuse now with a message that names the gap
     # instead of a success toast followed by silence.
-    _vu = _verb_unsupported_on(dev, command)
-    if _vu:
-        _verb, _fam = _vu
-        _ok = ', '.join(_OS_LABEL.get(f, f) for f in _VERB_OS_SUPPORT[_verb])
-        return (409, f'The {_fam and _OS_LABEL.get(_fam, _fam)} agent does not implement '
-                     f'"{_verb.rstrip(":")}" — it is available on {_ok} hosts only.')
+    _um = _verb_unsupported_message(dev, command)
+    if _um:
+        return (409, _um)
     # An agent from before the verb drops it in silence. The same refusal as the one above, for the other way a verb can be missing.
     _old = _verb_needs_newer_agent(dev, command)
     if _old:
@@ -35496,8 +35622,8 @@ def handle_config_save():
         cfg['portal_ticket_approval_required'] = bool(body['portal_ticket_approval_required'])
     if 'portal_base_url' in body:         # W6-28: canonical portal URL for the
         # magic-link email (defends against Host-header injection → portal ATO).
-        # Store only a well-formed http(s) origin; anything else clears it (→ the
-        # magic-link falls back to the request host).
+        # Store only a well-formed http(s) origin; anything else clears it (→ the portal
+        # cannot be enabled and no sign-in link is sent: the request host is never used).
         _pbu = str(body.get('portal_base_url') or '').strip()[:300]
         if _pbu:
             _pp = urllib.parse.urlparse(_pbu)
@@ -35563,7 +35689,16 @@ def handle_config_save():
         cfg['trust_proxy'] = bool(body['trust_proxy'])
     # v5.0.0 (#C1): require a CA-verified client certificate on agent requests.
     if 'require_agent_mtls' in body:
-        cfg['require_agent_mtls'] = bool(body['require_agent_mtls'])
+        # 8.0.2: only the Linux agent can present a client certificate (the Windows and macOS agents have no support for one), so turning this on while one of those hosts is enrolled
+        # would turn every request of it away with a 403 and take it offline. The switch stays as it is until none is left; turning it off, and saving it unchanged, are always allowed.
+        _want_mtls = bool(body['require_agent_mtls'])
+        if _want_mtls and not cfg.get('require_agent_mtls'):
+            _no_cert = sum(1 for _d in (_load_ro(DEVICES_FILE) or {}).values()
+                           if isinstance(_d, dict) and not _d.get('agentless') and _device_os_family(_d) != 'linux')
+            if _no_cert:
+                respond(400, {'error': 'Mutual TLS cannot be required while Windows or macOS hosts are enrolled: their agents cannot present a client certificate',
+                              'hosts': _no_cert, 'field': 'require_agent_mtls'})
+        cfg['require_agent_mtls'] = _want_mtls
     # v5.0.0 (#R1): server disk-space watchdog threshold (used %, 0 = off).
     if 'disk_watchdog_pct' in body:
         try:
@@ -35963,7 +36098,7 @@ def handle_config_save():
             _tool = str(bm.get('tool', 'auto')).lower()
             if _tool not in ('auto', 'restic', 'borg', 'tar'):
                 _tool = 'auto'
-            clean_bm.append({
+            _bm_entry = {
                 'path':         _sanitize_str(str(bm['path']), 512),
                 'label':        _sanitize_str(str(bm.get('label', bm['path'])), 128),
                 'max_age_hours': max(1, int(bm.get('max_age_hours', 24))),
@@ -35975,7 +36110,12 @@ def handle_config_save():
                 'restore_drill_enabled': bool(bm.get('restore_drill_enabled', False)),
                 'restore_sample_path': _sanitize_str(str(bm.get('restore_sample_path', '') or ''), 512),
                 'restore_drill_max_age_hours': max(1, min(8760, int(bm.get('restore_drill_max_age_hours', 168) or 168))),
-            })
+            }
+            # 8.0.2: the hosts the monitor concerns (a group, a tag or a site, the scope shape of the other settings); none = every host, as before. Sites are stored as ids.
+            _bm_scope = _clean_scope_filter(bm.get('scope'))
+            if _bm_scope:
+                _bm_entry['scope'] = _bm_scope
+            clean_bm.append(_bm_entry)
         cfg['backup_monitors'] = clean_bm
 
     # v5.1.0: public status page — component groups + incident-history config for
@@ -36422,7 +36562,7 @@ def handle_config_save():
             if r.get('group'):
                 rule['group'] = _sanitize_str(str(r['group']), MAX_GROUP_LEN)
             if r.get('site'):
-                rule['site'] = _sanitize_str(str(r['site']), 64)
+                rule['site'] = _site_id_or_400(str(r['site'])[:200])    # 8.0.2: the id or the name of a site that exists
             _rt = r.get('tags') or []
             if isinstance(_rt, list):
                 rule['tags'] = [t for t in (_sanitize_str(str(x), 32) for x in _rt[:20]) if t]
@@ -37051,6 +37191,13 @@ def handle_config_save():
     _ph_new = _password_history_depth_of(cfg)
     if _ph_new < _password_history_depth_of(_cfg_before):
         _trim_password_histories(_ph_new)
+    # 8.0.2: a monitor that now names the hosts it concerns no longer reads the others', and what the others reported before is taken away and its alert closed. After the config
+    # write, with no lock held (closing the alert takes the alerts store's).
+    if 'backup_monitors' in body:
+        try:
+            _prune_backup_state(cfg.get('backup_monitors'))
+        except Exception as _e:
+            sys.stderr.write(f'[remotepower] backup state not pruned after a monitor change: {type(_e).__name__}: {_e}\n')
     # A destination whose address, format or credentials were just changed starts again: the failures counted so far were about the old one. After the
     # config write, with no lock held, since closing the alert delivers.
     if 'webhook_urls' in body:
@@ -38321,8 +38468,18 @@ def handle_users_list():
     # tenant's roster: usernames, roles, MFA state and last-login, which is a
     # ready-made target list for the accounts that matter. _user_tenant_visible
     # is a no-op for a superadmin and when tenancy is off.
-    respond(200, [_row(u, d) for u, d in users.items()
-                  if isinstance(d, dict) and _user_tenant_visible(u)])
+    # 8.0.2: and within the tenant the full row is for the people who review accounts (administrators and the auditor role). The pickers that read this list (assign an alert, assign
+    # a ticket, mention) need the name, the team and whether the account is switched off; a read-only key got every account's role, MFA state, last sign-in and source as well,
+    # which says which accounts are administrators and which of them have no second factor.
+    try:
+        _role = verify_token(get_token_from_request())[1] or 'viewer'
+    except Exception:
+        _role = 'viewer'
+    full = bool(_resolve_role(_role).get('admin')) or _role == 'auditor'
+    rows = [_row(u, d) for u, d in users.items() if isinstance(d, dict) and _user_tenant_visible(u)]
+    if not full:
+        rows = [{'username': r['username'], 'team': r['team'], 'disabled': r['disabled']} for r in rows]
+    respond(200, rows)
 
 
 # ── v3.14.0: SCIM 2.0 user provisioning (#30) ───────────────────────────────
@@ -38911,7 +39068,7 @@ def _clean_role_body(body):
     name = _sanitize_str(str(body.get('name') or '').strip(), 32)
     if not name or not re.match(r'^[a-z0-9_\-]{2,32}$', name):
         return None, 'name must be 2-32 chars (lowercase letters, digits, _ or -)'
-    if name in ('admin', 'viewer', 'mcp'):
+    if name in VALID_ROLES:      # 8.0.2: admin, viewer, mcp, auditor and finance. The last two were missing, and _resolve_role answers them from the built-in table, so a custom role of that name was created and never applied
         return None, "name collides with a built-in role"
     perms = [p for p in as_list(body.get('permissions')) if isinstance(p, str) and p in _VALID_ROLE_PERMS]   # 7.4.9: {} is unhashable
     sc = body.get('scope') or {'type': 'all'}
@@ -38925,6 +39082,12 @@ def _clean_role_body(body):
         vals = [_sanitize_str(v, 64) for v in as_list(sc.get('values')) if _sanitize_str(v, 64)][:100]
         if not vals:
             return None, f"scope.type '{stype}' requires at least one value"
+        if stype == 'sites':
+            # 8.0.2: the ids are what a host carries and the names are what the page shows: a name is stored as the id of its site, and a value that names no site is refused
+            # (a role that admitted no host was saved without a word)
+            vals, _unknown = _resolve_sites(vals)
+            if _unknown or not vals:
+                return None, _SITE_VALUES_UNKNOWN
     return {'name': name, 'permissions': perms,
             'scope': {'type': stype, 'values': vals}}, None
 
@@ -40797,7 +40960,15 @@ def _subsystems_status(now):
             bucket = scanners if s.get('scanner') else relays
             bucket['total'] += 1
             bucket['online'] += 1 if online else 0
-        out['satellites'] = {'relays': relays, 'scanners': scanners}
+        # 8.0.2: whether the scan worker that belongs to THIS install is running here. A worker that is enrolled may run on another host, where this host has no unit to restart
+        # (the restart command of Server Status names a unit only when it is active here, as it does for the syslog, flow and key servers)
+        scanner_unit = 'unavailable'
+        if shutil.which('systemctl'):
+            try:
+                scanner_unit = (subprocess.run(['systemctl', 'is-active', 'remotepower-scanner'], capture_output=True, text=True, timeout=2).stdout or '').strip() or 'unknown'
+            except Exception:
+                scanner_unit = 'unavailable'
+        out['satellites'] = {'relays': relays, 'scanners': scanners, 'scanner_unit': scanner_unit}
     except Exception:
         pass
     # Agent-push (wake-nudge) daemon — only probed when the operator opted in
@@ -43242,27 +43413,18 @@ def handle_schedule_list():
 
 
 def _valid_cron(expr):
-    """Validate a 5-field cron expression with range checks."""
-    parts = expr.strip().split()
-    if len(parts) != 5:
+    """Validate a 5-field cron expression: each field is something the matcher (`_cron_matches`) can read.
+
+    8.0.2. This took `*`, `*/N` or one number per field, while the matcher reads ranges, lists, steps and the day and month names (a maintenance window has always been checked against
+    the matcher's own grammar). So `0 2 * * 1-5` and `0 2 * * SUN` were refused for a backup job, a report or an auto-patch policy, with the message "invalid cron expression", and a
+    field the matcher could not read was one it never ran. A step larger than the field (`*/90` of the minutes) stays refused, as it was."""
+    parts = str(expr or '').strip().split()
+    if len(parts) != 5 or _cron_unreadable_field(' '.join(parts)) is not None:
         return False
-    ranges = [(0, 59), (0, 23), (1, 31), (1, 12), (0, 7)]
-    for part, (lo, hi) in zip(parts, ranges):
-        if part == '*':
-            continue
-        if part.startswith('*/'):
-            try:
-                step = int(part[2:])
-                if step < 1 or step > hi:
-                    return False
-            except (TypeError, ValueError, OverflowError):
-                return False
-        else:
-            try:
-                v = int(part)
-                if not (lo <= v <= hi):
-                    return False
-            except (TypeError, ValueError, OverflowError):
+    for part, hi in zip(parts, (59, 23, 31, 12, 7)):
+        for piece in part.split(','):
+            _base, slash, step = piece.partition('/')
+            if slash and int(step) > hi:
                 return False
     return True
 
@@ -47755,7 +47917,9 @@ def _run_auto_ddns(ip, cfg):
             return {'ok': True, 'ts': int(time.time()), 'ip': ip,
                     'note': 'record already correct'}
         rec = dict(target)
-        rec['value'] = ip
+        # 8.0.2: a record is listed with its address under `content`, and every provider writes `content` back. The address was set under `value`, so the update re-sent the old
+        # address, the provider answered success and the Internet card said "updated" while the record stayed where it was.
+        rec['content'] = ip
         rec['type'] = 'A'
         prov.update_record(zone_id, zone_name, target.get('id'), rec)
         audit_log('system', 'ddns_update',
@@ -48137,11 +48301,15 @@ def handle_device_connected_to(dev_id: str) -> None:
 
 def handle_device_depends_on(dev_id: str) -> None:
     """``PUT /api/devices/{id}/depends-on`` — set this device's upstream service
-    dependencies. Body: ``{depends_on: [<device_id>, ...]}``.
+    dependencies. Body: ``{depends_on: [<device_id>, ...], within?: [<device_id>, ...]}``.
 
     Unlike ``connected_to`` (a physical/wired link), this is a *logical*
     dependency: "this host needs those to function". When an upstream is offline,
-    alerts for this device are held (it's collateral, not the root cause)."""
+    alerts for this device are held (it's collateral, not the root cause).
+
+    8.0.2: ``within`` names the hosts the caller was shown when it made the list (the Network page shows only the hosts of the scope filter that was chosen). The list replaces
+    what is stored for those hosts, and a dependency on a host that was not shown is kept: a list from a page that did not show it cannot say it was removed. Without
+    ``within`` the list replaces everything, as before."""
     actor = require_admin_auth()
     if method() != 'PUT':
         respond(405, {'error': 'Method not allowed'})
@@ -48162,6 +48330,12 @@ def handle_device_depends_on(dev_id: str) -> None:
                 respond(400, {'error': 'a host cannot depend on itself'})
             if u and u in visible and u not in ups:
                 ups.append(u)
+        within = body.get('within')
+        if isinstance(within, list):
+            shown = {_sanitize_str(w, 64) for w in within[:2000] if isinstance(w, str)}
+            stored = devices[dev_id].get('depends_on')
+            kept = [u for u in (stored if isinstance(stored, list) else []) if isinstance(u, str) and u not in shown and u not in ups]
+            ups = (kept + ups)[:50]
         devices[dev_id]['depends_on'] = ups
     audit_log(actor, 'device_depends_on', detail=f'{dev_id} → {ups or "(cleared)"}')
     respond(200, {'ok': True, 'depends_on': ups})
@@ -48583,6 +48757,41 @@ def handle_lldp_suggestions():
         respond(200, {'ok': True})
     else:
         respond(400, {'error': 'action must be accept or dismiss'})
+
+
+def _backup_monitor_applies(mon, dev):
+    """Does a backup file monitor concern this host? 8.0.2. A monitor named a path and nothing else, and the server sent every monitor to every agent and read every report of every
+    host, so a monitor for a path that exists on one host (a database dump on db01) raised backup_stale on every other host that reported the path as absent. A monitor may carry a scope,
+    `{type: groups|tags|sites, values: [...]}` (the shape of the other scopes); one without a scope concerns every host, as before."""
+    scope = mon.get('scope') if isinstance(mon, dict) else None
+    if not isinstance(scope, dict) or not scope.get('values'):
+        return True
+    return bool(_device_in_scope(scope, dev if isinstance(dev, dict) else {}))
+
+
+def _prune_backup_state(monitors):
+    """After the monitors were saved: take the state of a host and monitor that the monitor's scope leaves out (a state that was stored before the monitor had a scope), and close the
+    backup_stale alert it opened. A report of a host that the scope leaves out is not read any more, so nothing else would ever clear them."""
+    path = DATA_DIR / 'backup_state.json'
+    if not backend_exists(path):
+        return
+    mons = {str(m.get('path') or ''): m for m in (monitors or []) if isinstance(m, dict) and m.get('path')}
+    scoped = {p for p, m in mons.items() if isinstance(m.get('scope'), dict) and m['scope'].get('values')}
+    if not scoped:
+        return
+    devices = _load_ro(DEVICES_FILE) or {}
+    gone = []
+    with _LockedUpdate(path) as state:
+        for key in list(state):
+            did, _, p = str(key).partition(':')
+            if p in scoped and not _backup_monitor_applies(mons[p], devices.get(did)):
+                state.pop(key, None)
+                gone.append((did, p))
+    for did, p in gone:
+        try:
+            _auto_resolve_alerts('backup_recovered', {'device_id': did, 'path': p})
+        except Exception as _e:
+            sys.stderr.write(f'[remotepower] backup alert not closed after a scope change: {_e}\n')
 
 
 def _backup_is_shrunk(size, hist, pct):
@@ -54039,15 +54248,31 @@ def _get_custom_scripts_for_device(dev_id):
     result = []
     for s in scripts.values():
         if dev_id in (s.get('assigned_devices') or []):
-            result.append({
+            result.append((int(s.get('created_at') or 0), s['id'], {
                 'id':      s['id'],
                 'name':    s['name'],
                 'body':    s['body'],
                 'timeout': s.get('timeout', CUSTOM_SCRIPT_TIMEOUT),
-            })
-    # Enforce per-device cap — return the first N by creation order
-    result.sort(key=lambda x: x['id'])
-    return result[:MAX_CUSTOM_SCRIPTS_PER_DEVICE]
+            }))
+    # Enforce per-device cap: the first N by creation order (8.0.2: it sorted by the random id, so an older script could be the one left out; the save refuses an assignment
+    # that would put a host over the cap, see _cs_assign_refusal, so this only trims what was stored before)
+    result.sort(key=lambda x: (x[0], x[1]))
+    return [r[2] for r in result[:MAX_CUSTOM_SCRIPTS_PER_DEVICE]]
+
+
+MAX_CUSTOM_SCRIPT_HOSTS = MAX_CUSTOM_SCRIPTS_PER_DEVICE * 10   # hosts one script may be assigned to
+
+
+def _cs_host_over_cap(scripts, gains, devices):
+    """8.0.2: the name of the first host of `gains` ({host id: scripts this save adds to it}) that would then run more than MAX_CUSTOM_SCRIPTS_PER_DEVICE scripts, or None. A host is sent
+    only that many of its scripts and a script keeps only MAX_CUSTOM_SCRIPT_HOSTS hosts, and the save used to accept more and cut it without a word (the 11th script of a host never ran; the
+    101st host of a script was dropped). The callers refuse with a fixed sentence (a dictionary key cannot match a sentence with a variable inside) and name the host in a field of its own;
+    the sentences carry the two numbers, which tests/test_v802_correct_script_limits.py holds to the constants."""
+    for h, gain in gains.items():
+        runs = sum(1 for s in scripts.values() if isinstance(s, dict) and h in (s.get('assigned_devices') or []))
+        if runs + gain > MAX_CUSTOM_SCRIPTS_PER_DEVICE:
+            return (devices.get(h) or {}).get('name') or h
+    return None
 
 
 # ─── v3.4.0: hardware health ingestion (SMART / kernel / inventory) ──────────
@@ -54317,6 +54542,13 @@ def _temp_is_measurement(c):
     return _TEMP_PLAUSIBLE_MIN <= fc <= _TEMP_PLAUSIBLE_MAX
 
 
+def _smart_temp_is_measurement(c):
+    """True for a SMART temperature that a drive can have. 8.0.2: the same plausibility as a board sensor (no rail value, -40 to 150) and the lower bound of the drive-temperature lines
+    (`drive_temp.READING_MIN`, 1): a USB bridge that answers 255 or 0 was stored, shown on the Thermal page as the hottest sensor of the host, flagged critical and counted by the risk
+    score, while the history sample, the drive-line alert and the board-sensor rule had always skipped it."""
+    return _temp_is_measurement(c) and float(c) >= drive_temp_mod.READING_MIN
+
+
 def _temp_number(c):
     """True for a stored temperature that float() can take: an int or a float of a size a float holds. The ingest keeps
     only measurements, but a stored row can hold anything after a hand edit or an import, and float() of an integer too
@@ -54446,6 +54678,8 @@ def _ingest_hardware(dev_id, dev_name, body, now, dev=None):
                       'crc_errors', 'temperature_c', 'power_on_hours'):
                 v = d.get(k)
                 if isinstance(v, (int, float)) and -1 < v < 1e12:
+                    if k == 'temperature_c' and not _smart_temp_is_measurement(v):
+                        continue        # 8.0.2: a bridge that answers 255 or 0 is not a drive at that temperature (see _smart_temp_is_measurement)
                     entry[k] = int(v)
             # v7.4.4 (#54): the kind of drive, for the temperature lines of a drive type. Only the three
             # values the lines know; anything else is not kept, and the server tells an NVMe drive by
@@ -54657,6 +54891,8 @@ def _ingest_hardware(dev_id, dev_name, body, now, dev=None):
             for k in ('util_pct', 'mem_used_mb', 'mem_total_mb', 'temp_c', 'power_w', 'fan_pct'):
                 v = g.get(k)
                 if isinstance(v, (int, float)) and -1 < v < 1e9:
+                    if k == 'temp_c' and not _temp_is_measurement(v):
+                        continue        # 8.0.2: a GPU temperature outside what a sensor reads is not kept, as for a board sensor
                     entry[k] = round(float(v), 1)
             gpus.append(entry)
         rec['gpus'] = gpus
@@ -55300,6 +55536,15 @@ def _smart_trend(samples, field):
     return slope, latest
 
 
+_DISK_RISK_RANK = {'low': 0, 'medium': 1, 'high': 2, 'critical': 3}
+
+
+def _disk_risk_raise(risk, to):
+    """The higher of two ratings. 8.0.2: each rule used to raise the rating only while it was still 'low', so the first rule that fired set it and the later rules could not: a disk with
+    growing reallocated sectors and growing interface errors read medium (the interface rule came first) and the same disk without the interface errors read high."""
+    return to if _DISK_RISK_RANK.get(to, 0) > _DISK_RISK_RANK.get(risk, 0) else risk
+
+
 def _disk_health_view():
     """Per-disk failure-risk rows from SMART history + the latest hardware rec.
 
@@ -55343,8 +55588,7 @@ def _disk_health_view():
                 reasons.append(f"NVMe spare {int(d.get('spare_pct'))}% at/below "
                                f"threshold {int(d.get('spare_threshold_pct'))}%")
             if _smart_selftest_failed(d):
-                if risk == 'low':
-                    risk = 'high'
+                risk = _disk_risk_raise(risk, 'high')
                 reasons.append(f"self-test failed ({d.get('selftest_result')})")
 
             # CRC errors are an INTERFACE fault (a bad SATA cable / loose connector),
@@ -55354,8 +55598,7 @@ def _disk_health_view():
             # a cable that glitched once a year ago is not news.
             crc_slope, crc_latest = _smart_trend(samples, 'crc')
             if crc_latest and crc_latest > 0 and crc_slope and crc_slope > 0:
-                if risk == 'low':
-                    risk = 'medium'
+                risk = _disk_risk_raise(risk, 'medium')
                 reasons.append(f'interface CRC errors = {int(crc_latest)} '
                                f'(+{crc_slope:.1f}/day — check the cable)')
 
@@ -55363,8 +55606,7 @@ def _disk_health_view():
             for fld, label in (('realloc', 'reallocated'), ('pending', 'pending')):
                 slope, latest = _smart_trend(samples, fld)
                 if latest and latest > 0:
-                    if risk == 'low':
-                        risk = 'high'
+                    risk = _disk_risk_raise(risk, 'high')
                     reasons.append(f'{label} sectors = {int(latest)}')
                     if slope > 0:
                         to_crit = (realloc_crit - latest) / slope
@@ -55376,15 +55618,13 @@ def _disk_health_view():
             # Predictive: wear trajectory.
             w_slope, w_latest = _smart_trend(samples, 'wear')
             if w_latest is not None and w_latest >= wear_warn:
-                if risk == 'low':
-                    risk = 'high' if w_latest >= wear_high else 'medium'
+                risk = _disk_risk_raise(risk, 'high' if w_latest >= wear_high else 'medium')
                 reasons.append(f'wear {int(w_latest)}%')
             if w_slope and w_slope > 0 and w_latest is not None and w_latest < 100:
                 wear_eta = int((100 - w_latest) / w_slope)
                 if wear_eta >= 0:
                     eta_days = wear_eta if eta_days is None else min(eta_days, wear_eta)
-                    if risk == 'low':
-                        risk = 'medium'
+                    risk = _disk_risk_raise(risk, 'medium')
                     reasons.append('wearing out')
 
             if risk == 'low':
@@ -55489,14 +55729,15 @@ def handle_disk_health():
             return int(_uc.get(key, dflt) or dflt)
         except (TypeError, ValueError, OverflowError):
             return dflt
-    unstable = _unstable_hosts_view(days=_u_int('unstable_host_window_days', 7),
-                                    threshold=_u_int('unstable_host_returns_min', 3))
+    _u_days, _u_min = _u_int('unstable_host_window_days', 7), _u_int('unstable_host_returns_min', 3)
+    unstable = _unstable_hosts_view(days=_u_days, threshold=_u_min)
     tracked = _disk_tracked_view()
     respond(200, {'disks': rows, 'count': len(rows),
                   'critical': by.get('critical', 0), 'high': by.get('high', 0),
                   'medium': by.get('medium', 0),
                   'tracked': tracked, 'tracked_count': len(tracked),
                   'unstable': unstable, 'unstable_count': len(unstable),
+                  'unstable_returns_min': _u_min, 'unstable_window_days': _u_days,    # 8.0.2: the line the list was cut at, for the card that names it
                   'hw_bands': _hw_bands()})
 
 
@@ -56045,6 +56286,23 @@ def handle_monitoring_profile_apply():
     valid = [d for d in device_ids if d in _visible]  # SEC: tenant/scope filter
     applied = 0
     with _LockedUpdate(CUSTOM_SCRIPTS_FILE) as scripts:
+        # 8.0.2: all or nothing, with the limits of a single assignment (a host runs at most MAX_CUSTOM_SCRIPTS_PER_DEVICE scripts, a script keeps MAX_CUSTOM_SCRIPT_HOSTS hosts).
+        # The scripts of the profile are counted together: a host with nine scripts is refused a profile of two new ones.
+        _gains = {}
+        for sid in dict.fromkeys(prof.get('script_ids') or []):
+            sc = scripts.get(sid)
+            if not isinstance(sc, dict) or not _custom_script_reachable(sc, set(_visible)):
+                continue
+            _have = set(sc.get('assigned_devices') or [])
+            if len(_have | set(valid)) > MAX_CUSTOM_SCRIPT_HOSTS:
+                respond(400, {'error': 'Applying this profile would give a script more than 100 hosts; nothing was applied',
+                              'script': sc.get('name') or sid, 'limit': MAX_CUSTOM_SCRIPT_HOSTS, 'named': len(_have | set(valid))})
+            for d in valid:
+                if d not in _have:
+                    _gains[d] = _gains.get(d, 0) + 1
+        _full = _cs_host_over_cap(scripts, _gains, devices)
+        if _full:
+            respond(400, {'error': 'Applying this profile would give a host more than 10 scripts; nothing was applied', 'host': _full, 'limit': MAX_CUSTOM_SCRIPTS_PER_DEVICE})
         for sid in (prof.get('script_ids') or []):
             sc = scripts.get(sid)
             if not isinstance(sc, dict):
@@ -56137,8 +56395,10 @@ def handle_custom_script_create():
     if not isinstance(raw_devs, list):
         respond(400, {'error': 'assigned_devices must be a list'})
     devices = _scope_filter_devices(_load_ro(DEVICES_FILE) or {})
+    if len(raw_devs) > MAX_CUSTOM_SCRIPT_HOSTS:
+        respond(400, {'error': 'A script can be assigned to at most 100 hosts', 'limit': MAX_CUSTOM_SCRIPT_HOSTS, 'named': len(raw_devs)})
     assigned = []
-    for d in raw_devs[:MAX_CUSTOM_SCRIPTS_PER_DEVICE * 10]:
+    for d in raw_devs:
         d = str(d).strip()
         if _validate_id(d) and d in devices:
             assigned.append(d)
@@ -56165,6 +56425,9 @@ def handle_custom_script_create():
     with _LockedUpdate(CUSTOM_SCRIPTS_FILE) as scripts:
         if len(scripts) >= MAX_CUSTOM_SCRIPTS:
             respond(400, {'error': f'Fleet limit of {MAX_CUSTOM_SCRIPTS} scripts reached'})
+        _full = _cs_host_over_cap(scripts, {h: 1 for h in assigned}, devices)
+        if _full:
+            respond(400, {'error': 'A host runs at most 10 scripts: unassign one first', 'host': _full, 'limit': MAX_CUSTOM_SCRIPTS_PER_DEVICE})
         scripts[sid] = record
     audit_log(actor, 'custom_script_create', f'script_id={sid} name={name}')
     _record_fleet_event('custom_script_create', {
@@ -56207,11 +56470,18 @@ def handle_custom_script_update(script_id):
             # Scope-filtered for the same reason as create: this is the other door
             # into the same root-execution assignment, and it was equally open.
             devices = _scope_filter_devices(_load_ro(DEVICES_FILE) or {})
+            if len(raw_devs) > MAX_CUSTOM_SCRIPT_HOSTS:
+                respond(400, {'error': 'A script can be assigned to at most 100 hosts', 'limit': MAX_CUSTOM_SCRIPT_HOSTS, 'named': len(raw_devs)})
             assigned = []
-            for d in raw_devs[:MAX_CUSTOM_SCRIPTS_PER_DEVICE * 10]:
+            for d in raw_devs:
                 d = str(d).strip()
                 if _validate_id(d) and d in devices:
                     assigned.append(d)
+            # only a host this save ADDS is checked: one that already runs the script keeps it, whatever its other scripts say
+            _before = set(s.get('assigned_devices') or [])
+            _full = _cs_host_over_cap(scripts, {h: 1 for h in assigned if h not in _before}, devices)
+            if _full:
+                respond(400, {'error': 'A host runs at most 10 scripts: unassign one first', 'host': _full, 'limit': MAX_CUSTOM_SCRIPTS_PER_DEVICE})
             s['assigned_devices'] = assigned
 
         s['updated_at'] = int(time.time())
@@ -56537,9 +56807,9 @@ def _device_contract_status(cmdb_rec):
             days = (d - today).days
             if days < 0:
                 status = 'expired'
-            elif days <= _CONTRACT_WARN_DAYS:
+            elif days <= _cw:           # 8.0.2: the windows of the settings, as for the dates above (these two lists used the constants 30 and 90)
                 status = 'warn'
-            elif days <= _CONTRACT_SOON_DAYS:
+            elif days <= _cs:
                 status = 'soon'
             else:
                 continue
@@ -57620,14 +57890,29 @@ def _compute_attention():
                         val_str = f'load {la:.2f} (ratio {la/cpu_count:.2f})'
             except Exception:
                 pass
+            # 8.0.2: the share of the inodes of a mount, of the file descriptors and of the connection tracking table used. The line had no value ("inode:  (warning >= 85)")
+            # and no mount, so two mounts over the line gave two items with the same text.
+            _label = kind
+            try:
+                if kind == 'inode':
+                    _m = next((m for m in (si.get('mounts') or []) if isinstance(m, dict) and m.get('path') == target), None)
+                    _label = f'inode {target}'
+                    if _m is not None and _finite_number(_m.get('inode_percent')):
+                        val_str = f'{_m["inode_percent"]:.0f}% used'
+                elif kind in ('fd', 'conntrack'):
+                    _p = si.get(f'{kind}_percent')
+                    if _finite_number(_p):
+                        val_str = f'{_p:.0f}% used'
+            except Exception:
+                pass
             w, c = _resolve_metric_thresholds(dev, kind, target)
             severity = 'critical' if level == 'critical' else 'warning'
             thresh = c if level == 'critical' else w
-            unit = '%' if kind in ('memory', 'swap') else ''
+            unit = '%' if kind in ('memory', 'swap', 'inode', 'fd', 'conntrack') else ''
             items.append({
                 'severity': severity, 'kind': kind,
                 'device': dev.get('name', dev_id),
-                'summary': f'{kind}: {val_str} ({level} ≥ {thresh:.0f}{unit})'.strip(),
+                'summary': f'{_label}: {val_str} ({level} ≥ {thresh:.0f}{unit})'.strip(),
             })
 
     # v3.0.2: container state surfaced into Needs Attention. A stopped
@@ -57734,6 +58019,8 @@ def _compute_attention():
             if _bf_enabled:
                 bf_data = load(BRUTE_FORCE_FILE) or {}
                 cutoff  = now - _bf_window
+                # 8.0.2: the window of Settings > Alerting, not a fixed five minutes
+                _bf_window_text = f'{_bf_window // 60} min' if _bf_window % 60 == 0 else f'{_bf_window} s'
                 for dev_id, units in items.hosts(bf_data):
                     dev_name = monitored.get(dev_id, {}).get('name', dev_id)
                     for unit, ips in units.items():
@@ -57744,7 +58031,7 @@ def _compute_attention():
                                     'severity': 'critical', 'kind': 'brute_force',
                                     'device': dev_name,
                                     'summary': (f'{len(recent)} failed login attempts from '
-                                                f'{src_ip} on {unit} (last 5 min)'),
+                                                f'{src_ip} on {unit} (last {_bf_window_text})'),
                                 })
         except Exception:
             pass
@@ -57810,9 +58097,12 @@ def _compute_attention():
     for dev_id, dev in items.hosts(monitored):
         si = dev.get('sysinfo') or {}
         if si.get('reboot_required'):
+            # 8.0.2: the file is the Linux flag; a Windows host reports its own (the pending-restart keys of the registry)
+            _why = ('Windows reports a restart is pending' if _device_os_family(dev) == 'windows'
+                    else '/run/reboot-required exists' if _device_os_family(dev) == 'linux' else 'the host reports one is pending')
             items.append({'severity': 'warning', 'kind': 'reboot',
                           'device': dev.get('name', dev_id),
-                          'summary': 'Pending reboot — /run/reboot-required exists'})
+                          'summary': f'Pending reboot — {_why}'})
 
     # v3.8.0: failed systemd units. The agent has always shipped failed_units
     # in sysinfo; v3.8.0 finally persists it, so surface it as an attention
@@ -58419,8 +58709,12 @@ def _compute_attention():
     _live_na_keys = set()          # v6.4.0 (#1): RAW keys, for the ignore GC
     for i in items:
         key = _attention_item_key(i)
+        legacy = _attention_item_key_legacy(i)         # 8.0.2: an ignore made before the key left out the moving numbers
         _live_na_keys.add(key)
-        if _na_item_ignored(ignored, key, i.get('device_id')):
+        _live_na_keys.add(legacy)
+        # main's ignore check is scoped to the host of the item (an entry made since 8.0.2 names its host); both keys of the item are asked
+        if (_na_item_ignored(ignored, key, i.get('device_id'))
+                or _na_item_ignored(ignored, legacy, i.get('device_id'))):
             continue
         i['_ignore_key'] = key
         filtered.append(i)
@@ -58515,7 +58809,19 @@ _NA_MUTE_EVENTS = {
     ('log_alert',          'info'):     ('log_alert',),
     ('new_port',           'warning'):  ('new_port_detected', 'port_exposed_world'),
     ('hardware',           'critical'): ('smart_failure',),
-    ('hardware',           'warning'):  ('temp_high',),
+    # 8.0.2: the one hardware item of this severity is the notice that a newer kernel is installed, which _ingest_hardware raises as kernel_outdated. The row said temp_high
+    # (no hardware warning item is about temperature: a drive over a temperature line is an item of kind disk), so muting the kernel notice for a host left the item and
+    # the host's score where they were, and muting the temperature alert took the kernel item away.
+    ('hardware',           'warning'):  ('kernel_outdated',),
+    # 8.0.2: the three kinds of the metric loop that had no row: the share of a filesystem's inodes, of the file descriptors and of the connection tracking table in use.
+    # They come from the same loop as memory and swap and are raised by metric_warning / metric_critical, so muting either event for a host stopped the notice and left
+    # the item and the score, and a maintenance window that raises no alerts did not hold them.
+    ('inode',              'critical'): ('metric_critical',),
+    ('inode',              'warning'):  ('metric_warning',),
+    ('fd',                 'critical'): ('metric_critical',),
+    ('fd',                 'warning'):  ('metric_warning',),
+    ('conntrack',          'critical'): ('metric_critical',),
+    ('conntrack',          'warning'):  ('metric_warning',),
     # v6.2.0: predicted failure. Muteable via the same events its top factors
     # come from — an NA kind with NO _NA_MUTE_EVENTS row is UNMUTEABLE, and an
     # unmuteable item permanently depresses the host's (and the fleet's) health
@@ -59208,7 +59514,7 @@ def _device_risk(dev_id, dev, cmdb_rec, cve_rec, sv_rec, now, ttl, hw_rec=None,
                        (hw_rec.get('gpus') or [], 'temp_c')):
         for _e in _src:
             _c = _e.get(_key) if isinstance(_e, dict) else None
-            if not _temp_number(_c):
+            if not _temp_number(_c) or (_key == 'temperature_c' and not _smart_temp_is_measurement(_c)) or (_key == 'temp_c' and not _temp_is_measurement(_c)):
                 continue
             if hottest_c is None or _c > hottest_c:
                 hottest_c = float(_c)
@@ -61390,6 +61696,8 @@ def _status_page_projection(cfg, devices, now, ttl):
         overall = 'major_outage'
     elif any(c['status'] == 'degraded' for c in out_comps):
         overall = 'degraded'
+    elif any(c['status'] == 'maintenance' for c in out_comps):
+        overall = 'maintenance'      # 8.0.2: status.js has the banner; a component under a published window left it at "All systems operational"
     else:
         overall = 'operational'
     # W2-25: operator-posted incidents (independent of the auto-derived downtime
@@ -61403,9 +61711,14 @@ def _status_page_projection(cfg, devices, now, ttl):
     posted.sort(key=lambda i: i.get('created_at', 0), reverse=True)
     posted = posted[:50]
     open_posted = [p for p in posted if p['status'] != 'resolved']
-    if open_posted and overall == 'operational':
-        overall = 'major_outage' if any(
-            p['impact'] == 'major' for p in open_posted) else 'degraded'
+    if open_posted and overall in ('operational', 'maintenance'):
+        # an open incident of a real impact darkens the banner; one that only announces maintenance reads as maintenance (8.0.2: it read as degraded)
+        if any(p['impact'] == 'major' for p in open_posted):
+            overall = 'major_outage'
+        elif any(p['impact'] != 'maintenance' for p in open_posted):
+            overall = 'degraded'
+        else:
+            overall = 'maintenance'
     return {'title': _sanitize_str(str(sp.get('title') or ''), 128) or get_server_name(),
             'overall': overall, 'window_days': window_days,
             'components': out_comps, 'incidents': incidents,
@@ -61949,6 +62262,10 @@ def _drift_resolve(dev_id, dev, drift_cfg):
     if not drift_cfg.get('enabled', True):
         return [], 'disabled', None
     defaults = list(drift_cfg.get('default_watched_files') or DEFAULT_WATCHED_FILES)
+    if dev and _device_os_family(dev) == 'windows':
+        # 8.0.2: a list of /etc paths means nothing on a Windows host. It reported every one of them as missing from its first report (a red "Missing 13" for a host that was
+        # never wrong), so such a host gets no default list; a list of its own or of its profile still applies.
+        defaults = []
     prof, scope = _drift_profile_for(dev_id, dev, drift_cfg) if dev else (None, None)
     if prof:
         inherited = _resolve_watch_list(prof['files'], defaults)
@@ -62443,7 +62760,7 @@ _BACKUP_SNAPSHOT_DIR = 'restore-snapshots'
 
 
 
-def _tar_add_logical_stores(tar, arc_prefix=''):
+def _tar_add_logical_stores(tar, arc_prefix='', errors=None):
     """Add every DB-backed logical store to an open tarfile as JSON.
 
     v6.4.2: a DR archive is built by walking DATA_DIR, which is correct only on
@@ -62458,6 +62775,9 @@ def _tar_add_logical_stores(tar, arc_prefix=''):
 
     Returns the number of stores added. No-op (0) on the JSON backend, where the
     files are already on disk and picked up by the walk.
+
+    8.0.2: `errors`, a list, receives the message of each failure (the export of the list of stores, a store that could not be read or added). The failure used to go to the log
+    only, so the page that tells the operator the archive is hollow could not say why.
     """
     mod = _dbmod()
     if mod is None:
@@ -62471,6 +62791,8 @@ def _tar_add_logical_stores(tar, arc_prefix=''):
         # must not silently pretend either. Surface it and let the caller's
         # own error handling decide.
         sys.stderr.write(f'[remotepower] backup: logical-store export failed: {e}\n')
+        if errors is not None:
+            errors.append(f'the list of stores could not be read: {e.__class__.__name__}: {e}'[:200])
         return 0
     added = 0
     for name in names:
@@ -62480,6 +62802,8 @@ def _tar_add_logical_stores(tar, arc_prefix=''):
         except Exception as e:
             sys.stderr.write(
                 f'[remotepower] backup: could not export store {name}: {e}\n')
+            if errors is not None:
+                errors.append(f'{name}: {e.__class__.__name__}: {e}'[:200])
             continue
         info = _tarfile.TarInfo(arc_prefix + name)
         info.size = len(raw)
@@ -62496,6 +62820,8 @@ def _tar_add_logical_stores(tar, arc_prefix=''):
         except Exception as e:
             sys.stderr.write(
                 f'[remotepower] backup: could not add store {name}: {e}\n')
+            if errors is not None:
+                errors.append(f'{name}: {e.__class__.__name__}: {e}'[:200])
     return added
 
 
@@ -62573,8 +62899,10 @@ def handle_drift_overview():
                         if not f.get('dormant') and not f.get('ignored')
                         and f.get('exists', True)
                         and f.get('current_hash') != f.get('baseline_hash'))
+        # 8.0.2: a dormant file is absent on purpose (it was never there, or it left), and the comment above says it is counted apart. Missing counted it as well, so a Windows
+        # host showed 13 missing files from its first report.
         n_missing = sum(1 for f in files.values()
-                        if not f.get('exists', True) and not f.get('ignored'))
+                        if not f.get('exists', True) and not f.get('ignored') and not f.get('dormant'))
         n_dormant = sum(1 for f in files.values() if f.get('dormant'))
         n_ignored = sum(1 for f in files.values() if f.get('ignored'))
         dev = devices.get(dev_id) or {}
@@ -62606,7 +62934,7 @@ def handle_drift_ignore(dev_id):
     is the fix for drift false positives — e.g. a watched file that is
     legitimately absent on a particular host.
     """
-    require_admin_auth()
+    actor = require_admin_auth()
     if not _validate_id(dev_id):
         respond(400, {'error': 'invalid host id'})
         return
@@ -62631,6 +62959,10 @@ def handle_drift_ignore(dev_id):
             fentry.pop('ignored', None)
             fentry.pop('ignore_reason', None)
             fentry.pop('ignored_at', None)
+    # 8.0.2: ignoring a file takes it out of the drift counts, the host checks, Needs attention, the fleet query and the smart groups, so it is a decision that the audit trail
+    # holds (accepting a baseline, wiping the state and fetching text already were); the entry names the file and the reason, not the contents.
+    audit_log(actor, 'drift_ignore' if ignored else 'drift_unignore',
+              f'device={dev_id} path={_log_text(path, 300)}' + (f' reason={_log_text(reason, 200)}' if ignored and reason else ''))
     respond(200, {'ok': True, 'path': path, 'ignored': ignored})
 
 
@@ -63678,8 +64010,9 @@ def _validate_scan_finding(f):
 def _apply_scan_results(scan_id, status, findings_raw, error, by, restrict_device=None,
                         hardening_index=None, capabilities=None):
     """Shared results-ingest for BOTH the satellite endpoint and the agent
-    heartbeat path. Moves a running scan → terminal and edge-fires scan_finding
-    on high/critical. Returns (ok, http_code).
+    heartbeat path. Moves a running scan → terminal and fires scan_finding (an
+    informational alert) for a SCHEDULED scan that finished with findings of any
+    severity. Returns (ok, http_code).
 
     `by` is the reporter (satellite id or 'agent:<dev>'). With restrict_device
     set (agent path) the scan's target_device_id must match it — a host can only
@@ -69820,6 +70153,9 @@ def handle_board():
     totals = {'total': 0, 'ok': 0, 'down': 0, 'warn': 0, 'idle': 0, 'agentless': 0}
     tiles = {}
     problems = []
+    # 8.0.2: a tile of the by-site view is titled with the name of the site (the key stays the id), as the network metrics have always done; it showed the id, a random token
+    _site_names = ({sid: (st.get('name') or sid) for sid, st in (_load_ro(SITES_FILE) or {}).items() if isinstance(st, dict)}
+                   if by == 'site' else {})
     for did, d in devices.items():
         if not isinstance(d, dict):
             continue
@@ -69847,7 +70183,7 @@ def handle_board():
         else:
             keys = [d.get('group') or '(no group)']
         for k in keys:
-            t = tiles.setdefault(str(k), {'key': str(k), 'name': str(k),
+            t = tiles.setdefault(str(k), {'key': str(k), 'name': _site_names.get(str(k), str(k)),
                                           'total': 0, 'ok': 0, 'down': 0, 'warn': 0, 'idle': 0})
             t['total'] += 1
             t[st] += 1
@@ -74421,8 +74757,14 @@ def _eval_software_policy(dev_id, dev_name, packages, tags, host_manager='', cut
         before = store.get(dev_id)
         before = before if isinstance(before, dict) else {}
         prev_keys = {v.get('rule_id') for v in (before.get('violations') or []) if isinstance(v, dict)}
+        # 8.0.2: what is told is worked out here, with the row, because the row says whether a summary alert is open for this host (see _policy_events_to_tell)
+        told = _policy_events_to_tell(dev_id, dev_name, prev_keys, violations, summary_open=bool(before.get('summary_open')))
+        summary_open = ((bool(before.get('summary_open')) and not any(e == 'policy_compliant' and not p.get('rule') for e, p in told))
+                        or any(p.get('rule') in (_POLICY_MORE, _POLICY_HELD) for e, p in told))
         if violations:
             row = {'name': dev_name, 'checked_at': int(time.time()), 'violations': violations}
+            if summary_open:
+                row['summary_open'] = True
             if inventory_host:
                 # the page offers no install or remove button for these: the commands behind it are for Linux packages
                 row['manager'] = inventory_host
@@ -74433,7 +74775,6 @@ def _eval_software_policy(dev_id, dev_name, packages, tags, host_manager='', cut
     # Told after the lock is released (collect, then fire), and only for what the locked read found of this host's
     # earlier row. A rule that WAS violated and no longer is: the operator fixed it, so the alert must close itself
     # rather than wait to be resolved by hand.
-    told = _policy_events_to_tell(dev_id, dev_name, prev_keys, violations)
     for event, payload in told:
         try:
             fire_webhook(event, payload)
@@ -74471,7 +74812,7 @@ def _policy_events_recent(dev_id, now):
     return n
 
 
-def _policy_events_to_tell(dev_id, dev_name, prev_keys, violations, now=None):
+def _policy_events_to_tell(dev_id, dev_name, prev_keys, violations, now=None, summary_open=False):
     """The events to tell for what one evaluation of a host's list found, as (event, payload) in the order to fire them.
 
     A rule that WAS violated and no longer is gets `policy_compliant` and one that was not and is gets `software_policy_violation`,
@@ -74480,7 +74821,11 @@ def _policy_events_to_tell(dev_id, dev_name, prev_keys, violations, now=None):
     `software_policy_violation` whose rule is _POLICY_MORE (it coalesces into one open alert, the host's page has the full list), and
     when the host is whole again a `policy_compliant` with no rule, which closes every policy alert the host has. A host may cause
     _POLICY_EVENTS_PER_HOUR events an hour: the first push past that is told as one event that says so (_POLICY_HELD), and the
-    ones after it are not told until the hour has passed. The stored row of the host always holds the whole state."""
+    ones after it are not told until the hour has passed. The stored row of the host always holds the whole state.
+
+    8.0.2: `summary_open` is true when an earlier push of this host told a summary (the host's one `(more rules)` or `(held back)` alert is open). The event that closes every policy alert
+    of the host was only told when ONE push cleared more than five rules and left none, so a host that recovered in steps of five or fewer ended with 0 violations on the page and the
+    summary alert still open in the inbox. It is told now whenever the host ends clean and a summary is open."""
     now = int(now if now is not None else time.time())
     now_keys = {v['rule_id'] for v in violations}
     gone = [g for g in sorted(prev_keys - now_keys) if g]
@@ -74488,7 +74833,7 @@ def _policy_events_to_tell(dev_id, dev_name, prev_keys, violations, now=None):
     told = []
     for rule in (sorted(gone)[:_POLICY_EVENTS_LISTED] if len(gone) > _POLICY_EVENTS_LISTED else gone):
         told.append(('policy_compliant', {'device_id': dev_id, 'name': dev_name, 'rule': rule}))
-    if len(gone) > _POLICY_EVENTS_LISTED and not violations:
+    if (len(gone) > _POLICY_EVENTS_LISTED or (summary_open and gone)) and not violations:
         told.append(('policy_compliant', {'device_id': dev_id, 'name': dev_name,
                                           'detail': 'every policy violation of this host is cleared'}))
     listed = sorted(new, key=lambda v: str(v['rule_id']))[:_POLICY_EVENTS_LISTED] if len(new) > _POLICY_EVENTS_LISTED else new
@@ -74871,7 +75216,7 @@ def handle_fleet_thermal():
             if not isinstance(s, dict):
                 continue
             c = s.get('temperature_c')
-            if not _temp_number(c):
+            if not _temp_number(c) or not _smart_temp_is_measurement(c):      # 8.0.2: a value stored before the ingest dropped it (255, 0) is not shown either
                 continue
             sensors += 1
             lbl = str(s.get('device') or 'disk')
@@ -74890,7 +75235,7 @@ def handle_fleet_thermal():
             if not isinstance(g, dict):
                 continue
             c = g.get('temp_c')
-            if not _temp_number(c):
+            if not _temp_number(c) or not _temp_is_measurement(c):
                 continue
             sensors += 1
             lbl = str(g.get('name') or 'GPU')
@@ -76144,8 +76489,10 @@ def handle_my_notify_prefs():
         out['events'] = [_sanitize_str(str(e), 64) for e in evs[:100] if str(e).strip()]
     sf = body.get('scope_filter')
     if isinstance(sf, dict) and sf.get('type') in ('groups', 'tags', 'sites'):
-        out['scope_filter'] = {'type': sf['type'],
-                               'values': [_sanitize_str(str(v), 64) for v in (sf.get('values') or [])[:50] if str(v).strip()]}
+        _sfv = [_sanitize_str(str(v), 64) for v in (sf.get('values') or [])[:50] if str(v).strip()]
+        if sf['type'] == 'sites' and _sfv:
+            _sfv = _site_ids_or_400(_sfv)       # 8.0.2: a host carries the id of its site; a name typed here is stored as that id, and one that names no site is refused
+        out['scope_filter'] = {'type': sf['type'], 'values': _sfv}
     else:
         out['scope_filter'] = {'type': 'all'}
     with _LockedUpdate(USER_NOTIFY_FILE) as store:
@@ -77914,6 +78261,9 @@ def _validate_maintenance_body(body):
         respond(400, {'error': f'{scope}-scoped window requires a target'})
     if scope == 'smart' and not _validate_id(target):
         respond(400, {'error': 'smart-group-scoped window requires a smart group id'})
+    if scope == 'site':
+        # 8.0.2: the box says "site name" and a host carries the site's id: a name is stored as the id, and a target that names no site is refused (the window covered no host)
+        target = _site_id_or_400(target)
     has_oneshot = bool(start and end)
     has_cron    = bool(cron and duration > 0)
     if period:
@@ -83885,6 +84235,16 @@ def run_sidecar_watch_if_due():
         # and a sidecar running on another host answers `inactive` for a unit
         # that was never installed — which is why the enablement check above is
         # the gate, not this.
+        if status == 'inactive':
+            # 8.0.2: a unit that is not installed here answers `inactive` like a stopped one does, and a receiver, the push daemon, the key server or the gateway may run on another host
+            # (Server status calls that "Not detected locally" and never a fault). Only a unit that exists on this host can be down on it, so the load state is asked.
+            try:
+                _ls = subprocess.run(['systemctl', 'show', '-p', 'LoadState', '--value', unit],
+                                     capture_output=True, text=True, timeout=3)
+                if (_ls.stdout or '').strip() != 'loaded':
+                    continue
+            except Exception:
+                continue      # can't tell → say nothing
         down = status in ('inactive', 'failed')
         was = bool(marks.get(unit))
         if down and not was:
@@ -85299,9 +85659,31 @@ def handle_ai_prompts_save():
 # Restored manually from Settings → Ignored items.
 # ════════════════════════════════════════════════════════════════════════════
 
+# 8.0.2: the numbers of a summary that move from one look to the next. A snooze and an ignore are stored under the key of the item, and the key hashed the whole
+# summary, which most kinds fill with a figure that changes ("Offline for 12 min", "83% used", "last reported 7 min ago", "expires in 12 days", "3 pending package
+# updates", "load 1.20 (ratio 0.30)"): the offline item came back a minute after a 24 hour snooze and an ignore stopped holding as soon as the memory moved by a point.
+# Only a figure that is a share, a length of time, a score out of 100, the count that opens the line or a load is left out. A number that names a thing (a port, a
+# version, a kernel, a fingerprint, a mount, a date) stays in the key, so two items about two ports are still two items.
+_NA_MOVING_NUMBER = re.compile(
+    r'(?<![\w.:/-])\d+(?:\.\d+)?(?=\s?(?:%|/100\b|(?:min|mins|minutes?|h|hrs?|hours?|d|days?|s|secs?|seconds?|hits?|already)\b))'
+    r'|^\d+(?=\s)|(?<=· )\d+(?=\s)|(?<=\bat )\d+(?= \()|(?<=\breported )\d+(?=\s)'
+    r'|(?<=load )\d+(?:\.\d+)?|(?<=ratio )\d+(?:\.\d+)?')
+
+
 def _attention_item_key(item):
-    """Stable hash of an attention item — kind+device+summary.
-    Identical re-firings produce the same key, so one ignore sticks across polls."""
+    """Stable hash of an attention item: kind + device + the summary without its moving numbers (_NA_MOVING_NUMBER).
+    A re-firing of the same condition produces the same key, so one snooze or ignore holds while the figure changes."""
+    raw = '|'.join([
+        str(item.get('kind') or ''),
+        str(item.get('device') or ''),
+        _NA_MOVING_NUMBER.sub('#', str(item.get('summary') or '')),
+    ])
+    return hashlib.sha1(raw.encode('utf-8', errors='replace'),
+                        usedforsecurity=False).hexdigest()[:16]
+
+
+def _attention_item_key_legacy(item):
+    """The key before 8.0.2: the whole summary. An ignore stored under it still holds for as long as the text it was made for is the text of the item."""
     raw = '|'.join([
         str(item.get('kind') or ''),
         str(item.get('device') or ''),

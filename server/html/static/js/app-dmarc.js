@@ -184,7 +184,7 @@ async function dmarcFetch() {
   toast('Fetching reports from IMAP…', 'info');
   const r = await api('POST', '/dmarc/fetch', {});
   if (r && r.ok) { toast(`Ingested ${plural(r.ingested || 0, 'report', 'reports')}`, 'success'); loadDmarcReports(); }
-  else toast((r && r.error) || 'Fetch failed — check IMAP settings', 'error');
+  else { toast((r && (r.error || (r.mailbox && r.mailbox.error))) || 'Fetch failed — check IMAP settings', 'error'); loadDmarcReports(); }     // 8.0.2: the mailbox line holds the error too
 }
 
 async function dmarcClearReports() {

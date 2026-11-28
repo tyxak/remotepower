@@ -50,6 +50,10 @@ def _backup_include(rel):
     parts = rel.replace('\\', '/').split('/')
     if parts and parts[0] == A._BACKUP_SNAPSHOT_DIR:
         return False
+    # 8.0.2: the folder of the scheduled archives (the scheduled run leaves it out by name too). The download and the snapshot a restore takes carried every archive of the last
+    # 14 days, so each of them grew by that much.
+    if 'backups' in parts[:-1]:
+        return False
     base = parts[-1]
     if base in A._BACKUP_EXCLUDE_NAMES:
         return False
@@ -212,8 +216,9 @@ def _refresh_proxmox_backup_cache(pc: dict) -> None:
 def _run_data_backup(triggered_by='scheduled'):
     """Snapshot DATA_DIR to a tarball; prune old ones; record state.
 
-    Excluded: the backup dir itself, .tmp.* in-flight writes, .gz archives
-    (already compressed; their inclusion would double size for no value).
+    Excluded: the backup dir itself, .tmp.* in-flight writes, backup archives
+    (.tar.gz, .tgz). The `.jsonl.gz` archives of the audit log, the command history
+    and the fleet events are data and are included.
     """
     cfg = A.load(A.CONFIG_FILE) or {}
     bcfg = cfg.get('backup') or {}
@@ -266,7 +271,9 @@ def _run_data_backup(triggered_by='scheduled'):
         bn = os.path.basename(tarinfo.name)
         if bn in excluded_names: return None
         if '.tmp.' in bn: return None
-        if bn.endswith('.gz'): return None
+        # 8.0.2: backup archives (the old `.endswith('.gz')` also dropped the audit log archive, the command history archive and the fleet events archive, which are
+        # `.jsonl.gz` files of the data directory and the only copy of the older entries; the folders that hold archives are left out by name above)
+        if bn.endswith(('.tar.gz', '.tgz', '.tar.gz.enc')): return None
         if bn in live_db_names: return None
         # Drop owner/group info so restoring on a different host doesn't
         # complain about missing uids
@@ -315,7 +322,8 @@ def _run_data_backup(triggered_by='scheduled'):
         # makes the archive restorable onto a JSON install); under Postgres —
         # the install-server.sh default — it is the ONLY copy of the state,
         # because nothing the walk above can see holds it.
-        _stores = A._tar_add_logical_stores(tar, 'remotepower/')
+        _export_errors = []
+        _stores = A._tar_add_logical_stores(tar, 'remotepower/', _export_errors)
     # v5.0.0 (#C2): encrypt at rest if RP_BACKUP_PASSPHRASE is set. The plaintext
     # tarball is replaced by `*.tar.gz.enc` (AES-256-GCM, streamed) and unlinked,
     # so nothing readable lingers in backup_path. The passphrase lives ONLY in the
@@ -439,6 +447,8 @@ def _run_data_backup(triggered_by='scheduled'):
         # backend this is the state; 0 there means the archive is hollow and the
         # operator needs to know BEFORE they need the restore.
         'stores': _stores,
+        # 8.0.2: why a store is missing from the archive (the first few), for the page that says the archive is hollow
+        'export_errors': _export_errors[:5],
     }
     A.save(A.DATA_DIR / 'self_backup_state.json', state)
     return {'ok': True, 'file': str(out_path), 'encrypted': encrypted,
@@ -1748,8 +1758,8 @@ def _backup_321_score(items, monitors):
     Legs:
       copies   — number of watched, currently-fresh backup paths (a stale path
                  doesn't count as a live copy). >=3 satisfies leg 1.
-      media    — distinct backup *targets* (a monitor's `target`/`tool`/`dest`
-                 or the path's top-level mount). >=2 satisfies leg 2.
+      media    — distinct backup *targets* (a monitor's `target`/`dest`
+                 or the path's top-level folder). >=2 satisfies leg 2.
       offsite  — any monitor flagged offsite (offsite_dir / offsite / remote /
                  a pbs/ssh/s3/rsync-style target). >=1 satisfies leg 3.
     ``items`` are the per-path dicts handle_device_backups built; ``monitors``
@@ -1761,7 +1771,9 @@ def _backup_321_score(items, monitors):
 
     def _target_of(it):
         m = mon_by_path.get(it.get('path')) or {}
-        for k in ('target', 'dest', 'tool', 'offsite_dir'):
+        # 8.0.2: `tool` was in this list. Every monitor the form saves has one ('auto' unless it was chosen), so it answered first and the "targets" were the number of different
+        # tools, with the top-level folder below never read. A tool says how a backup is checked, not where it lives.
+        for k in ('target', 'dest', 'offsite_dir'):
             v = str(m.get(k) or '').strip()
             if v:
                 return v.lower()

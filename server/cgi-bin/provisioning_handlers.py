@@ -115,7 +115,7 @@ def _rollout_advance(roll, devices, cmds, pending=None):
                     roll['state'] = 'failed'
                     names = ', '.join(devices.get(d, {}).get('name', d) for d in degraded[:3])
                     A._rollout_log(roll, f'ring {idx+1} HALTED — health dropped below {floor} '
-                                       f'on {A.plural(len(degraded), "host", "hosts")} ({names}); rollout paused')
+                                       f'on {A.plural(len(degraded), "host", "hosts")} ({names}); the rollout has failed and cannot be resumed')
                     pending.append(('rollout_halted', {
                         'rollout_id': roll.get('id'), 'name': roll.get('name'),
                         'ring': idx + 1, 'reason': 'health_gate', 'threshold': floor,
@@ -1105,6 +1105,9 @@ def handle_rollouts_create():
             clean['value'] = A._sanitize_str(sel.get('value', ''), 128)
             if not clean['value']:
                 continue
+            if st == 'site':
+                # 8.0.2: the id or the name of a site, stored as the id; one that names no site is refused, because a ring that reached no host would be reported done
+                clean['value'] = A._site_id_or_400(clean['value'])
         rings.append({'name': A._sanitize_str(r.get('name', ''), 40) or f'ring {len(rings)+1}',
                       'selector': clean})
     if not rings:

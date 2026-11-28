@@ -28,14 +28,22 @@ already_enrolled() {
 install_ca() {
     [ -n "${RP_CA_FINGERPRINT:-}" ] || return 0
     [ -f /etc/remotepower/ca.crt ] && return 0
-    host=$(printf '%s' "$RP_SERVER" | sed -E 's#^https?://##; s#/.*$##')
-    log "Fetching CA from http://$host/ca.crt for fingerprint pinning…"
+    # 8.0.2: the server's own address first, port included, then the plain-HTTP copy on port 80. It asked http://host:port/ca.crt, which is plain HTTP on the TLS port of a
+    # server that is published on a custom port (https://rp.internal:8460), so the fetch failed. The fingerprint authenticates the bytes, so the first fetch does not
+    # check the certificate (the CA that signed it is what is being fetched), as install-client.sh does.
+    case "$RP_SERVER" in
+        http://*|https://*) base="${RP_SERVER%/}" ;;
+        *)                  base="https://${RP_SERVER%/}" ;;
+    esac
+    base=$(printf '%s' "$base" | sed -E 's#^(https?://[^/]*)/.*$#\1#')
+    host=$(printf '%s' "$base" | sed -E 's#^https?://##; s#:[0-9]+$##')
+    log "Fetching CA from $base/ca.crt for fingerprint pinning…"
     # A private temp file, not a fixed /tmp name: the fingerprint is checked on this
     # file and the same file is then installed, so nobody else may be able to swap it.
     ca_tmp=$(mktemp) || return 1
-    if ! curl -fsS "http://$host/ca.crt" -o "$ca_tmp"; then
+    if ! curl -fsSk "$base/ca.crt" -o "$ca_tmp" 2>/dev/null && ! curl -fsS "http://$host/ca.crt" -o "$ca_tmp"; then
         rm -f "$ca_tmp"
-        log "ERROR: could not fetch CA from http://$host/ca.crt"; return 1
+        log "ERROR: could not fetch CA from $base/ca.crt or http://$host/ca.crt"; return 1
     fi
     # Keep only the first certificate of the file, then check and install that same file. `openssl x509`
     # reads the first certificate and ignores the rest, so a file that began with the real CA (which anyone can
@@ -46,7 +54,7 @@ install_ca() {
         rm -f "$ca_one"
     else
         rm -f "$ca_tmp" "$ca_one"
-        log "ERROR: the file fetched from http://$host/ca.crt is not a certificate"; return 1
+        log "ERROR: the file fetched for the CA is not a certificate"; return 1
     fi
     got=$(openssl x509 -in "$ca_tmp" -noout -fingerprint -sha256 2>/dev/null \
           | sed 's/^.*=//; s/://g' | tr 'A-F' 'a-f')

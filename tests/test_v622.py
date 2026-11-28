@@ -127,16 +127,22 @@ class TestBackendIndexParity(unittest.TestCase):
         that adds a NEW object makes one of them lose with a pg_class
         UniqueViolation (fired live on the first v6.2.2 deploy). The DDL must
         be serialized under an advisory lock, released even on failure."""
+        # 8.0.2: the lock is transaction-scoped (pg_advisory_xact_lock inside one explicit transaction), because a session lock and its unlock can reach two server
+        # connections through PgBouncer in transaction mode; the intent of this pin is unchanged (taken before the DDL, gone after it, gone when the DDL raises).
+        # tests/test_v802_correct_pg_pooler.py drives the statements.
         src = (_ROOT / "server/cgi-bin/storage_pg.py").read_text()
         i = src.index("def _ensure_schema(")
         body = src[i:src.index("def _ensure_schema_ddl(")]
-        self.assertIn("pg_advisory_lock", body)
-        lock = body.index("pg_advisory_lock")
+        self.assertIn("pg_advisory_xact_lock", body)
+        begin = body.index('conn.execute("BEGIN")')
+        lock = body.index("\"SELECT pg_advisory_xact_lock")
         ddl = body.index("_ensure_schema_ddl(conn)")
-        unlock = body.index("pg_advisory_unlock")
+        commit = body.index('conn.execute("COMMIT")')
+        self.assertLess(begin, lock, "the lock is taken inside the transaction")
         self.assertLess(lock, ddl, "lock must be taken BEFORE the DDL")
-        self.assertLess(ddl, unlock, "unlock must follow the DDL")
-        self.assertIn("finally:", body, "unlock must run even when DDL raises")
+        self.assertLess(ddl, commit, "the transaction (and with it the lock) ends after the DDL")
+        self.assertIn('conn.execute("ROLLBACK")', body, "the lock must go even when DDL raises")
+        self.assertNotIn("\"SELECT pg_advisory_unlock", body, "a session unlock can reach another server connection")
 
 
 class TestBackupSkipsUnreadable(unittest.TestCase):

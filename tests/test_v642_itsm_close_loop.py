@@ -243,6 +243,17 @@ class TestOutboundClose(_Base):
         self.assertLess(block.index("self._lock.__exit__"), block.index("_close_external_tickets(closing)"),
                         'the close has to follow the release of the alerts lock')
 
+    def test_the_wrapper_releases_the_lock_before_it_closes(self):
+        """8.0.2: what the functions above leave to `_LockedAlerts`: its exit lets go of the store first and only then makes the outbound calls."""
+        src = (_CGI / "api.py").read_text()
+        start = src.index("class _LockedAlerts")
+        end = src.index("\ndef ", start)
+        cls = src[start:end]
+        exit_at = cls.index("def __exit__")
+        released = cls.index("self._lock.__exit__(", exit_at)
+        closed = cls.index("_close_external_tickets(", released)
+        self.assertLess(released, closed)
+
     def test_a_failing_provider_does_not_block_the_resolve(self):
         """RemotePower resolving its own alert must not depend on Jira."""
         api._itsm_close_ticket = lambda a: (_ for _ in ()).throw(OSError("down"))

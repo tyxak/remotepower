@@ -323,7 +323,8 @@ Any signed-in user can read; power and snapshot actions are admin-only and audit
   `vault_break_glass` alert fires.
 - **Agent mutual TLS** (Settings → Security → Agent mutual TLS) pins a per-host client
   certificate and can enforce it fleet-wide, so the server only accepts heartbeats from
-  a known agent.
+  a known agent. Only the Linux agent can present a certificate, so the switch refuses
+  to turn on while a Windows or macOS host is enrolled.
 - **Maintenance mode** (Settings → Security → Maintenance mode) pauses new command
   dispatch during a server upgrade. Heartbeats and read-only browsing keep working, so
   hosts do not flip offline. Planned work on the hosts themselves belongs in

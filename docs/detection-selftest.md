@@ -22,18 +22,15 @@ checks that a fired alert would actually reach a person, and it flags:
   quiet by design (for example *Agent stopped / started*, which is expected churn during
   upgrades) is not flagged. It reads *quiet by default*.
 - **Sandbox mode left on.** **Settings → Security → Notification sandbox mode**
-  (`notifications_test_mode`) logs webhook and email deliveries without sending them. That
-  covers every webhook destination and every email the server sends, ticket replies and
+  (`notifications_test_mode`) logs webhook and email deliveries and browser pushes without sending them. That
+  covers every webhook destination, every browser push and every email the server sends, ticket replies and
   customer sign-in links included. Only the explicit **Send test email** still goes out. It is
   the most dangerous silent gap and the easiest to forget after a test, so it is listed first
-  as *critical*. **Known issue.** Browser push notifications are not held. With sandbox mode on
-  and browser push enabled, high and critical alerts still reach the subscribed browsers,
-  although the message in the issue list says push is held too.
+  as *critical*.
 - **A webhook-only route with nowhere to go.** An alert type is routed to the webhook column
   only (not the inbox, not Needs Attention), but no outbound destination is set up (email
   switched on, browser push switched on, or a webhook URL). This is a *warning* and reads
-  *no destination*. **Known issue.** A webhook destination that is switched off still counts
-  as a destination, so the check can pass when nothing would be sent.
+  *no destination*. A webhook destination that is switched off does not count.
 - **A recover event that cannot clear its alert.** A recovery whose resolve target is not
   itself an alert would leave alerts open for ever. The check reads the event list at
   runtime, which catches an event that was never added to the alertable set. This is a

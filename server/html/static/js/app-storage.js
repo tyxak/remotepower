@@ -150,7 +150,7 @@ const _STORAGE_MAINT_ACTIONS = {
     { a: 'scrub',     l: 'Scrub',          mut: 1 },
     { a: 'balance',   l: 'Balance (50%)',  mut: 1 },
     { a: 'usage',     l: 'Usage',          mut: 0 },
-    { a: 'devstats',  l: 'Host stats',   mut: 0 },
+    { a: 'devstats',  l: 'Disk error counts', mut: 0 },   // `btrfs device stats`: the error counters of each member disk (8.0.2: it said Host stats)
     { a: 'snapshots', l: 'List snapshots', mut: 0 },
   ],
 };

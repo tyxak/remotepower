@@ -78,7 +78,7 @@ async function loadPbsBackups() {
   const pbs = Object.values(latest).filter(r => r && r.type === 'pbs');
   if (!pbs.length) { card.hidden = true; return; }
   card.hidden = false;
-  const stCls = { ok: 'c-green', warn: 'c-amber', crit: 'c-red', down: 'c-red' };
+  const stCls = { ok: 'c-green', warning: 'c-amber', warn: 'c-amber', critical: 'c-red', crit: 'c-red', down: 'c-red', unknown: 'c-muted' };   // 8.0.2: the connector says warning and critical
   body.innerHTML = pbs.map(inst => {
     const stores = inst.datastores || [];
     const rows = stores.length ? stores.map(s => {
@@ -491,6 +491,7 @@ function renderBackupMonitors(monitors) {
       <span class="isl-618"><code>${escHtml(m.path)}</code></span>
       <span class="hint">${escHtml(m.label||m.path)}</span>
       <span class="cmd-badge">${m.max_age_hours}h</span>
+      ${(m.scope && Array.isArray(m.scope.values) && m.scope.values.length) ? `<span class="cmd-badge">${escHtml(m.scope.type)}: ${escHtml(m.scope.values.map(v => (m.scope.type === 'sites' && typeof _siteNameById !== 'undefined' && _siteNameById[v]) || v).join(', '))}</span>` : ''}
       ${m.verify_enabled ? '<span class="cmd-badge" title="integrity verification enabled">verify</span>' : ''}
       <button class="btn-icon" data-action="editBackupMonitor" data-arg="${i}">Edit</button>
       <button class="btn-icon c-red" data-action="removeBackupMonitor" aria-label="Remove" data-arg="${i}"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="14" height="14" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg></button>
@@ -509,9 +510,18 @@ function editBackupMonitor(idx) {
   const _bds = document.getElementById('bm-drill-sample'); if (_bds) _bds.value = m.restore_sample_path || '';
   const _bvh = document.getElementById('bm-verify-hours'); if (_bvh) _bvh.value = String(m.verify_max_age_hours || 168);
   const _bdh = document.getElementById('bm-drill-hours'); if (_bdh) _bdh.value = String(m.restore_drill_max_age_hours || 168);
+  const _bsc = m.scope && Array.isArray(m.scope.values) && m.scope.values.length ? m.scope : null;      // 8.0.2: the hosts the monitor concerns
+  const _bst = document.getElementById('bm-scope-type'); if (_bst) _bst.value = _bsc ? _bsc.type : 'all';
+  const _bsv = document.getElementById('bm-scope-values'); if (_bsv) _bsv.value = _bsc ? _bsc.values.join(', ') : '';
+  bmScopeChange();
   _backupEditIdx = idx;
   renderBackupMonitors(_backupMonitors);  // re-render so the button flips to "Save"
   document.getElementById('bm-path').focus();
+}
+
+function bmScopeChange() {
+  const t = document.getElementById('bm-scope-type');
+  document.getElementById('bm-scope-values')?.classList.toggle('d-none', !t || t.value === 'all');
 }
 
 // 8.0.0: the cadences (hours between two integrity checks, and between two restore drills), kept to the 1..8760 the server keeps; blank or unreadable is the weekly default.
@@ -535,13 +545,17 @@ async function addBackupMonitor() {
   const drill = !!document.getElementById('bm-drill')?.checked;
   const drillSample = (document.getElementById('bm-drill-sample')?.value || '').trim();
   if (drill && !drillSample) { toast('A restore drill needs a sample path', 'error'); return; }
+  // 8.0.2: the hosts the monitor concerns; with none named it concerns every host (the server treats an empty list that way, so a chosen type with nothing typed is refused here)
+  const scopeType = document.getElementById('bm-scope-type')?.value || 'all';
+  const scopeValues = (document.getElementById('bm-scope-values')?.value || '').split(',').map(s => s.trim()).filter(Boolean);
+  if (scopeType !== 'all' && !scopeValues.length) { toast('Name at least one group, tag or site for this monitor', 'error'); return; }
   // saved all the same (the name may change): a monitor that asks for a check, on a path that names no tool, would check nothing, and the agent only reports that a week later
   if (verify && tool === 'auto' && !_bmPathNamesATool(path)) toast('This path names no backup tool, so Verify integrity has none to run. Choose restic, borg or tar in the Tool list.', 'warning', {duration: 8000});
   // an edit starts from the monitor it edits: the form has no field for the two cadences (how often the integrity check and the restore drill run), so a fresh entry put both back to weekly
   const editing = _backupEditIdx >= 0 && _backupEditIdx < _backupMonitors.length;
   const entry = Object.assign({}, editing ? _backupMonitors[_backupEditIdx] : {}, {path, label: label || path, max_age_hours: hours, tool,
     verify_enabled: verify, verify_max_age_hours: _bmHours('bm-verify-hours'), restore_drill_enabled: drill, restore_sample_path: drillSample,
-    restore_drill_max_age_hours: _bmHours('bm-drill-hours')});
+    restore_drill_max_age_hours: _bmHours('bm-drill-hours'), scope: scopeType !== 'all' ? {type: scopeType, values: scopeValues} : undefined});
   // the list in the page is replaced only once the server has accepted it: a refused save used to stay in the list and ride into the next one
   const next = _backupMonitors.slice();
   if (editing) next[_backupEditIdx] = entry;
@@ -559,6 +573,9 @@ async function addBackupMonitor() {
     const _bdsr = document.getElementById('bm-drill-sample'); if (_bdsr) _bdsr.value = '';
     const _bvhr = document.getElementById('bm-verify-hours'); if (_bvhr) _bvhr.value = '168';
     const _bdhr = document.getElementById('bm-drill-hours'); if (_bdhr) _bdhr.value = '168';
+    const _bstr = document.getElementById('bm-scope-type'); if (_bstr) _bstr.value = 'all';
+    const _bsvr = document.getElementById('bm-scope-values'); if (_bsvr) _bsvr.value = '';
+    bmScopeChange();
     _backupEditIdx = -1;
     renderBackupMonitors(_backupMonitors);
   } else failToast(r);

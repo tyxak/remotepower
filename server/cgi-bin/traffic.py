@@ -5,7 +5,7 @@ name a port, say what kind of address it is, add up the fleet and match a watch 
 tested with a literal.
 
 A sample is the work of one agent between two reports: one row for each (direction, remote address, service port, program) with the number of connections and the bytes each
-way since the last sample, the busiest MAX_ROWS rows, and the sum of the rest as `other`. It holds no payload, no host name and no address of this host. The bytes are the
+way since the last sample, the busiest MAX_ROWS rows (and up to MAX_FLAGGED rows the agent flagged for the Detections rules), and the sum of the rest as `other`. It holds no payload, no host name and no address of this host. The bytes are the
 kernel's own count for each TCP socket (`ss -i`), so UDP has no volume here, and a connection that opened and closed between two samples is not seen.
 """
 
@@ -16,6 +16,7 @@ import re
 from typing import Any
 
 MAX_ROWS = 100  # rows kept for a host, the busiest first
+MAX_FLAGGED = 100  # 8.0.2: rows the agent flagged as the ones the Detections rules read, kept next to the busiest MAX_ROWS (see clean_sample)
 SERIES_MAX = 288  # points kept for a host's chart: a day at one every five minutes
 SERIES_GAP = 300  # seconds between two points of the chart
 SEEN_MAX = 300  # public remote addresses remembered for a host, to tell a new one from an old one
@@ -203,12 +204,12 @@ def clean_row(raw: Any) -> dict[str, Any] | None:
 
 
 def clean_sample(raw: Any, now: int | None = None) -> dict[str, Any] | None:
-    """What a host reported, as the server keeps it, or None when there is nothing usable. Rows that are not rows are dropped, the busiest MAX_ROWS are kept and the rest
-    are added into `other`, the totals are the sums of the rows (the host's own totals are not read), the time is the server's (`now`, not the host's clock) and the window
+    """What a host reported, as the server keeps it, or None when there is nothing usable. Rows that are not rows are dropped, the busiest MAX_ROWS are kept (and up to
+    MAX_FLAGGED rows the host flagged for the Detections rules) and the rest are added into `other`, the totals are the sums of the rows (the host's own totals are not read), the time is the server's (`now`, not the host's clock) and the window
     is a number of seconds from 1 to an hour."""
     if not isinstance(raw, dict):
         return None
-    rows_in, other_raw = raw.get("rows"), raw.get("other")
+    rows_in, other_raw, flagged_in = raw.get("rows"), raw.get("other"), raw.get("flagged")
     rows = [
         r
         for r in (
@@ -218,6 +219,21 @@ def clean_sample(raw: Any, now: int | None = None) -> dict[str, Any] | None:
     ]
     rows.sort(key=lambda r: (-(r["tx"] + r["rx"]), -r["n"], r["ip"], r["port"]))
     kept, rest = rows[:MAX_ROWS], rows[MAX_ROWS:]
+    # 8.0.2: the rows beyond the busiest ones that a Detections rule reads (a shell on the Internet, a database calling a new address, a port that opened lately) come in their
+    # own list, so a host with more than MAX_ROWS busier rows is not blind. They are cleaned like the rest, a row that is already among the busiest is not counted twice, and
+    # the list is held to MAX_FLAGGED whatever the host sent. The host has taken them out of `other`, so they are added to the totals here.
+    have = {(r["d"], r["ip"], r["port"], r["proc"]) for r in kept}
+    flagged: list[dict[str, Any]] = []
+    for x in flagged_in[: MAX_FLAGGED * 2] if isinstance(flagged_in, list) else []:
+        r = clean_row(x)
+        if r is None or (r["d"], r["ip"], r["port"], r["proc"]) in have:
+            continue
+        have.add((r["d"], r["ip"], r["port"], r["proc"]))
+        flagged.append(r)
+        if len(flagged) >= MAX_FLAGGED:
+            break
+    flagged.sort(key=lambda r: (-(r["tx"] + r["rx"]), -r["n"], r["ip"], r["port"]))
+    kept = kept + flagged
     other_in: dict[str, Any] = other_raw if isinstance(other_raw, dict) else {}
     other = {
         "n": (_count(other_in.get("n"), 10**7) or 0) + sum(r["n"] for r in rest),

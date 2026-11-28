@@ -42,9 +42,8 @@ Where the settings live:
 - **Settings → Alert parameters → Reliability tuning** has **Command history rows kept** and
   **Monitor checks kept**.
 - `GET /api/security/diag` (admin only) returns the seven day settings, so you can evidence them
-  without a screenshot. **Known issue.** For `metric_samples_retention_days` it answers 30 when the
-  setting is empty, although nothing is trimmed by age then. Set the number yourself before you rely
-  on that answer.
+  without a screenshot. It reports what the sweep applies: 0 means nothing is trimmed by age
+  (the audit log is the one setting that reads 90 when unset).
 
 Things to know before you write a number:
 

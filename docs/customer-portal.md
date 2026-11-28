@@ -46,10 +46,8 @@ written to the helpdesk.
 3. **Set the portal URL** (`portal_base_url`) in the same section — the public address
    your customers reach the portal at (for example `https://support.example.com`).
    This is the address baked into every magic-link email, so it must be the real one.
-   The portal cannot be switched on without it. **Known issue.** The hint under the box
-   (**Portal public URL**) says that blank means the request host is used. It does not:
-   saving with the portal on and the box empty is refused, and no link is ever built from the
-   request.
+   The portal cannot be switched on without it: saving with the portal on and the box
+   (**Portal public URL**) empty is refused, and no link is ever built from the request host.
 4. **Grant a contact access** — in Contacts, edit the contact, set its **Portal
    site** and tick **Allow customer-portal sign-in**. Their tickets are the tickets
    on that site.

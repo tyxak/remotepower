@@ -120,13 +120,16 @@ blend into health. See [health-score.md](health-score.md) and [risk.md](risk.md)
 They are applied in that order when the list is built, and each one also removes the item's
 deduction from the health score.
 
-**An ignore or a snooze belongs to the item's exact text.** RemotePower recognises the item by its
-kind, its host and its summary text. An item whose detail carries a number that moves, such as the
-minutes an offline host has been silent, the share of memory or of a mount in use, or a count of
-pending updates, is a different item as soon as the number changes, and the snooze or the ignore no
-longer matches it. A suppression rule and an alert mute do not depend on the text, so use one of
-those for such kinds. An ignore whose item has not shown up for three days is removed by an hourly
-sweep, and an ignore for a removed host goes with the host.
+A snooze or an ignore belongs to the item, not to its figures. The key leaves out
+the numbers that move: a percentage, a length of time (`Offline for 12 min`, `in 9
+days`), a score out of 100, a load, and the count that opens the line (`3 pending
+package updates`). A snooze of `Offline for 12 min` still holds at `Offline for 40
+min`, and an ignore of `83% used` still holds at `84% used`. A number that names the
+thing (a mount, a port, a version, a fingerprint, a date) stays in the key, so an
+item about another mount or another port is a new item, and so is the same item at
+another level (`warning` and `critical`). An ignore made before 8.0.2 holds as long
+as the text of the item is the text it was made for. An ignore whose item has not shown up for three days is removed by an hourly sweep, and an ignore for a removed
+host goes with the host.
 
 A [maintenance window](maintenance.md) in its default mode holds outbound notification (webhook
 and e-mail delivery) and does not remove an item from this page. A window set to **Raise no alerts
@@ -163,8 +166,9 @@ mute reaches the item.
 | `monitor_down` | The last probe of a monitor failed. | critical | — |
 | `custom_script_fail` | A custom script's latest result is not zero. A script read as a plugin that reports critical is critical. | warning / critical | `custom_script_fail` |
 | `custom_check` | A custom check's latest result is warning or critical. | warning / critical | `custom_check_failed` |
+| `inode` / `fd` / `conntrack` | The share of a mount's inodes, of the file descriptors or of the connection tracking table in use is over its line (**Settings → Alert parameters**). The text names the mount and the value. | warning / critical | `metric_warning`, `metric_critical` |
 | `mount` | A mount from the host's fstab is not mounted (warning), or a mounted network share does not respond (critical). | warning / critical | `mount_issue` |
-| `hardware` | A disk fails its SMART check (critical), or a newer kernel is installed and a reboot applies it (warning). | warning / critical | critical: `smart_failure`; warning: `temp_high` |
+| `hardware` | A disk fails its SMART check (critical), or a newer kernel is installed and a reboot applies it (warning). | warning / critical | critical: `smart_failure`; warning: `kernel_outdated` |
 | `reliability` | The reliability scorer rates the host likely to fail (high is a warning, critical is critical). | warning / critical | `smart_failure`, `disk_predict_fail`, `ecc_errors` |
 | `av_posture` | ClamAV or Defender reports infected files or threats, or Defender real-time protection is off (critical). Signatures older than **AV signature stale (days)** and rkhunter warnings are warnings. | warning / critical | critical: `av_infected`; warning: `av_warning` |
 | `agent_integrity` | The running agent's hash differs from the published build, or the agent refused a self-update. | critical | — |
@@ -179,21 +183,16 @@ mute reaches the item.
 | `cred_rotation` | A credential on a host's CMDB record is older than its **Rotate every (days)** setting. | info | — |
 | `apikey_rotation_due` | An API key is older than its **Rotate reminder (days)** setting. | info | — |
 
-Eight more kinds come from code that handles several kinds in one loop, so the table leaves them out:
+Five more kinds come from code that handles several kinds in one loop, so the table leaves them out:
 
 - `memory` and `swap`: the share in use is over its line, with the same severities as `cpu`. They
   come from the same per-host metric lines, so a host's own Metric thresholds apply to them. Alert
   mute: `metric_warning`, `metric_critical`.
-- `inode`, `fd` and `conntrack`: the share of inodes, file descriptors or tracked connections in
-  use is over its line (**Settings → Alert parameters → Capacity limits**), warning or critical.
-  These three have no switch in Channel routing, no alert mute and no page link (a click opens the
-  dashboard), and a maintenance window cannot hold them. The text of the item does not change, so
-  an ignore holds, and a suppression rule works too.
 - `warranty_expiry`, `license_expiry` and `support_expiry`: a warranty, license or support date on
   the host's CMDB record has passed or is near. An item is a warning when the date has passed or is
   inside **Contract expiry warn (days)**, and info inside **Contract expiry soon (days)**
   (**Settings → Alert parameters → Lifecycle**, 30 and 90 by default). The contract and license
-  lists on the record always use 30 and 90. These have no alert mute and no page link.
+  lists on the record use the same two settings. A click opens the CMDB page. These have no alert mute.
 
 **Investigate** appears when the item has a host and its kind has a playbook: `agent_integrity`,
 `agent_version`, `av_posture`, `backup`, `brute_force`, `container`, `cpu`, `cve`, `disk`, `drift`,
@@ -208,8 +207,8 @@ fire once, so there is no standing condition to look at. The list keeps the newe
 rule, port or key for 24 hours (**Settings → Alert parameters → Monitoring cadence → NA event
 TTL**, 1 to 8,760 hours) and then drops it. Until then the item stays after its cause has cleared.
 Click **×** to remove a `new_port` or `ssh_key` item sooner. Use the clear-this-line control for a
-`log_alert` item, because its text carries a hit count and an ignore stops matching when the count
-changes.
+`log_alert` item to clear the lines it names. The count of hits in its text does not change its key, so an
+ignore holds while the same line is the first match.
 
 `new_port` is off here by default: its default routing sends it to Recent Activity only. Tick
 *Needs Attention* for `new_port` under **Settings → Alerting → Channel routing** to see the items.
@@ -221,8 +220,9 @@ To make a new state-derived condition show in NA:
 1. Append to `_compute_attention()` in `server/cgi-bin/api.py` with `severity`,
    `kind`, `device` (host name string), `summary`, and optionally `target` for
    parameterised mitigation. The digest finds the host by that name, so a name that is not a
-   host's name gives an item that names no host. Keep the `summary` free of numbers that move,
-   or an ignore of the item stops matching when they change.
+   host's name gives an item that names no host. The key of the item leaves out a share, a length of
+   time, a score out of 100, a load and the count that opens the line; keep any other number that moves
+   out of the `summary`, or an ignore of the item stops matching when it changes.
 2. Add a `PAGE_FOR` entry in `app.js` so clicking the row lands on the page the
    item is about. The Home card and the full page share that one table.
 3. If the kind should also support the Investigate button, add a playbook entry

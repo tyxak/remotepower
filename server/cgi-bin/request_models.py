@@ -647,7 +647,8 @@ if _AVAILABLE:
     class SiteCreateRequest(BaseModel):
         model_config = ConfigDict(extra='ignore', protected_namespaces=())
         name: str = ''
-        _v0 = field_validator('name', mode='before')(_coerce_str_loose)
+        note: str = ''
+        _v0 = field_validator('name', 'note', mode='before')(_coerce_str_loose)
 
     class SiteUpdateRequest(BaseModel):
         model_config = ConfigDict(extra='ignore', protected_namespaces=())
@@ -1614,6 +1615,7 @@ if _AVAILABLE:
     class DeviceDependsOnRequest(BaseModel):
         model_config = ConfigDict(extra='ignore', protected_namespaces=())
         depends_on: Any = None
+        within: Any = None
 
     class RebootPlanRequest(BaseModel):
         model_config = ConfigDict(extra='ignore', protected_namespaces=())

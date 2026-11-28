@@ -2172,7 +2172,9 @@ async function api(method, path, body, extra) {
     const _why = failText(_body || {}, r.status);
     if (typeof toast === 'function') {
       // The reason is the whole message so it can be translated; the request that failed sits under it.
-      toast(_why, 'error', {detail: `${method} ${path} · ${r.status}`});
+      // A refusal about one host names it in `host`; a sentence with the name inside could not be translated, so the name sits under the reason.
+      const _host = _body && typeof _body.host === 'string' ? ' · ' + _body.host.slice(0, 64) : '';
+      toast(_why, 'error', {detail: `${method} ${path} · ${r.status}${_host}`});
     }
     try { console.warn('[remotepower] api', method, path, r.status, _why); } catch (_) {}
     _apiFailureShown = {body: _body, at: Date.now()};
@@ -2462,17 +2464,17 @@ const _SIDEBAR_KW = {
 const _SIDEBAR_EXTRA = [
   { label: 'Settings ▸ Notifications', tab: 'notifs', kw: 'notifications webhooks discord slack ntfy pushover teams pagerduty opsgenie email channel routing on-call escalation quiet hours healthchecks alert destinations' },
   { label: 'Settings ▸ Security', tab: 'security', kw: 'security 2fa totp mfa session length timeout ip allowlist oidc sso ldap login rate limit password cve cache' },
-  { label: 'Settings ▸ Dashboard', tab: 'dashboard', kw: 'dashboard needs attention channel routing matrix after-hours hidden events thresholds heat map' },
+  { label: 'Settings ▸ Alerting', tab: 'dashboard', kw: 'dashboard needs attention channel routing matrix after-hours hidden events thresholds heat map' },
   { label: 'Settings ▸ Integrations', tab: 'integrations', kw: 'integrations prometheus metrics status endpoint ical github grafana alertmanager inbound webhooks healthchecks' },
   { label: 'Settings ▸ AI assistant', tab: 'ai', kw: 'ai assistant provider openai anthropic ollama localai api key rag embeddings model' },
   { label: 'Settings ▸ Advanced', tab: 'advanced', kw: 'advanced backup backups export import release signing gpg automation rules danger reset' },
-  { label: 'Settings ▸ Email / Mailbox', tab: 'mailbox', kw: 'mailbox email smtp imap inbound helpdesk osticket ticket' },
-  { label: 'Settings ▸ Proxmox', tab: 'proxmox', kw: 'proxmox pve token node cluster lxc qemu' },
+  { label: 'Settings ▸ Mailbox monitor', tab: 'mailbox', kw: 'mailbox email smtp imap inbound helpdesk osticket ticket' },
+  { label: 'Settings ▸ Virtualization', tab: 'proxmox', kw: 'proxmox pve token node cluster lxc qemu' },
   // There is no settings-pane-snmp — SNMP lives on the Devices and Monitors
   // pages. This row used to point at a tab that does not exist, which left
   // Settings rendered with no pane selected and an empty body.
   { label: 'Hosts ▸ SNMP', page: 'devices', kw: 'snmp community oid synology mikrotik routeros agentless poller snmpv3 v3 usm auth priv aes sha' },
-  { label: 'Settings ▸ Getting started', tab: 'install', kw: 'install setup checklist onboarding getting started first run' },
+  { label: 'Settings ▸ Install', tab: 'install', kw: 'install setup checklist onboarding getting started first run' },
   { label: 'Settings ▸ General', tab: 'general', kw: 'general poll interval timezone retention session demo offline ttl' },
   { label: 'Settings ▸ Alert parameters', tab: 'alertparams', kw: 'alert parameters thresholds threshold tuning numeric cutoffs weights score grades nic errors temperature clock skew ups inode conntrack cvss forecast r2' },
   { label: 'Settings ▸ Ignored items', tab: 'ignored', kw: 'ignored items mute mutes muted suppressed suppression cleared lines snooze exclusions' },
@@ -3733,6 +3735,9 @@ function renderDevices() {
     const ids = _smartGroupMembers.get(smartFilter);
     filtered = ids ? filtered.filter(d => ids.has(d.id)) : [];
   }
+  // 8.0.2: the filtered set is kept for every layout and emptied with the filters. It was set only for the table layout, so "Select all N matching filters" in a card
+  // layout offered the hosts of the last table render, and after a bulk delete or upgrade that was a wrong target set.
+  _devicesFilteredIds = filtered.map(d => d.id).filter(Boolean);
   if (filtered.length === 0) {
     const devIcon = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><rect x="2" y="3" width="20" height="14" rx="2"/><line x1="8" y1="21" x2="16" y2="21"/><line x1="12" y1="17" x2="12" y2="21"/></svg>`;
     // v5.8.0 (B2.3): distinguish true first-run (no devices at all → strong
@@ -3764,8 +3769,7 @@ function renderDevices() {
     // (15/50/100 of them), so a 340-host filtered set had to be selected page by
     // page — and the bulk-actions modal's own picker understands only
     // All / one group / one of the first 12 tags, so it cannot express the
-    // page's site, status, SNMP or free-text filters either.
-    _devicesFilteredIds = filtered.map(d => d.id).filter(Boolean);
+    // page's site, status, SNMP or free-text filters either. (Set above, for every layout.)
     _renderDevicesMinimal(filtered);
     return;
   }
@@ -8897,14 +8901,14 @@ const _DYK_TIPS = [
   "The Reports page exports one posture report — patches, CVEs, health, and compliance — or emails it to you on a schedule.",
   "Press Ctrl/Cmd-K for the command palette: jump to any page or host, open a host's timeline, or download the fleet report.",
   "The CMDB has a built-in credential vault — store per-host SSH logins and secrets right next to your documentation.",
-  "The small SSH icon next to a host's name on the Hosts page builds an ssh:// link and copies the `ssh user@host` command to your clipboard — set your default username under Settings → Security → SSH preferences.",
+  "The small SSH icon next to a host's name on the Hosts page builds an ssh:// link and copies the `ssh user@host` command to your clipboard — set your default username under My Account → Profile → SSH preferences.",
   "Stuck on an alert? Ask the built-in AI assistant for remediation suggestions tailored to the affected host.",
   "RemotePower can take a Proxmox snapshot automatically before deploying changes, giving you an instant rollback point.",
   "You can write custom scripts to monitor almost anything — niche services, sensors, or your own health checks.",
   "Issue and renew TLS certificates directly from the dashboard through the built-in ACME (acme.sh) integration.",
   "Set up a staggered, rolling patch schedule so your fleet updates in waves instead of all at once.",
   "On the Tasks page you can drag cards between kanban columns like sticky notes.",
-  "A full REST API with named, non-expiring keys lets you wire RemotePower into the rest of your tooling.",
+  "A full REST API with named keys lets you wire RemotePower into the rest of your tooling.",
   "Connect RemotePower to Claude over MCP to ask questions about your fleet and run commands in plain language.",
   "Notifications can be routed per event and per channel, so the right people hear about the right things.",
   "The IaC generator can export your fleet's configuration as Infrastructure-as-Code for version control and reuse.",
@@ -10341,7 +10345,7 @@ async function applyBatchAttrs() {
   const req = r.requested != null ? r.requested : selectedDevices.size;
   toast(r.updated === req
     ? `Updated ${plural(r.updated, 'host', 'hosts')}`
-    : `Updated ${r.updated} of ${plural(req, 'host', 'hosts')} — the rest are outside your scope`,
+    : `Updated ${r.updated} of ${plural(req, 'host', 'hosts')} — the rest are outside your scope or are no longer there`,
     r.updated === req ? 'success' : 'warning');
   clearSelection();
   setTimeout(loadDevices, 500);
@@ -19180,7 +19184,8 @@ function _renderUnstableHosts() {
   const sub = document.getElementById('disk-health-unstable-sub');
   if (!tbody || !_diskHealthResp) return;
   const rows = _diskHealthResp.unstable || [];
-  if (sub) sub.textContent = rows.length ? `· ${rows.length} host${rows.length === 1 ? '' : 's'} (≥3 restarts in 7 days)` : '';
+  const _uMin = _diskHealthResp.unstable_returns_min || 3, _uDays = _diskHealthResp.unstable_window_days || 7;     // 8.0.2: the lines of Alert parameters, not 3 and 7
+  if (sub) sub.textContent = rows.length ? `· ${rows.length} host${rows.length === 1 ? '' : 's'} (≥${_uMin} restarts in ${_uDays} days)` : '';
   if (!rows.length) {
     tbody.innerHTML = '<tr><td colspan="3" class="c-green ta-center">No hosts restarting unusually often.</td></tr>';
     return;
@@ -21852,6 +21857,10 @@ const PAGE_FOR = {
   os_eol:             'devices',
   proxmox_backup:     'virtualization',  // the guest, not a RemotePower device
   reliability:        'forecast',        // the predictive page that scored it
+  // 8.0.2: kinds that fell through to the dashboard. The metric loop's inode, fd and conntrack items belong with memory and swap; a warranty, licence or support
+  // date is a field of the host's CMDB record.
+  inode: 'devices', fd: 'devices', conntrack: 'devices',
+  warranty_expiry: 'cmdb', license_expiry: 'cmdb', support_expiry: 'cmdb',
 };
 const NA_PILL = {critical: 'critical', warning: 'warn', info: 'info'};
 
@@ -23994,7 +24003,7 @@ function _sshGatewayIcon(d) {
 function quickSshGateway(target) {
   const user = getDefaultSshUsername();
   if (!user) {
-    toast('Set a default SSH username first (Settings → Security → SSH preferences)', 'error');
+    toast('Set a default SSH username first (My Account → Profile → SSH preferences)', 'error');
     return;
   }
   const host = `${target}.rp`;
@@ -24020,7 +24029,7 @@ function quickSshGateway(target) {
 function quickSsh(host) {
   const user = getDefaultSshUsername();
   if (!user) {
-    toast('Set a default SSH username first (Settings → Security → SSH preferences)', 'error');
+    toast('Set a default SSH username first (My Account → Profile → SSH preferences)', 'error');
     return;
   }
   const target = `${user}@${host}`;
@@ -25394,12 +25403,17 @@ function renderCloudAccounts(accounts) {
       <button class="btn-icon c-red" data-action="removeCloudAccount" data-arg="${i}" title="Remove">${_icon('trash',14)}</button>
     </div>`).join('');
 }
+// 8.0.2: every identifier the server returns for an account. The save sent the AWS three only, so an Azure or GCP account saved through the API lost its tenant, client,
+// subscription, project and e-mail on the next add or remove here and the server dropped it.
+const _CLOUD_ID_FIELDS = ['region', 'access_key_id', 'tenant_id', 'client_id', 'subscription_id', 'project_id', 'client_email'];
 async function _saveCloudAccounts() {
-  // Send provider/region/access_key_id only; the server preserves existing
-  // secrets (matched by provider+region+key id) and merges any newly typed one.
-  const payload = _cloudAccounts.map(a => ({ provider: a.provider || 'aws',
-    region: a.region, access_key_id: a.access_key_id,
-    ...(a.secret_key ? { secret_key: a.secret_key } : {}) }));
+  // The server preserves existing secrets (matched by provider and the field that names the account) and merges any newly typed one.
+  const payload = _cloudAccounts.map(a => {
+    const o = { provider: a.provider || 'aws' };
+    for (const f of _CLOUD_ID_FIELDS) if (a[f]) o[f] = a[f];
+    if (a.secret_key) o.secret_key = a.secret_key;
+    return o;
+  });
   return api('POST', '/config', { cloud_accounts: payload });
 }
 // W6-44: AWS needs region + access key; Hetzner/DO need only an API token.
@@ -26327,7 +26341,7 @@ function _renderDrawerSettings() {
     <div class="drawer-setting-row isl-622">
       <span class="drawer-setting-label isl-623">Drift watch files</span>
       <textarea class="form-input isl-624" id="ds-drift" rows="3" placeholder="/etc/nginx/nginx.conf\n/etc/hosts">${escHtml(driftList)}</textarea>
-      <span class="hint">One entry per line: a file, a folder ending in /, or a pattern such as /etc/apt/sources.list.d/*. Start with @defaults to add to the list this host would otherwise get, and use -/path to remove one of its entries.</span>
+      <span class="hint">One entry per line: a file, a folder ending in /, or a pattern such as /etc/apt/sources.list.d/*. Start with @defaults to add to the list this host would otherwise get, and use -/path to remove one of its entries. Leave the box empty to follow the default list or the host's drift profile.</span>
     </div>
     <div class="drawer-setting-row isl-622">
       <span class="drawer-setting-label isl-623">Command allowlist</span>
@@ -26586,9 +26600,12 @@ async function _drawerSaveSettings() {
     offline_alert_delay_min: Math.max(0, Math.min(1440, isNaN(_alertDelay) ? 0 : _alertDelay)),
     watched_services: services,
     log_watch: logWatch,
-    watched_files: driftFiles,
     cmd_allowlist: allowlist,
   };
+  // 8.0.2: sent only when changed (an empty list sent back watches nothing); an emptied box sends null, so the host follows its profile or the default again
+  if (driftFiles.join('\n') !== ((_drawerDeviceData && _drawerDeviceData.watched_files) || []).join('\n')) {
+    body.watched_files = driftFiles.length ? driftFiles : null;
+  }
 
   // v3.3.4: agentless reachability mode + manual up/down (form only shows
   // these for agentless devices).
@@ -28459,7 +28476,7 @@ async function _loadAuditSection(key) {
         const data = await api('GET', `/devices/${id}/backups`);
         const baks = (data && data.backups) || [];
         if (!baks.length) {
-          body.innerHTML = '<div class="c-muted">No backup monitors report for this host. Add watched backup paths in <strong>Settings → Advanced → Backup monitors</strong>; the agent reports each path\'s freshness on every heartbeat.</div>';
+          body.innerHTML = '<div class="c-muted">No backup monitors report for this host. Add watched backup paths in <strong>Settings → Alerting → Backup file monitoring</strong>; the agent reports each path\'s freshness on every heartbeat.</div>';
           badge.textContent = 'none';
           break;
         }
@@ -28895,14 +28912,14 @@ function _renderHardwareSection(id, hw, fc, ch) {
         <th>Mount</th><th class="ta-center">Used</th><th class="ta-center">Trend</th><th class="ta-center">Fills in</th></tr></thead><tbody>` +
       risers.map(m => `<tr><td><code>${escHtml(m.path)}</code></td>
         <td class="ta-center">${m.current_percent}%</td>
-        <td class="ta-center">${m.trend_gb_per_day} GB/day</td>
+        <td class="ta-center">${_fcTrend(m)}</td>
         <td class="ta-center ${m.days_to_full<14?'c-red':m.days_to_full<45?'c-amber':''}">${_fmtDays(m.days_to_full)}</td></tr>`
       ).join('') + `</tbody></table></div>`;
     // Cross-feature: an imminent fill → a prefilled AI runbook.
     const urgent = risers.filter(m => m.days_to_full != null && m.days_to_full < 30)
                          .sort((a,b)=>a.days_to_full-b.days_to_full)[0];
     if (urgent) {
-      const trig = `Disk ${urgent.path} on ${_drawerDeviceName} is at ${urgent.current_percent}% and projected to fill in ~${Math.round(urgent.days_to_full)} days (growing ${urgent.trend_gb_per_day} GB/day). What should I check and clean up?`;
+      const trig = `Disk ${urgent.path} on ${_drawerDeviceName} is at ${urgent.current_percent}% and projected to fill in ~${Math.round(urgent.days_to_full)} days (growing ${urgent.projected_gb_per_day != null ? urgent.projected_gb_per_day : urgent.trend_gb_per_day} GB/day). What should I check and clean up?`;
       h += `<div class="mt-6"><a class="compliance-fix" data-action="deviceRunbook" data-arg="${escAttr(id)}" data-arg2="${escAttr(_drawerDeviceName||'')}" data-arg3="${escAttr(trig)}">${_icon('bookOpen',13)} Get a runbook for low disk space &rarr;</a></div>`;
     }
     h += `</div>`;
@@ -30248,7 +30265,7 @@ async function saveFleetQuery() {
   const shared = await uiConfirm({
     title: 'Share with your team?',
     message: 'Shared queries are visible to everyone in your organisation.\n\n'
-             + 'Private keeps it to your account. You can change this later.',
+             + 'A private query is left out of other people\'s lists, but administrators can see it. A shared query cannot be made private again.',
     confirmText: 'Share',
   });
   const r = await api('POST', '/query/templates',
@@ -30281,8 +30298,10 @@ async function _fqResave(q, changes, okMsg) {
     shared: changes.shared != null ? changes.shared : (q.visibility === 'shared'),
   });
   if (!r || !r.ok) { failToast(r); return false; }
-  await api('DELETE', '/query/templates/' + encodeURIComponent(q.id)).catch(() => null);
-  toast(okMsg, 'success');
+  const gone = await api('DELETE', '/query/templates/' + encodeURIComponent(q.id)).catch(() => null);
+  // 8.0.2: api() resolves a refusal. Only the owner (or an administrator) may remove a query, so for somebody else's query the replacement is a copy and the original stays
+  if (gone && gone.ok) toast(okMsg, 'success');
+  else toast('Saved as a copy in your queries. The original is not yours to change, so it stays as it is.', 'info');
   loadFleetQuery();
   return true;
 }
@@ -30895,7 +30914,7 @@ async function deleteArchivedReport(id) {
 
 function downloadEvidencePack() {
   fetch('/api/report/evidence?format=download&days=90', { headers: { 'X-Token': getToken() } })
-    .then(r => { if (!r.ok) throw new Error('failed'); return r.blob(); })
+    .then(r => { if (!r.ok) throw new Error(String(r.status)); return r.blob(); })
     .then(blob => {
       const u = URL.createObjectURL(blob);
       const a = document.createElement('a');
@@ -30905,7 +30924,8 @@ function downloadEvidencePack() {
       URL.revokeObjectURL(u);
       toast('Evidence pack downloaded', 'success');
     })
-    .catch(() => toast('Evidence pack failed (admin only)', 'error'));
+    // 8.0.2: only a refusal blames the role (an administrator or the auditor role may create it); anything else is a failure
+    .catch(e => toast(e && e.message === '403' ? 'Only administrators and auditors can create the evidence pack' : 'Evidence pack failed', 'error'));
 }
 
 // 8.0.2: the files a report can be downloaded as. The key is what the server is asked for and what the file is called, the value is what a toast says; anything else is JSON.
@@ -31176,6 +31196,12 @@ let _forecastShown = _FORECAST_PAGE;
 function renderForecastTable() { _forecastShown = _FORECAST_PAGE; _renderForecastTable(); _renderForecastResTable(); }
 function forecastShowMore() { _forecastShown += _FORECAST_PAGE; _renderForecastTable(); }
 
+// 8.0.2: the Trend cell names the rate the date follows when that is the recent one (a disk that began to fill faster, or slower, lately).
+function _fcTrend(m) {
+  const p = m.projected_gb_per_day;
+  return `${m.trend_gb_per_day} GB/day` + (p != null && p !== m.trend_gb_per_day ? ` (recent ${p})` : '');
+}
+
 function _renderForecastTable() {
   const body = document.getElementById('forecast-body');
   if (!body) return;
@@ -31224,7 +31250,7 @@ function _renderForecastTable() {
       <td><code>${escHtml(m.path)}</code>${netBadge}${extra} <button class="btn-icon cell-sm" data-action="aiForecastAdvice" data-arg="${escAttr(m.device_name)}" data-arg2="${escAttr(m.path)}" data-stop-prop="1" title="AI: why is this filling, and what to clean up?">${_icon('sparkles', 12)}</button></td>
       <td class="ta-center">${m.current_gb}/${m.total_gb} GB</td>
       <td class="ta-center">${m.current_percent}%</td>
-      <td class="ta-center"${m.recent_gb_per_day != null ? ` title="recent (~7d): ${m.recent_gb_per_day} GB/day"` : ''}>${m.trend_gb_per_day} GB/day</td>
+      <td class="ta-center"${m.recent_gb_per_day != null ? ` title="recent (~7d): ${m.recent_gb_per_day} GB/day"` : ''}>${_fcTrend(m)}</td>
       <td class="ta-center ${daysCls}">${daysTxt}</td>
       <td class="ta-center">${escHtml(fill)}</td></tr>`;
   }).join('');
@@ -31386,8 +31412,8 @@ function _renderForecastChart() {
   const fitLine = `<line x1="${X(tMin)}" y1="${fy0.toFixed(1)}" x2="${X(tLast)}" y2="${fyL.toFixed(1)}" stroke="var(--accent)" stroke-width="1" stroke-opacity="0.5"/>`;
   let projLine = '';
   if (tEnd > tLast) {
-    const fyE = clampY(Y(fit(tEnd)));
-    projLine = `<line x1="${X(tLast)}" y1="${fyL.toFixed(1)}" x2="${X(tEnd)}" y2="${fyE.toFixed(1)}" stroke="var(--accent)" stroke-width="2" stroke-dasharray="6 5"/>`;
+    // from the last sample to the capacity on the fill date, so it follows the rate the date was worked out from (the recent one when that is not the long-run line)
+    projLine = `<line x1="${X(tLast)}" y1="${clampY(Y(pts[pts.length - 1][1])).toFixed(1)}" x2="${X(tEnd)}" y2="${clampY(Y(m.total_gb)).toFixed(1)}" stroke="var(--accent)" stroke-width="2" stroke-dasharray="6 5"/>`;
   }
 
   // Capacity line.
@@ -34454,7 +34480,7 @@ async function runBulkAction() {
     endpoint = '/' + action;
     payload = { device_ids: ids };
   } else if (action === 'upgrade') {
-    endpoint = '/upgrade';
+    endpoint = '/upgrade-device';        // 8.0.2: /upgrade is not a route
     payload = { device_ids: ids };
   } else if (action === 'upgrade_mode_standard' || action === 'upgrade_mode_extended') {
     // Discussion #30: the upgrade mode is a setting of each host, so it goes to each host's own route. A host the mode

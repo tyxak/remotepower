@@ -194,6 +194,11 @@ class TestValidation(unittest.TestCase):
             return None, self.cap.get('b')
 
     def test_the_new_scopes_are_accepted(self):
+        # 8.0.2: the site of a window is a site that exists (the id or the name of one is stored as the id)
+        _prev_sites = api.load(api.SITES_FILE)
+        api.save(api.SITES_FILE, {'acme-hq': {'name': 'Acme HQ', 'slug': 'acme-hq'}})
+        api._invalidate_load_cache(api.SITES_FILE)
+        self.addCleanup(lambda: (api.save(api.SITES_FILE, _prev_sites), api._invalidate_load_cache(api.SITES_FILE)))
         for scope, target in (('site', 'acme-hq'), ('tag', 'prod'),
                               ('smart', 'sg1')):
             with self.subTest(scope=scope):

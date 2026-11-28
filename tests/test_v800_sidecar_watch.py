@@ -50,12 +50,15 @@ class _Base(unittest.TestCase):
         api.get_server_name = lambda: "rp"
         api.shutil = _ShutilProxy("/usr/bin/systemctl")
         self.status = {}
+        self.load_state = {}
 
         class _R:
             def __init__(s, o):
                 s.stdout = o
 
         def run(cmd, **k):
+            if cmd[1] == "show":          # 8.0.2: the load state of a unit that answered inactive: a unit that is installed here reads "loaded"
+                return _R(self.load_state.get(cmd[-1], "loaded"))
             self.calls.append(cmd[-1])
             return _R(self.status.get(cmd[-1], "inactive"))
 

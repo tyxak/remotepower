@@ -99,6 +99,7 @@ function _renderThermal() {
     return;
   }
   const { rows: shown, note } = _capFleetRows(rows, 9, 'hosts');
+  const _canSetLines = !!(typeof _meCache !== 'undefined' && _meCache && _meCache.admin);   // 8.0.2: the dialog is for administrators; the button was drawn for a role that got a refusal
   tbody.innerHTML = shown.map(r => {
     const cls = r.critical ? 'c-red fw-600' : r.hot ? 'c-amber fw-600' : '';
     const t = (typeof r.max_temp === 'number') ? fmtTemp(r.max_temp) : '—';
@@ -132,7 +133,7 @@ function _renderThermal() {
       <td>${head}</td>
       <td>${spark}</td>
       <td class="hint">${caret}</td>
-      <td class="nowrap"><button class="btn-icon" data-action="openMetricThresholds" data-arg="${escAttr(r.device_id)}" data-arg2="${escAttr(r.device)}" title="Set warning / critical temperature thresholds">Thresholds</button></td>
+      <td class="nowrap">${_canSetLines ? `<button class="btn-icon" data-action="openMetricThresholds" data-arg="${escAttr(r.device_id)}" data-arg2="${escAttr(r.device)}" title="Set the warning and critical temperatures for the drives of this host">Thresholds</button>` : ''}</td>
     </tr>`;
     if (!open) return main;
     // Expanded: every sensor on the host, hottest-first. Capped + scrolled so a
@@ -453,7 +454,7 @@ function _thermalDrawChart(devId) {
         + ' so the 24-hour view fills first and the longer views follow once an hour.</div>'
       : '<div class="empty-state">No roll-up data yet for this host —'
         + ' the timeline folds once an hour of temperature samples exists.'
-        + ' The sparkline in the row above comes from the live ~24h sample window'
+        + ' The sparkline in the row above comes from the newest ~4h of live samples'
         + ' and fills in first.</div>';
     _thermalNote(devId, '');
     return;
@@ -545,7 +546,7 @@ function _renderPowerSummary() {
   const perDay = (w / 1000) * 24 * _costKwh();
   const ob = _powerResp.on_battery || 0;
   el.textContent = `${_powerResp.count} host${_powerResp.count === 1 ? '' : 's'} · ${w} W`
-    + (w ? ` · ~${(perDay).toFixed(2)}/day · ~${(perDay * 30).toFixed(0)}/mo` : '')
+    + (w ? ` · ~${(perDay).toFixed(2)}/day · ~${(perDay * 30.44).toFixed(0)}/mo` : '')     // 8.0.2: the 30.44-day month of the Cost allocation card (it said 30 here)
     + (ob ? ` · ${ob} on battery` : '');
 }
 

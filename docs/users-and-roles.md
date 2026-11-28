@@ -100,9 +100,7 @@ A custom role gives an account some actions on some hosts. **Add role** opens th
 dialog:
 
 - **Name** is 2 to 32 characters: lowercase letters, digits, `_` and `-`. The names
-  of the built-in roles are taken: `admin`, `auditor`, `finance`, `viewer` and `mcp`. **Known issue.**
-  The server still accepts `auditor` and `finance` as a custom role name, and such a role never takes
-  effect, because the built-in role of that name answers first. Pick another name. You cannot rename a
+  of the built-in roles are taken: `admin`, `auditor`, `finance`, `viewer` and `mcp`. You cannot rename a
   role later.
 - **Permissions** are the actions the role may take. Hover a tick box for the detail.
 
@@ -122,8 +120,8 @@ dialog:
   | `scan` | Run and schedule authorised security scans (the Pentest page) |
 
 - **Scope** limits the role to **All hosts**, **Only these groups**, **Only these tags**
-  or **Only these sites**. Type the group or tag names, or the site ids (see
-  [Typing a site](sites.md#typing-a-site)), separated by commas (up to 100). A scoped
+  or **Only these sites**. Type the group or tag names, or the site names or ids (see
+  [Typing a site](sites.md#typing-a-site)), separated by commas (up to 100). A site that does not exist is refused, so create it first. A scoped
   role sees and acts on those hosts only, and a host outside the scope answers as if it
   did not exist.
 
@@ -154,8 +152,9 @@ and admins and finance can already read everyone's timesheet.
 
 ## API
 
-- `GET /api/users` lists the accounts (any signed-in role sees the accounts of its own
-  tenant). `POST /api/users` creates one, `PATCH /api/users/{name}` changes its role and
+- `GET /api/users` lists the accounts of the caller's own tenant. An administrator or the
+  auditor role gets the whole row (role, second factor, last sign-in, source); any other
+  signed-in role gets `username`, `team` and `disabled`, which is what a picker needs. `POST /api/users` creates one, `PATCH /api/users/{name}` changes its role and
   `DELETE /api/users/{name}` removes it. `POST /api/users/passwd` changes a password.
 - `GET /api/roles` lists the built-in and custom roles. `POST /api/roles` creates one,
   `PUT /api/roles/{name}` replaces it and `DELETE /api/roles/{name}` removes it.

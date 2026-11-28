@@ -21,15 +21,19 @@ the cadence as it always has (the default, and the right model for small install
 Leader election:
   * a host-level OS file lock (flock) in the data dir — coordinates schedulers on
     one host (the SQLite / single-node case), and
-  * for multi-node Postgres, a best-effort ``pg_advisory_lock`` so only ONE node's
-    scheduler is the global leader.
+  * for multi-node Postgres, a lease row in the database (storage_pg.lease), taken and
+    renewed every tick, so only ONE node's scheduler is the global leader. It was a
+    session advisory lock held on one connection until 8.0.2, which a connection
+    pooler in transaction mode does not keep on one server connection.
 
 The sweeps are the SAME functions ``main()`` calls and are individually
 ``_if_due``-gated + idempotent, so a short poll interval just means "check what's
 due"; nothing runs more often than its own cadence.
 """
+import atexit
 import fcntl
 import os
+import signal
 import sys
 import time
 import traceback
@@ -134,8 +138,9 @@ CADENCE = (
     # calls it directly on the request path instead.
 )
 
-# A stable 63-bit key for the Postgres advisory lock (multi-node leader election).
-_PG_ADVISORY_KEY = 0x52504D41494E       # "RPMAIN"
+# The name of the Postgres lease that elects the leader node (storage_pg.lease), and the node id this process holds it under (for the release on the way out).
+_PG_LEASE_NAME = 'scheduler'
+_LEADER = {'pg': None}
 
 
 def run_cadence_once():
@@ -187,28 +192,47 @@ def acquire_host_leader_lock():
     return fd
 
 
+def _pg_node_id():
+    """What names this node in the lease: its host name, and the machine id where there is one. The same node asks again after a restart and takes its own lease at
+    once, where a fresh random id would wait for the lease to lapse."""
+    name = os.uname().nodename
+    try:
+        with open('/etc/machine-id', encoding='ascii') as fh:
+            name += ':' + fh.read().strip()[:12]
+    except OSError:
+        pass
+    return name[:200]
+
+
+def _pg_lease_ttl(interval=None):
+    """Seconds a lease lasts without a renewal: three ticks, and never under a minute and a half, so one slow sweep does not hand the leadership over."""
+    return max(90, 3 * (interval if interval is not None else _interval()))
+
+
 def acquire_pg_leader_lock():
-    """Best-effort cross-node leader lock via pg_advisory_lock — only when the
-    Postgres backend is active. Returns the held connection (keep it open) when this
-    node won the lock, the string 'n/a' when PG isn't in use (no cross-node lock
-    needed), or None when another node already holds it. Never raises."""
+    """Cross-node leader election through a lease row (storage_pg.lease), only when the Postgres backend is active. Called at the top of every tick: it takes the lease when
+    it is free or has lapsed and renews it when this node holds it. Returns this node's id when it holds the lease, the string 'n/a' when PG isn't in use (no cross-node
+    election needed), or None when another node holds it. Never raises."""
     try:
         if str(os.environ.get('RP_STORAGE_BACKEND', '') or '').lower() not in ('pg', 'postgres', 'postgresql'):
             return 'n/a'
         import storage_pg
-        conn = storage_pg._new_conn(storage_pg._dsn(), read_write=True)
-        with conn.cursor() as cur:
-            cur.execute('SELECT pg_try_advisory_lock(%s)', (_PG_ADVISORY_KEY,))
-            got = cur.fetchone()
-            got = list(got.values())[0] if isinstance(got, dict) else got[0]
-        if got:
-            return conn                 # keep the connection open to hold the lock
-        conn.close()
-        return None
+        node = _pg_node_id()
+        return node if storage_pg.lease(_PG_LEASE_NAME, node, _pg_lease_ttl()) else None
     except Exception as e:
         # PG not reachable / psycopg missing: fall back to host-only leadership.
-        sys.stderr.write(f"[remotepower-scheduler] pg advisory lock skipped: {e}\n")
+        sys.stderr.write(f"[remotepower-scheduler] pg leader lease skipped: {e}\n")
         return 'n/a'
+
+
+def release_pg_leader_lock(node):
+    """Give the lease back on the way out, so the next scheduler (a restart, or another node) does not wait for it to lapse. Best effort."""
+    try:
+        if node and node != 'n/a':
+            import storage_pg
+            storage_pg.release_lease(_PG_LEASE_NAME, node)
+    except Exception:
+        pass
 
 
 def _interval():
@@ -225,14 +249,17 @@ def main():                             # pragma: no cover - the long-running lo
                      f"data_dir={api.DATA_DIR})\n")
     host_lock = None
     pg_lock = None
+    # 8.0.2: a SIGTERM (systemd stop) leaves through SystemExit, so atexit gives the lease back and the next scheduler takes it at once
+    signal.signal(signal.SIGTERM, lambda *_a: sys.exit(0))
+    atexit.register(lambda: release_pg_leader_lock(_LEADER['pg']))
     while True:
         if host_lock is None:
             host_lock = acquire_host_leader_lock()
         if host_lock is None:
             time.sleep(interval)        # not the host leader — idle + retry
             continue
-        if pg_lock is None:
-            pg_lock = acquire_pg_leader_lock()
+        pg_lock = acquire_pg_leader_lock()      # every tick: it takes a free or lapsed lease and renews the one this node holds
+        _LEADER['pg'] = pg_lock
         if pg_lock is None:
             time.sleep(interval)        # another node is the global leader — idle
             continue

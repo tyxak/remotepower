@@ -25,9 +25,6 @@ second administrator instead of being queued.
 | Bulk delete | `POST /api/devices/bulk-delete` | Admin only. Removes up to 1,000 hosts in one audited call. |
 | Bulk tag | `POST /api/devices/bulk-tags` | Admin only. Add and/or remove tags across the selection (a host keeps at most 10 tags). |
 
-**Known issue.** The *Upgrade packages* option of the **Bulk actions** dialog posts to a route that does not
-exist and ends with an error. Use **Upgrade packages** on the batch bar, or the API call above.
-
 ## Filtering targets
 
 The modal lets you scope to a subset:

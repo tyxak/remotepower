@@ -18,9 +18,8 @@ host in a problem strip above them, whatever the size of the fleet.
 
 - **Group / Site / Tag** switch at the top right picks how the tiles are cut.
   A host with several tags counts under each tag. Hosts with none are counted
-  under `(untagged)`, `(no group)` or `(no site)`. **Known issue.** The Site view
-  titles each tile with the site's id, not its name. The tile still opens the Hosts
-  page filtered to that site.
+  under `(untagged)`, `(no group)` or `(no site)`. The Site view titles each tile with
+  the site's name, and the tile opens the Hosts page filtered to that site.
 - **Vitals row.** Hosts, Online, Offline, Alerting and Unmonitored. *Online*
   includes hosts that are online with an open alert. *Alerting* is an online host
   with an open high or critical alert. *Unmonitored* is a host you switched
@@ -133,9 +132,6 @@ their hosts. The uptime figure counts how long those alerts stayed open. With no
 set up, the page shows summary cards instead: the health score, hosts online and monitors up,
 the availability of RemotePower itself (over 30 days, or 7 until it has tracked that long),
 and the monitors listed as *Monitor 1*, *Monitor 2* and so on with their state.
-**Known issue.** The banner never reads *Under maintenance*: a component under
-maintenance does not change it.
-
 ### Incidents
 
 Under the same settings, **Incidents** lets you post a note that appears above the
@@ -152,7 +148,8 @@ components with its own running update log:
    Notifications**.
 
 An open incident darkens the overall banner (a Major impact reads as a major
-outage). Incidents opened automatically from an alert storm carry an **auto**
+outage; an incident with the Maintenance impact, or a component under a published
+maintenance window while nothing is down, reads as Under maintenance). Incidents opened automatically from an alert storm carry an **auto**
 badge, see **Settings → Notifications → Incident auto-promotion**. Only admins can
 post, update or delete incidents, and RemotePower keeps up to 500.
 

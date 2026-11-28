@@ -446,11 +446,23 @@ def _ensure_schema(conn):
     # process). A session advisory lock makes the stampede sequential; the
     # losers then find every object already present and no-op. Held only for
     # the few ms the DDL takes, on first connection per process.
-    conn.execute("SELECT pg_advisory_lock(%s)", (_SCHEMA_DDL_LOCK_KEY,))
+    #
+    # 8.0.2: a TRANSACTION-scoped lock, taken inside one explicit transaction. The lock was a session lock (pg_advisory_lock ... pg_advisory_unlock on an autocommit
+    # connection), and through PgBouncer in transaction mode (the default of packaging/pgbouncer-setup.sh) the lock and the unlock can reach two different server
+    # connections: the unlock then answers false, the lock stays with an idle pooled connection until the pooler closes it, and the next process to start blocks in its
+    # own pg_advisory_lock. A transaction is pinned to one server connection from BEGIN to COMMIT, and pg_advisory_xact_lock goes with the transaction whether it commits
+    # or rolls back, so there is no unlock to misroute. The cold-blob migrations below join this transaction (see _in_transaction).
+    conn.execute("BEGIN")
     try:
+        conn.execute("SELECT pg_advisory_xact_lock(%s)", (_SCHEMA_DDL_LOCK_KEY,))
         _ensure_schema_ddl(conn)
-    finally:
-        conn.execute("SELECT pg_advisory_unlock(%s)", (_SCHEMA_DDL_LOCK_KEY,))
+        conn.execute("COMMIT")
+    except BaseException:
+        try:
+            conn.execute("ROLLBACK")
+        except Exception:
+            pass
+        raise
     _SCHEMA_OK['pid'] = os.getpid()
     _SCHEMA_OK['gen'] = _DSN_GEN
 
@@ -503,6 +515,13 @@ def _ensure_schema_ddl(conn):
     # full-table scan over the largest table in the store. IF NOT EXISTS makes
     # this a live, idempotent upgrade on existing installs.
     conn.execute("CREATE INDEX IF NOT EXISTS idx_metric_samples_ts ON metric_samples(ts);")
+    # 8.0.2: the scheduler's leader lease (see lease()): one row per name, the node that holds it and when it lapses, on the database's own clock.
+    conn.execute("""
+        CREATE TABLE IF NOT EXISTS scheduler_lease (
+            name    TEXT PRIMARY KEY,
+            holder  TEXT NOT NULL,
+            expires DOUBLE PRECISION NOT NULL
+        );""")
     # v5.0.0: one-time cold-blob -> entity reclassification (see storage.py). Runs
     # only when crossing from an older schema (db_ver < 2).
     try:
@@ -535,12 +554,29 @@ def _ensure_schema_ddl(conn):
         (str(SCHEMA_VERSION),))
 
 
+def _in_transaction(conn):
+    """True when `conn` has a transaction open (psycopg's TransactionStatus.IDLE is 0). The migrations below own their transaction when there is none and join the open one
+    with a savepoint when there is: _ensure_schema holds its advisory lock for the whole schema step, and a COMMIT of their own would end it in the middle."""
+    try:
+        return conn.info.transaction_status != 0
+    except Exception:
+        return False
+
+
+def _tx_words(conn):
+    """(begin, commit, rollback) for one file's migration: a transaction of its own, or a savepoint inside the one that is open."""
+    if _in_transaction(conn):
+        return 'SAVEPOINT rp_cold', 'RELEASE SAVEPOINT rp_cold', 'ROLLBACK TO SAVEPOINT rp_cold'
+    return 'BEGIN', 'COMMIT', 'ROLLBACK'
+
+
 def _migrate_cold_to_entity_pg(conn, files):
-    """Postgres twin of storage._migrate_cold_to_entity. The connection runs
-    autocommit, so each file is migrated under its OWN explicit BEGIN/COMMIT
-    (a SAVEPOINT needs an already-open transaction, which we don't have here).
+    """Postgres twin of storage._migrate_cold_to_entity. Each file is migrated
+    under its OWN transaction (the connection runs autocommit), or under its own
+    savepoint when the schema step has a transaction open (8.0.2, _tx_words).
     A file that fails rolls back wholly — its kv blob stays intact and load()'s
     kv-fallback keeps serving it, so data is never split or lost."""
+    begin, commit, rollback = _tx_words(conn)
     for n in files:
         try:
             row = conn.execute('SELECT doc FROM kv WHERE path=%s', (n,)).fetchone()
@@ -549,7 +585,7 @@ def _migrate_cold_to_entity_pg(conn, files):
             blob = json.loads(row['doc'])
             if not isinstance(blob, dict):
                 continue
-            conn.execute('BEGIN')
+            conn.execute(begin)
             try:
                 for k, v in blob.items():
                     conn.execute(
@@ -557,10 +593,10 @@ def _migrate_cold_to_entity_pg(conn, files):
                         'ON CONFLICT(file, k) DO UPDATE SET doc=excluded.doc',
                         (n, str(k), json.dumps(v, separators=(',', ':'), default=str)))
                 conn.execute('DELETE FROM kv WHERE path=%s', (n,))
-                conn.execute('COMMIT')
+                conn.execute(commit)
             except Exception:
                 try:
-                    conn.execute('ROLLBACK')
+                    conn.execute(rollback)
                 except Exception:
                     pass
         except Exception:
@@ -570,8 +606,10 @@ def _migrate_cold_to_entity_pg(conn, files):
 def _migrate_cold_to_wrapped_pg(conn, files):
     """v5.8.0 Postgres twin of storage._migrate_cold_to_wrapped: decompose a
     cold-blob kv row for a now-WRAPPED file into listrow + #meta rows. Own
-    BEGIN/COMMIT per file (autocommit connection); a failure rolls back wholly
-    and the kv blob stays intact for load()'s fallback."""
+    transaction per file (autocommit connection), or a savepoint inside the open
+    one (8.0.2, _tx_words); a failure rolls back wholly and the kv blob stays
+    intact for load()'s fallback."""
+    begin, commit, rollback = _tx_words(conn)
     for n in files:
         try:
             row = conn.execute('SELECT doc FROM kv WHERE path=%s', (n,)).fetchone()
@@ -580,18 +618,45 @@ def _migrate_cold_to_wrapped_pg(conn, files):
             blob = json.loads(row['doc'])
             if not isinstance(blob, dict):
                 continue
-            conn.execute('BEGIN')
+            conn.execute(begin)
             try:
                 _save_wrapped(conn, n, blob)
                 conn.execute('DELETE FROM kv WHERE path=%s', (n,))
-                conn.execute('COMMIT')
+                conn.execute(commit)
             except Exception:
                 try:
-                    conn.execute('ROLLBACK')
+                    conn.execute(rollback)
                 except Exception:
                     pass
         except Exception:
             pass
+
+
+# ── 8.0.2: a named lease, for the scheduler's leader election ─────────────────
+# The scheduler held pg_try_advisory_lock on one connection for the life of the process. A session lock belongs to a SERVER connection, and through PgBouncer in
+# transaction mode (the default of packaging/pgbouncer-setup.sh) a node's long-lived "connection" is not one: a second node could take the same lock on another server
+# connection, so two schedulers each believed they were the leader. A lease is a row, taken and renewed with ONE statement, so it means the same through a pooler or
+# without one. The clock is the database's own, so two nodes whose clocks differ agree on when a lease lapsed.
+
+def lease(name, holder, ttl):
+    """Take or renew the lease `name` for `holder` for `ttl` more seconds. True when `holder` holds it afterwards: it was free, it had lapsed, or `holder` held it
+    already. False when another holder has it and it has not lapsed. One statement, so two nodes asking together get one True."""
+    conn = _connect()
+    row = conn.execute(
+        "INSERT INTO scheduler_lease(name, holder, expires) VALUES (%s, %s, extract(epoch from now()) + %s) "
+        "ON CONFLICT (name) DO UPDATE SET holder = excluded.holder, expires = excluded.expires "
+        "WHERE scheduler_lease.holder = excluded.holder OR scheduler_lease.expires < extract(epoch from now()) "
+        "RETURNING holder",
+        (str(name), str(holder), max(1, int(ttl)))).fetchone()
+    return bool(row) and row['holder'] == str(holder)
+
+
+def release_lease(name, holder):
+    """Give the lease back (it lapses at once) when `holder` holds it. Best effort; never raises."""
+    try:
+        _connect().execute("UPDATE scheduler_lease SET expires = 0 WHERE name = %s AND holder = %s", (str(name), str(holder)))
+    except Exception:
+        pass
 
 
 # ── transaction helper (ownership by transaction_status) ──────────────────────

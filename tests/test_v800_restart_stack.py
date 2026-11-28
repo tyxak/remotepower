@@ -37,7 +37,7 @@ ALL_IN_ORDER = BASE + ['remotepower-scanner', 'remotepower-push', 'remotepower-s
 
 # One sidecar in use at a time: (what the server reports, the unit it adds)
 IN_USE = [
-    ({'satellites': {'scanners': {'total': 2, 'online': 1}}}, 'remotepower-scanner'),
+    ({'satellites': {'scanners': {'total': 2, 'online': 1}, 'scanner_unit': 'active'}}, 'remotepower-scanner'),      # 8.0.2: the unit of this install runs here
     ({'push': {'enabled': True, 'port': 8766, 'reachable': True}}, 'remotepower-push'),
     ({'sshgw': {'enabled': True, 'port': 8767, 'reachable': False}}, 'remotepower-sshgw'),
     ({'webterm': {'reachable': True, 'port': 8765}}, 'remotepower-webterm'),
@@ -48,6 +48,8 @@ IN_USE = [
 # What reads as "not in use here": a sidecar that is off, or that is not on this server
 NOT_HERE = [
     {'satellites': {'scanners': {'total': 0, 'online': 0}}},
+    {'satellites': {'scanners': {'total': 2, 'online': 2}, 'scanner_unit': 'inactive'}},      # 8.0.2: workers are enrolled and run on another host: this host has no unit to restart
+    {'satellites': {'scanners': {'total': 2, 'online': 2}}},                                   # a server that does not say
     {'push': {'enabled': False}},
     {'sshgw': {'enabled': False}},
     {'webterm': {'reachable': False, 'port': 8765}},

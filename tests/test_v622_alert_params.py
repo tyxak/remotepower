@@ -47,7 +47,7 @@ class _SaveBase(unittest.TestCase):
     def setUp(self):
         self.d = Path(tempfile.mkdtemp())
         self._files = {}
-        for attr in ("USERS_FILE", "CONFIG_FILE", "ROLES_FILE"):
+        for attr in ("USERS_FILE", "CONFIG_FILE", "ROLES_FILE", "SITES_FILE"):
             self._files[attr] = getattr(api, attr)
             setattr(api, attr, self.d / Path(getattr(api, attr)).name)
         self.cap = {}

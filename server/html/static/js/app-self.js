@@ -119,7 +119,7 @@ function _selfRestartUnits(sub) {
   return [
     ['remotepower-wsgi', 'the app workers', true],
     ['remotepower-scheduler', 'the out-of-band scheduler', true],
-    ['remotepower-scanner', 'the scan worker', !!sat.total],
+    ['remotepower-scanner', 'the scan worker', !!(sat.total && sub.satellites && sub.satellites.scanner_unit === 'active')],   // 8.0.2: a worker that is enrolled may run on another host
     ['remotepower-push', 'the push daemon', !!(sub.push && sub.push.enabled)],
     ['remotepower-sshgw', 'the SSH gateway', !!(sub.sshgw && sub.sshgw.enabled)],
     ['remotepower-webterm', 'the web terminal', !!(sub.webterm && sub.webterm.reachable)],
@@ -310,7 +310,7 @@ function _selfControlPlaneRows(s) {
   } else if (obs.failing) {
     rows.push({ key: 'maintenance-sweeps', label: 'Maintenance sweeps', state: 'bad',
                 status: `${obs.failing} of ${obs.tracked} failing`,
-                detail: 'a failing sweep silently takes its feature down — no alert event fires for it' });
+                detail: 'a failing sweep takes its feature down; the alert "A RemotePower maintenance sweep is failing" fires after 3 failed runs in a row' });
   } else {
     rows.push({ key: 'maintenance-sweeps', label: 'Maintenance sweeps', state: 'ok',
                 status: `${obs.tracked} tracked, none failing`, detail: '' });
@@ -323,7 +323,7 @@ function _selfControlPlaneRows(s) {
                 detail: jobs.error ? String(jobs.error) : '' });
   } else if (stale.length) {
     rows.push({ key: 'recurring-jobs', label: 'Recurring jobs', state: 'bad', status: `${stale.length} wedged`,
-                detail: `${stale.join(', ')} — last run older than 3× the interval` });
+                detail: `${stale.join(', ')} — last run older than 3× the interval (8 days for a scheduled scan)` });
   } else {
     rows.push({ key: 'recurring-jobs', label: 'Recurring jobs', state: 'ok', status: 'On cadence',
                 detail: `${jobKeys.length} tracked` });
@@ -414,9 +414,10 @@ function _selfRowActions(r) {
   }
   // Only offer a mute where there is something to mute. An ok/not-in-use row
   // with a Mute link invites the operator to pre-silence a healthy subsystem.
-  if (r.key && r.state === 'off') {
+  const mayMute = !!(typeof _meCache !== 'undefined' && _meCache && _meCache.admin);     // 8.0.2: muting is a config write, an administrator's
+  if (r.key && mayMute && r.state === 'off') {
     bits.push(`<a href="#" data-prevent-default class="c-accent" data-action="selfReadinessUnmute" data-arg="${escAttr(r.key)}">Unmute</a>`);
-  } else if (r.key && (r.state === 'warn' || r.state === 'bad')) {
+  } else if (r.key && mayMute && (r.state === 'warn' || r.state === 'bad')) {
     bits.push(`<a href="#" data-prevent-default class="c-accent" data-action="selfReadinessMute" data-arg="${escAttr(r.key)}">Mute</a>`);
   }
   return bits.length ? ` <span class="self-row-acts">${bits.join('')}</span>` : '';
@@ -708,7 +709,7 @@ async function loadSelfStatus() {
   const readinessCard = `
     <div class="dash-card" data-pg-tab="health">
       <div class="section-title">Control-plane readiness</div>
-      <p class="hint">Every part of RemotePower itself that can fail without paging anyone: storage, the request tier, the maintenance scheduler and its sweeps, the recurring jobs, the DR archive and each co-located sidecar. A degraded row here is a fault in the monitoring, not in the fleet. <a href="docs/self-monitoring.md" class="c-accent">Documentation</a></p>
+      <p class="hint">Every part of RemotePower itself that can fail: storage, the request tier, the maintenance scheduler and its sweeps, the recurring jobs, the DR archive and each co-located sidecar. A degraded row here is a fault in the monitoring, not in the fleet. <a href="docs/self-monitoring.md" class="c-accent">Documentation</a></p>
       <div id="self-readiness-summary" class="fs-12 mb-8"></div>
       <div class="scrollable-table-wrap audit-scroll">
         <table class="fs-13">
@@ -838,6 +839,7 @@ sudo systemctl restart remotepower-wsgi</pre>
           <tr><td class="c-muted-padded">Last file</td><td><code class="fs-11">${escHtml(bk.last_file || '—')}</code>${bk.encrypted ? ' <span class="patch-badge ok">encrypted</span>' : ''}</td></tr>
           <tr><td class="c-muted-padded">Size</td><td>${_selfFmtBytes(bk.last_bytes)}</td></tr>
           ${_selfBackupContentsRow(s)}
+          ${_selfSkippedFilesRow(bk)}
           <tr><td class="c-muted-padded">Retention</td><td>${bk.retain_days ?? 14} days (last prune removed ${bk.pruned ?? 0})</td></tr>
           ${_selfOffhostRows(bk)}
           ${bk.last_drill_at ? `<tr><td class="c-muted-padded">Restore drill</td><td>${bk.last_drill_ok === false
@@ -849,7 +851,7 @@ sudo systemctl restart remotepower-wsgi</pre>
         ${_selfHollowArchiveWarning(s)}
         <div class="mt-8"><button class="btn-icon" data-action="selfVerifyRestore" id="self-verify-restore-btn" title="Decrypt, decompress and inspect the newest archive — reports how much restorable state it actually carries. Nothing is written.">${_icon('fileSearch', 14)} Verify restorability now</button></div>
         <div id="self-verify-restore-result" class="fs-12 mt-6" role="status" aria-live="polite"></div>`
-        : '<div class="c-muted-fs13 mt-6">No backup has run yet. The scheduled job runs once per 24h via the heartbeat hook; click "Run backup now" to trigger one immediately.</div>'}
+        : '<div class="c-muted-fs13 mt-6">No backup has run yet. The scheduled backup runs once a day from the server\'s maintenance cycle; click "Run backup now" to trigger one immediately.</div>'}
       ${bk.rpo_hours ? `
         <table data-rows="fixed" class="fs-13 mt-6">
           <tr><td class="c-muted-padded">RPO target</td><td>${bk.rpo_hours}h — last backup ${bk.hours_since_last_backup != null ? bk.hours_since_last_backup + 'h ago' : 'never'}
@@ -939,12 +941,24 @@ function _selfBackupContentsRow(s) {
   return `<tr><td class="c-muted-padded">Archive contents</td><td>${n} <span class="hint">— ${note}</span></td></tr>`;
 }
 
+// 8.0.2: the files the server could not read while it wrote the last archive (the archive was written without them). The list was kept in the state and shown nowhere.
+function _selfSkippedFilesRow(bk) {
+  const files = Array.isArray(bk.skipped_unreadable) ? bk.skipped_unreadable : [];
+  if (!files.length) return '';
+  const shown = files.slice(0, 3).map(f => `<code class="fs-11">${escHtml(f)}</code>`).join(', ');
+  return `<tr><td class="c-muted-padded">Skipped files</td><td><span class="patch-badge warn">${plural(files.length, 'file', 'files')}</span> `
+    + `<span class="hint">the server could not read ${files.length === 1 ? 'it' : 'them'}, so the archive was written without ${files.length === 1 ? 'it' : 'them'}: ${shown}${files.length > 3 ? ' …' : ''}</span></td></tr>`;
+}
+
 function _selfHollowArchiveWarning(s) {
   const bk = s.backup || {};
   if (bk.stores !== 0 || _selfDbBackend(s) !== 'postgres') return '';
+  // 8.0.2: the export's own message, kept in the backup state. The text sent the reader to the maintenance sweeps, which show nothing: the backup run itself finishes without an error.
+  const why = (Array.isArray(bk.export_errors) && bk.export_errors.length)
+    ? 'The export said: ' + bk.export_errors.slice(0, 2).map(escHtml).join('; ') + '.'
+    : 'The export recorded no error, so look in the server log.';
   return '<div class="c-red fs-12 mt-6">The last archive carried no logical stores. On PostgreSQL nothing else in the tarball holds the state, '
-    + 'so a restore from it would produce an empty install — treat this as having no backup. Check the backup sweep under '
-    + '"Internal health — maintenance sweeps" for the export error, then run a backup again.</div>';
+    + 'so a restore from it would produce an empty install — treat this as having no backup. ' + why + ' Fix that, then run a backup again.</div>';
 }
 
 // v6.4.2: run the same decrypt→decompress→structure check the scheduled drill

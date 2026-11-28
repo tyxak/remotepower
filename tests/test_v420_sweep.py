@@ -222,6 +222,7 @@ class TestUsersListAuthState(_Base):
                         'scim_managed': True},
             'sso':     {'role': 'viewer', 'created': 1, 'oidc_subject': 's'},
         })
+        api.verify_token = lambda t: ('alice', 'admin')       # 8.0.2: the full row is for an administrator or the auditor role (the caller's role is read from the token)
         rows = {r['username']: r for r in self.call(api.handle_users_list)}
         self.assertEqual(rows['pwonly']['mfa'], 'none')
         self.assertEqual(rows['totp']['mfa'], 'totp')

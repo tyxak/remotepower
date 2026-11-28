@@ -43,7 +43,6 @@ EXEMPT = {
     ('api.py', 'handle_device_icon'): 'the icon a host is shown with',
     ('api.py', 'handle_device_notes'): 'a free-text note on a host: a label, not access or behaviour',
     ('api.py', 'handle_device_live_start'): 'arms a live-sample window of about half a minute for the Live tab of the viewer; no setting is changed',
-    ('api.py', 'handle_drift_ignore'): 'hides a drift item from the Needs Attention list (a display filter; the drift stays on its page)',
     ('attention_handlers.py', 'handle_ignored_add'): 'hides an item from the Needs Attention list (a display filter; the finding stays on its page)',
     ('attention_handlers.py', 'handle_ignored_remove'): 'shows an item in the Needs Attention list again',
     ('api.py', 'handle_enroll_token_list'): 'a listing that drops the tokens that have expired; nothing an administrator chose changes',

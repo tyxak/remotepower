@@ -31,7 +31,7 @@ fleet. Hosts currently **on battery** are listed first.
 - **Energy cost** — set your electricity price per kWh on the page to convert
   the fleet total into an estimated cost per day and per month. The price is
   kept in your browser. The page's day figure is the current draw over 24 hours
-  and its monthly figure is the day figure times 30.
+  and its monthly figure is the day figure times 30.44, the month the cost allocation below uses.
 - **Cost allocation (chargeback)** — the card below the table splits the
   monthly estimate by group and by tag: hosts, watts, kWh a month and cost a
   month. A host with no group counts as `ungrouped`, and a host with several tags

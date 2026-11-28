@@ -83,7 +83,7 @@ systemctl restart remotepower-wsgi
   instead. **Setting the flag without running the scheduler means nothing
   runs the cadence.**
 - **Leader election:** a host file-lock (single node) plus, on Postgres, a
-  `pg_advisory_lock` (cross-node) — run one scheduler per node; only the
+  lease row (cross-node, renewed every tick) — run one scheduler per node; only the
   leader executes.
 - **Interval:** `RP_SCHEDULER_INTERVAL` seconds (default 60). Sweeps are
   each `_if_due`-gated, so the interval just controls how often "what's due"

@@ -205,7 +205,7 @@ systemctl daemon-reload && systemctl enable --now remotepower-scheduler
 systemctl restart remotepower-wsgi
 ```
 
-A host file-lock plus (on Postgres) a `pg_advisory_lock` make it **leader-elected**:
+A host file-lock plus (on Postgres) a lease row in the database (renewed every tick, so it lapses about three ticks after a leader stops) make it **leader-elected**:
 run one scheduler per node and exactly one — the elected leader — executes the
 sweeps, so it is HA-safe across the load-balanced topology in Step 4 (the Postgres lock is a
 session-level lock: see the PgBouncer note in Step 5b). Measured
@@ -358,17 +358,12 @@ connections map onto a small, stable set of real Postgres sessions.
 - **`packaging/pgbouncer-setup.sh`** installs + configures it (per app node on
   `127.0.0.1:6432`, or a central pooler). Then point RemotePower's DSN at
   PgBouncer instead of Postgres directly.
-- **Transaction pooling suits the web workers, with one exception.** RemotePower's
-  Postgres driver disables server-side prepared statements
-  (`prepare_threshold=None`), and the locks that guard a write are
-  transaction-scoped (`pg_advisory_xact_lock`). Both are compatible with
-  PgBouncer's transaction-pooling mode. Two things take a **session-level** advisory
-  lock instead, and a transaction pooler does not keep a session on one server
-  connection: the schema check each process runs once when it starts, and the
-  scheduler's leader election, which holds its lock for as long as its connection
-  stays open. The setup script defaults to `POOL_MODE=transaction`. If you pool the
-  scheduler, set `POOL_MODE=session`, or give the scheduler a DSN that connects to
-  Postgres directly (`RP_PG_DSN` in its unit).
+- **Transaction pooling is safe here.** RemotePower's Postgres driver disables
+  server-side prepared statements (`prepare_threshold=None`). The schema check
+  at start-up takes a transaction-scoped advisory lock (`pg_advisory_xact_lock`)
+  inside one transaction, and the scheduler elects its leader node with a lease
+  row, not a session lock, so nothing depends on a connection staying the same
+  server connection. All of it works with PgBouncer's transaction-pooling mode.
 - For HA, set PgBouncer's upstream `host=pg-primary,pg-standby` so the pooler
   follows a failover (or keep RemotePower's own multi-host DSN and point it at a
   per-node PgBouncer — either layering works).

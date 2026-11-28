@@ -236,7 +236,9 @@ def handle_devices_bulk_attrs():
     # Cap matches bulk-delete's 1000, NOT _resolve_targets' 100 — a 500-host
     # selection silently truncated to 100 while reporting success is exactly
     # the class of bug this endpoint exists to remove.
-    ids = [str(i) for i in ids if A._validate_id(str(i))][:1000]
+    raw_ids = [str(i) for i in ids][:1000]
+    requested = len(raw_ids)    # 8.0.2: what was asked for, counted BEFORE the filters below (it counted what survived them, so `updated` always equalled `requested` and the page never said some were left out)
+    ids = [i for i in raw_ids if A._validate_id(i)]
     _vis = A._scope_filter_devices(A.load(A.DEVICES_FILE) or {})   # SEC: tenant/scope filter
     ids = [i for i in ids if i in _vis]
 
@@ -253,8 +255,8 @@ def handle_devices_bulk_attrs():
     if 'group' in body:
         updates['group'] = A._clean_group(body.get('group'))
     if 'site' in body:
-        site_id = str(body.get('site') or '').strip()[:64]
-        if site_id and site_id not in (A.load(A.SITES_FILE) or {}):
+        site_id = A._resolve_site(str(body.get('site') or '')[:200])      # 8.0.2: the id or the name (the box says "site", and the pages show names)
+        if site_id is None:
             A.respond(400, {'error': 'unknown site'})
         updates['site'] = site_id
     if 'tags' in body:
@@ -309,8 +311,8 @@ def handle_devices_bulk_attrs():
                 dev['tags'] = cur[:A.MAX_TAG_COUNT]
             updated += 1
     A.audit_log(actor, 'devices_bulk_attrs',
-                detail=f'updated={updated}/{len(ids)} fields={",".join(touched)[:120]}')
-    A.respond(200, {'ok': True, 'updated': updated, 'requested': len(ids),
+                detail=f'updated={updated}/{requested} fields={",".join(touched)[:120]}')
+    A.respond(200, {'ok': True, 'updated': updated, 'requested': requested,
                     'fields': touched})
 
 

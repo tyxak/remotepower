@@ -118,10 +118,18 @@ against fixtures built from it, not against a running PBS.
 
 For backups you run yourself with any tool, point the agent at the resulting files.
 Add them under **Settings → Alerting → Backup file monitoring**: a file path (up to
-512 characters), a label, the maximum age in hours (24 by default), the **Tool**, and
+512 characters), a label, the maximum age in hours (24 by default), the **Hosts** it concerns, the **Tool**, and
 optional integrity and restore-drill checks. You can add up to 50 monitors. The host
 drawer then shows each path with its age, threshold, status, verify result and
 restore-drill result: open the drawer's **Audit** tab and expand **System → Backups**.
+
+**Hosts** *(8.0.2)* limits a monitor to the hosts of some groups, tags or sites (`scope` on a
+monitor in `backup_monitors`, the same shape as a role's scope). A monitor without one
+concerns every host, so a path that exists on one host (a database dump) raises
+`backup_stale` on every other host that reports it as missing: give such a monitor its
+host. Only the hosts in the scope are sent the monitor and only their reports are read.
+When you narrow a monitor, what the other hosts reported is dropped and their open
+`backup_stale` alert is closed.
 
 A monitor is not tied to a host. Every agent gets the whole list and reports every
 path in it, so a host that does not have the path reports it missing and raises
@@ -169,14 +177,13 @@ path in it, so a host that does not have the path reports it missing and raises
   neither, and a host with `require-signed-commands` set refuses both and logs the
   refusal once, because they start restic, borg or tar as root against a repository the
   server names.
-- **3-2-1 rule.** The same drawer section scores each host against the 3-2-1 rule (three
-  fresh copies, two kinds of target, one off-site). The score is a hint, not an alert.
-  *Copies* counts the fresh watched paths. *Targets* counts the different tools chosen
-  in those monitors (**Guess from the path name** counts as one). *Off-site* is met when
-  a fresh monitor's label (the path when you leave the label empty) or tool contains a
-  word such as `offsite`, `remote`, `nfs`, `smb`, `cifs`, `s3`, `b2`, `pbs`, `rsync`,
-  `cloud`, `backblaze` or `wasabi`. A monitor holds no target or destination field, so
-  those are all the score can read.
+- **3-2-1 rule.** The same drawer section scores each host against the 3-2-1 rule (three fresh
+  copies, two kinds of target, one off-site) from what the monitors report. The score
+  is a guide, not an alert. "Targets" are counted by the top-level folder of each fresh path
+  (`/mnt/nas/...` and `/srv/...` are two), and a monitor that carries a `target` or `dest`
+  over the API uses that instead. "Off-site" is a guess from words such as `nfs`, `smb`,
+  `s3`, `pbs`, `ssh://` or `offsite` in the monitor's label or path, so name the label
+  after where the copy lives.
 
 **Tool** *(8.0.0)*. The form's **Tool** says which program checks the backup: `restic`, `borg` or `tar`, or **Guess from the path name**. The guess finds a tool only when
 the name of the path says so (`restic` or `borg` in it, or a tar file name), so choose the tool when the name says nothing.
@@ -281,6 +288,10 @@ RemotePower can back up **itself** so you can rebuild the server after a loss.
     when a passphrase is set);
   - refuses unsafe archive members (absolute paths, `..`, links, special files) and archives
     that unpack past 2 GB or 50,000 members;
+  - takes an uploaded archive of up to 50 MB (the server answers a larger one with a message,
+    and the shipped nginx configuration lets this one route carry a body of up to 64 MB;
+    every other route keeps its 2 MB cap). A larger archive is restored from S3, which does
+    not go through the browser;
   - on SQLite and Postgres, imports the archive into the database instead of only
     unpacking files, because reads go to the database. The response reports
     `stores_imported`.

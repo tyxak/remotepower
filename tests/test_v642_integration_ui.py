@@ -32,9 +32,15 @@ import sys as _rp_sys, pathlib as _rp_pl  # noqa: E402
 # there — but `python3 -m unittest tests.<this>` does not, and the module
 # then fails to import at all. Make it runnable on its own.
 _rp_sys.path.insert(0, str(_rp_pl.Path(__file__).resolve().parent))
-from test_v622_alert_params import _SaveBase, ROOT, _CGI
+from test_v622_alert_params import _SaveBase, ROOT, _CGI, api
 
 _APP = ROOT / "server/html/static/js/app.js"
+
+
+def _sites_exist(*ids):
+    """8.0.2: the sites of a scope are sites that exist (an id or a name of one is stored as the id)."""
+    api.save(api.SITES_FILE, {i: {"name": i.upper(), "slug": i} for i in ids})
+    api._invalidate_load_cache(api.SITES_FILE)
 
 
 class TestDestinationScopePersists(_SaveBase):
@@ -47,6 +53,7 @@ class TestDestinationScopePersists(_SaveBase):
         return d
 
     def test_scope_filter_and_tenants_persist(self):
+        _sites_exist("dc1", "hq")
         cfg = self._save({"webhook_urls": [self._dest(
             scope_filter={"type": "sites", "values": ["dc1", "hq"]},
             tenants=["t1"])]})
@@ -76,6 +83,7 @@ class TestEmailRoutesPersist(_SaveBase):
     must never post it before its loader has populated the editor."""
 
     def test_routes_persist_with_scope(self):
+        _sites_exist("dc1")
         cfg = self._save({"email_routes": [
             {"name": "DC1 ops", "recipients": ["ops@example.com"],
              "scope_filter": {"type": "sites", "values": ["dc1"]}},
@@ -99,6 +107,7 @@ class TestEmailRoutesPersist(_SaveBase):
         self.assertEqual(self.cap.get("s"), 400)
 
     def test_smtp_scope_filter_persists(self):
+        _sites_exist("dc1")
         cfg = self._save({"smtp_scope_filter": {"type": "sites", "values": ["dc1"]}})
         self.assertEqual(cfg.get("smtp_scope_filter"),
                          {"type": "sites", "values": ["dc1"]})

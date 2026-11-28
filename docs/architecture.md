@@ -48,7 +48,7 @@ Browser ──HTTPS──► Nginx (your server, bare metal or Docker)
 
   Out-of-band maintenance scheduler (the default):
     • remotepower-scheduler.service runs the 81 maintenance sweeps from one
-      leader-elected process (file-lock + pg_advisory_lock on Postgres) instead
+      leader-elected process (file-lock + a lease row on Postgres) instead
       of piggy-backing on request traffic. --no-scheduler opts back down to the
       request-path cadence. See docs/scaling.md.
 

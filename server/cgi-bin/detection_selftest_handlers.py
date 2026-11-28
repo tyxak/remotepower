@@ -74,7 +74,7 @@ def _external_delivery_configured(cfg):
     if cfg.get('webpush_enabled'):
         return True
     dests = cfg.get('webhook_urls') or []
-    if any(isinstance(d, dict) and d.get('url') for d in dests):
+    if any(isinstance(d, dict) and d.get('url') and d.get('enabled', True) for d in dests):     # 8.0.2: read `enabled` the way the sender does; a switched-off destination delivers nothing
         return True
     if cfg.get('webhook_url'):        # legacy single destination
         return True

@@ -85,7 +85,7 @@ Limits:
 - Only TCP has a volume. UDP is not counted.
 - A connection that opens and closes between two samples is not seen.
 - Program names need the agent to run as root, which the standard install does.
-- Each host keeps its 100 busiest rows. The rest are added up as one line.
+- Each host keeps its 100 busiest rows. The rest are added up as one line, except up to 100 rows that the Detections rules read: a shell, a network tool, a database or a mail service calling out, an outbound row to a public address the agent first saw in the last day and an inbound row to a port it first saw listening in the last day. Those are kept as well, so a host with many busy connections is not blind to a quiet one.
 - One run of `ss` reads at most 20,000 sockets, and takes at most 15 seconds. A gap longer than an hour between two readings (a suspended host) is not counted as one window: the sample starts over.
 - Loopback connections and a host's connections to itself are left out.
 - A sample lost to a network error is not sent again. The next one covers the next interval.

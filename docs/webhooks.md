@@ -213,6 +213,13 @@ with the status `dry-run` in the webhook log, and it does not count as a failure
 e-mail; an e-mail it holds back is logged as `dry-run` too, and the mail server's health is left
 as it was.
 
+**Dry run** — tick **Dry run** on a destination (`dry_run` in the API) to log each delivery
+to it and send nothing, so you can check its filters before it goes live. A dry run is a line
+with the status `dry-run` in the webhook log, and it does not count as a failure or a success.
+**Notification sandbox mode** (Settings → Security) does the same for every destination, for
+e-mail and for browser push; an e-mail or a push it holds back is logged as `dry-run` too, and the
+mail server's health is left as it was.
+
 ## Verifying deliveries (HMAC signature)
 
 A **generic**-format destination can carry an optional **HMAC signing secret**

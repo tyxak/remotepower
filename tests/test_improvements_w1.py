@@ -55,7 +55,7 @@ class _HandlerBase(unittest.TestCase):
         self.d = Path(tempfile.mkdtemp())
         self._files = {}
         for attr in ('USERS_FILE', 'ALERTS_FILE', 'CONFIG_FILE', 'AVATARS_DIR',
-                     'ROLES_FILE', 'DEVICES_FILE'):
+                     'ROLES_FILE', 'DEVICES_FILE', 'SITES_FILE'):
             self._files[attr] = getattr(api, attr)
             base = Path(getattr(api, attr)).name
             setattr(api, attr, self.d / base)
@@ -414,6 +414,9 @@ class TestEnrolPlacementRules(_HandlerBase):
     """W1-9: _apply_enrol_rules + config-save validation."""
 
     def _rules(self, rules):
+        # 8.0.2: a rule places a host in a site that exists (the registry holds the sites the rules below name)
+        api.save(api.SITES_FILE, {'dc1': {'name': 'DC 1', 'slug': 'dc-1'}, 's': {'name': 'S', 'slug': 's'}})
+        api._invalidate_load_cache(api.SITES_FILE)
         api.save(api.CONFIG_FILE, {'enrol_rules': rules})
         api._invalidate_load_cache(api.CONFIG_FILE)
 
@@ -473,6 +476,8 @@ class TestEnrolPlacementRules(_HandlerBase):
         self.assertEqual(self.cap['s'], 400)
 
     def test_config_save_keeps_valid_rules(self):
+        api.save(api.SITES_FILE, {'s': {'name': 'S', 'slug': 's'}})     # 8.0.2: the site of a rule has to exist
+        api._invalidate_load_cache(api.SITES_FILE)
         api.method = lambda: 'POST'
         api.get_json_body = lambda: {'enrol_rules': [
             {'match_type': 'hostname', 'pattern': '^web', 'group': 'g', 'tags': ['a', 'b']},

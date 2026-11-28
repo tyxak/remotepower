@@ -40,6 +40,8 @@ _FORECAST_HORIZON_DAYS = 730
 _RECENT_WINDOW_DAYS = 7
 # Per-day growth below this (GB/day) counts as "not really climbing".
 _CLIMB_FLOOR = 0.001
+# 8.0.2: a recent climb counts as a new high when its first sample is within this share of the capacity of the highest usage before it.
+_NEW_HIGH_TOLERANCE = 0.005
 
 
 def _is_volatile_mount(path, exclude):
@@ -63,6 +65,25 @@ def _r_squared(xs, ys, slope, intercept):
         return 1.0  # flat line, perfectly explained
     ss_res = sum((y - (slope * x + intercept)) ** 2 for x, y in zip(xs, ys))
     return max(0.0, 1.0 - ss_res / ss_tot)
+
+
+def _recent_is_steady_climb(recent, slope, intercept, min_r2):
+    """Is the recent window a line that rises day after day, and not a jump that is over?
+
+    Three things hold: at least three samples over two days or more (two points always make a line), a fit that is as clean as the
+    disk-fill floor asks of the long-run one, and a typical step between samples that is a climb of at least half the fitted rate. A
+    restore of 100 GB five days ago fits a line (R2 0.6) but the typical day grew nothing, and the median step is what says so."""
+    if len(recent) < 3 or slope <= _CLIMB_FLOOR or (recent[-1][0] - recent[0][0]) < 2 * DAY:
+        return False
+    t0 = recent[0][0]
+    if _r_squared([(t - t0) / DAY for t, _u in recent], [u for _t, u in recent], slope, intercept) < min_r2:
+        return False
+    rates = sorted((u2 - u1) / ((t2 - t1) / DAY) for (t1, u1), (t2, u2) in zip(recent, recent[1:]) if t2 > t1)
+    if not rates:
+        return False
+    mid = len(rates) // 2
+    median = rates[mid] if len(rates) % 2 else (rates[mid - 1] + rates[mid]) / 2.0
+    return median >= 0.5 * slope
 
 
 def linear_fit(xs, ys):
@@ -159,12 +180,23 @@ def forecast_mounts(samples, min_points=3, exclude=None, min_r2=_MIN_R2):
         # v3.8.0: re-fit over just the recent window so a stale spike earlier in
         # the window can't keep projecting a fill after growth has stopped.
         recent_slope = None
+        accelerating = False
         latest_ts = pts[-1][0]
         recent = [(t, u) for t, u, _tot in pts if t >= latest_ts - _RECENT_WINDOW_DAYS * DAY]
         if len(recent) >= 2 and (recent[-1][0] - recent[0][0]) >= 0.5 * DAY:
             r_t0 = recent[0][0]
             recent_slope, _ri = linear_fit([(t - r_t0) / DAY for t, _u in recent],
                                            [u for _t, u in recent])
+            # 8.0.2: a disk that began to fill much faster in the last days. The long-run line is held down by the quiet months before (a
+            # disk that grew 0.2 GB a day for 170 days and 12 GB a day for the last ten read "more than 2 years" here while the Checks row
+            # said 30 days), and the faster the climb the lower the long-run R2 (60 GB a day for a week: 0.23, "fluctuating"). The date
+            # comes from the recent rate when the recent window is a steady climb faster than the long-run line (_recent_is_steady_climb)
+            # that starts at the highest usage the mount has had, so the climb back after a clean-up or the rising half of a cycle is
+            # left to the long-run line as before.
+            earlier = [u for t, u, _tot in pts if t < recent[0][0]]
+            accelerating = (recent_slope > slope and total > cur
+                            and (not earlier or recent[0][1] >= max(earlier) - _NEW_HIGH_TOLERANCE * total)
+                            and _recent_is_steady_climb(recent, recent_slope, _ri, min_r2))
 
         # "Growth stopped" iff we have a trustworthy recent read and it has
         # flattened/reversed while the long-run trend still points up.
@@ -175,16 +207,20 @@ def forecast_mounts(samples, min_points=3, exclude=None, min_r2=_MIN_R2):
         fill_ts = None
         noisy = False
         beyond_horizon = False
+        projected_rate = None
         # Only forecast a fill when usage is climbing (>1 MB/day),
         # there's headroom left, and recent growth hasn't stalled.
         if slope > _CLIMB_FLOOR and total > cur and not stalled:
-            if r2 >= min_r2:
+            if r2 >= min_r2 or accelerating:
                 # Project from whichever rate is current: if the recent window is
                 # trustworthy and slower than the long-run trend (decelerating),
                 # use it — it gives a realistic horizon instead of an alarmist one.
                 proj_slope = slope
                 if recent_slope is not None and _CLIMB_FLOOR < recent_slope < slope:
                     proj_slope = recent_slope
+                elif accelerating:
+                    proj_slope = recent_slope
+                projected_rate = proj_slope
                 d2f = (total - cur) / proj_slope
                 if d2f <= _FORECAST_HORIZON_DAYS:
                     days_to_full = d2f
@@ -211,6 +247,9 @@ def forecast_mounts(samples, min_points=3, exclude=None, min_r2=_MIN_R2):
             'recent_gb_per_day': round(recent_slope, 3) if recent_slope is not None else None,
             'stalled':          stalled,
             'days_to_full':     round(days_to_full, 1) if days_to_full is not None else None,
+            # 8.0.2: the rate the date was worked out from (the long-run line, or the recent rate when that is gentler or, for a steady
+            # climb from a new high, faster); None when the row has no date.
+            'projected_gb_per_day': round(projected_rate, 3) if projected_rate is not None and days_to_full is not None else None,
             'fill_date_ts':     fill_ts,
             'noisy':            noisy,
             'beyond_horizon':   beyond_horizon,

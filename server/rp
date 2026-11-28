@@ -42,12 +42,12 @@ RP_CODE_DIR="${RP_CODE_DIR:-/var/www/remotepower}"
 MARKER="$RP_DATA_DIR/storage_backend.json"
 
 # RemotePower-owned units, in start order. Optional ones may be absent.
-UNITS=(remotepower-wsgi remotepower-scheduler remotepower-scanner remotepower-push remotepower-webterm remotepower-syslogd remotepower-flowd remotepower-kmipd)
+UNITS=(remotepower-wsgi remotepower-scheduler remotepower-scanner remotepower-push remotepower-sshgw remotepower-webterm remotepower-syslogd remotepower-flowd remotepower-kmipd)
 # Host services shown in status but NOT touched by start/stop/restart (shared).
 HOST_SVCS=(nginx)
 # Loopback ports each component should be listening on (for probes).
 declare -A PORT=( [remotepower-wsgi]=8090 [remotepower-push]=8766 [remotepower-webterm]=8765 \
-                  [remotepower-syslogd]=5514 [remotepower-flowd]=2055 [remotepower-kmipd]=5696 )
+                  [remotepower-syslogd]=5514 [remotepower-flowd]=2055 [remotepower-kmipd]=5696 [remotepower-sshgw]=2222 )
 # The receivers listen on UDP, so `ss -ltn` would report them down forever.
 declare -A UDP_PORT=( [remotepower-syslogd]=1 [remotepower-flowd]=1 )
 

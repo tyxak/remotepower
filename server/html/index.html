@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <!-- The translation dictionary, loaded on demand by app.js (_ensureI18n). Its URL
      lives here so the cache-bust tools stamp it like every other asset. -->
-<meta name="rp-i18n" content="static/js/i18n.js?v=8.0.2-109">
+<meta name="rp-i18n" content="static/js/i18n.js?v=8.0.2-115">
 <!-- v2.0: real favicon. v2.4.4: favicon.ico restored — browsers
      auto-request /favicon.ico, so it must exist as a real file. -->
 <link rel="icon" type="image/x-icon" href="favicon.ico">
@@ -28,7 +28,7 @@
 <!-- (v6.0.0: the self-hosted Inter/JetBrains/IBM Plex/Space Grotesk sheets are
      no longer loaded — the design uses the system font stacks. The vendored
      files stay on disk until the final industrial cleanup.) -->
-<link rel="stylesheet" href="static/css/styles.css?v=8.0.2-109">
+<link rel="stylesheet" href="static/css/styles.css?v=8.0.2-115">
 
 </head>
 <body>
@@ -648,7 +648,7 @@
           <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 2L13.5 7L18 8.5L13.5 10L12 15L10.5 10L6 8.5L10.5 7L12 2z"/><path d="M19 14L20 16.5L22.5 17L20 18L19 20.5L18 18L15.5 17L18 16.5L19 14z" fill="currentColor"/></svg>
           <span>AI Assistant</span>
         </button>
-        <button class="nav-btn" data-page="apikeys" title="Named non-expiring API keys for scripts and CI pipelines">
+        <button class="nav-btn" data-page="apikeys" title="Named API keys for scripts and CI pipelines, with an optional expiry">
           <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 2l-2 2m-7.61 7.61a5.5 5.5 0 1 1-7.778 7.778 5.5 5.5 0 0 1 7.777-7.777zm0 0L15.5 7.5m0 0l3 3L22 7l-3-3m-3.5 3.5L19 4"/></svg>
           <span>API Keys</span>
         </button>
@@ -2879,6 +2879,7 @@
           <div class="settings-section">
             <div class="section-title">Agent mutual TLS (mTLS)</div>
             <p class="hint">Require every agent to present a client certificate signed by your RemotePower CA — defence-in-depth on top of the per-host token, so a stolen token alone can't impersonate a host. <strong>Enable the nginx <code>ssl_verify_client optional</code> block first</strong> (see <code>deploy/nginx/remotepower.conf</code>) and run agents with <code>RP_CLIENT_CERT</code>/<code>RP_CLIENT_KEY</code>, or healthy agents will be locked out. <a href="docs/environment-variables.md#agents" class="c-accent">Documentation</a></p>
+            <p class="hint">Only the Linux agent can present a client certificate, so this cannot be turned on while Windows or macOS hosts are enrolled.</p>
             <label class="isl-33">
               <input type="checkbox" id="cfg-require-agent-mtls" class="isl-34">
               <span>Require a verified client certificate on agent requests</span>
@@ -2910,7 +2911,7 @@
             <div class="settings-row">
               <label class="form-label"><input type="checkbox" id="cfg-wan-watch"> Watch the public IP + internet reachability</label>
             </div>
-            <p class="hint mt-8"><strong>Dynamic DNS.</strong> With a Cloudflare zone configured, a detected IP change can update an A record automatically, so your hostname follows the new lease. The API token is read from the <strong>vault</strong> at <code>ddns/cloudflare</code> — but note that only works while the vault is unsealed; a sealed vault means the update is <em>skipped and logged</em>, never silently wrong. The <code>wan_ip_changed</code> event fires either way, so you always find out.</p>
+            <p class="hint mt-8"><strong>Dynamic DNS.</strong> With a Cloudflare zone configured, a detected IP change can update an A record automatically, so your hostname follows the new lease. The API token is read from the <strong>ACME → DNS credentials</strong>. Credentials that are only in the vault are not used: a background update cannot unlock the vault, so the Internet card shows an error. The <code>wan_ip_changed</code> event fires either way, so you always find out.</p>
             <div class="settings-row">
               <div class="form-group mw-200">
                 <label for="cfg-ddns-provider" class="form-label">Provider</label>
@@ -3318,9 +3319,9 @@
             <div class="section-title">Customer portal</div>
             <p class="hint">A self-service portal at <code>/portal</code> where your site contacts sign in with an emailed magic link to view &amp; submit support tickets for <strong>their own site only</strong> — no operator account, a separate session. Enable a contact for the portal (and set its site) from the Contacts directory. Off by default. <a href="docs/customer-portal.md" class="c-accent">Documentation</a></p>
             <div class="settings-row"><label class="form-label"><input type="checkbox" id="cfg-portal-enabled"> Enable the customer portal</label></div>
-            <div class="settings-row"><label class="form-label" for="cfg-portal-base-url">Portal public URL <span class="meta-sm">(recommended when the portal is enabled)</span></label>
+            <div class="settings-row"><label class="form-label" for="cfg-portal-base-url">Portal public URL <span class="meta-sm">(required to enable the portal)</span></label>
               <input type="url" id="cfg-portal-base-url" class="form-input" placeholder="https://portal.example.com" maxlength="300">
-              <div class="hint">The canonical <code>https://host</code> the sign-in email links to. Set this so the magic link can't be pointed at another origin via a forged <code>Host</code> header. Blank = use the request host.</div></div>
+              <div class="hint">The public address that the sign-in email links to, for example https://portal.example.com. It is required: the portal cannot be enabled without it, and a forged Host header cannot point the sign-in link at another origin.</div></div>
             <div class="settings-row"><label class="form-label"><input type="checkbox" id="cfg-portal-ticket-approval"> Require operator approval before a portal-submitted ticket enters the queue</label>
               <div class="hint">Off = a portal submission becomes a real ticket immediately, as before. On = it's held in an approval queue (Tickets page) until an operator approves or rejects it — useful if the portal is public-facing and you want a triage step before a submission notifies the team.</div></div>
           </div>
@@ -3931,6 +3932,11 @@
             <div class="form-group">
               <label for="bm-hours" class="form-label">Max age (hours)</label>
               <input type="number" id="bm-hours" class="form-input isl-81" value="24" min="1" max="8760">
+            </div>
+            <div class="form-group">
+              <label for="bm-scope-type" class="form-label">Hosts</label>
+              <select id="bm-scope-type" class="form-input" data-change="bmScopeChange"><option value="all">All hosts</option><option value="groups">Only these groups</option><option value="tags">Only these tags</option><option value="sites">Only these sites</option></select>
+              <input type="text" id="bm-scope-values" class="form-input mt-6 d-none" placeholder="comma-separated, e.g. staging, dev" aria-label="comma-separated, e.g. staging, dev">
             </div>
             <div class="form-group">
               <label for="bm-tool" class="form-label">Tool</label>
@@ -4868,7 +4874,7 @@
 
         <div class="settings-section">
           <div class="section-title">Compliance &amp; CIS</div>
-          <p class="hint">Compliance TLS-expiry and recent-events windows, and the CIS disk/swap fullness ceilings and DMARC minimum pass percentage. <a href="docs/alert-parameters.md#compliance--cis" class="c-accent">Documentation</a></p>
+          <p class="hint">Compliance TLS-expiry and recent-events windows, and the CIS disk/swap fullness ceilings and the DMARC minimum pct (the share of mail that a domain's policy applies to). <a href="docs/alert-parameters.md#compliance--cis" class="c-accent">Documentation</a></p>
           <div class="settings-row isl-57">
             <div class="form-group">
               <label for="ap-compliance-tls-days" class="form-label">Compliance TLS expiring (days)</label>
@@ -4887,7 +4893,7 @@
               <input type="number" id="ap-cis-swap-max" class="form-input isl-80" min="1" max="100" placeholder="80">
             </div>
             <div class="form-group">
-              <label for="ap-dmarc-pct-min" class="form-label">DMARC min pass %</label>
+              <label for="ap-dmarc-pct-min" class="form-label">DMARC min pct</label>
               <input type="number" id="ap-dmarc-pct-min" class="form-input isl-80" min="1" max="100" placeholder="100">
             </div>
           </div>
@@ -5191,7 +5197,7 @@
               <p><strong>Security.</strong> With tenant isolation on, a tenant administrator could set the password of an account in another tenant, the platform operator&rsquo;s included, and could download the export of every tenant. Both belong to the platform operator now. This is in 8.0.0 and in the 8.0.1 pre-release. The export you can share also carried every account&rsquo;s password hash, two-factor secret and recovery codes; it carries none now, so treat the hashes and secrets in any export you handed out as exposed. An API key with a host scope could reach the pending confirmations, the inbound tokens and the smart-group members of hosts outside its scope, and cannot now. The install link, which holds the enrolment token, is no longer written to the nginx access log; if you edited the nginx snippet, add <code>access_log off;</code> to its two install blocks.</p>
               <p><strong>One install command for many hosts.</strong> Set <em>Hosts that can use it</em> (1 to 1000, default 1) in <em>Enroll host</em> or in the Add a host wizard, and one command or Docker file enrols that many hosts. Each host that enrols takes one use, the list of open commands shows <em>used 2 of 10</em> with a <em>Revoke</em>, and the window opens at 1 every time. Anyone who holds the command can enrol that many hosts until it expires, so make it for the number you expect and revoke it when the rollout is done.</p>
               <p><strong>Remember passwords and set a maximum age.</strong> Under <em>Settings</em> &rarr; <em>Security</em> &rarr; <em>Password policy</em>, <em>Passwords remembered</em> (0 to 24) stops a person from choosing a recent password again, and <em>Maximum password age</em> (0 to 3650 days) makes a local password past the limit be changed at the next sign-in. Both are off until you set them, only the platform operator sets them, and accounts that sign in through LDAP, OIDC, SAML or a passkey are not aged. Password changes and administrators&rsquo; resets are on the audit log now. A new password over 72 bytes is refused with a message instead of an error page.</p>
-              <p><strong>Software on Windows and macOS hosts.</strong> The Windows agent reads the programs in the Uninstall keys of the registry, and the Mac agent the applications in the Applications folders and the Homebrew packages. The lists reach the software search, the Software center, the software policy, software metering, the SBOM and the Data Explorer. Names match without regard to case, and dotted versions compare as numbers. The scan matches no vulnerability database against applications, so the CVE page says <em>not checked</em> for these hosts instead of showing no findings (a short list of Windows programs is checked in the host drawer: see below). Install, uninstall and hold are Linux commands: a request that queues nothing is now an error that says why. Update the Windows and macOS agents to get it.</p>
+              <p><strong>Software on Windows and macOS hosts.</strong> The Windows agent reads the programs in the Uninstall keys of the registry, and the Mac agent the applications in the Applications folders and the Homebrew packages. The lists reach the software search, the Software center, the software policy, software metering, the SBOM and the Data Explorer. Names match without regard to case, and dotted versions compare as numbers. The scan matches no vulnerability database against applications, so the CVE page says <em>not checked</em> for these hosts instead of showing no findings (a short list of Windows programs is checked in the host drawer: see below). Install and uninstall run on Linux and Windows hosts (through winget or Chocolatey on a Windows host), and hold and unhold on Linux hosts only; a request that queues nothing is now an error that says why. Update the Windows and macOS agents to get it.</p>
               <p><strong>How long patching takes.</strong> The Patches page has a <em>Mean time to patch</em> card: the mean, the median and the 90th percentile of the time from the first hourly check that saw an update waiting on a host to the check that saw none waiting, over the last 30 or 90 days, with the number of completed patches behind them. Below five completed patches it shows no number. History starts when you upgrade. <code>GET /api/patch-report</code> carries the same figures as <code>mttp</code>.</p>
               <p><strong>Hosts by hardware in the Data Explorer.</strong> A new <em>hardware</em> entity has one row for each host you can see, with 28 fields from what the agents already report: maker, model and serial number, the BIOS (vendor, version, release date and age in days), CPU model and count, memory modules, disks, RAID arrays and graphics cards. Ask for hosts by CPU model, by make and model, with a disk of a given model, or with a BIOS older than three years. Digits typed alone in a condition, such as a processor model 7302, now find hosts. A <em>sql_servers</em> entity lists the SQL Server instances of Windows hosts with the release, the build and whether Microsoft still patches it.</p>
               <p><strong>Windows hosts.</strong> Defender definition updates are no longer counted as pending updates, and each Windows Update search says when it ran and whether it worked; a failed search keeps the old count and says when it was taken, and after 3 days the host reads <em>No data</em> instead of patched. Hosts report their build (<em>Windows 11 Pro 23H2 (build 22631.3593)</em>), the file shares they export and their TPM, and the Data Explorer and Fleet Query can find hosts by them. A custom check can read one <em>Windows registry value</em> (<code>HKLM</code> only, read only), with six hardening baselines. A log rule on a unit such as <code>eventlog.Security.4625</code> matches Windows events, with ten ready-made rules, two of them for a program that starts or ends. Hosts say which updates are pending and how serious they are, and which SQL Server they run, and software can be installed and removed with winget or Chocolatey. The host&rsquo;s drawer has a <em>Persistence</em> section that lists what starts by itself (Run keys, services that run from a user folder, scheduled tasks that are not Microsoft&rsquo;s, startup folders), and a new entry after the first list raises one alert, at most once an hour. Update the Windows agent to get all of this.</p>
@@ -5709,7 +5715,7 @@ curl -X PATCH -H "X-Token: $T" -H "Content-Type: application/json" \
           </details>
 
           <details class="doc-card" data-keywords="api keys tokens automation programmatic ci">
-            <summary><strong>API Keys page</strong> (Admin) — non-expiring tokens for automation</summary>
+            <summary><strong>API Keys page</strong> (Admin) — tokens for automation, with an optional expiry</summary>
             <div class="doc-body">
               <p>Named API keys that don't expire unless you set an expiry (unlike session tokens). Use for CI scripts, cron jobs, Ansible, Grafana scraping <code>/api/metrics</code>.</p>
               <p>Each key has its own role (Admin, Viewer or MCP), chosen when you create it. It can also carry an expiry, a rate limit, a host scope (groups, tags or sites) and a source IP allowlist. For a "ci-bot" key with limited access, choose Viewer, or give it a host scope.</p>
@@ -6872,7 +6878,7 @@ curl -X PATCH -H "X-Token: $T" -H "Content-Type: application/json" \
           </table>
           </div>
         </div>
-        <p class="hint mt-12">An item disappears the moment its cause clears — this list is recomputed from current fleet state on every load, never read from a stored queue. Where a row offers them, the bell button snoozes it for 24 hours and it returns on its own; the cross ignores it until you restore it under Settings → Ignored items. Both are undoable from the topbar arrows.</p>
+        <p class="hint mt-12">An item disappears the moment its cause clears — this list is recomputed from current fleet state on every load. The exception is log lines, new listening ports and new SSH keys: they come from the events of the last 24 hours and stay until they age out or you clear them. Where a row offers them, the bell button snoozes it for 24 hours and it returns on its own; the cross ignores it until you restore it under Settings → Ignored items. Both are undoable from the topbar arrows.</p>
       </div>
 
       <!-- ── Fleet query page (v3.4.2) ────────────────────────────────────── -->
@@ -7190,7 +7196,7 @@ curl -X PATCH -H "X-Token: $T" -H "Content-Type: application/json" \
       </div>
 
       <div id="page-apikeys" class="page">
-        <div class="page-title">API Keys</div><div class="page-subtitle">Named non-expiring keys for scripts and CI pipelines <a href="docs/api.md" class="c-accent">Documentation</a></div>
+        <div class="page-title">API Keys</div><div class="page-subtitle">Named keys for scripts and CI pipelines, with an optional expiry <a href="docs/api.md" class="c-accent">Documentation</a></div>
         <div class="section-header"><div class="section-title">Keys</div><button class="enroll-btn" data-action="openApiKeyCreate" ><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><use href="#ic-8a2aac00"/></svg> New key</button></div>
         <!-- v1.11.6: filter -->
         <div class="mb-16"><input type="text" id="apikeys-filter" class="form-input input-wide-sm" placeholder="Filter by name, role, or user…" aria-label="Filter by name, role, or user"></div>
@@ -8403,7 +8409,7 @@ curl -X PATCH -H "X-Token: $T" -H "Content-Type: application/json" \
           <div id="scan-targets-list" class="scroll-cap"></div>
         </div>
         <div class="dash-card mb-16" data-pg-tab="schedules">
-          <div class="section-title">Scheduled scans <span class="hint">— recurring scans on a cron. They use the host/target + tool/profile/intensity selected in the toolbar above. High/critical findings raise an alert.</span></div>
+          <div class="section-title">Scheduled scans <span class="hint">— recurring scans on a cron. They use the host/target + tool/profile/intensity selected in the toolbar above. A finished scan with findings of any severity raises an informational alert.</span></div>
           <div class="toolbar-mb24">
             <input type="text" id="scan-sched-cron" class="form-input" placeholder="cron, e.g. 0 3 * * * (daily 03:00)" title="5-field cron: minute hour day-of-month month day-of-week" aria-label="cron, e.g. 0 3 * * * (daily 03:00)">
             <button class="btn-icon" data-action="addScanSchedule"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="14" height="14" stroke-linecap="round" stroke-linejoin="round"><use href="#ic-9d86dfb3"/></svg> Add schedule</button>
@@ -9264,7 +9270,7 @@ nextcloud mem=95 sustain=6</pre>
           <div class="drift-prof-head">
             <div class="section-title">Enforcement policy</div>
           </div>
-          <p class="hint">Auto-apply the desired config for every host matching a tag or group — <strong>apply</strong> pushes it every poll, <strong>correct on drift</strong> re-applies only when a host diverges. A host's own per-host setting (in its drawer) still wins. Only hosts that already have a desired host config are affected.</p>
+          <p class="hint">Auto-apply the desired config for every host matching a tag or group — <strong>apply</strong> pushes it every poll, <strong>correct on drift</strong> re-applies only when a host diverges. A host's own setting (in its drawer) can switch enforcement on for that host, but it cannot switch the policy off for it. Only hosts that already have a desired host config are affected.</p>
           <div id="drift-policy-body" class="scroll-cap-sm"><div class="c-muted">Loading…</div></div>
           <div class="sb-controls mt-8">
             <select id="dpol-scope" class="form-input input-auto" aria-label="Drift policy scope"><option value="tag">Tag</option><option value="group">Group</option></select>
@@ -9908,7 +9914,7 @@ nextcloud mem=95 sustain=6</pre>
               <th scope="col" data-col="device">Host</th><th scope="col" data-col="max_temp">Max temp</th>
               <th scope="col" data-col="sensor_label">Hottest sensor</th><th scope="col" data-col="sensor_type">Type</th>
               <th scope="col" data-col="crit_c">Threshold</th><th scope="col" data-col="headroom">Headroom</th>
-              <th scope="col">Trend (~24h)</th>
+              <th scope="col">Trend (~4h)</th>
               <th scope="col" data-col="sensors" title="Expand a host to see every sensor plus a full temperature timeline (24 hours to 2 years)">Sensors</th>
               <th scope="col" class="th-actions"></th>
             </tr></thead>
@@ -13863,39 +13869,39 @@ nextcloud mem=95 sustain=6</pre>
      /api/me reports one, and when the Settings language picker is opened.
      Every RPi18n call site in app.js is already `window.RPi18n && ...`-guarded,
      so its absence degrades to English rather than breaking. -->
-<script defer src="static/js/app.js?v=8.0.2-109"></script>
+<script defer src="static/js/app.js?v=8.0.2-115"></script>
 <!-- v3.4.0: feature modules split out of app.js (plain classic scripts, shared
      global scope, loaded after app.js; page init is DOMContentLoaded-deferred). -->
-<script defer src="static/js/app-calendar.js?v=8.0.2-109"></script>
-<script defer src="static/js/app-cmdb.js?v=8.0.2-109"></script>
-<script defer src="static/js/app-containers.js?v=8.0.2-109"></script>
-<script defer src="static/js/app-network.js?v=8.0.2-109"></script>
+<script defer src="static/js/app-calendar.js?v=8.0.2-115"></script>
+<script defer src="static/js/app-cmdb.js?v=8.0.2-115"></script>
+<script defer src="static/js/app-containers.js?v=8.0.2-115"></script>
+<script defer src="static/js/app-network.js?v=8.0.2-115"></script>
 <!-- v3.13.0: further app.js split (classic scripts, shared global scope, after app.js) -->
-<script defer src="static/js/app-hostconfig.js?v=8.0.2-109"></script>
-<script defer src="static/js/app-compliance.js?v=8.0.2-109"></script>
+<script defer src="static/js/app-hostconfig.js?v=8.0.2-115"></script>
+<script defer src="static/js/app-compliance.js?v=8.0.2-115"></script>
 <!-- v5.1.0: page modules split out of app.js (classic scripts, shared global
      scope, loaded after app.js; renderers are called at runtime via showPage /
      the data-action dispatcher, so declaration order among these is irrelevant). -->
-<script defer src="static/js/app-ai.js?v=8.0.2-109"></script>
-<script defer src="static/js/app-dns.js?v=8.0.2-109"></script>
-<script defer src="static/js/app-drift.js?v=8.0.2-109"></script>
-<script defer src="static/js/app-cve.js?v=8.0.2-109"></script>
-<script defer src="static/js/app-firewall.js?v=8.0.2-109"></script>
-<script defer src="static/js/app-backups.js?v=8.0.2-109"></script>
-<script defer src="static/js/app-iac.js?v=8.0.2-109"></script>
-<script defer src="static/js/app-proxmox.js?v=8.0.2-109"></script>
-<script defer src="static/js/app-virt.js?v=8.0.2-109"></script>
+<script defer src="static/js/app-ai.js?v=8.0.2-115"></script>
+<script defer src="static/js/app-dns.js?v=8.0.2-115"></script>
+<script defer src="static/js/app-drift.js?v=8.0.2-115"></script>
+<script defer src="static/js/app-cve.js?v=8.0.2-115"></script>
+<script defer src="static/js/app-firewall.js?v=8.0.2-115"></script>
+<script defer src="static/js/app-backups.js?v=8.0.2-115"></script>
+<script defer src="static/js/app-iac.js?v=8.0.2-115"></script>
+<script defer src="static/js/app-proxmox.js?v=8.0.2-115"></script>
+<script defer src="static/js/app-virt.js?v=8.0.2-115"></script>
 <!-- v5.6.0: further page modules split out of app.js (same pattern) -->
-<script defer src="static/js/app-logs.js?v=8.0.2-109"></script>
-<script defer src="static/js/app-remote.js?v=8.0.2-109"></script>
-<script defer src="static/js/app-tickets.js?v=8.0.2-109"></script>
+<script defer src="static/js/app-logs.js?v=8.0.2-115"></script>
+<script defer src="static/js/app-remote.js?v=8.0.2-115"></script>
+<script defer src="static/js/app-tickets.js?v=8.0.2-115"></script>
 <!-- v6.4.1: app.js split. app-self.js is EAGER on purpose — app-backups.js
      calls loadSelfStatus()/_selfFmtBytes() from the Backups page, so it cannot
      be keyed on navigating to `self`. The other extracted modules are lazy. -->
-<script defer src="static/js/app-self.js?v=8.0.2-109"></script>
+<script defer src="static/js/app-self.js?v=8.0.2-115"></script>
 <!-- v7.4.0: the shared tooltip. Eager because it listens at the document from the
      first hover; it has no page and no entry in the lazy map. -->
-<script defer src="static/js/app-tooltip.js?v=8.0.2-109"></script>
+<script defer src="static/js/app-tooltip.js?v=8.0.2-115"></script>
 <!-- v6.2.2: LAZY page modules — not loaded at boot. app.js's
      _LAZY_PAGE_MODULES map injects each on first navigation to its page (the
      data-action dispatcher has a load-and-replay fallback for stray cross-page
@@ -13905,6 +13911,6 @@ nextcloud mem=95 sustain=6</pre>
      with this comment; a module BOTH here and there loads twice. -->
 
 
-<script defer src="static/js/sw-register.js?v=8.0.2-109"></script>
+<script defer src="static/js/sw-register.js?v=8.0.2-115"></script>
 </body>
 </html>

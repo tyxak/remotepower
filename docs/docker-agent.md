@@ -44,7 +44,7 @@ file when you want the host watched by a container and the host OS left alone.
 | `RP_SERVER` | first boot | — | Server URL, e.g. `https://remote.example.com` |
 | `RP_ENROLL_TOKEN` | first boot | — | Enrollment token, good for 24 hours by default and for one host unless it was made for more (also accepts `REMOTEPOWER_ENROLL_TOKEN`) |
 | `RP_DEVICE_NAME` | no | host's hostname | Host display name |
-| `RP_CA_FINGERPRINT` | no | — | Pin a self-signed server's CA (SHA-256). The agent fetches `/ca.crt` over plain HTTP and refuses it unless the fingerprint matches. Add it when your server uses its own CA. **Known issue.** The fetch goes to the host and the port you wrote in `RP_SERVER`, so a server on a custom HTTPS port is asked for plain HTTP on that port and the fetch fails. For such a server leave the pin out and put the CA file at `/etc/remotepower/ca.crt` in the `rp-agent-creds` volume before the first start. |
+| `RP_CA_FINGERPRINT` | no | — | Pin a self-signed server's CA (SHA-256). The agent fetches `/ca.crt` from the server's own address (the port in `RP_SERVER` included), then from plain HTTP on port 80, and refuses it unless the fingerprint matches. Add it when your server uses its own CA. |
 | `RP_INTERVAL` | no | `60` | Heartbeat interval (seconds) |
 | `HOST_ROOT` | no | `/host` | Where the host rootfs is mounted |
 

@@ -76,11 +76,13 @@ matching hosts.
 ## Saving and sharing queries
 
 - **Save query** stores the current criteria under a name (up to 80 characters). You choose whether to
-  share it with your team or keep it private. A shared query carries a **shared** label.
+  share it with your team or keep it private. A shared query carries a **shared** label. A private query is left out of other people's lists, but
+  administrators can see it.
 - Saved queries appear next to the **Save query** button. Click one to fill in its criteria and run
   it. The small buttons beside it rename it, share it with your team, duplicate it or delete it.
-  A private query can be shared later, but a shared one cannot be made private again. You can delete
-  your own queries, and an administrator can delete any.
+  A private query can be shared later, but a shared one cannot be made private again. Only the owner
+  or an administrator can change or delete a query: renaming a query that is somebody else's saves a
+  copy under your name and leaves the original as it is, and the page says so.
 - Saved queries live on the server, not in your browser, so they follow you to another browser.
   Queries saved by an older version in your browser move to the server the first time you open
   the page.

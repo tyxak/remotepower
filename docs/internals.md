@@ -180,7 +180,7 @@ persisted timestamp.
 
 By default a dedicated, leader-elected
 `remotepower-scheduler.service` process runs them out of band — one leader across
-a cluster, chosen by file-lock or `pg_advisory_lock`. With `--no-scheduler` the
+a cluster, chosen by file-lock or, on Postgres, a lease row. With `--no-scheduler` the
 sweeps fall back to their original home: piggy-backing on request traffic, where
 `main()` runs the due ones at the tail of a request. Either way the "is it due?"
 check reads a lightweight config snapshot (`_config_ro()`) so a not-due sweep

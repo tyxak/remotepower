@@ -3127,6 +3127,22 @@ def collect_peer_connections(limit=50):
 # up. It runs only once a heartbeat answer carries `traffic_every` (seconds); 0 stops it again. UDP has no counters here, and a connection that opened and closed
 # between two readings is not seen. The server cleans the sample again and trusts none of these limits.
 TRAFFIC_ROWS = 100              # rows sent, the busiest first; the rest are added up into `other`
+# 8.0.2: the rows beyond the busiest TRAFFIC_ROWS that a Detections rule reads travel in `flagged`, at most TRAFFIC_FLAGGED_ROWS of them. The cut by bytes left a host that has
+# more than TRAFFIC_ROWS busier rows blind: a reverse shell moves a few bytes, so its row was folded into `other` and nothing that reads rows (a shell or network tool on the
+# Internet, a database calling a new address, a known-bad address, a first connection after a way back in, a port that opened lately) found it; anyone with a shell could add
+# busy rows to hide their own. A row is flagged when its program is one the rules name (a shell, a network tool, a database or mail service), when it is an outbound row to a
+# public address this agent first saw in the last day, or when it is an inbound row to a port this agent first saw listening in the last day. What was there when sampling
+# started is not new, so a restart flags nothing at the first reading.
+TRAFFIC_FLAGGED_ROWS = 100
+TRAFFIC_NEW_FOR = 86400         # seconds an address or a listening port counts as new (the server reads the same day)
+TRAFFIC_MEMORY = 4000           # remote addresses remembered; past it only the newest half is kept
+TRAFFIC_FLAG_PROGS = frozenset({
+    'bash', 'sh', 'dash', 'zsh', 'ash', 'ksh', 'csh', 'tcsh', 'fish',                                      # shells
+    'nc', 'ncat', 'netcat', 'socat', 'telnet',                                                             # network tools
+    'mysqld', 'mariadbd', 'postgres', 'mongod', 'mongos', 'redis-server', 'redis-sentinel', 'memcached',   # databases and caches
+    'dovecot', 'sshd'})                                                                                    # mail storage and the SSH server
+_TRAFFIC_SEEN = {}              # remote address -> monotonic time this agent first saw it
+_TRAFFIC_LISTEN = {}            # listening port -> monotonic time this agent first saw it open
 TRAFFIC_MAX_SOCKETS = 20000     # sockets read from one `ss` run
 TRAFFIC_MAX_WINDOW = 3600       # a longer gap (a suspended host) is not a window: the sample starts over
 TRAFFIC_SS_TIMEOUT = 15         # seconds; `-p` walks /proc and is slow on a host with many processes
@@ -3145,6 +3161,8 @@ def _set_traffic_every(value):
     _TRAFFIC_EVERY = max(30, min(3600, n)) if n > 0 else 0
     if not _TRAFFIC_EVERY:
         _TRAFFIC_PREV = None
+        _TRAFFIC_SEEN.clear()
+        _TRAFFIC_LISTEN.clear()
 
 
 def _ss_ip_port(addr):
@@ -3249,6 +3267,40 @@ def _traffic_remote_skipped(remote, local):
     return ip.is_loopback or ip.is_unspecified or ip.is_multicast
 
 
+def _traffic_remember(rows, ports, t, age=0.0):
+    """Note the remote addresses of `rows` and the listening `ports` that this agent has not seen yet, as first seen at `t - age` (a baseline reading passes an age
+    of two days, so what is there when sampling starts is not new). The memory of addresses is bounded: past TRAFFIC_MEMORY only the newest half is kept."""
+    for (direction, ip, _port, _prog) in rows:
+        if direction == 'out' and not _is_private_ip(ip):
+            _TRAFFIC_SEEN.setdefault(ip, t - age)
+    for port in ports:
+        _TRAFFIC_LISTEN.setdefault(port, t - age)
+    if len(_TRAFFIC_SEEN) > TRAFFIC_MEMORY:
+        newest = sorted(_TRAFFIC_SEEN.items(), key=lambda kv: kv[1])[-(TRAFFIC_MEMORY // 2):]
+        _TRAFFIC_SEEN.clear()
+        _TRAFFIC_SEEN.update(newest)
+    for port in [p for p in _TRAFFIC_LISTEN if p not in ports and len(_TRAFFIC_LISTEN) > 1000]:
+        del _TRAFFIC_LISTEN[port]
+
+
+def _traffic_flagged(rest, t):
+    """(flagged rows, the rest) of the rows beyond the busiest ones: the rows a Detections rule reads (see TRAFFIC_FLAGGED_ROWS). The program rows come first, then the
+    rest by volume."""
+    picked = []
+    for r in rest:
+        if r['d'] == 'out':
+            hit = (not _is_private_ip(r['ip'])
+                   and (r['proc'] in TRAFFIC_FLAG_PROGS or t - _TRAFFIC_SEEN.get(r['ip'], t) < TRAFFIC_NEW_FOR))
+        else:
+            hit = t - _TRAFFIC_LISTEN.get(r['port'], t - 2 * TRAFFIC_NEW_FOR) < TRAFFIC_NEW_FOR
+        if hit:
+            picked.append(r)
+    picked.sort(key=lambda r: (r['proc'] not in TRAFFIC_FLAG_PROGS, -(r['tx'] + r['rx']), -r['n'], r['ip'], r['port']))
+    flagged = picked[:TRAFFIC_FLAGGED_ROWS]
+    ids = {id(r) for r in flagged}
+    return flagged, [r for r in rest if id(r) not in ids]
+
+
 def traffic_sample(now=None):
     """The Traffic view's sample for this report: None while sampling is off, before it is due, and for the first reading (which only sets the baseline the next
     one is measured from). Otherwise {'win', 'rows', 'other', 'conns', 'trunc'}, with 'err' when the host could not be read: 'no-ss' (the tool is missing),
@@ -3292,14 +3344,19 @@ def traffic_sample(now=None):
             row[2] += _traffic_delta(received, before[1])
     _TRAFFIC_PREV = (t, counters)
     if not measured:
+        _traffic_remember(rows, ports, t, 2 * TRAFFIC_NEW_FOR)      # a baseline: what is here now is not new
         return None
     out = [{'d': d, 'ip': ip, 'port': port, 'proc': prog, 'n': n, 'tx': tx, 'rx': rx} for (d, ip, port, prog), (n, tx, rx) in rows.items()]
     out.sort(key=lambda r: (-(r['tx'] + r['rx']), -r['n'], r['ip'], r['port']))
+    _traffic_remember(rows, ports, t)           # a new address or port is new at this reading, and flagged by it
     kept, rest = out[:TRAFFIC_ROWS], out[TRAFFIC_ROWS:]
+    flagged, rest = _traffic_flagged(rest, t)
     sample = {
         'win': round(win, 1), 'rows': kept, 'conns': conns, 'trunc': trunc,
         'other': {'n': sum(r['n'] for r in rest), 'tx': sum(r['tx'] for r in rest), 'rx': sum(r['rx'] for r in rest), 'rows': len(rest)},
     }
+    if flagged:
+        sample['flagged'] = flagged
     if conns and not counted:
         sample['err'] = 'no-counters'
     return sample

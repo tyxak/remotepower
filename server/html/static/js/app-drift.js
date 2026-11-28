@@ -373,10 +373,11 @@ async function openDriftDetail(devId, devName) {
       if (ignored) {
         const underlying = missing ? 'missing' : (drifted ? 'drifted' : 'baseline');
         statusHtml = `<span class="c-muted">○ Ignored <span class="fs-10">(${underlying})</span></span>`;
+      } else if (dormant) {
+        // 8.0.2: before missing (a dormant file is a missing one the server no longer counts)
+        statusHtml = '<span class="c-muted">○ Dormant</span>';
       } else if (missing) {
         statusHtml = '<span class="c-red">● Missing</span>';
-      } else if (dormant) {
-        statusHtml = '<span class="c-muted">○ Dormant</span>';
       } else if (drifted && f.added) {
         // v7.4.1 (#39): a file that was not in a watched folder when the watch began.
         statusHtml = '<span class="c-amber">● Added</span>';
@@ -420,7 +421,7 @@ async function openDriftDetail(devId, devName) {
       if (drifted && f.history && f.history.length > 0) {
         html += `<tr><td colspan="5" class="isl-549"><details><summary class="isl-550">History (${f.history.length} ${f.history.length === 1 ? 'change' : 'changes'})</summary>
           <div class="isl-551">
-          ${f.history.slice().reverse().slice(0, 10).map(h =>
+          ${f.history.slice().reverse().slice(0, 20).map(h =>
             `${_fmtAbsTs(h.ts)}: ${escHtml((h.hash || '').substring(0, 24))}… ${h.exists === false ? ' [missing]' : ''}`
           ).join('<br>')}
           </div></details></td></tr>`;

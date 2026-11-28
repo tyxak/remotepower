@@ -577,7 +577,7 @@ async function saveMetricExplorerQuery() {
   const shared = await uiConfirm({
     title: 'Share with your team?',
     message: 'Shared queries are visible to everyone in your organisation.\n\n'
-             + 'Private keeps it to your account.',
+             + 'A private query is left out of other people\'s lists, but administrators can see it. A shared query cannot be made private again.',
     confirmText: 'Share',
   });
   const r = await api('POST', '/query/templates',

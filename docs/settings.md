@@ -205,7 +205,7 @@ The trust-boundary controls and the security opt-ins:
   (99.9 % by default), a button that rotates the key that signs compliance exports,
   the switch that blocks webhooks to link-local and cloud-metadata addresses (on by
   default) and **Notification sandbox mode**, which logs webhook and email deliveries
-  without sending them (off by default). See [users-and-roles.md](users-and-roles.md).
+  and browser pushes without sending them (off by default). See [users-and-roles.md](users-and-roles.md).
 - **Multi-tenancy**, its isolation-coverage report and the tenant list.
 - **Audit log**, **audit log forwarding**, **compliance exports** and **Config as
   code**. See [audit-log.md](audit-log.md).
