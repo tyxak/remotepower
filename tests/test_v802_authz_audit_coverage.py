@@ -739,7 +739,7 @@ class TestTheDownloadsLeaveAnEntry(_Base):
     def test_the_billing_worksheet_and_the_debug_log_and_a_network_configuration_are_written_down(self):
         self.set_cfg(billing_enabled=True)
         api.save(api.SITES_FILE, {'s1': {'name': 'Acme HQ'}})
-        api.DEBUG_LOG_FILE.write_text('debug line one\n')
+        pathlib.Path(api.DEBUG_LOG_FILE).write_text('debug line one\n')    # `debug.log` is a log the server appends to with open(), not a storage key: the form of the raw store ratchet is not it
         api.save(api.NETCONFIG_ARCHIVE_FILE, {'h1': [{'id': 'r1', 'ts': self.now, 'text': 'hostname core-switch\nenable secret 5 $1$abc', 'bytes': 40}]})
         api._LOAD_CACHE.clear()
         st, raw = self.get('/api/billing/worksheet', query='site=s1&month=2026-01&format=csv')
