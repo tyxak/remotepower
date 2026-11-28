@@ -184,7 +184,8 @@ host here.
 Per-host actions from the host drawer and the Hosts page. Reboot needs the `reboot` permission
 and shutdown needs the `shutdown` permission. When [change approval](approvals.md) is on, a
 second administrator has to approve both first (they are in the default list of kinds that
-wait).
+wait). Each request writes one entry to the [audit log](audit-log.md) (`device_reboot`,
+`device_shutdown`, `device_wol`), and the command itself is in the command history.
 
 **Wake-on-LAN** needs an administrator. The server sends the magic packet over UDP to the last
 known IPv4 address of the host. A host with no address on record gets it on the broadcast

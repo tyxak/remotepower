@@ -68,7 +68,8 @@ Replies to a ticket that already exists are not held.
   who your customers are.
 - Clicking the link starts a session held in a **HttpOnly cookie** — there is no
   token in the page's JavaScript, and the link token is stripped from the URL
-  immediately after use.
+  immediately after use. The [audit log](audit-log.md) records each session as
+  `portal_session_open` with the contact and the site, and never the link.
 - Signing out clears the session.
 
 ## Security notes

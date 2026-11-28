@@ -49,7 +49,8 @@ Roles, alert routing, auto-patch targets, rollout rings, smart groups and saved 
 a group by its text. A rename does not rewrite them. When something still names the old
 group, the toast that confirms the change says where, for example *Still referenced in
 autopatch_policies (2)*, and you point those at the new name. It checks the roles, the
-auto-patch policies, the rollouts, the smart groups and the settings. Delete a tag and anything scoped to
+auto-patch policies, the rollouts, the smart groups and the settings. A tenant administrator
+is told about the policies and the rollouts of their own tenant only. Delete a tag and anything scoped to
 it stops matching the hosts in the same way.
 
 ## Set tags and groups on hosts

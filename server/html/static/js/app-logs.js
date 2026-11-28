@@ -625,7 +625,7 @@ function _renderLogTemplatePreview() {
   const unit = document.getElementById('log-rule-unit')?.value.trim() || 'postfix.service';
   const pattern = document.getElementById('log-rule-pattern')?.value.trim() || 'reject';
   const repl = {
-    device: 'pmg01.tvipper.com',
+    device: 'pmg01.example.com',
     unit, pattern, count: '14',
     sample: samples.slice(0, 3).join(' | '),
     sample0: samples[0],

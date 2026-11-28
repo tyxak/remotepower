@@ -43,6 +43,8 @@ Reboot, shutdown and upgrade go out as a single API call and are queued atomical
 
 Every queued command is recorded in the command history (the Recent Commands view) with the actor, host and command, and fires a `command_queued` event into the activity feed — so a bulk run leaves one row per target host.
 
+The [audit log](audit-log.md) holds one entry for each request. A reboot, a shutdown, an agent update and a package upgrade write `device_reboot`, `device_shutdown`, `device_update` and `device_upgrade`. The entry has the account, the number of hosts and the first eight host ids. The entry is written when the request arrives, so a request that a quarantined host or the blast-radius guard refuses leaves one too. A bulk delete writes `devices_bulk_delete` with the number of hosts removed and the name and id of the first twelve.
+
 ## When to prefer this over a script
 
 The bulk modal is for ad-hoc operations across the UI's mental model — "patch everything in production today" or "force ACME rescan on the four web servers because I just renewed certs". It's not a replacement for:

@@ -227,7 +227,7 @@ class TestBareRequireAuthMutations(unittest.TestCase):
         "handle_device_sudo_log", "handle_sudo_search", "handle_gitops_get",
         # audit_log() only — recording that a read happened is not a
         # state-mutating action by the caller.
-        "handle_cmdb_vault_unlock", "handle_ticket_attachment",
+        "handle_ticket_attachment",
         "handle_scoped_credentials_reveal",
         # read-through caches / derived rollups recomputed on read
         "handle_fleet_checks", "handle_reliability_overview",
@@ -248,9 +248,6 @@ class TestBareRequireAuthMutations(unittest.TestCase):
         # Security → Threat Intel listing: reads the attacker and block stores,
         # scoped to visible devices. Flagged for the same verify_token reason.
         "handle_ip_intel",
-        # 7.5.0: the playbook list reads the caller's role to decide whether the YAML goes with it (admin or the `script`
-        # permission). Flagged for the same verify_token reason; it writes nothing.
-        "handle_ansible_playbooks_list",
         # 8.0.0: the hosted MCP endpoint. Flagged for the rate-limit bucket and the audit line it writes; it changes no fleet state: every read
         # a tool makes is a GET run as the caller (tests/test_v800_mcp_http.py), and the module that serves it is off until it is switched on.
         "handle_mcp",

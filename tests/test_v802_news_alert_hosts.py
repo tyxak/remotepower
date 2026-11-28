@@ -260,7 +260,10 @@ class TestThePageReadsTheFleetAsTheCallerSeesIt(_Server):
         self.hosts({'web09': (['sshd'], [])})
         self.assertIsNone(self.item_after(NGINX)['hosts'])
 
-    def test_a_key_that_reaches_part_of_the_fleet_is_given_the_names_of_that_part_only(self):
+    def test_a_key_that_reaches_part_of_the_fleet_is_not_the_platform_operator_and_reads_no_item(self):
+        """8.0.2: the news and the software an item names describe the whole installation, so only the platform operator reads them (docs/cve.md). A key limited to part of the fleet is not
+        the platform operator (`_caller_is_platform_operator`, the one answer): it reads {editable: false}, with no item and so no host name, as a tenant's administrator does. Before that
+        it read the items with the names of its part only; the host filter below the page stays as the second line."""
         self.hosts({'web01': (['nginx'], []), 'web02': (['nginx'], [])})
         devs = self.api.load(self.api.DEVICES_FILE)
         devs['web01']['group'], devs['web02']['group'] = 'g1', 'g2'
@@ -268,9 +271,9 @@ class TestThePageReadsTheFleetAsTheCallerSeesIt(_Server):
         self.api._LOAD_CACHE.clear()
         self.poll(QUIET)
         self.poll(QUIET, NGINX, advance=1800)
+        self.assertEqual(len(self.get_page()['items']), 1, 'control: the operator reads the item')
         self.api.verify_token = lambda token: (setattr(self.api._RCTX, 'key_scope', {'type': 'groups', 'values': ['g1']}), ('admin', 'admin'))[1]
-        item = self.get_page()['items'][0]
-        self.assertEqual(item['hosts'], {'basis': 'running', 'total': 1, 'names': ['web01']}, 'web02 is outside the key scope: it is not named and not counted')
+        self.assertEqual(self.get_page(), {'editable': False}, 'a key limited to part of the fleet read the news of the whole installation')
 
     def test_a_tenants_administrator_reads_no_item_and_so_no_host(self):
         self.hosts({'web01': (['nginx'], [])})

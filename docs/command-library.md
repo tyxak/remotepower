@@ -13,7 +13,8 @@ name (up to 64 characters), a command (up to 512) and an optional description
   [Scripts](scripts.md) feature) through the `run_saved_script` tool — the
   one-liner library itself is a UI pick-list only.
 
-Everyone signed in can read the library and pick from it. Adding, editing and
+Everyone signed in can list the snippets by name and description. The text of a snippet goes to
+an administrator and to a role with the `command` permission, the roles that run it. Adding, editing and
 deleting snippets is admin-only (`GET`, `POST`, `PUT` and `DELETE` on
 `/api/cmd-library`).
 

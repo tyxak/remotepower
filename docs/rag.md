@@ -28,7 +28,10 @@ Level 3 is optional embeddings. This page covers levels 2 and 3.
 
 **34 sources**, each an individual checkbox under Settings → AI assistant → Knowledge
 index. All are on by default except **Metrics**. The credentials vault is
-never indexed by any of them.
+never indexed by any of them. A source whose data belongs to a module that you
+switch off under Settings → Advanced is left out of the index at the next rebuild:
+the knowledge base, billing, the SSH gateway sessions, Detections, the compliance
+posture and the SCAP results (the compliance module) and the open alerts (the alerts module).
 
 | Source | Contents | Notes |
 |---|---|---|

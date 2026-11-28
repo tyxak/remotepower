@@ -144,16 +144,20 @@ def handle_devices_bulk_delete():
     _vis = A._scope_filter_devices(A.load(A.DEVICES_FILE) or {})
     ids = [i for i in ids if i in _vis]
     deleted = 0
+    gone = []
     for dev_id in ids:
         try:
             if A._purge_device(dev_id):
                 deleted += 1
+                gone.append(f"{(_vis.get(dev_id) or {}).get('name', '')}/{dev_id}")
         # nosec B110: by design and unchanged since v5.0.0 — one device failing
         # to purge must not abort the rest of the batch; the count in the
         # response and the audit row report exactly how many actually went.
         except Exception:  # nosec B110
             pass
-    A.audit_log(actor, 'devices_bulk_delete', detail=f'deleted={deleted}/{len(ids)}')
+    # 8.0.2: the entry named only the count, so it could not say which hosts were deleted. The detail holds 512 characters: the first hosts by name and id, then how many more.
+    A.audit_log(actor, 'devices_bulk_delete',
+                detail=f'deleted={deleted}/{len(ids)} hosts={",".join(gone[:12])}' + (f' (+{len(gone) - 12} more)' if len(gone) > 12 else ''))
     A.respond(200, {'ok': True, 'deleted': deleted, 'requested': len(ids)})
 
 
@@ -356,14 +360,23 @@ def _count_group_refs(node, names, depth=0):
     return n
 
 
+# 8.0.2: the stores whose objects carry the tenant that made them (`tenant_gate`). A tenant is told what ITS objects still name; the roles, the smart groups and the settings are the
+# installation's, and a count of them told a tenant's administrator how many of the operator's objects name a group of the same name.
+_TENANT_STAMPED_STORES = ('autopatch_policies', 'rollouts')
+
+
 def _group_reference_report(names):
     """[{'store': label, 'references': n}, …] for the stores that still name any
-    of `names` after the device records have been rewritten. Read-only."""
+    of `names` after the device records have been rewritten. Read-only. A tenant's
+    administrator is told about the objects of its own tenant only."""
     out = []
     wanted = {str(x) for x in names if str(x)}
     if not wanted:
         return out
+    gate = A._tenant_gate()      # None: the organisation that runs the installation, or tenancy is off
     for label, attr in _GROUP_REF_STORES:
+        if gate is not None and label not in _TENANT_STAMPED_STORES:
+            continue
         try:
             data = A.load(getattr(A, attr))
         # nosec B112: this is an advisory REPORT bolted onto a device write that
@@ -371,6 +384,8 @@ def _group_reference_report(names):
         # the operator one line of the warning, never the whole rename.
         except Exception:  # nosec B112
             continue
+        if gate is not None and isinstance(data, dict):
+            data = {k: ([x for x in v if isinstance(x, dict) and x.get('tenant_gate') == gate] if isinstance(v, list) else v) for k, v in data.items()}
         n = A._count_group_refs(data, wanted)
         if n:
             out.append({'store': label, 'references': n})

@@ -27,6 +27,15 @@ settings, hosts and groups, commands and scripts, patching, backups, security sc
 credentials, integrations and tickets. The action filter on the page lists every name
 that the log holds.
 
+Actions on a host write one entry for each request, and the entry names the host (or the
+count and the first ids when a request names several). Deleting a host writes `device_delete`
+with its id and name. A reboot, a shutdown, an agent update and a package upgrade write
+`device_reboot`, `device_shutdown`, `device_update` and `device_upgrade`. A network scan, a
+speed test and Wake-on-LAN write `device_netscan`, `device_speedtest` and `device_wol`. The
+entry is written when the request arrives, so a request that is refused (a quarantined host,
+a server in maintenance mode) leaves its entry too. The command history keeps the command
+itself. A customer who opens a session from a portal link writes `portal_session_open`.
+
 ## The page
 
 **Compliance → Audit** shows the log, newest first, in a table with the columns **Time**,

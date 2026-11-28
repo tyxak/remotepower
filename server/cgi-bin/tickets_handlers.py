@@ -788,13 +788,26 @@ def handle_ticket_delete(tid):
         A.respond(405, {'error': 'Method not allowed'})
     actor = A.require_admin_auth()
     found = False
+    gone = []
     with A._LockedUpdate(A.TICKETS_FILE) as store:
         ts = store.get('tickets') or []
         kept = [x for x in ts if x.get('id') != tid or not A._ticket_visible(x)]
+        gone = [x for x in ts if x.get('id') == tid and A._ticket_visible(x)]
         found = len(kept) != len(ts)
         store['tickets'] = kept
     if not found:
         A.respond(404, {'error': 'ticket not found'})
+    # 8.0.2: the confirmation says "permanently", and the files that the messages carried (an e-mail's attachments, the ones a reply sent) stayed in the attachment folder for good:
+    # nothing read them any more and nothing removed them, and they counted against the folder's size limit. They go with the ticket.
+    for x in gone:
+        for m in (x.get('messages') or []):
+            for a in ((m or {}).get('attachments') or []):
+                blob = A._attach_blob_path((a or {}).get('id'))
+                if blob is not None:
+                    try:
+                        blob.unlink()
+                    except OSError:
+                        pass
     A.audit_log(actor, 'ticket_delete', f'id={tid}')
     A.respond(200, {'ok': True})
 

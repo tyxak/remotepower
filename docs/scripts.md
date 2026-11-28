@@ -114,7 +114,8 @@ long scripts.
 
 ### `GET /api/scripts/<id>`
 
-Returns the full record, including `body` and `last_lint`.
+Returns the full record, including `body` and `last_lint`. The body goes to an administrator and to a role that may run scripts (the
+`command` or the `script` permission). Any other role gets the record with `body` empty and `redacted: true`.
 
 ### `POST /api/scripts`
 
@@ -326,7 +327,9 @@ run from the page or from `POST /api/exec/batch`, not to a scheduled firing.
 ## Security
 
 - **Admin-only** for every change to the library and for dry-run. Any signed-in user can
-  list and read scripts, bodies included, so keep credentials out of a script body.
+  list scripts. The body goes to an administrator and to a role that may run scripts; the
+  viewer, auditor, finance and MCP roles read the record without it. Keep credentials out of
+  a script body all the same: anyone who may run it may read it.
   **Running** a script needs the `command` permission on every target host (an admin
   always has it), within the role's host scope.
 - **Tenants.** With multi-tenancy on, a script belongs to the tenant of the admin who saved

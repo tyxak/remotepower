@@ -78,7 +78,10 @@ its name, state, vCPU and memory, and its host (or namespace, for OpenShift).
   user.
 - **Mutations** (power and snapshot actions, and every Proxmox action) require the
   **admin** role. Power and snapshot actions on VMware, Cloud Director and OpenShift
-  are written to the audit log as `virt_power` and `virt_snapshot`.
+  are written to the audit log as `virt_power` and `virt_snapshot`. Proxmox guest
+  actions are written as `proxmox_action`, and its snapshot actions as
+  `proxmox_snapshot_create`, `proxmox_snapshot_rollback` and `proxmox_snapshot_delete`.
+  The entry names the account, the guest and the action, and never the token.
 - VM and snapshot identifiers supplied to the API are reduced to a single
   URL-quoted path segment (OpenShift `namespace/name` is validated as an
   RFC-1123 label pair), so a crafted id can never redirect an authenticated call

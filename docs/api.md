@@ -141,7 +141,7 @@ Every route is also reachable under the permanent `/api/v1/...` alias.
 ### Command Library
 | Method | Endpoint | Auth | Description |
 |--------|----------|------|-------------|
-| `GET` | `/api/cmd-library` | | List command snippets |
+| `GET` | `/api/cmd-library` | | List command snippets (the `cmd` text goes to an administrator and to a role with the `command` permission) |
 | `POST` | `/api/cmd-library` | admin | Add command snippet |
 | `DELETE` | `/api/cmd-library/:id` | admin | Delete command snippet |
 

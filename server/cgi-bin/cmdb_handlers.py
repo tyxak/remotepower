@@ -1424,6 +1424,23 @@ def _vault_rekey_apply(old_key, new_key, paths):
     return total
 
 
+def _vault_guess_gate(actor):
+    """8.0.2: a wrong passphrase of the vault is counted against the account that typed it, with the ladder that the sign-in uses (ten wrong ones in five minutes, then
+    ten seconds, a minute, five, thirty, two hours) in a bucket of its own. The passphrase is the one secret of the whole installation and `unlock` answered any
+    signed-in account without a limit: from a tenant's viewer, twenty wrong guesses took 1.2 seconds, and the right one then returned the key. A locked account is
+    told so before the key is derived, so a lock costs the server nothing."""
+    if not A._check_login_ratelimit(actor, 'vault'):
+        A.respond(429, {'error': 'Too many failed attempts — try again later'})
+
+
+def _vault_guess_failed(actor):
+    A._record_login_failure(actor, 'vault')
+
+
+def _vault_guess_ok(actor):
+    A._clear_login_failures(actor, 'vault')
+
+
 def handle_cmdb_vault_change() -> None:
     """``POST /api/cmdb/vault/change`` — rotate passphrase, re-encrypt secrets.
 
@@ -1484,6 +1501,7 @@ def handle_cmdb_vault_change() -> None:
     body = A.get_json_obj()
     old_pw = body.get('old_passphrase') or ''
     new_pw = body.get('new_passphrase') or ''
+    _vault_guess_gate(actor)
 
     try:
         old_key = A.cmdb_vault.derive_key_from_meta(old_pw, meta)
@@ -1492,9 +1510,11 @@ def handle_cmdb_vault_change() -> None:
     except A.cmdb_vault.VaultKeyError as e:
         A.respond(400, {'error': str(e)})
     if not A.cmdb_vault.verify_key(old_key, meta):
+        _vault_guess_failed(actor)
         A.audit_log(actor, 'cmdb_vault_change_failed', detail='bad old passphrase',
                   source_ip=A._get_client_ip())
         A.respond(403, {'error': 'invalid old passphrase'})
+    _vault_guess_ok(actor)
 
     try:
         new_meta = A.cmdb_vault.setup_vault(new_pw)
@@ -1644,16 +1664,16 @@ def handle_cmdb_vault_status() -> None:
 def handle_cmdb_vault_unlock() -> None:
     """``POST /api/cmdb/vault/unlock`` — derive the vault key from a passphrase.
 
-    Any authenticated user can attempt to unlock; it's only the
-    *credential operations* that require admin role. This split lets
-    viewers see encrypted credential metadata (label, username) without
-    being able to decrypt the password.
+    An administrator unlocks. Every other role reads the credential
+    metadata (label, username) without a key, and a reveal needs an
+    administrator anyway. A wrong passphrase counts against the account
+    (the sign-in ladder, bucket ``vault``).
 
     Audit:
         Logs ``cmdb_vault_unlock`` on success, ``cmdb_vault_unlock_failed``
         on bad passphrase. Source IP recorded in both cases.
     """
-    actor = A.require_auth()
+    actor = A.require_admin_auth()      # 8.0.2: the key opens nothing for any other role (a reveal needs an administrator), and an answer to a guess is what the other roles could use it for
     if A.method() != 'POST':
         A.respond(405, {'error': 'Method not allowed'})
     meta = A._cmdb_get_vault_meta()
@@ -1661,6 +1681,7 @@ def handle_cmdb_vault_unlock() -> None:
         A.respond(409, {'error': 'vault not configured', 'code': 'vault_not_configured'})
     body = A.get_json_obj()
     passphrase = body.get('passphrase') or ''
+    _vault_guess_gate(actor)
     try:
         key = A.cmdb_vault.derive_key_from_meta(passphrase, meta)
     except A.cmdb_vault.VaultNotInstalledError as e:
@@ -1668,9 +1689,11 @@ def handle_cmdb_vault_unlock() -> None:
     except A.cmdb_vault.VaultKeyError as e:
         A.respond(400, {'error': str(e)})
     if not A.cmdb_vault.verify_key(key, meta):
+        _vault_guess_failed(actor)
         A.audit_log(actor, 'cmdb_vault_unlock_failed', detail='bad passphrase',
                   source_ip=A._get_client_ip())
         A.respond(403, {'error': 'invalid passphrase'})
+    _vault_guess_ok(actor)
     A.audit_log(actor, 'cmdb_vault_unlock', source_ip=A._get_client_ip())
     A.respond(200, {'ok': True, 'key': key.hex()})
 

@@ -1021,8 +1021,13 @@ def _rollout_visible(r):
 def handle_rollout_delete(roll_id):
     """DELETE /api/rollouts/<id>."""
     actor = A.require_admin_auth()
+    mine = A._caller_scope()     # read before the lock is taken: it checks the token
     with A._LockedUpdate(A.ROLLOUTS_FILE) as store:
         rolls = store.get('rollouts') or []
+        for r in rolls:
+            if r.get('id') == roll_id and _rollout_visible(r):
+                # 8.0.2: pausing and cancelling stay open to a limited key (they only stop it); removing the record of a rollout that reaches more than the key does not
+                A._refuse_object_beyond_scope(r, mine)
         remaining = [r for r in rolls if r.get('id') != roll_id or not _rollout_visible(r)]
         if len(remaining) == len(rolls):
             A.respond(404, {'error': 'rollout not found'})

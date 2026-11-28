@@ -350,7 +350,7 @@ All endpoints require authentication (`X-Token` header).
 ```
 GET /api/custom-scripts List all script definitions (name, desc, assignments; no body)
 POST /api/custom-scripts Create a script (admin)
-GET /api/custom-scripts/:id Full script detail including body
+GET /api/custom-scripts/:id Full script detail. The body goes to an administrator only; every other role gets `body` empty and `redacted: true`
 PUT /api/custom-scripts/:id Update name, description, body, or assignments (admin)
 DELETE /api/custom-scripts/:id Delete script and clear all stored results (admin)
 GET /api/custom-scripts/results Fleet-wide current results (all hosts × all scripts)

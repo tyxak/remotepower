@@ -61,7 +61,7 @@ class _Base(unittest.TestCase):
         self._real = {n: getattr(api, n) for n in
                       ('require_auth', 'require_admin_auth', '_tenant_gate',
                        '_caller_scope', 'respond', 'audit_log',
-                       'get_json_body', 'get_json_obj', '_read_valid')}
+                       'get_json_body', 'get_json_obj', '_read_valid', 'verify_token')}
         api.audit_log = lambda *a, **k: None
         self.captured = []
 
@@ -78,12 +78,14 @@ class _Base(unittest.TestCase):
     def as_tenant_admin(self):
         api.require_auth = lambda *a, **k: ('alice', 'admin')
         api.require_admin_auth = lambda *a, **k: 'alice'
+        api.verify_token = lambda t: ('alice', 'admin')        # the body of a script is read for an administrator (`_caller_may_read_code_text` reads the role from the token)
         api._tenant_gate = lambda *a, **k: 'tenantA'
         api._caller_scope = lambda *a, **k: None
 
     def as_superadmin(self):
         api.require_auth = lambda *a, **k: ('root', 'admin')
         api.require_admin_auth = lambda *a, **k: 'root'
+        api.verify_token = lambda t: ('root', 'admin')
         api._tenant_gate = lambda *a, **k: None
         api._caller_scope = lambda *a, **k: None
 

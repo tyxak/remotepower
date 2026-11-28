@@ -131,15 +131,19 @@ class TestTenantsDoNotUseTheOperatorsScripts(unittest.TestCase):
         cls.use = cls.out['use']
 
     def test_the_instrument_sees_the_markers(self):
-        """Control: the operator and a user of the operator organisation read the scripts, so a tenant that reads none is not a blind instrument."""
+        """Control: the operator and a user of the operator organisation read the scripts, so a tenant that reads none is not a blind instrument. The body goes to the operator
+        (an administrator); a viewer of the operator organisation reads the record and the lists, and not the text (tests/test_v802_authz_code_text.py)."""
         for who in ('operator', 'operator_viewer'):
             r = self.res[who]
             self.assertEqual((r['get_operator'], r['get_orphan'], r['custom_get_operator']), (200, 200, 200), who)
             self.assertIn('op0000000001', r['list_ids'], who)
             self.assertIn('or0000000001', r['list_ids'], who)
-            self.assertTrue(any(m.startswith('get_operator:OPERATOR-SCRIPT-SECRET') for m in r['markers']), (who, r['markers']))
-            self.assertTrue(any(m.startswith('custom_get_operator:OPERATOR-CUSTOM-SECRET') for m in r['markers']), (who, r['markers']))
             self.assertIn('script:op0000000001', r['catalog_ids'], who)
+        r = self.res['operator']
+        self.assertTrue(any(m.startswith('get_operator:OPERATOR-SCRIPT-SECRET') for m in r['markers']), r['markers'])
+        self.assertTrue(any(m.startswith('custom_get_operator:OPERATOR-CUSTOM-SECRET') for m in r['markers']), r['markers'])
+        r = self.res['operator_viewer']
+        self.assertFalse(any('SECRET' in m for m in r['markers']), ('the viewer read a body', r['markers']))
 
     def test_no_tenant_user_reads_a_marker_of_the_operators(self):
         for who in ('tenant_admin', 'tenant_viewer', 'other_tenant_admin'):

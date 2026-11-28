@@ -426,9 +426,24 @@ class TestScriptCRUD(_TestBase):
 
     def test_get_returns_full_body(self):
         c = self._add(name='full', body='#!/bin/bash\nls -la')
+        # 8.0.2: the body goes to an administrator and to a role that may run scripts, which `_caller_may_read_code_text` reads from the token (the stub of `require_auth` above
+        # says who is signed in, not what the role may do)
+        orig = api.verify_token
+        api.verify_token = lambda t: ('admin', 'admin')
+        self.addCleanup(setattr, api, 'verify_token', orig)
         g = self._get(c.body['script']['id'])
         self.assertEqual(g.status, 200)
         self.assertEqual(g.body['body'], '#!/bin/bash\nls -la')
+
+    def test_get_gives_a_read_only_role_the_record_without_the_body(self):
+        c = self._add(name='full', body='#!/bin/bash\nls -la')
+        orig = api.verify_token
+        api.verify_token = lambda t: ('vic', 'viewer')
+        self.addCleanup(setattr, api, 'verify_token', orig)
+        g = self._get(c.body['script']['id'])
+        self.assertEqual(g.status, 200)
+        self.assertEqual(g.body['name'], 'full')
+        self.assertEqual((g.body['body'], g.body['redacted']), ('', True))
 
     def test_get_unknown_404(self):
         g = self._get('deadbeef')

@@ -332,6 +332,7 @@ class TestSweepHandlers(unittest.TestCase):
         self.assertEqual(status, 400)
 
     def test_diagnose_calls_ai_and_stores_summary(self):
+        _open_the_ai_privacy_switches(self)
         api._ingest_log_sweep("dev1", {"files": [
             {"path": "/var/log/nginx/error.log", "mtime": 0, "size": 1,
              "score": 9, "lines": ["upstream timed out"]}]})
@@ -356,6 +357,7 @@ class TestSweepHandlers(unittest.TestCase):
         self.assertEqual(stored["summary"], "Verdict: upstream dead.")
 
     def test_diagnose_provider_error_is_502_not_200(self):
+        _open_the_ai_privacy_switches(self)
         api._ingest_log_sweep("dev1", {"files": [
             {"path": "/var/log/a", "mtime": 0, "size": 1, "lines": ["x"]}]})
         orig = api._call_ai_with_prompts

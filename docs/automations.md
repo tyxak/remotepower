@@ -130,5 +130,5 @@ An API key that has a host scope makes rules that act on the hosts of its scope 
 no others. The rule carries the scope of the key that made it, so a rule with no host
 match that runs a script fires for an event of a host inside the scope. An event of
 any other host, or an event that names no host, does not fire it. Such a key cannot
-edit a rule made by someone who has no scope. Rules saved before 8.0.2 carry no scope,
+edit or delete a rule made by someone who has no scope. Rules saved before 8.0.2 carry no scope,
 and a key with a scope leaves them alone.

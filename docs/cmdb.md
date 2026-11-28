@@ -125,7 +125,9 @@ three admins all need to be able to look up the IPMI password at 2 AM,
 they need a shared key, not three separate vaults of the same data.
 The model is closer to a team password manager than to GPG.
 
-The passphrase is **never persisted on the server**. When an admin
+The passphrase is **never persisted on the server**. Only an administrator
+can unlock the vault, and a wrong passphrase counts against the account that typed it
+(ten in five minutes lock the account, for longer each time). When an admin
 unlocks the vault, the server runs PBKDF2, returns the resulting
 32-byte key as hex to the browser, and forgets the passphrase
 immediately. The browser holds the key in a single closure variable
@@ -454,8 +456,8 @@ finance roles cannot.
 | GET    | `/cmdb/server-functions` | any | Distinct server_function values, sorted, for autocomplete. |
 | GET    | `/cmdb/vault/status` | any | `{configured, kdf, iterations, created_at, created_by}`. |
 | POST   | `/cmdb/vault/setup` | admin | One-shot. 409 if already configured. Body: `{passphrase}`. Returns `{key}`. |
-| POST   | `/cmdb/vault/unlock` | any | Body: `{passphrase}`. Returns `{key}` on success, 403 on bad pass (with audit). |
-| POST   | `/cmdb/vault/change` | admin | Body: `{old_passphrase, new_passphrase}`, and `preview: true` to see what it would touch. Returns `{key, rotated, stores}`. |
+| POST   | `/cmdb/vault/unlock` | admin | Body: `{passphrase}`. Returns `{key}` on success, 403 on bad pass (with audit). Ten wrong passphrases in five minutes lock the account (429): for 10 seconds, then a minute, five minutes, thirty minutes and two hours. |
+| POST   | `/cmdb/vault/change` | admin | Body: `{old_passphrase, new_passphrase}`, and `preview: true` to see what it would touch. Returns `{key, rotated, stores}`. A wrong old passphrase counts like a wrong unlock. |
 | POST   | `/cmdb/vault/checkout` | admin | Body: `{device_id, cred_id, reason, hours}`. Opens a checkout (15 minutes to 24 hours). |
 | GET    | `/cmdb/vault/checkouts` | admin or auditor | The checkouts that are live now. |
 | DELETE | `/cmdb/vault/checkouts/{id}` | admin | Ends a checkout early. |

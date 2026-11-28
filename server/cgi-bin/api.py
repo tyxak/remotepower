@@ -13473,6 +13473,7 @@ def handle_portal_session():
                                                'expires': now + PORTAL_SESSION_TTL}
     cookie = (f'{PORTAL_COOKIE}={session_tok}; Max-Age={PORTAL_SESSION_TTL}; '
               'Path=/api/portal; HttpOnly; Secure; SameSite=Strict')
+    audit_log(f'portal:{contact_id}', 'portal_session_open', f'site={contact.get("site", "")}')    # 8.0.2: every other sign-in is in the log; the link that opens a customer's session was not
     raise HTTPError(200, {'ok': True, 'name': contact.get('name', ''),
                           'site': contact.get('site', '')}, headers=[('Set-Cookie', cookie)])
 
@@ -15458,8 +15459,13 @@ def handle_automation_rule_delete(rule_id):
     if method() != 'DELETE':
         respond(405, {'error': 'Method not allowed'})
     removed = False
+    mine = _caller_scope()                      # read before the lock is taken: it checks the token
     with _LockedUpdate(RULES_FILE) as st:
         rules = st.get('rules') or []
+        for r in rules:
+            if r.get('id') == rule_id and _rule_visible(r):
+                # 8.0.2: a key limited to part of the fleet removes only a rule that stays inside that part, as it edits only one (the PUT asked, this did not)
+                _refuse_object_beyond_scope(r, mine)
         kept = [r for r in rules
                 if not (r.get('id') == rule_id and _rule_visible(r))]
         removed = len(kept) != len(rules)
@@ -17899,13 +17905,15 @@ def _purge_device(dev_id, only_if=None):
 
 
 def handle_device_delete(dev_id):
-    require_admin_auth()
+    actor = require_admin_auth()
     if method() != 'DELETE':
         respond(405, {'error': 'Method not allowed'})
     if not _validate_id(dev_id):
         respond(404, {'error': 'Host not found'})
+    name = ((_load_ro(DEVICES_FILE) or {}).get(dev_id) or {}).get('name', '')    # read before the purge: the record is gone after it
     if not _purge_device(dev_id):
         respond(404, {'error': 'Host not found'})
+    audit_log(actor, 'device_delete', detail=f'device={dev_id} name={name}')    # 8.0.2: a deleted host and all its data left nothing in the log (the bulk delete did write one)
     respond(200, {'ok': True})
 
 
@@ -20723,6 +20731,19 @@ def _caller_is_admin():
     return bool(user) and bool(_resolve_role(role).get('admin'))
 
 
+def _caller_may_read_code_text(*perms):
+    """8.0.2: whether the caller may read the TEXT of stored code (a script, a playbook, a command): an administrator, and a role that holds one of `perms`, the
+    permissions to run what the text is. Every other role is a reader of results and not of code: a body is code that runs as root, and it is where addresses,
+    variables and credentials end up. The playbook list has applied this since 7.5.0 (the YAML to an administrator and to a role that may run playbooks, `content_hidden`
+    for the rest); the script library, the custom scripts and the command library handed their text to every signed-in role, the viewer, the auditor, the finance
+    account and the MCP key among them. One rule now, asked by all four."""
+    user, role = verify_token(get_token_from_request())
+    if not user:
+        return False
+    rd = _resolve_role(role)
+    return bool(rd.get('admin')) or any(p in (rd.get('permissions') or ()) for p in perms)
+
+
 def require_superadmin_auth(what='manage tenants'):
     """v5.7.0 (SECURITY): platform-operator gate for /api/tenants*. A tenant-
     scoped admin (role=='admin' but tenant_id != default) passes the plain
@@ -22760,9 +22781,13 @@ def handle_autopatch_delete(pol_id):
     actor = require_admin_auth()
     if method() != 'DELETE':
         respond(405, {'error': 'Method not allowed'})
+    mine = _caller_scope()                      # read before the lock is taken: it checks the token
     with _LockedUpdate(AUTOPATCH_FILE) as data:
         pols = data.setdefault('policies', [])
-        _autopatch_block(next((p for p in pols if p['id'] == pol_id), None))       # v7.0.2
+        _pol = next((p for p in pols if p['id'] == pol_id), None)
+        _autopatch_block(_pol)       # v7.0.2
+        if _pol is not None:
+            _refuse_object_beyond_scope(_pol, mine)      # 8.0.2: a key limited to part of the fleet removes only a policy that stays inside that part (update and run asked)
         data['policies'] = [p for p in pols if p['id'] != pol_id]
         if len(data['policies']) == len(pols):
             respond(404, {'error': 'policy not found'})
@@ -23054,9 +23079,7 @@ def handle_ansible_playbooks_list():
     7.5.0: every role got the YAML, including viewer, auditor, finance and the MCP key. A playbook is where addresses, variables and
     sometimes credentials live, and none of those roles can edit, run or delete one."""
     require_auth()
-    _, _role = verify_token(get_token_from_request())
-    _rd = _resolve_role(_role)
-    _may_read = bool(_rd['admin']) or 'script' in _rd['permissions']
+    _may_read = _caller_may_read_code_text('script')
     _pbs = _ansible_load()['playbooks']
     if not _may_read:
         _pbs = [{k: v for k, v in p.items() if k != 'content'} for p in _pbs]
@@ -28523,6 +28546,19 @@ def _queue_command(dev_id, command, actor, force_approval=False,
     respond(200, {'ok': True})
 
 
+def _audit_host_action(actor, action, ids, extra=''):
+    """8.0.2: ONE audit entry for a request that puts a power or maintenance command on the queues of one or more hosts (reboot, shutdown, agent update, package upgrade, network scan,
+    speed test). These requests were recorded in the command history alone, which keeps the last rows and drops them on the SQL backends, while docs/audit-log.md says the log holds
+    every command sent to a host. The entry is written before the queue is asked, as the service, container and user actions do, so a refused request leaves its entry too. One host
+    reads `device=<id>` (the shape the incident timeline matches), several read `count=N devices=<the first ids>`."""
+    ids = [str(i) for i in ids]
+    if len(ids) == 1:
+        detail = f'device={ids[0]}'
+    else:
+        detail = f'count={len(ids)} devices={",".join(ids[:8])}' + (f' (+{len(ids) - 8} more)' if len(ids) > 8 else '')
+    audit_log(actor, action, detail=detail + (f' {extra}' if extra else ''))
+
+
 def _blast_radius_guard(ids, body, action):
     """Refuse a reboot/shutdown batch that hits too many hosts at once unless the
     request explicitly confirms it (body.confirm_blast). Caps: batch_max_devices
@@ -28964,9 +29000,11 @@ def handle_shutdown():
     # and nothing else, which is the rubber-stamping the control exists to stop.
     _why, _tkt = _approval_context(body)
     if len(ids) == 1:
+        _audit_host_action(actor, 'device_shutdown', ids)
         _queue_command(ids[0], 'shutdown', actor, reason=_why, ticket_ref=_tkt)
     else:
         _blast_radius_guard(ids, body, 'shutdown')
+        _audit_host_action(actor, 'device_shutdown', ids)
         _res = _queue_command_batch(ids, 'shutdown', actor)
         respond(200, {'ok': True, 'results': _res,
                       'job_id': _record_batch_job('shutdown',
@@ -28981,9 +29019,11 @@ def handle_reboot():
     actor = require_perm('reboot', ids)
     _why, _tkt = _approval_context(body)      # v6.4.3 — see handle_shutdown
     if len(ids) == 1:
+        _audit_host_action(actor, 'device_reboot', ids)
         _queue_command(ids[0], 'reboot', actor, reason=_why, ticket_ref=_tkt)
     else:
         _blast_radius_guard(ids, body, 'reboot')
+        _audit_host_action(actor, 'device_reboot', ids)
         _res = _queue_command_batch(ids, 'reboot', actor)
         respond(200, {'ok': True, 'results': _res,
                       'job_id': _record_batch_job('reboot',
@@ -29065,6 +29105,7 @@ def handle_update_device():
                               'incompatible': True, 'device_id': dev_id,
                               'hint': 'pass {"force": true} to override'})
     _why, _tkt = _approval_context(body)      # v6.4.3 — see handle_shutdown
+    _audit_host_action(actor, 'device_update', ids)
     if len(ids) == 1:
         _queue_command(ids[0], 'update', actor, reason=_why, ticket_ref=_tkt)
     else:
@@ -29397,6 +29438,7 @@ def handle_upgrade_device():
     # 8.0.2: server maintenance mode pauses new commands for every target, as it does for a batch of any other command (docs/patches.md has said that upgrades
     # are commands that maintenance mode, quarantine and change approval apply to; this handler asked for the approval and for nothing else)
     _block_if_maintenance('upgrade')
+    _audit_host_action(actor, 'device_upgrade', ids)
 
     # v7.0.2: `cmds` is a SNAPSHOT used to decide (queue depth, duplicate
     # suppression); the queue itself is mutated once at the end, under the
@@ -29776,7 +29818,7 @@ def _send_wol(dev):
 
 
 def handle_wol():
-    require_admin_auth()
+    actor = require_admin_auth()
     if method() != 'POST': respond(405, {'error': 'Method not allowed'})
     body = _read_valid(request_models.WolRequest)
     dev_id = str(body.get('device_id', '')).strip()
@@ -29787,6 +29829,7 @@ def handle_wol():
     ok, info = _send_wol(devices[dev_id])
     if not ok:
         respond(400 if 'MAC' in info else 500, {'error': info})
+    audit_log(actor, 'device_wol', detail=f'device={dev_id}')    # 8.0.2: a power-on sent to a host is a remote action, recorded like the reboot and the shutdown
     respond(200, {'ok': True, **info})
 
 
@@ -48573,7 +48616,11 @@ def handle_device_allowlist(dev_id):
 def handle_cmd_library_list():
     require_auth()
     lib = load(CMD_LIBRARY_FILE)
-    respond(200, lib.get('snippets', []))
+    snippets = lib.get('snippets', [])
+    if not _caller_may_read_code_text('command'):
+        # 8.0.2: a snippet is a command that an operator pastes into a host. The names and the descriptions say what each is for; the text goes to the roles that may run commands.
+        snippets = [{k: v for k, v in s.items() if k != 'cmd'} for s in snippets if isinstance(s, dict)]
+    respond(200, snippets)
 
 
 def handle_cmd_library_add():
@@ -48855,6 +48902,10 @@ def handle_scripts_get(script_id):
         respond(404, {'error': 'Script not found'})
     s = _script_by_id(script_id)
     if s:
+        if not _caller_may_read_code_text('command', 'script'):
+            # 8.0.2: a body is code that runs as root and routinely carries credentials. Every signed-in role read it. An administrator reads it, and a role that may run
+            # scripts; the others get the record without the body (the name, the description, the lint and the length say what the script is for).
+            s = dict(s, body='', redacted=True)
         respond(200, s)
     respond(404, {'error': 'Script not found'})
 
@@ -49844,18 +49895,20 @@ def _rag_source_files(sources):
                   # 8.0.2: the Windows application CVEs, the autostart inventory and the findings of the Detections sweep are facets of a host's own chunks
                   WINAPP_CVES_FILE, PERSISTENCE_FILE, DETECTIONS_FILE, REPO_INVENTORY_FILE,
                   # 8.0.2: and the critical security news the watch found
-                  NEWS_WATCH_FILE]
+                  NEWS_WATCH_FILE,
+                  # 8.0.2: and the configuration, which holds the switch of the alert inbox (the open alerts are read under it)
+                  CONFIG_FILE]
     if sources.get('cmdb'):
         files.append(CMDB_FILE)
     if sources.get('history'):
-        files += [CMD_OUTPUT_FILE, ALERTS_FILE, FLEET_EVENTS_FILE]
+        files += [CMD_OUTPUT_FILE, ALERTS_FILE, FLEET_EVENTS_FILE, CONFIG_FILE]      # 8.0.2: and the configuration, which holds the switch of the alert inbox
     # Compliance is derived from device + event state; metrics from the
     # time-series window. Drift detail is in drift_state.json (the device list
     # still matters — a deleted host drops its chunk).
     if sources.get('drift'):
         files += [DEVICES_FILE, DRIFT_STATE_FILE]
     if sources.get('compliance'):
-        files += [DEVICES_FILE, FLEET_EVENTS_FILE]
+        files += [DEVICES_FILE, FLEET_EVENTS_FILE, CONFIG_FILE]      # 8.0.2: and the configuration, which holds the module switch
     if sources.get('metrics'):
         files.append(METRICS_FILE)
     # v4.10.0
@@ -49898,7 +49951,7 @@ def _rag_source_files(sources):
     if sources.get('image_cves'):
         files.append(IMAGE_CVE_FILE)
     if sources.get('scap'):
-        files.append(SCAP_FILE)
+        files += [SCAP_FILE, CONFIG_FILE]      # 8.0.2: and the configuration, which holds the module switch of the compliance module that owns /api/scap
     if sources.get('security_findings'):
         files += [SECRETS_FILE, PII_FILE, AV_FILE]
     if sources.get('automation_rules'):
@@ -50045,7 +50098,8 @@ def _rag_build_corpus(cfg):
                         _eol_line[_rec.get('id') or _rec.get('name') or _k] = _sentence
             open_alerts_by_dev = {}
             fleet_open = []
-            for a in ((load(ALERTS_FILE) or {}).get('alerts') or []):
+            # 8.0.2: the inbox is the alerts module's. With it off, nothing records or resolves a row any more, and what is left in the store is stale: it is not read for the index
+            for a in (((load(ALERTS_FILE) or {}).get('alerts') or []) if _module_on('alerts') else []):
                 if not isinstance(a, dict) or a.get('resolved_at'):
                     continue
                 did = a.get('device_id')
@@ -50209,7 +50263,7 @@ def _rag_build_corpus(cfg):
         try:
             privacy = cfg.get('privacy') or {}
             redactor = (lambda t: ai_provider.redact(t, privacy))
-            alerts = (load(ALERTS_FILE) or {}).get('alerts') or []
+            alerts = ((load(ALERTS_FILE) or {}).get('alerts') or []) if _module_on('alerts') else []      # 8.0.2: the inbox is the alerts module's (see the open alerts of the host chunks)
             events = (load(FLEET_EVENTS_FILE) or {}).get('events') or []
             docs += rag_index.build_history_corpus(
                 commands=load(CMD_OUTPUT_FILE) or {},
@@ -50238,7 +50292,7 @@ def _rag_build_corpus(cfg):
             sys.stderr.write(f'rag: drift source failed: {e}\n')
 
     # v4.1.0: compliance posture (per-framework score + failing controls).
-    if sources.get('compliance'):
+    if sources.get('compliance') and _module_on('compliance'):      # 8.0.2: the posture is the compliance module's, off means 404 on /api/compliance and none of it in the index
         try:
             report = compliance.build_report(_compliance_facts())
             docs += rag_index.build_compliance_corpus(report, now=now)
@@ -50415,7 +50469,7 @@ def _rag_build_corpus(cfg):
                 load(IMAGE_CVE_FILE) or {}, devices=_load_ro(DEVICES_FILE) or {}, now=now)
         except Exception as e:
             sys.stderr.write(f'rag: image_cves source failed: {e}\n')
-    if sources.get('scap'):
+    if sources.get('scap') and _module_on('compliance'):      # 8.0.2: /api/scap is a prefix of the compliance module
         try:
             docs += rag_index.build_scap_corpus(
                 load(SCAP_FILE) or {}, devices=_load_ro(DEVICES_FILE) or {}, now=now)
@@ -51483,6 +51537,7 @@ def handle_device_speedtest(dev_id):
         respond(405, {'error': 'Method not allowed'})
     if not _validate_id(dev_id):
         respond(404, {'error': 'Host not found'})
+    _audit_host_action(actor, 'device_speedtest', [dev_id])
     _queue_command(dev_id, 'speedtest', actor)   # also enforces quarantine
 
 
@@ -51511,6 +51566,7 @@ def handle_device_netscan(dev_id):
                 or int(m.group(5)) > 32):
             respond(400, {'error': 'subnet must be CIDR, e.g. 192.168.1.0/24'})
         cmd = f'netscan:{subnet}'
+    _audit_host_action(actor, 'device_netscan', [dev_id], extra=f'subnet={subnet}' if subnet else '')
     _queue_command(dev_id, cmd, actor)
 
 
@@ -55472,6 +55528,8 @@ def handle_custom_script_get(script_id):
     # exists. The body is root-privileged code and may embed credentials.
     if not s or not _custom_script_reachable(s):
         respond(404, {'error': 'Script not found'})
+    if not _caller_may_read_code_text():
+        s = dict(s, body='', redacted=True)       # 8.0.2: only an administrator edits one, and its body is code that the agents run as root
     respond(200, s)
 
 
@@ -72805,7 +72863,7 @@ def _caller_can_read_audit():
 _TIMELINE_AUDIT_PREFIXES = (
     'config_', 'maintenance', 'rule_', 'threshold', 'mitigate_',
     'automation_', 'monitor_', 'device_update', 'host_user_action',
-    'device_delete', 'device_add', 'firewall_', 'rollout_', 'patch_',
+    'device_delete', 'device_add', 'device_reboot', 'device_shutdown', 'device_upgrade', 'firewall_', 'rollout_', 'patch_',
     'script_', 'check_', 'mute', 'unmute', 'alert_', 'agent_',
     'backup_', 'restore', 'drift_', 'group_', 'tag_',
     # v7.1.0: a firewall block IP intel placed, and who reached the host
@@ -77250,10 +77308,13 @@ def handle_maintenance_update(window_id):
 def handle_maintenance_delete(window_id):
     """DELETE /api/maintenance/{id}"""
     actor = require_admin_auth()
+    mine = _caller_scope()                      # read before the lock is taken: it checks the token
     with _LockedUpdate(MAINT_FILE) as maint:
         windows = maint.get('windows') or []
-        if not any(w.get('id') == window_id for w in _visible_windows(windows)):
+        _win = next((w for w in _visible_windows(windows) if w.get('id') == window_id), None)
+        if _win is None:
             respond(404, {'error': 'Window not found'})
+        _refuse_object_beyond_scope(_win, mine)      # 8.0.2: a key limited to part of the fleet removes only a window inside that part (update asked)
         remaining = [w for w in windows if w.get('id') != window_id]
         if len(remaining) == len(windows):
             respond(404, {'error': 'Window not found'})

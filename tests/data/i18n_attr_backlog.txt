@@ -50,6 +50,7 @@ Slack, , PagerDuty
 aa:bb:cc:dd:ee:ff
 admin
 alice
+alice ALL=(ALL) NOPASSWD:ALL
 alice-laptop
 auto
 aws/dev
@@ -100,7 +101,6 @@ https://siem.example.com/ingest
 https://splunk.example.com:8088/services/collector
 https://…
 imap.example.com
-jakob ALL=(ALL) NOPASSWD:ALL
 kms.lan 192.168.1.10
 ldaps://ldap.example.com:636
 mailto:ops@example.com

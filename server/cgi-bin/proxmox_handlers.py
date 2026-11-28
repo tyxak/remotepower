@@ -296,7 +296,7 @@ def handle_proxmox_action(guest_type: str, rest: str) -> None:
     only ever sends start / shutdown / status; `stop` (hard) is in
     the allow-list for a future force-stop but isn't exposed yet.
     """
-    A.require_admin_auth()
+    actor = A.require_admin_auth()
     parts = [p for p in rest.split('/') if p]
     if len(parts) != 2:
         A.respond(400, {'error': 'Expected /<vmid>/<action>'})
@@ -328,6 +328,8 @@ def handle_proxmox_action(guest_type: str, rest: str) -> None:
         })
     except Exception:
         pass
+    # 8.0.2: the fleet event has no actor. The audit entry says who started, shut down or stopped the guest.
+    A.audit_log(actor, 'proxmox_action', detail=f'guest={guest_type}/{vmid} action={action}')
     A.respond(200, result)
 
 def handle_proxmox_lxc_create_options() -> None:
@@ -508,7 +510,7 @@ def handle_proxmox_snapshot_action() -> None:
     back with no confirmation at all (docs/master-improvement-scoping-
     internal.md #77). The action set is validated here regardless.
     """
-    A.require_admin_auth()
+    actor = A.require_admin_auth()
     body = A._read_valid(A.request_models.ProxmoxSnapshotActionRequest)
     guest_type = body.get('type')
     action = body.get('action')
@@ -555,4 +557,6 @@ def handle_proxmox_snapshot_action() -> None:
         })
     except Exception:
         pass
+    # 8.0.2: a rollback or a delete of a snapshot is destructive and the fleet event names no one.
+    A.audit_log(actor, f'proxmox_snapshot_{action}', detail=f'guest={guest_type}/{vmid} snapshot={name[:80]}')
     A.respond(200, result)

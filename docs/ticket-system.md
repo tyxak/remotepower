@@ -209,8 +209,8 @@ can print. **+ Log hours** records time on the ticket, billable by default (see
 Anyone signed in can read tickets. Creating, changing and replying to tickets, and
 logging hours, need a role that can change things, so a read-only role such as viewer,
 auditor or finance cannot (see [users-and-roles.md](users-and-roles.md)). **Delete
-ticket** needs an admin and removes the ticket and its messages for good. Its
-attachment files stay in the `ticket_attachments` folder of the data directory.
+ticket** needs an admin and removes the ticket, its messages and their attachment
+files for good.
 
 ## Canned replies
 
