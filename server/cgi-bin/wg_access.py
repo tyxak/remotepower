@@ -71,7 +71,10 @@ def valid_endpoint_host(s) -> bool:
         return False
     if valid_host_ip(s):
         return True
-    return all(_HOST_LABEL_RE.match(label) for label in s.rstrip('.').split('.')) and not s.replace('.', '').isdigit()
+    return (
+        all(_HOST_LABEL_RE.match(label) for label in s.rstrip(".").split("."))
+        and not s.replace(".", "").isdigit()
+    )
 
 
 def endpoint_string(host, port) -> str:
@@ -221,7 +224,8 @@ def dashboard_ports():
 
     `RP_WG_DASHBOARD_PORTS` (comma separated, at most 8 ports, set in the service's environment) when the dashboard is served on other ports than the
     80 and 443 of the shipped nginx configuration. A value that holds no valid port is ignored, so a mistake cannot lock every client out of the
-    dashboard. The privileged helper opens exactly these on the tunnel interface, plus ping and DNS for the resolver the tunnel hands out."""
+    dashboard. The privileged helper opens exactly these on the tunnel interface, plus ping and DNS for the resolver the tunnel hands out.
+    """
     ports = []
     for part in os.environ.get("RP_WG_DASHBOARD_PORTS", "").replace(" ", "").split(","):
         if part.isdigit() and part.isascii() and 1 <= int(part) <= 65535 and int(part) not in ports:

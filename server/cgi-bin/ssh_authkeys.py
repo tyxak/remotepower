@@ -19,39 +19,43 @@ gives no fingerprint (the caller decides what to show instead).
 
 Pure: nothing here reads a file or the clock.
 """
+
 import base64
 import binascii
 import hashlib
 import re
 
 # The legacy types the SSH Keys guide calls weak. The certificate of such a key (`<type>-cert-v01@openssh.com`) is as weak as the key.
-WEAK_TYPES = ('ssh-dss', 'ssh-rsa1', 'rsa1')
-CERT_SUFFIX = '-cert-v01@openssh.com'
+WEAK_TYPES = ("ssh-dss", "ssh-rsa1", "rsa1")
+CERT_SUFFIX = "-cert-v01@openssh.com"
 
 # A bound on the work for one line. The server keeps 16,384 characters of a user's file (api.py), so a longer line is not one it saw whole and is no key.
 MAX_LINE = 16384
 
 # What a key type looks like. No option name starts with ssh-, ecdsa-, sk- or is rsa1, so the first word of a line is a type or it is the options.
-_TYPE_RE = re.compile(r'^(?:ssh-[a-z0-9-]+|ecdsa-sha2-[a-z0-9]+|sk-[a-z0-9@.-]+|rsa1)(?:-cert-v01@openssh\.com)?$', re.I)
+_TYPE_RE = re.compile(
+    r"^(?:ssh-[a-z0-9-]+|ecdsa-sha2-[a-z0-9]+|sk-[a-z0-9@.-]+|rsa1)(?:-cert-v01@openssh\.com)?$",
+    re.I,
+)
 
 
 def is_weak(key_type):
     """True for a legacy key type (or the certificate of one), whatever the case it is written in."""
-    t = str(key_type or '').lower()
+    t = str(key_type or "").lower()
     if t.endswith(CERT_SUFFIX):
-        t = t[:-len(CERT_SUFFIX)]
+        t = t[: -len(CERT_SUFFIX)]
     return t in WEAK_TYPES
 
 
 def blob_fingerprint(b64):
     """The OpenSSH-style `SHA256:...` fingerprint of a base64 key body, '' when it does not decode."""
     try:
-        raw = base64.b64decode(str(b64 or ''), validate=False)
+        raw = base64.b64decode(str(b64 or ""), validate=False)
     except (binascii.Error, ValueError):
-        return ''
+        return ""
     if not raw:
-        return ''
-    return 'SHA256:' + base64.b64encode(hashlib.sha256(raw).digest()).decode().rstrip('=')
+        return ""
+    return "SHA256:" + base64.b64encode(hashlib.sha256(raw).digest()).decode().rstrip("=")
 
 
 def _split_options(line):
@@ -62,14 +66,14 @@ def _split_options(line):
     while i < n:
         c = line[i]
         if in_quote:
-            if c == '\\' and i + 1 < n:
+            if c == "\\" and i + 1 < n:
                 i += 2
                 continue
             if c == '"':
                 in_quote = False
         elif c == '"':
             in_quote = True
-        elif c in ' \t':
+        elif c in " \t":
             break
         i += 1
     if in_quote or i == 0:
@@ -79,13 +83,13 @@ def _split_options(line):
 
 def option_names(options):
     """The lower-case names of an options string, in order: `from="a,b",no-pty` gives ['from', 'no-pty']. A comma inside a quoted value does not split."""
-    text = str(options or '')
+    text = str(options or "")
     fields, buf, in_quote, i = [], [], False, 0
     while i < len(text):
         c = text[i]
         if in_quote:
             buf.append(c)
-            if c == '\\' and i + 1 < len(text):
+            if c == "\\" and i + 1 < len(text):
                 buf.append(text[i + 1])
                 i += 2
                 continue
@@ -94,14 +98,14 @@ def option_names(options):
         elif c == '"':
             in_quote = True
             buf.append(c)
-        elif c == ',':
-            fields.append(''.join(buf))
+        elif c == ",":
+            fields.append("".join(buf))
             buf = []
         else:
             buf.append(c)
         i += 1
-    fields.append(''.join(buf))
-    return [f.split('=', 1)[0].strip().lower() for f in fields if f.strip()]
+    fields.append("".join(buf))
+    return [f.split("=", 1)[0].strip().lower() for f in fields if f.strip()]
 
 
 def parse_line(line):
@@ -110,10 +114,10 @@ def parse_line(line):
     {'options': 'from="192.0.2.0/24",no-pty' or '', 'type': 'ssh-ed25519', 'comment': 'alice@laptop' or '',
      'fingerprint': 'SHA256:...' or '' (what `ssh-keygen -lf` prints, when the key body decodes), 'cert_authority': bool, 'weak': bool}
     """
-    text = str(line or '').strip()
-    if not text or text[0] == '#' or len(text) > MAX_LINE:
+    text = str(line or "").strip()
+    if not text or text[0] == "#" or len(text) > MAX_LINE:
         return None
-    options = ''
+    options = ""
     parts = text.split(None, 2)
     if not _TYPE_RE.match(parts[0]):
         split = _split_options(text)
@@ -126,10 +130,10 @@ def parse_line(line):
     if len(parts) < 2:
         return None
     return {
-        'options': options,
-        'type': parts[0],
-        'comment': parts[2].strip() if len(parts) > 2 else '',
-        'fingerprint': blob_fingerprint(parts[1]),
-        'cert_authority': 'cert-authority' in option_names(options),
-        'weak': is_weak(parts[0]),
+        "options": options,
+        "type": parts[0],
+        "comment": parts[2].strip() if len(parts) > 2 else "",
+        "fingerprint": blob_fingerprint(parts[1]),
+        "cert_authority": "cert-authority" in option_names(options),
+        "weak": is_weak(parts[0]),
     }
