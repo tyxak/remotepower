@@ -774,6 +774,17 @@ what it can see and reports the kernel it runs. The release page is [docs/v8.0.2
   `tests/test_v802_console_cwd.py` (72 tests), which runs the wrapped text under PowerShell and under sh with directories that have spaces, an apostrophe, brackets and the text of an injection, and with a
   file whose last line names a directory that exists.
 
+- **More of the interface reads in your language.** The hints under the fields of the host configuration, log rule, monitor, backup, VPN, LXC and certificate dialogs, the notes on the Account page and the three
+  notes that say a secret is read from the environment were English in the other six languages. The shortcut cards of the AI page (labels, descriptions and the questions they ask), the title of each control on the
+  Compliance page with the hint on how to fix it, the day cells of the status stripe on Home, the notification toggles of Settings (for screen readers) and the placeholder of a stored secret are translated too, and so
+  are short words and badges such as unlimited, dark, light, auto, recommended and isolated. A confirmation that runs over two paragraphs is one text node with a line break, which the translation engine could not
+  match, so none of those translated whatever the dictionary held: it reads each paragraph now. A sentence that names a key, a host or a provider keeps the name in its place in the translated sentence (`Rotate 'name'?`,
+  `Disable this check on a host`), through a new table of templates (`STRDICT`) next to the number and prefix templates. A paragraph whose sentence goes on around a code span or a link is translated whole: 52 start tags in
+  `index.html` carry `data-i18n-html` and an `HTMLDICT` entry in all six languages. **Held by** `tests/test_v802_markup_prose_i18n.py` (every sentence of `index.html` has an entry, at ceiling zero, and the pieces after a
+  code span or a link are read as well), `tests/test_v802_script_text_i18n.py` (the texts that scripts put on the screen), `tests/test_v802_string_templates_i18n.py`, `tests/test_v802_html_paragraphs_e2e.py` (the served
+  page, in six languages), `tests/test_v802_htmldict_markup_i18n.py` (a translation keeps the tags and attributes of its key) and `tests/test_v802_compliance_catalogue_i18n.py` (the catalogue of controls, read by syntax
+  tree, at ceiling zero). The standalone pages (status, customer portal, fleet query) and the API page are English only.
+
 ### Windows hosts
 
 - **Defender definition updates are not pending updates, and each Windows Update search says whether it worked.** Windows offers a Defender definition
