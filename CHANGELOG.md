@@ -288,7 +288,6 @@ what it can see and reports the kernel it runs. The release page is [docs/v8.0.2
   audit-mode agent and 503 during maintenance and queue nothing, the sweeps skip the host and write the reason to the command history, and a rollout ring waits for maintenance mode to end. This is in 8.0.0. **Held by** `tests/test_v802_authz_command_gate.py`
   (22 tests, 40 failures on the old code), which reads all 30 functions that write the command queue (21 ask, 9 are listed with a reason).
 
-
 ### Enrolment and sign-in
 
 - **One enrolment token can enrol many hosts.** Group policy, golden images and autoscaling groups run one install command on many hosts, and a token
@@ -455,7 +454,6 @@ what it can see and reports the kernel it runs. The release page is [docs/v8.0.2
 - **Checks** has a row "Operating system support": critical once the vendor's security updates have ended, a warning inside the window you set, ok before that.
 - **Alerts:** seven events tell you when a host's operating system support ends or is about to, when an instance of SQL Server falls out of support and when a browser extension that deserves a look appears or clears. The first look at a host raises nothing.
 - **Risk score:** browser extensions that deserve a look (2 points each, capped at 6) and services that still run replaced code (1 point each, capped at 3) count, and an administrator can tune the weights on the Alert parameters page.
-
 
 ### Notifications and settings
 
@@ -1099,7 +1097,6 @@ what it can see and reports the kernel it runs. The release page is [docs/v8.0.2
   83.4 ms (a lookup in a set replaces a walk of up to 64,800 minutes; the answers are identical, tested against the old walk). Held by `tests/test_v802_perf_request_floor.py` and `tests/test_v802_perf_cron_next.py`.
 - **A store is copied with a plain recursive copy instead of `copy.deepcopy`:** the copy of an 800-host document takes 34 ms instead of 86 ms, and the 26 heaviest routes cost 17% less CPU (9,357 ms to 7,738 ms on the same data; the disk-health page 511 to 310 ms).
 - **An alert raised by a check-in reads the host and the hosts it depends on, not the whole fleet:** one metric alert costs 3.3 ms of CPU at 800 hosts on SQLite instead of 134.8 ms. A per-host transaction that changed nothing writes nothing (SQLite and PostgreSQL).
-
 
 ### Tests and tooling
 
