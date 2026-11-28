@@ -25,24 +25,23 @@ sys.path.insert(0, str(_TESTS.parent / 'server' / 'cgi-bin'))
 
 from test_ip_intel import _fresh_api  # noqa: E402
 
-NOW = int(time.time())
-
-
-def fleet(n=120):
-    """n hosts: most with no upstream, and a spread of the cases `_upstream_down` has to tell apart."""
-    hosts = {'h%03d' % i: {'name': 'web%03d' % i, 'last_seen': NOW - 5, 'monitored': True} for i in range(n)}
-    hosts['sw-down'] = {'name': 'rack-switch', 'last_seen': NOW - 99999}
-    hosts['sw-up'] = {'name': 'core-switch', 'last_seen': NOW - 3}
-    hosts['ap-agentless-up'] = {'name': 'ap-up', 'agentless': True, 'reachable': True, 'last_seen': NOW - 10}
-    hosts['ap-agentless-down'] = {'name': 'ap-down', 'agentless': True, 'reachable': False, 'reach_fails': 9, 'last_seen': NOW - 99999}
-    hosts['on-down'] = {'name': 'db-on-down-switch', 'last_seen': NOW - 5, 'depends_on': ['sw-down']}
-    hosts['on-up'] = {'name': 'db-on-up-switch', 'last_seen': NOW - 5, 'depends_on': ['sw-up']}
-    hosts['on-both'] = {'name': 'db-on-both', 'last_seen': NOW - 5, 'depends_on': ['sw-up', 'sw-down']}
-    hosts['on-ap-down'] = {'name': 'cam-on-ap-down', 'last_seen': NOW - 5, 'depends_on': ['ap-agentless-down']}
-    hosts['on-ap-up'] = {'name': 'cam-on-ap-up', 'last_seen': NOW - 5, 'depends_on': ['ap-agentless-up']}
-    hosts['on-missing'] = {'name': 'orphan', 'last_seen': NOW - 5, 'depends_on': ['no-such-host']}
-    hosts['on-nothing'] = {'name': 'plain', 'last_seen': NOW - 5, 'depends_on': []}
-    hosts['on-junk'] = {'name': 'junk', 'last_seen': NOW - 5, 'depends_on': [7, None, 'sw-down']}
+def fleet(now, n=120):
+    """n hosts: most with no upstream, and a spread of the cases `_upstream_down` has to tell apart. `now` is read when the test starts, not when the module is
+    imported: `unittest discover` imports every module of a run first and starts the tests an hour later, and a `last_seen` of `now - 3` taken at import reads as
+    offline by then (the 'core-switch' failure of a run that shared one process)."""
+    hosts = {'h%03d' % i: {'name': 'web%03d' % i, 'last_seen': now - 5, 'monitored': True} for i in range(n)}
+    hosts['sw-down'] = {'name': 'rack-switch', 'last_seen': now - 99999}
+    hosts['sw-up'] = {'name': 'core-switch', 'last_seen': now - 3}
+    hosts['ap-agentless-up'] = {'name': 'ap-up', 'agentless': True, 'reachable': True, 'last_seen': now - 10}
+    hosts['ap-agentless-down'] = {'name': 'ap-down', 'agentless': True, 'reachable': False, 'reach_fails': 9, 'last_seen': now - 99999}
+    hosts['on-down'] = {'name': 'db-on-down-switch', 'last_seen': now - 5, 'depends_on': ['sw-down']}
+    hosts['on-up'] = {'name': 'db-on-up-switch', 'last_seen': now - 5, 'depends_on': ['sw-up']}
+    hosts['on-both'] = {'name': 'db-on-both', 'last_seen': now - 5, 'depends_on': ['sw-up', 'sw-down']}
+    hosts['on-ap-down'] = {'name': 'cam-on-ap-down', 'last_seen': now - 5, 'depends_on': ['ap-agentless-down']}
+    hosts['on-ap-up'] = {'name': 'cam-on-ap-up', 'last_seen': now - 5, 'depends_on': ['ap-agentless-up']}
+    hosts['on-missing'] = {'name': 'orphan', 'last_seen': now - 5, 'depends_on': ['no-such-host']}
+    hosts['on-nothing'] = {'name': 'plain', 'last_seen': now - 5, 'depends_on': []}
+    hosts['on-junk'] = {'name': 'junk', 'last_seen': now - 5, 'depends_on': [7, None, 'sw-down']}
     return hosts
 
 
@@ -54,7 +53,8 @@ class _Base(unittest.TestCase):
 
     def setUp(self):
         api = self.api
-        api.save(api.DEVICES_FILE, fleet())
+        self.now = int(time.time())
+        api.save(api.DEVICES_FILE, fleet(self.now))
         api.save(api.ALERTS_FILE, {'alerts': [], 'alert_seq': 0})
         api.save(api.CONFIG_FILE, {})
         api._begin_request()
@@ -71,9 +71,9 @@ class TestTheAnswerIsTheWholeStoresAnswer(_Base):
         found = set()
         for dev_id in sorted(whole):
             api._begin_request()
-            want = api._upstream_down(dev_id, whole, NOW, ttl)
+            want = api._upstream_down(dev_id, whole, self.now, ttl)
             api._begin_request()
-            got = api._upstream_down(dev_id, api._HostRows(), NOW, ttl)
+            got = api._upstream_down(dev_id, api._HostRows(), self.now, ttl)
             self.assertEqual(got, want, dev_id)
             if want:
                 found.add(want)
@@ -82,7 +82,7 @@ class TestTheAnswerIsTheWholeStoresAnswer(_Base):
 
     def test_a_host_that_does_not_exist_has_no_upstream(self):
         api = self.api
-        self.assertIsNone(api._upstream_down('no-such-host', api._HostRows(), NOW, api.get_online_ttl()))
+        self.assertIsNone(api._upstream_down('no-such-host', api._HostRows(), self.now, api.get_online_ttl()))
 
     def test_an_alert_is_still_marked_as_collateral_of_the_offline_upstream(self):
         api = self.api
