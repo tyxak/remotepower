@@ -14,7 +14,6 @@ POST /api/alerts/{}/unresolve handle_alert_unresolve
 GET /api/attention handle_attention
 GET /api/audit-log handle_audit_log
 GET /api/autonomy/receipts handle_autonomy_receipts
-DELETE /api/autopatch/{} handle_autopatch_delete
 POST /api/compose/fetch handle_compose_fetch
 GET /api/fleet/disk-health handle_disk_health
 GET /api/fleet/health handle_fleet_health
@@ -38,7 +37,6 @@ DELETE /api/report/archive/{} handle_report_archive_entry
 GET /api/report/archive/{} handle_report_archive_entry
 GET /api/report/fleet handle_fleet_report
 GET /api/rollouts handle_rollouts_list
-DELETE /api/rollouts/{} handle_rollout_delete
 GET /api/sbom handle_sbom_fleet
 DELETE /api/scripts/{} handle_scripts_delete
 GET /api/scripts/{} handle_scripts_get
