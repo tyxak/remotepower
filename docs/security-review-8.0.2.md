@@ -24,10 +24,10 @@ passes made from the code itself (the scanners and the lists made by syntax tree
 | The first run and the second | 14 / 30 / 14 |
 | The last read and the second read | 0 / 12 / 33 |
 | The penetration test | 3 / 15 / 9 |
-| The access findings | 4 / 19 / 7 |
+| The access findings | 4 / 19 / 8 |
 | The scanners and the lists made from the code | 0 / 6 / 5 |
 | The guides and the data checked against the code | 0 / 1 / 10 |
-| All of them | 21 / 83 / 78 |
+| All of them | 21 / 83 / 79 |
 
 The last read counts what each reviewer reported, and four pairs of its findings name one problem twice. One finding of the last read is rated Low to Medium and is counted as Low here.
 
@@ -380,6 +380,7 @@ question, unless the function is listed with the reason.
 | The SSH gateway | 0 / 2 / 0 | the host's switch that did not close an open tunnel; the permission that also planted keys |
 | Watched files and settings | 0 / 2 / 0 | the stored text of watched files for every role; the switch of the IP allowlist, switched off with no fresh sign-in |
 | Limits, transport and the audit log | 0 / 0 / 4 | the AI provider reads; the DMARC mailbox's password on a plain connection; the error reports with no sign-in; the downloads that left no audit entry |
+| The user list | 0 / 0 / 1 | the roster of accounts, with their roles and second-factor state, for a read-only role |
 
 ### High
 
@@ -562,6 +563,9 @@ question, unless the function is listed with the reason.
 - **Downloads and exports of whole data sets left no audit entry.** The host configuration bundle, the SBOMs, the patch report, the fleet query, the billing worksheet, the log export, a stored network
   configuration, the fleet and site reports, the SCAP report and the server's debug log were handed to the caller and left no line in the audit log. Each leaves one now, and a test lists every handler that
   hands a file to a person and fails for one that neither writes an entry nor is on a list with its reason. In 8.0.0.
+- **A read-only role or API key could read which accounts are administrators, which have no second factor and when each last signed in.** `GET /api/users` answered every signed-in role with the whole row of every
+  account of its tenant: the role, the state of two-factor authentication, the last sign-in, where the account comes from and when it was made. That is a list of the accounts to go after. An administrator and the
+  auditor role get the rows as before. Every other role gets a name, a team and whether the account is switched off, which is what the pickers on the pages need. In 8.0.0.
 
 ## What the scanners and the lists made from the code found
 

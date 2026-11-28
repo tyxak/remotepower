@@ -1401,6 +1401,42 @@ what it can see and reports the kernel it runs. The release page is [docs/v8.0.2
   came out of it and is not a wording is fixed in code, or is a known issue in the guide that has it: the file manager of a Windows host cannot be used from the page, because the server accepts paths that start
   with `/` only, and the site view of the status board titles its tiles with site ids. The guard tests that read the docs (`tests/test_v802_docs_match_the_product.py` and the others of its kind) held through
   it, and `docs/features.md` is still tables only.
+- **Notifications and webhooks do what their settings say.** Send test on a destination reaches it whatever its event list, minimum severity and digest window say, and the toast tells you whether it was
+  delivered. An event's Webhook switch no longer holds back its e-mail, and the Dry run checkbox of a destination can be saved (the settings save dropped it). Jira, ServiceNow and Zendesk destinations
+  no longer receive every alert event: an acknowledge opens the ticket, and an escalation tier or Send test still reaches them. Resolving an alert in any way, and not only with the Resolve button
+  (Resolve selected, the link in an e-mail, a mute, an inbound resolve, a deleted script, check or host), closes the ticket that was opened for it. Webhook delivery on Server Status counts only deliveries
+  to destinations, not e-mail, digest or dry-run lines, and a retry from the dead-letter queue counts as sent only when the destination answers 2xx. Notification sandbox mode holds back browser push as well
+  as webhooks and e-mail. An autonomy receipt says verified only when the agent reported the command and the host's checks did not get worse, and an alert that stays open is one receipt that counts its passes.
+- **Every box that takes a site accepts its name.** Many boxes (bulk Edit attributes, the auto-placement rule, a role's scope, a maintenance window, an auto-patch policy and its rings, a rollout ring, the
+  notification scopes, the VPN reaches, a scoped credential, a smart-group rule, an API key's scope and a playbook's target) took a site as text and compared it with the random id that no page shows. They accept
+  the name as well as the id now, refuse an unknown or shared name, and renaming a site to another site's name is refused. The by-site status board titles its tiles with the site names.
+- **Hosts, drift and the fleet.** Automatic DNS update changes the record to the new address (it re-sent the old one and reported success), and its hint says the token comes from the ACME DNS credentials.
+  Changing a host's group no longer turns drift off for a host that follows the default or a profile (the drawer posted an empty list, which means watch nothing), ignoring a drifted file is audited, and a dormant
+  file no longer counts as missing. Upgrade packages in the Bulk actions dialog works (it posted to a route that does not exist). Editing links on the Network page under a scope filter no longer removes
+  dependencies on hosts the filter hides, and the WAN and job check-in cards no longer read a refusal as Off or No jobs. A log, flow, key or gateway service that runs on another host no longer raises a
+  service-down alert on this server. A disk with growing bad sectors is rated high whether or not its interface errors are growing, and a drive that answers 255 or 0 degrees (a USB bridge) is no longer the
+  hottest sensor of the host, flagged critical and counted by the risk score. Roles named finance or auditor now apply, the detection self-test no longer counts a switched-off webhook destination, and a halted
+  rollout's history line says failed.
+- **Backups, DMARC, billing and PostgreSQL.** Backup file monitors take a group, tag or site, so a path that exists on one host no longer raises a stale-backup alert on every other host. The scheduled archive
+  keeps the gzip audit, command-history and fleet-event archives, and the full download and the pre-restore snapshot no longer carry the folder of the scheduled archives. A sender can no longer grow the DMARC
+  report store or the memory of the parse with a crafted report (the report is read as a stream under a 5 MB cap), a DNS timeout no longer marks a domain as having no DMARC record, and SPF records that
+  redirect or contain a host name with `all` are graded correctly. A recurring fee goes on one invoice for each customer and month, so a second worksheet or invoice no longer adds it again, and voiding the
+  invoice frees it. Behind PgBouncer in transaction mode, start-up takes a transaction lock for the schema step and the scheduler leader is a lease renewed on the database clock, not a session lock on one
+  connection (run on a stand-in connection and on SQLite, not against a real PgBouncer).
+- **Forecasts, Needs Attention and Detections.** The disk forecast follows a steady recent climb instead of the long-run average, so a disk that fills in weeks no longer reads "more than 2 years", and the Trend
+  column and the host drawer show the recent rate in GB a day. A snooze or an ignore on Needs Attention holds while the figure in the item's text moves (minutes offline, percent used: the item came back a minute
+  after a 24-hour snooze, and a permanent ignore was collected three days later), and the kernel notice and the inode, file descriptor and connection-tracking items can be muted under their own events. The
+  "N more rules are violated" alert of a software policy closes when the host has fixed everything, however it got there. A host with many busy connections is no longer blind to a quiet one: the agent also
+  sends the connections the Detections rules read, such as the programs they name, new outbound addresses and new listening ports.
+- **Settings and pages.** A custom monitoring script can no longer be assigned past its limits: an eleventh script on a host and a script over 100 hosts are refused with a message that names the host
+  (they were accepted and then cut without a word), and a host is sent its ten oldest scripts. Settings refuses to require agent mutual TLS while a Windows or macOS host is enrolled, because only the Linux
+  agent can present a client certificate. The retention check reports the 0 (no age limit) that the sweep applies to metric samples, and adding or removing a cloud account no longer drops the Azure and GCP
+  accounts saved through the API. The API Keys page says the expiry of a key is optional instead of calling keys non-expiring. The public status page reads Under maintenance during a maintenance window, and
+  Select all N matching filters selects the filtered set in every Hosts layout. Listing or reading files on a Windows host through the file manager gives the same clear refusal as writing. Nine texts named
+  pages that do not exist (Settings > Dashboard, Security > SCAP, Fleet > Patches and others) and name the real page now.
+- **A read-only role or API key could read which accounts are administrators, which have no second factor and when each last signed in.** `GET /api/users` gives an administrator and the auditor role the rows as
+  before, and every other role a name, a team and whether the account is switched off. This is in 8.0.0 and is in the review. The entries above are held by the modules of `tests/test_v802_correct_*.py`, which
+  fail on the old code.
 
 ### Performance
 
