@@ -23,11 +23,11 @@ passes made from the code itself (the scanners and the lists made by syntax tree
 |---|---|
 | The first run and the second | 14 / 30 / 14 |
 | The last read and the second read | 0 / 12 / 33 |
-| The penetration test | 3 / 14 / 9 |
+| The penetration test | 3 / 15 / 9 |
 | The access findings | 3 / 13 / 3 |
 | The scanners and the lists made from the code | 0 / 6 / 5 |
 | The guides and the data checked against the code | 0 / 1 / 10 |
-| All of them | 20 / 76 / 74 |
+| All of them | 20 / 77 / 74 |
 
 The last read counts what each reviewer reported, and four pairs of its findings name one problem twice. One finding of the last read is rated Low to Medium and is counted as Low here.
 
@@ -168,9 +168,9 @@ of items, and the fleet view worked out again on every call). The two matrices a
 ## The penetration test
 
 The last test drove the product as someone who holds an administrator's session and not their password, which is the person the fresh sign-in (the step-up) exists to stop. It ran
-against a seeded copy of the product, behind the nginx files that ship with it, on one machine. Nothing else was touched. It found three High issues, fourteen Medium and nine Low. All
+against a seeded copy of the product, behind the nginx files that ship with it, on one machine. Nothing else was touched. It found three High issues, fifteen Medium and nine Low. All
 are fixed, and each has a test that fails on the code without the fix. Three of them are in the agents and the satellite and were found first: a link that a person on a host puts on a path
-the agent acts on, and a connection that does nothing.
+the agent acts on, and a connection that does nothing. The file manager of the Windows agent had the same fault as the Linux one and was fixed after them.
 
 The places that make a credential are found by reading the source, and a test holds the list. A handler that draws 16 or more random bytes, or calls a function that does, either asks for
 the fresh sign-in or is on a short list with the reason it does not: a sign-in, an enrolment token, an address that only takes events in, a ping, a proof the owner places, a key for
@@ -291,6 +291,18 @@ their own, held the same way.
   then followed the link as root. In the test an operator's write for one user's `~/.ssh/authorized_keys` landed in `/root/.ssh`. The agent opens the folder that holds the target one name at a
   time from `/` without following links, and every operation goes through that open folder. A link on the way makes the open fail and the answer says so, and a swap after the open changes
   nothing. A name that is taken is looked at without following it, so a link to nothing counts as taken for an upload that may not overwrite. Update the Linux agent. In 8.0.0.
+
+- **The file manager of the Windows agent could be sent somewhere else by a local user.** The agent on a Windows host works as SYSTEM. To open a file for the file manager it resolved the path,
+  checked the result against the folders you allow, and then opened the resolved text. Windows resolves a text again at every open, so a person who owned a folder on the way (a profile is
+  enough) could replace that folder with a junction between the check and the open, which needs no special right. The agent then read, wrote, uploaded, deleted or created something wherever the
+  junction pointed. Two more faults came with it: a link planted at the name of the temporary file carried the bytes of a write to its target, and an upload that must not overwrite replaced a
+  name held by a link that led nowhere. The Linux agent had the same fault and is fixed above. The File manager page builds Linux paths only, so it does not send these commands to a Windows
+  host today, and the agent no longer depends on that. The agent now refuses a link, a junction or a mount point at an allowed folder or anywhere below it. It asks Windows where an open file
+  really is before it reads or writes a byte, and refuses unless that is the path you asked for. A write goes to a temporary file with a random name that is created exclusively, checked before the
+  bytes go in and again before it replaces the target. A read returns nothing when the name no longer stands for the file that was read. Deleting a link removes the link, and a listing shows a
+  junction as a link. A race test that swapped the folder 267,000 times while 140,000 requests were answered let none through; the old agent returned the protected file to about one read in
+  eight and wrote outside the allowed folders for about one write in six. Update the Windows agent. In 8.0.0. The Windows call that asks where a file is was written from its documentation and
+  checked with a stand-in on Linux: it was not run on a Windows host, and a file manager that refuses every request is the first thing to look for after the update.
 
 - **One client that sent nothing could stop the satellite's relay for every agent behind it.** A satellite relays the agents of a network segment that cannot reach the server. When it serves TLS,
   the handshake of each new connection ran inside `accept()`, in the one thread that accepts, with no time limit. A client that opened a connection and said nothing held that thread, and with it
@@ -646,6 +658,11 @@ Nothing that is an attack. The remainders are in the next sections.
 
 ## Known and unchanged
 
+- **Windows cannot close the file manager's last gap.** Windows has no way to open a file or a folder relative to a folder that you already hold. A listing, a new folder, a delete and the
+  last step of a write have no open file to ask about. The agent looks at the path before and after, a listing after each entry, and answers that a folder on the way changed when it did. A swap
+  that is made and undone between two looks is not seen. Under a test that swapped the folder thousands of times a second, one entry of an outside folder showed in one listing in nine thousand,
+  and a folder made in the wrong place was reported every time. Advice: keep the folders you allow to ones that only administrators can rename or replace, and do not allow a folder whose parent a
+  standard user can write.
 - **The destinations an administrator configures may be the server itself or a private address.** Webhooks, the SIEM, OTLP and audit forwarding, GitOps, the integrations, the
   single sign-on discovery and the scan-target check are there to reach the LAN, and a webhook may be a sidecar on this host (`webhook_allow_loopback`, on by default). The lab put 45
   spellings of an address (decimal, hex, octal and short forms, IPv4-mapped IPv6, user name and backslash tricks, a redirect to a metadata address, and the `file`, `gopher`, `ftp` and

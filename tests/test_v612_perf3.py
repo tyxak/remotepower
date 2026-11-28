@@ -423,7 +423,10 @@ class TestEagerJsPayload(unittest.TestCase):
         # dialog is 1,010: `_fillRoleSelect` (the list of roles that the Add user dialog built on its own, now one function for both dialogs), `_chooseUserRole`, `saveUserRole` and the new
         # `editUserRole`. The tag limit is 730: `_taxonomyTooLong` with its four calls and the limits read from GET /api/taxonomy, where the page cut a tag at a number of its own. The
         # dialog's markup is in index.html, which this sum does not count, and its sentences are in i18n.js, which is not eager. The budget is 2_838_000, 2,223 over what is measured.
-        self.assertLess(total, 2_838_000,
+        # 8.0.2 the precheck sweep's last round (the billing note on a fee that is already on an invoice, the Windows and macOS collectors' Fleet Query and Data Explorer entries, the
+        # security news entity, the table-head alignment classes, the stale-margin sweep): 2_842_000. The payload was 2_835_777 at the last bump and is 2_839_123 now: 3,346 bytes more,
+        # all in app.js and app-billing.js. The translations are in i18n.js and the markup in index.html, which this sum does not count. The budget is 2_842_000, 2,877 over what is measured.
+        self.assertLess(total, 2_842_000,
                         'the eager JS payload regressed past its budget')
 
 

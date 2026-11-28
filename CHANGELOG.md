@@ -304,6 +304,15 @@ what it can see and reports the kernel it runs. The release page is [docs/v8.0.2
   makes the open fail and the answer says so, and a swap after the open changes nothing. A name that is taken is looked at without following it, so a link to nothing counts as taken for an upload that may not overwrite.
   This is in 8.0.0. Update the Linux agent. **Held by** `tests/test_v802_pentest_agents_file_manager_swap.py`.
 
+- **The file manager of the Windows agent could be sent somewhere else by a local user.** The agent works as SYSTEM. It resolved the path, checked the result against the folders you allow and then opened
+  the resolved text, and Windows resolves a text again at every open, so a person who owned a folder on the way (a profile is enough) could replace it with a junction between the check and the open. The
+  agent then read, wrote, uploaded, deleted or created something wherever the junction pointed. A link planted at the name of the temporary file also carried the bytes of a write to its target. The
+  agent refuses a link, a junction or a mount point at an allowed folder or below it now, asks Windows where an open file really is before it reads or writes a byte, and writes through a temporary file
+  with a random name that is created exclusively and checked before the bytes go in and again before it replaces the target. A race test that swapped the folder 267,000 times while 140,000 requests
+  were answered let none through. Windows cannot close the last gap (a listing, a new folder, a delete and the last step of a write have no open file to ask about); the guide says what can still get
+  through. The File manager page builds Linux paths only and sends nothing to a Windows host today. This is in 8.0.0. Update the Windows agent. The Windows call that asks where a file is was not
+  run on a Windows host. **Held by** `tests/test_v802_winfm_file_manager_swap.py` and `tests/test_v802_winfm_helpers.py`.
+
 - **One client that sent nothing could stop the satellite's relay for every agent behind it.** A satellite relays the agents of a network segment that cannot reach the server. When it serves TLS, the handshake of each
   new connection ran inside `accept()`, in the one thread that accepts, with no time limit. A client that opened a connection and said nothing held that thread, and with it every other connection to the port. In the test
   a second request waited the full six seconds and failed while one idle connection was open. The handshake runs on the first read now, in the thread of its own connection and under the relay's 60 second request timeout,
