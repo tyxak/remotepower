@@ -44,7 +44,7 @@ function literal(name) {
   }
   return vm.runInNewContext('(' + src.slice(i, end + 1) + ')', {}, {timeout: 20000});
 }
-process.stdout.write(JSON.stringify({DICT: literal('DICT'), HTMLDICT: literal('HTMLDICT'), NUMDICT: literal('NUMDICT'), PREFDICT: literal('PREFDICT')}));
+process.stdout.write(JSON.stringify({DICT: literal('DICT'), HTMLDICT: literal('HTMLDICT'), NUMDICT: literal('NUMDICT'), PREFDICT: literal('PREFDICT'), STRDICT: literal('STRDICT')}));
 """
 
 # (language, the concept, an English key that is about it, a translation of it that the menu does not use). Held at zero.
@@ -120,7 +120,7 @@ def load():
     if out.returncode != 0:
         raise AssertionError('node could not evaluate DICT: ' + out.stderr[-500:])
     both = json.loads(out.stdout)
-    rows = [(k, v) for k, v in both['DICT'].items()] + [('[html] ' + k, v) for k, v in both['HTMLDICT'].items()] + [('[num] ' + k, v) for k, v in both['NUMDICT'].items()] + [('[pref] ' + k, v) for k, v in both['PREFDICT'].items()]
+    rows = [(k, v) for k, v in both['DICT'].items()] + [('[html] ' + k, v) for k, v in both['HTMLDICT'].items()] + [('[num] ' + k, v) for k, v in both['NUMDICT'].items()] + [('[pref] ' + k, v) for k, v in both['PREFDICT'].items()] + [('[str] ' + k, v) for k, v in both['STRDICT'].items()]
     return rows
 
 

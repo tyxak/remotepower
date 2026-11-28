@@ -23,6 +23,9 @@ if str(_HERE) not in sys.path:
 import test_v802_number_templates_i18n as nt  # noqa: E402
 
 _SEPS = (': ', ' — ')
+# A label that a language writes exactly as English does (Webhook is the word in Spanish and in German): the entry exists for the languages that write it differently, and
+# these two stay the same on purpose. A pair listed here has to still be identical, or it is deleted (test_a_same_label_allowance_is_still_the_same).
+_SAME_OK = {('Webhook: ', 'es'), ('Webhook: ', 'de')}
 
 
 def problems(table):
@@ -51,7 +54,7 @@ def problems(table):
                 bad.append((key, '%s does not end in a space (Chinese: or a full-width colon), so the name would be glued to it' % lang))
             if re.search(r'[{}]', text):
                 bad.append((key, '%s holds a brace' % lang))
-            if text == key:
+            if text == key and (key, lang) not in _SAME_OK:
                 bad.append((key, '%s is the English label unchanged' % lang))
     return bad
 
@@ -82,6 +85,13 @@ class TestPrefixTemplates(unittest.TestCase):
         }
         seen = {k for k, _ in problems(planted)}
         self.assertEqual(seen, set(planted), 'the shape check misses: %s' % sorted(set(planted) - seen))
+
+    def test_a_same_label_allowance_is_still_the_same(self):
+        stale = [(key, lang) for key, lang in sorted(_SAME_OK) if self.table.get(key, {}).get(lang) != key]
+        self.assertEqual(stale, [], 'these pairs are listed as the same as English but are not (or the label is gone): delete them from _SAME_OK')
+        six = {l: 'x: ' for l in nt.LANGS}
+        self.assertEqual([k for k, _ in problems({'Webhook: ': {**six, 'es': 'Webhook: ', 'de': 'Webhook: '}})], [], 'control: the two listed languages may keep the English label')
+        self.assertEqual([k for k, _ in problems({'Webhook: ': {**six, 'fr': 'Webhook: '}})], ['Webhook: '], 'control: any other language that keeps it is named')
 
     def test_no_label_uses_a_word_the_product_does_not_use_for_a_host(self):
         hits = []

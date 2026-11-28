@@ -216,7 +216,7 @@ class TestLabelAndNameInTheBrowser(unittest.TestCase):
 
     def test_without_the_lookup_the_label_stays_english(self):
         src = _STATE['src']
-        cut = src.replace("return _translateNumbers(src) || _translatePrefix(src) || src;", "return _translateNumbers(src) || src;")
+        cut = src.replace("return _translateNumbers(src) || _translatePrefix(src) || _translateSlots(src) || src;", "return _translateNumbers(src) || _translateSlots(src) || src;")
         self.assertNotEqual(cut, src, 'the engine no longer holds the text this control cuts out: update the control')
         page = _page('de', cut)
         try:
@@ -231,7 +231,7 @@ class TestTheDetectorSeesTheOldEngine(unittest.TestCase):
 
     def test_without_the_lookup_the_count_text_stays_english(self):
         src = _STATE['src']
-        cut = src.replace("return _translateNumbers(src) || _translatePrefix(src) || src;", "return _translatePrefix(src) || src;")
+        cut = src.replace("return _translateNumbers(src) || _translatePrefix(src) || _translateSlots(src) || src;", "return _translatePrefix(src) || _translateSlots(src) || src;")
         self.assertNotEqual(cut, src, 'the engine no longer holds the text this control cuts out: update the control')
         page = _page('de', cut)
         try:

@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <!-- The translation dictionary, loaded on demand by app.js (_ensureI18n). Its URL
      lives here so the cache-bust tools stamp it like every other asset. -->
-<meta name="rp-i18n" content="static/js/i18n.js?v=8.0.2-105">
+<meta name="rp-i18n" content="static/js/i18n.js?v=8.0.2-106">
 <!-- v2.0: real favicon. v2.4.4: favicon.ico restored — browsers
      auto-request /favicon.ico, so it must exist as a real file. -->
 <link rel="icon" type="image/x-icon" href="favicon.ico">
@@ -28,7 +28,7 @@
 <!-- (v6.0.0: the self-hosted Inter/JetBrains/IBM Plex/Space Grotesk sheets are
      no longer loaded — the design uses the system font stacks. The vendored
      files stay on disk until the final industrial cleanup.) -->
-<link rel="stylesheet" href="static/css/styles.css?v=8.0.2-105">
+<link rel="stylesheet" href="static/css/styles.css?v=8.0.2-106">
 
 </head>
 <body>
@@ -90,7 +90,7 @@
        when /api/public-info reports read_only=true. Sits above the
        header so it's always visible and doesn't compete with the
        sidebar / page content for attention. -->
-  <div id="demo-banner" class="isl-4">
+  <div id="demo-banner" class="isl-4" data-i18n-html>
     <strong>Demo mode</strong> — this is a read-only sandbox with fake data.
     Browse anything. Nothing here can be modified.
     <a href="https://github.com/tyxak/remotepower" target="_blank" rel="noopener noreferrer" class="isl-5">Run your own →</a>
@@ -1384,7 +1384,7 @@
 
         <div class="settings-section" data-pg-tab="work">
           <div class="section-title">Team</div>
-          <p class="hint">Your team name — used by the Tickets <strong>"My team's open tickets"</strong> view to group tickets assigned to your teammates. Everyone who types the same team name is on that team.</p>
+          <p class="hint" data-i18n-html>Your team name — used by the Tickets <strong>"My team's open tickets"</strong> view to group tickets assigned to your teammates. Everyone who types the same team name is on that team.</p>
           <input type="text" id="acct-team" class="form-input" maxlength="64" placeholder="e.g. NOC, Support, Platform" aria-label="e.g. NOC, Support, Platform">
           <button class="btn-primary mt-8" data-action="saveTeam">Save team</button>
         </div>
@@ -1486,7 +1486,7 @@
             </select>
             <p class="hint">Pages with many cards, such as Server Status and Compliance, show one group at a time under tabs. Choose one long page to see every card at once. It applies to this browser only.</p>
           </div>
-          <p class="hint">Pick a theme for this browser. <strong>Follow system</strong> tracks your OS light/dark setting; <strong>Time of day</strong> switches on the clock instead — which is what you want when the OS is pinned to dark, as it is on most servers and kiosks. The accent tints buttons and highlights on top of any theme.</p>
+          <p class="hint" data-i18n-html>Pick a theme for this browser. <strong>Follow system</strong> tracks your OS light/dark setting; <strong>Time of day</strong> switches on the clock instead — which is what you want when the OS is pinned to dark, as it is on most servers and kiosks. The accent tints buttons and highlights on top of any theme.</p>
           <div class="form-label mb-6">Theme</div>
           <div id="acct-theme-grid" class="theme-grid mb-16"></div>
           <!-- v6.1.2 (#44): only meaningful once "Time of day" is the chosen
@@ -1535,7 +1535,7 @@
         <!-- W2-20: per-user notification subscription -->
         <div class="settings-section" data-pg-tab="notifications">
           <div class="section-title">My notifications</div>
-          <p class="hint">Get alerts on your <strong>own</strong> webhook or email, with your own filters — <em>in addition to</em> the org-wide channels (this never turns those off). You only receive alerts for hosts you're allowed to see.</p>
+          <p class="hint" data-i18n-html>Get alerts on your <strong>own</strong> webhook or email, with your own filters — <em>in addition to</em> the org-wide channels (this never turns those off). You only receive alerts for hosts you're allowed to see.</p>
           <div class="settings-row"><label class="form-label"><input type="checkbox" id="un-enabled"> Enable my personal notifications</label></div>
           <div class="settings-row"><label class="form-label" for="un-webhook">My webhook URL (Discord/Slack/ntfy/generic)</label><input type="text" id="un-webhook" class="form-input ff-mono" maxlength="512" placeholder="https://… (leave blank to keep)"></div>
           <div class="settings-row"><label class="form-label" for="un-email">My email</label><input type="email" id="un-email" class="form-input" maxlength="200" placeholder="me@example.com"></div>
@@ -1548,7 +1548,7 @@
 
         <div class="settings-section" data-pg-tab="security">
           <div class="section-title">Permissions</div>
-          <p class="hint">What your role lets you do. Managed by an administrator under <a href="#" data-action-btn="_showPageBtn" data-page="users" data-prevent-default class="c-accent">Users &amp; roles</a>.</p>
+          <p class="hint" data-i18n-html>What your role lets you do. Managed by an administrator under <a href="#" data-action-btn="_showPageBtn" data-page="users" data-prevent-default class="c-accent">Users &amp; roles</a>.</p>
           <div id="acct-permissions" class="hint">—</div>
         </div>
 
@@ -1590,7 +1590,7 @@
 
         <div class="settings-section" data-pg-tab="profile">
           <div class="section-title">Display units</div>
-          <p class="hint">How temperatures are shown to <em>you</em>. Everything is stored and alerted on in Celsius — this only changes what you read, so switching it can't move a threshold. Per-user, so operators on the same instance can disagree.</p>
+          <p class="hint" data-i18n-html>How temperatures are shown to <em>you</em>. Everything is stored and alerted on in Celsius — this only changes what you read, so switching it can't move a threshold. Per-user, so operators on the same instance can disagree.</p>
           <div class="settings-row">
             <div class="form-group isl-49">
               <label for="cfg-time-display" class="form-label">Time display</label>
@@ -1611,7 +1611,7 @@
 
         <div class="settings-section" data-pg-tab="notifications">
           <div class="section-title">New-alert announcements</div>
-          <p class="hint">The tab badge is passive — it only helps if you look at the tab. These are the active half, for a dashboard sitting on a second monitor. Both are <strong>off by default</strong> and are per-user: a sound is the most intrusive thing a page can do. Only a <em>rise</em> in the open-alert count announces, so opening the dashboard with existing alerts stays silent — announcing history rather than news is how people learn to ignore an alert sound.</p>
+          <p class="hint" data-i18n-html>The tab badge is passive — it only helps if you look at the tab. These are the active half, for a dashboard sitting on a second monitor. Both are <strong>off by default</strong> and are per-user: a sound is the most intrusive thing a page can do. Only a <em>rise</em> in the open-alert count announces, so opening the dashboard with existing alerts stays silent — announcing history rather than news is how people learn to ignore an alert sound.</p>
           <div class="settings-row">
             <label class="form-label"><input type="checkbox" id="cfg-alert-chime"> Play a chime when a new alert arrives</label>
           </div>
@@ -1733,7 +1733,7 @@
             <details class="mt-12 d-none" id="server-restart-details">
               <summary class="fw-600 pointer">Restart server</summary>
               <div class="mt-8">
-                <p class="hint">Restarts the app-server service — for picking up a manual code change or clearing in-memory state without an SSH session. The page will briefly disconnect, then reconnect. Grant the API user scoped passwordless sudo to the restart script (<code>packaging/remotepower-server-restart.sh</code>, its header has the two commands); the button is hidden until that's set up, and disabled in a container (restart the container instead).</p>
+                <p class="hint" data-i18n-html>Restarts the app-server service — for picking up a manual code change or clearing in-memory state without an SSH session. The page will briefly disconnect, then reconnect. Grant the API user scoped passwordless sudo to the restart script (<code>packaging/remotepower-server-restart.sh</code>, its header has the two commands); the button is hidden until that's set up, and disabled in a container (restart the container instead).</p>
                 <div class="mt-8">
                   <button class="btn-shutdown" data-action="restartServer" id="restart-server-btn" title="Restart the app-server service now">Restart server</button>
                   <span id="restart-server-status" class="hint ml-8"></span>
@@ -1974,7 +1974,7 @@
                 <label for="cfg-smtp-password" class="form-label">Password <span id="cfg-smtp-pw-set-badge" class="isl-36 d-none"> · saved</span></label>
                 <form autocomplete="off" data-csp-pw-form><input type="password" id="cfg-smtp-password" class="form-input" autocomplete="new-password" placeholder="Leave blank to keep existing"></form>
                 <p class="hint meta-sm"><strong>More secure option:</strong> set <code>RP_SMTP_PASSWORD</code> in the systemd unit or container env. The env var takes precedence, keeps the secret out of <code>config.json</code>, and is excluded from the backup export. <a href="docs/environment-variables.md#secrets-that-stay-out-of-the-data-directory" class="c-accent">Documentation</a></p>
-                <p class="hint isl-37" id="smtp-env-hint">✓ Password is currently being read from <code>RP_SMTP_PASSWORD</code>. The field above is ignored.</p>
+                <p class="hint isl-37" id="smtp-env-hint" data-i18n-html>✓ Password is currently being read from <code>RP_SMTP_PASSWORD</code>. The field above is ignored.</p>
               </div>
             </div>
 
@@ -2075,7 +2075,7 @@
           <!-- v4.7.0: homelab software integrations -->
           <div class="settings-section">
             <div class="section-title">Homelab software integrations</div>
-            <p class="hint">Poll popular self-hosted software for health and fold it into Alerts. Pick a type, point it at the service on your LAN, add an API token, and Test. The server polls on a cadence (default 5&nbsp;min); an unhealthy or unreachable target raises an <code>integration_down</code> alert that recovers automatically. <a href="docs/integrations.md" class="c-accent">Documentation</a></p>
+            <p class="hint" data-i18n-html>Poll popular self-hosted software for health and fold it into Alerts. Pick a type, point it at the service on your LAN, add an API token, and Test. The server polls on a cadence (default 5&nbsp;min); an unhealthy or unreachable target raises an <code>integration_down</code> alert that recovers automatically. <a href="docs/integrations.md" class="c-accent">Documentation</a></p>
             <div class="mb-12">
               <label><input type="checkbox" id="show-homelab" data-action="toggleShowHomelab" checked> Show Homelab software on this instance</label>
               <p class="hint mt-4">Uncheck on an enterprise instance to hide this section and the <em>Integration health</em> dashboard widget for everyone (reduces noise). Saved with the button below.</p>
@@ -2229,11 +2229,11 @@
             <div class="section-title">Inbound webhooks &amp; syslog</div>
             <p class="hint">Five kinds of token share this table. Two of them work differently from the rest: a firewall, switch or router never gets the token. <a href="docs/inbound-tokens.md" class="c-accent">Documentation</a></p>
             <ul class="hint">
-              <li><strong>Alert webhook</strong> — the sender POSTs JSON <code>{severity, title, …}</code> to <code>/api/webhook/in/&lt;token&gt;</code> and you paste that URL into it. Lands in the Alerts inbox. For Grafana, Alertmanager, Authentik, n8n, Home Assistant.</li>
-              <li><strong>Syslog</strong> — logs from a firewall, switch or NAS arrive as plain UDP on port 5514 (<code>remotepower-syslogd</code>). <strong>Do not enter the token on the host.</strong> RemotePower matches the sender's IP address to the host this token is pinned to, so that host needs the right IP. A log shipper that can POST can use <code>/api/syslog/in/&lt;token&gt;</code> instead (RFC 3164/5424 lines, JSON <code>{lines:[…]}</code> or plain text). Lines go to the host's Logs tab and its log_alert rules.</li>
-              <li><strong>NetFlow/IPFIX</strong> — traffic records from a router or firewall arrive as plain UDP on port 2055 (<code>remotepower-flowd</code>). Same rule: no token on the router; the pinned host's IP is what identifies it.</li>
+              <li data-i18n-html><strong>Alert webhook</strong> — the sender POSTs JSON <code>{severity, title, …}</code> to <code>/api/webhook/in/&lt;token&gt;</code> and you paste that URL into it. Lands in the Alerts inbox. For Grafana, Alertmanager, Authentik, n8n, Home Assistant.</li>
+              <li data-i18n-html><strong>Syslog</strong> — logs from a firewall, switch or NAS arrive as plain UDP on port 5514 (<code>remotepower-syslogd</code>). <strong>Do not enter the token on the host.</strong> RemotePower matches the sender's IP address to the host this token is pinned to, so that host needs the right IP. A log shipper that can POST can use <code>/api/syslog/in/&lt;token&gt;</code> instead (RFC 3164/5424 lines, JSON <code>{lines:[…]}</code> or plain text). Lines go to the host's Logs tab and its log_alert rules.</li>
+              <li data-i18n-html><strong>NetFlow/IPFIX</strong> — traffic records from a router or firewall arrive as plain UDP on port 2055 (<code>remotepower-flowd</code>). Same rule: no token on the router; the pinned host's IP is what identifies it.</li>
               <li><strong>SNMP trap receiver</strong> — POST decoded traps as JSON (<code>{traps:[{oid,value,agent}]}</code>) to <code>/api/snmp/trap/&lt;token&gt;</code> from an <code>snmptrapd</code> handler script. Traps attach to the pinned host, show on its SNMP view, and raise an <code>snmp_trap_received</code> alert — at the severity your trap rules give them (below). Must be pinned to a host.</li>
-              <li><strong>ITSM callback</strong> — Jira, ServiceNow or Zendesk call <code>/api/itsm/in/&lt;token&gt;</code> when a ticket is closed, and the alert it came from is resolved.</li>
+              <li data-i18n-html><strong>ITSM callback</strong> — Jira, ServiceNow or Zendesk call <code>/api/itsm/in/&lt;token&gt;</code> when a ticket is closed, and the alert it came from is resolved.</li>
             </ul>
             <div class="section-header">
               <div class="section-title">Tokens</div>
@@ -2427,7 +2427,7 @@
               <label for="cfg-ldap-bind-password" class="form-label">Service account password <span id="cfg-ldap-pw-set-badge" class="isl-36 d-none"> · saved</span></label>
               <form autocomplete="off" data-csp-pw-form><input type="password" id="cfg-ldap-bind-password" class="form-input" autocomplete="new-password" placeholder="Leave blank to keep existing"></form>
               <p class="hint meta-sm"><strong>More secure option:</strong> set <code>RP_LDAP_BIND_PASSWORD</code> in the systemd unit or container env. The env var takes precedence, keeps the secret out of <code>config.json</code>, and is excluded from the backup export. <a href="docs/environment-variables.md#secrets-that-stay-out-of-the-data-directory" class="c-accent">Documentation</a></p>
-              <p class="hint isl-37" id="ldap-env-hint">✓ Bind password is currently being read from <code>RP_LDAP_BIND_PASSWORD</code>. The field above is ignored.</p>
+              <p class="hint isl-37" id="ldap-env-hint" data-i18n-html>✓ Bind password is currently being read from <code>RP_LDAP_BIND_PASSWORD</code>. The field above is ignored.</p>
             </div>
 
             <div class="form-group">
@@ -2714,7 +2714,7 @@
             <p class="hint">Scan the images of running containers for known vulnerabilities with <code>trivy</code>. Findings feed the CVE views alongside package CVEs. Off by default; the feature is invisible on hosts without <code>trivy</code> installed. <a href="docs/containers.md" class="c-accent">Documentation</a></p>
             <div class="settings-row"><label class="form-label"><input type="checkbox" id="cfg-image-scan-enabled"> Scan container images for CVEs with <code>trivy</code> (running-container images only)</label></div>
             <div class="hint">Linux agents only — Windows and macOS agents ignore this, whether or not <code>trivy</code> is installed there.</div>
-            <div class="hint">Each host scans its images with <code>trivy</code> about once a day.</div>
+            <div class="hint" data-i18n-html>Each host scans its images with <code>trivy</code> about once a day.</div>
             <div class="settings-row"><label class="form-label"><input type="checkbox" id="cfg-image-updates-enabled"> Check registries for newer image digests (update-available badges; untick to keep the server fully offline from registries)</label></div>
             <div class="settings-row"><label class="form-label" for="cfg-image-scan-hours">Registry check cadence (hours)</label><input type="number" id="cfg-image-scan-hours" class="form-input input-auto" min="1" max="168" placeholder="12" aria-label="Registry check cadence in hours"></div>
           </div>
@@ -3438,7 +3438,7 @@
             <p class="hint">Connect a single Proxmox VE node. The RemotePower server calls the Proxmox API directly to list QEMU VMs (Virtualization page) and LXC containers (Containers page), and to start / shut them down. Authentication uses a Proxmox API token — create one under Datacenter → Permissions → API Tokens. <a href="docs/virtualization.md" class="c-accent">Documentation</a></p>
             <p class="hint c-amber"><strong>Note:</strong> the API token secret is stored in the server's <code>config.json</code> (file mode 600). It is not encrypted at rest. Use an API token scoped to only the permissions it needs (VM.PowerMgmt, VM.Audit), not a full-access token.</p>
             <p class="hint"><strong>More secure option:</strong> set the token secret in the environment variable <code>RP_PROXMOX_TOKEN_SECRET</code> (in the systemd unit or container env) instead of here. When that variable is set it takes precedence, the secret stays out of <code>config.json</code>, and it is not included in the backup export. <a href="docs/environment-variables.md#secrets-that-stay-out-of-the-data-directory" class="c-accent">Documentation</a></p>
-            <p class="hint isl-56" id="proxmox-env-hint">✓ The token secret is currently being read from the <code>RP_PROXMOX_TOKEN_SECRET</code> environment variable. The field below is ignored.</p>
+            <p class="hint isl-56" id="proxmox-env-hint" data-i18n-html>✓ The token secret is currently being read from the <code>RP_PROXMOX_TOKEN_SECRET</code> environment variable. The field below is ignored.</p>
             <div class="settings-row isl-57">
               <div class="form-group isl-58">
                 <label for="proxmox-enabled" class="form-label">Enabled</label>
@@ -7038,7 +7038,7 @@ curl -X PATCH -H "X-Token: $T" -H "Content-Type: application/json" \
             <div><label class="form-label">Verify within (s)</label><input type="number" id="auto-verify-s" class="form-input input-auto" min="0" max="86400" value="0" aria-label="Verify within (s)" title="0 = off. After the script runs, check that the triggering alert cleared within this window — if not, a remediation_failed alert fires"></div>
             <div><label class="form-label">Disable after failures</label><input type="number" id="auto-disable-after" class="form-input input-auto" min="0" max="20" value="3" aria-label="Disable after failures" title="Consecutive verify-failures before the rule turns itself off (0 = never)"></div>
           </div>
-          <p class="hint">The guard and verify fields apply to the run-script action: per-host cooldown and the hosts/hour cap bound the blast radius, and verification fires a <code>remediation_failed</code> alert — and eventually disables the rule — when the fix doesn't clear the triggering alert. <a href="docs/automations.md" class="c-accent">Documentation</a></p>
+          <p class="hint" data-i18n-html>The guard and verify fields apply to the run-script action: per-host cooldown and the hosts/hour cap bound the blast radius, and verification fires a <code>remediation_failed</code> alert — and eventually disables the rule — when the fix doesn't clear the triggering alert. <a href="docs/automations.md" class="c-accent">Documentation</a></p>
           <div class="row-8-center">
             <button class="btn-primary" data-action="saveAutomationRule">Save rule</button>
             <button class="btn-secondary" data-action="closeAutomationEditor">Cancel</button>
@@ -8509,7 +8509,7 @@ curl -X PATCH -H "X-Token: $T" -H "Content-Type: application/json" \
           </table>
         </div>
         <div class="table-card d-none" id="logs-rules-global-wrap">
-          <div class="isl-152">
+          <div class="isl-152" data-i18n-html>
             Fleet-wide rules apply to every host that submits logs for the named unit. Use <code>*</code> for the unit to match any unit on any host.
           </div>
           <table>
@@ -10687,7 +10687,7 @@ nextcloud mem=95 sustain=6</pre>
   <div class="modal-subtitle">This stops the line counting toward its rule's threshold. A different message still alerts, and you can un-clear it any time from Logs &rarr; Cleared lines.</div>
   <div class="form-group"><label class="form-label" for="log-ack-line">The line</label><pre id="log-ack-line" class="mono-12 scroll-cap-sm code-block"></pre></div>
   <div class="form-group"><label class="form-label" for="log-ack-norm">What will be matched</label><pre id="log-ack-norm" class="mono-12 scroll-cap-sm code-block"></pre><div class="hint">Timestamps, process ids, addresses and numbers are folded out, so the same message tomorrow still matches.</div></div>
-  <div class="form-group d-none" id="log-ack-rule-warn"><div class="hint c-amber">This silences the whole rule here, so messages you have <strong>not</strong> seen yet are hidden too. Prefer clearing a specific line when the alert carries one.</div></div>
+  <div class="form-group d-none" id="log-ack-rule-warn"><div class="hint c-amber" data-i18n-html>This silences the whole rule here, so messages you have <strong>not</strong> seen yet are hidden too. Prefer clearing a specific line when the alert carries one.</div></div>
   <div class="form-group"><label class="form-label" for="log-ack-scope">Applies to</label><select id="log-ack-scope" class="form-input"><option value="device">This host, this unit</option><option value="anyunit">This host, any unit</option><option value="fleet">Every host (admin)</option></select></div>
   <div class="form-group"><label class="form-label" for="log-ack-days">Expires after</label><select id="log-ack-days" class="form-input"><option value="0">Never</option><option value="7">7 days</option><option value="30">30 days</option><option value="90">90 days</option></select></div>
   <div class="form-group"><label class="form-label" for="log-ack-note">Note (optional)</label><input type="text" id="log-ack-note" class="form-input" maxlength="200" autocomplete="off" placeholder="Why is this expected?"></div>
@@ -10912,7 +10912,7 @@ nextcloud mem=95 sustain=6</pre>
     <div class="form-group"><label for="ba-poll" class="form-label">Poll interval (s)</label>
       <input type="number" id="ba-poll" class="form-input" min="10" max="3600" step="10" placeholder="10–3600"></div>
   </div>
-  <p class="hint">Setting a <strong>site</strong> that does not exist is rejected — create it under Fleet → Sites first. Hosts outside your scope or tenant are skipped, so the result may report fewer updated than selected.</p>
+  <p class="hint" data-i18n-html>Setting a <strong>site</strong> that does not exist is rejected — create it under Fleet → Sites first. Hosts outside your scope or tenant are skipped, so the result may report fewer updated than selected.</p>
   <div class="modal-actions">
     <button class="btn-secondary" data-action="closeBatchAttrs">Cancel</button>
     <button class="btn-primary" data-action="applyBatchAttrs">Apply</button>
@@ -10961,7 +10961,7 @@ nextcloud mem=95 sustain=6</pre>
   <div class="modal-subtitle" id="docker-prune-sub">Choose what to reclaim. The first four remove unused or regenerable artifacts (a locally-built image with no source would need rebuilding); volumes delete data.</div>
   <div id="docker-prune-choices" class="scroll-cap"></div>
   <div class="form-group d-none" id="docker-prune-confirm-row">
-    <label class="form-label" for="docker-prune-confirm-input">Removing volumes deletes data in every volume no running container uses — type <code>DELETE VOLUMES</code> to allow it</label>
+    <label class="form-label" for="docker-prune-confirm-input" data-i18n-html>Removing volumes deletes data in every volume no running container uses — type <code>DELETE VOLUMES</code> to allow it</label>
     <input type="text" id="docker-prune-confirm-input" class="form-input ff-mono" autocomplete="off" placeholder="DELETE VOLUMES" aria-label="Type DELETE VOLUMES to confirm">
   </div>
   <div id="docker-prune-result" class="d-none"></div>
@@ -11082,7 +11082,7 @@ nextcloud mem=95 sustain=6</pre>
 <div class="modal-overlay" role="dialog" aria-modal="true" aria-labelledby="detail-title" id="detail-modal"><div class="modal modal-wide"><div class="modal-title" id="detail-title">Host details</div><div id="detail-body" class="isl-192"><div class="empty-state">Loading…</div></div><div class="modal-actions"><button class="btn-secondary" data-action="closeModal" data-arg="detail-modal" >Close</button></div></div></div>
 <div class="modal-overlay" role="dialog" aria-modal="true" aria-labelledby="tag-modal-title" id="tag-modal"><div class="modal"><div class="modal-title" id="tag-modal-title">Edit tags</div><div class="modal-subtitle">Comma-separated. Use tags like: servers, homelab, workstations</div><input type="hidden" id="tag-device-id"><div class="form-group"><label class="form-label">Tags</label><input type="text" id="tag-input" class="form-input" placeholder="servers, homelab, workstations" aria-label="Tags"></div><div class="modal-actions"><button class="btn-secondary" data-action="closeModal" data-arg="tag-modal" >Cancel</button><button class="btn-primary" data-action="saveTags" >Save</button></div></div></div>
 <div class="modal-overlay" role="dialog" aria-modal="true" aria-labelledby="monitor-add-modal-title" id="monitor-add-modal" data-wiz-steps><div class="modal"><div class="modal-title" id="monitor-add-modal-title">Add monitor target</div>
-    <label class="wiz-switch"><input type="checkbox" data-change="wizFormToggle" data-change-arg="monitor-add-modal"> <span>Step by step</span></label><div class="form-group"><label class="form-label">Label</label><input type="text" id="mon-label" class="form-input" placeholder="My Router" aria-label="Label"></div><div class="form-group"><label class="form-label">Type</label><select id="mon-type" class="form-input" data-change="monTypeChanged" aria-label="Type"><option value="ping">Ping (up/down)</option><option value="icmp">ICMP (latency + packet loss)</option><option value="tcp">TCP port</option><option value="http">HTTP / HTTPS</option><option value="http_flow">HTTP flow (multi-step)</option><option value="dns">DNS resolution</option><option value="path">Network path (traceroute)</option><option value="db">Database liveness</option><option value="smtp">SMTP handshake (no mail sent)</option><option value="imap">IMAP handshake (no login)</option><option value="ssh">SSH banner (no login)</option><option value="ntp">NTP clock offset</option></select></div><div class="form-group hidden" id="mon-flow-grp"><label class="form-label" for="mon-flow-steps">Flow steps (one JSON object per line)</label><textarea id="mon-flow-steps" class="form-input ff-mono" rows="4" placeholder='{"method":"POST","url":"https://app/login","body":"user=x&pass=y","expect_status":302,"extract":{"name":"csrf","regex":"token=([a-f0-9]+)"}}&#10;{"method":"GET","url":"https://app/dashboard?t=${csrf}","expect_contains":"Welcome"}' aria-label="Flow steps"></textarea><span class="hint">Up to 5 ordered steps sharing a cookie jar. Each: <code>{method,url,body?,expect_status?,expect_contains?,extract?:{name,regex}}</code>. Use <code>${name}</code> to reuse an earlier extract. SSRF-guarded, no redirects.</span></div><div class="form-group hidden" id="mon-dbkind-grp"><label class="form-label">Database</label><select id="mon-dbkind" class="form-input" aria-label="Database"><option value="postgres">PostgreSQL</option><option value="mysql">MySQL / MariaDB</option><option value="redis">Redis / Valkey</option></select><span class="hint">Credential-less protocol liveness — confirms the server answers, no password stored. Target is host:port.</span></div><div class="form-group hidden" id="mon-mailtls-grp"><label class="form-label" for="mon-mail-tls">Connection security</label><select id="mon-mail-tls" class="form-input" aria-label="Connection security"><option value="none">None (plain connection)</option><option value="starttls">STARTTLS</option><option value="tls">TLS from the start (port 465 or 993)</option></select><span class="hint">Checks that the server answers and, with STARTTLS or TLS, that the encrypted session works. No mail is sent and no password is used. The port is 25 for SMTP and 143 for IMAP when you leave it out.</span></div><div class="form-group hidden" id="mon-ntp-grp"><label class="form-label" for="mon-ntp-offset">Largest allowed clock offset (ms)</label><input type="number" id="mon-ntp-offset" class="form-input" min="1" max="3600000" step="1" placeholder="no limit" aria-label="Largest allowed clock offset"><span class="hint">An NTP server that answers and is synchronised is up. Set a limit to turn a clock that is further from this server's own than that into a failure. The port is 123 when you leave it out.</span></div><div class="form-group" id="mon-kind-grp"><label class="form-label">Target kind</label><select id="mon-kind" class="form-input" data-change="monTypeChanged" aria-label="Target kind"><option value="host">Single host</option><option value="tag">Every host with tag</option><option value="group">Every host in group</option></select><span class="hint">Tag/group expands to one check per matching host (ping/ICMP/TCP only).</span></div><div class="form-group"><label class="form-label">Target</label><input type="text" id="mon-target" class="form-input" placeholder="192.168.1.1  /  host:22  /  https://…" aria-label="Target"></div><div class="form-group hidden" id="mon-port-grp"><label class="form-label">Port</label><input type="number" id="mon-port" class="form-input" min="1" max="65535" placeholder="22" aria-label="Port"><span class="hint">Port to test on every host in the tag/group.</span></div><div class="form-group hidden" id="mon-expect-grp"><label class="form-label">Expected address (optional)</label><input type="text" id="mon-expect" class="form-input" placeholder="93.184.216.34" maxlength="128" aria-label="Expected address (optional)"><span class="hint">DNS only: mark DOWN unless the name resolves to (or contains) this address.</span></div><div class="form-group hidden" id="mon-status-grp"><label class="form-label">Expected HTTP status (optional)</label><input type="number" id="mon-status" class="form-input" min="100" max="599" placeholder="200" aria-label="Expected HTTP status (optional)"><span class="hint">Leave this empty and any answer below 400 counts as up. Enter a code and only that code counts, so an app behind a login can be watched for 401.</span></div><div class="form-group hidden" id="mon-method-grp"><label class="form-label" for="mon-method">Method</label><select id="mon-method" class="form-input" aria-label="Method"><option value="">Auto</option><option value="head">HEAD</option><option value="get">GET</option></select><span class="hint">Auto sends HEAD, and tries GET once when HEAD is answered with 404, 405 or 501. A body or JSON check always sends GET.</span></div><div class="form-group hidden" id="mon-tls-grp"><label class="form-label"><input type="checkbox" id="mon-verify-tls" checked> Verify TLS (uncheck for self-signed)</label></div><div class="form-group hidden" id="mon-latency-grp"><label class="form-label">Max latency ms (optional)</label><input type="number" id="mon-latency" class="form-input" min="1" max="600000" placeholder="500" aria-label="Max latency ms (optional)"><span class="hint">Mark DOWN if the response is slower than this SLA.</span></div><div class="form-group hidden" id="mon-loss-grp"><label class="form-label">Max packet loss % (optional)</label><input type="number" id="mon-loss" class="form-input" min="0" max="100" placeholder="50" aria-label="Max packet loss % (optional)"></div><div class="form-group"><label class="form-label">Alert after consecutive failures</label><input type="number" id="mon-failures-before-alert" class="form-input" min="1" max="10" value="1" placeholder="1" aria-label="Alert after consecutive failures"><span class="hint">Flap dampening: only raise a <em>monitor down</em> alert after this many consecutive failed checks. 1 = alert on the first failure (default).</span></div><div class="form-group"><label class="form-label" for="mon-satellite">Probe from</label><select id="mon-satellite" class="form-input" aria-label="Probe from"><option value="">Server (this RemotePower host)</option></select><span class="hint">Run this probe from a relay satellite instead of the server — reaches segmented/private networks the server can't. Leave as "Server" for public targets.</span><span class="hint">Or run it from a Linux host's agent: the host probes tcp, http and ping targets from where it is, its own loopback included.</span><span class="hint">From a host, an HTTP check can use a status code, a text it must contain, the method and Verify TLS. A regex, a JSON field and latency or loss limits are only available from the server.</span></div><div class="form-group hidden" id="mon-slo-grp"><label class="form-label">SLA / SLO objects</label><div id="mon-slo-list" class="scroll-cap-sm"></div><span class="hint">Tick each SLA/SLO object this probe's checks should count toward. Compliance is tracked on the Monitoring page under SLA / SLO objects.</span></div><div class="form-group hidden" id="mon-body-grp"><label class="form-label">HTTP body check (optional)</label><div class="sb-controls"><select id="mon-body-mode" class="form-input" aria-label="HTTP body check (optional)"><option value="">No body check</option><option value="contains">Body must contain</option><option value="not_contains">Body must NOT contain</option><option value="regex">Body must match regex</option></select><input type="text" id="mon-body-value" class="form-input" placeholder="text to look for (HTTP only)" maxlength="200" aria-label="text to look for (HTTP only)"></div><span class="hint">For HTTP monitors only: marks the check DOWN if the response body doesn't match — catches a 200 OK that's actually an error page.</span></div><div class="form-group hidden" id="mon-json-grp"><label class="form-label">JSON field check (optional)</label><div class="sb-controls"><input type="text" id="mon-json-path" class="form-input" placeholder="status.healthy  /  items.0.state" maxlength="128" aria-label="JSON field path (optional)"><input type="text" id="mon-json-value" class="form-input" placeholder="expected value (blank = must exist)" maxlength="200" aria-label="Expected JSON value (optional)"></div><span class="hint">HTTP only: parse the response as JSON and walk this dot-path (list indexes are numbers, e.g. <code>items.0.state</code>). DOWN if the field is missing — or, when an expected value is set, differs.</span></div><div class="modal-actions"><button class="btn-secondary" data-action="closeModal" data-arg="monitor-add-modal" >Cancel</button><button class="btn-primary" data-action="addMonitor" >Add</button></div></div></div>
+    <label class="wiz-switch"><input type="checkbox" data-change="wizFormToggle" data-change-arg="monitor-add-modal"> <span>Step by step</span></label><div class="form-group"><label class="form-label">Label</label><input type="text" id="mon-label" class="form-input" placeholder="My Router" aria-label="Label"></div><div class="form-group"><label class="form-label">Type</label><select id="mon-type" class="form-input" data-change="monTypeChanged" aria-label="Type"><option value="ping">Ping (up/down)</option><option value="icmp">ICMP (latency + packet loss)</option><option value="tcp">TCP port</option><option value="http">HTTP / HTTPS</option><option value="http_flow">HTTP flow (multi-step)</option><option value="dns">DNS resolution</option><option value="path">Network path (traceroute)</option><option value="db">Database liveness</option><option value="smtp">SMTP handshake (no mail sent)</option><option value="imap">IMAP handshake (no login)</option><option value="ssh">SSH banner (no login)</option><option value="ntp">NTP clock offset</option></select></div><div class="form-group hidden" id="mon-flow-grp"><label class="form-label" for="mon-flow-steps">Flow steps (one JSON object per line)</label><textarea id="mon-flow-steps" class="form-input ff-mono" rows="4" placeholder='{"method":"POST","url":"https://app/login","body":"user=x&pass=y","expect_status":302,"extract":{"name":"csrf","regex":"token=([a-f0-9]+)"}}&#10;{"method":"GET","url":"https://app/dashboard?t=${csrf}","expect_contains":"Welcome"}' aria-label="Flow steps"></textarea><span class="hint" data-i18n-html>Up to 5 ordered steps sharing a cookie jar. Each: <code>{method,url,body?,expect_status?,expect_contains?,extract?:{name,regex}}</code>. Use <code>${name}</code> to reuse an earlier extract. SSRF-guarded, no redirects.</span></div><div class="form-group hidden" id="mon-dbkind-grp"><label class="form-label">Database</label><select id="mon-dbkind" class="form-input" aria-label="Database"><option value="postgres">PostgreSQL</option><option value="mysql">MySQL / MariaDB</option><option value="redis">Redis / Valkey</option></select><span class="hint">Credential-less protocol liveness — confirms the server answers, no password stored. Target is host:port.</span></div><div class="form-group hidden" id="mon-mailtls-grp"><label class="form-label" for="mon-mail-tls">Connection security</label><select id="mon-mail-tls" class="form-input" aria-label="Connection security"><option value="none">None (plain connection)</option><option value="starttls">STARTTLS</option><option value="tls">TLS from the start (port 465 or 993)</option></select><span class="hint">Checks that the server answers and, with STARTTLS or TLS, that the encrypted session works. No mail is sent and no password is used. The port is 25 for SMTP and 143 for IMAP when you leave it out.</span></div><div class="form-group hidden" id="mon-ntp-grp"><label class="form-label" for="mon-ntp-offset">Largest allowed clock offset (ms)</label><input type="number" id="mon-ntp-offset" class="form-input" min="1" max="3600000" step="1" placeholder="no limit" aria-label="Largest allowed clock offset"><span class="hint">An NTP server that answers and is synchronised is up. Set a limit to turn a clock that is further from this server's own than that into a failure. The port is 123 when you leave it out.</span></div><div class="form-group" id="mon-kind-grp"><label class="form-label">Target kind</label><select id="mon-kind" class="form-input" data-change="monTypeChanged" aria-label="Target kind"><option value="host">Single host</option><option value="tag">Every host with tag</option><option value="group">Every host in group</option></select><span class="hint">Tag/group expands to one check per matching host (ping/ICMP/TCP only).</span></div><div class="form-group"><label class="form-label">Target</label><input type="text" id="mon-target" class="form-input" placeholder="192.168.1.1  /  host:22  /  https://…" aria-label="Target"></div><div class="form-group hidden" id="mon-port-grp"><label class="form-label">Port</label><input type="number" id="mon-port" class="form-input" min="1" max="65535" placeholder="22" aria-label="Port"><span class="hint">Port to test on every host in the tag/group.</span></div><div class="form-group hidden" id="mon-expect-grp"><label class="form-label">Expected address (optional)</label><input type="text" id="mon-expect" class="form-input" placeholder="93.184.216.34" maxlength="128" aria-label="Expected address (optional)"><span class="hint">DNS only: mark DOWN unless the name resolves to (or contains) this address.</span></div><div class="form-group hidden" id="mon-status-grp"><label class="form-label">Expected HTTP status (optional)</label><input type="number" id="mon-status" class="form-input" min="100" max="599" placeholder="200" aria-label="Expected HTTP status (optional)"><span class="hint">Leave this empty and any answer below 400 counts as up. Enter a code and only that code counts, so an app behind a login can be watched for 401.</span></div><div class="form-group hidden" id="mon-method-grp"><label class="form-label" for="mon-method">Method</label><select id="mon-method" class="form-input" aria-label="Method"><option value="">Auto</option><option value="head">HEAD</option><option value="get">GET</option></select><span class="hint">Auto sends HEAD, and tries GET once when HEAD is answered with 404, 405 or 501. A body or JSON check always sends GET.</span></div><div class="form-group hidden" id="mon-tls-grp"><label class="form-label"><input type="checkbox" id="mon-verify-tls" checked> Verify TLS (uncheck for self-signed)</label></div><div class="form-group hidden" id="mon-latency-grp"><label class="form-label">Max latency ms (optional)</label><input type="number" id="mon-latency" class="form-input" min="1" max="600000" placeholder="500" aria-label="Max latency ms (optional)"><span class="hint">Mark DOWN if the response is slower than this SLA.</span></div><div class="form-group hidden" id="mon-loss-grp"><label class="form-label">Max packet loss % (optional)</label><input type="number" id="mon-loss" class="form-input" min="0" max="100" placeholder="50" aria-label="Max packet loss % (optional)"></div><div class="form-group"><label class="form-label">Alert after consecutive failures</label><input type="number" id="mon-failures-before-alert" class="form-input" min="1" max="10" value="1" placeholder="1" aria-label="Alert after consecutive failures"><span class="hint">Flap dampening: only raise a <em>monitor down</em> alert after this many consecutive failed checks. 1 = alert on the first failure (default).</span></div><div class="form-group"><label class="form-label" for="mon-satellite">Probe from</label><select id="mon-satellite" class="form-input" aria-label="Probe from"><option value="">Server (this RemotePower host)</option></select><span class="hint">Run this probe from a relay satellite instead of the server — reaches segmented/private networks the server can't. Leave as "Server" for public targets.</span><span class="hint">Or run it from a Linux host's agent: the host probes tcp, http and ping targets from where it is, its own loopback included.</span><span class="hint">From a host, an HTTP check can use a status code, a text it must contain, the method and Verify TLS. A regex, a JSON field and latency or loss limits are only available from the server.</span></div><div class="form-group hidden" id="mon-slo-grp"><label class="form-label">SLA / SLO objects</label><div id="mon-slo-list" class="scroll-cap-sm"></div><span class="hint">Tick each SLA/SLO object this probe's checks should count toward. Compliance is tracked on the Monitoring page under SLA / SLO objects.</span></div><div class="form-group hidden" id="mon-body-grp"><label class="form-label">HTTP body check (optional)</label><div class="sb-controls"><select id="mon-body-mode" class="form-input" aria-label="HTTP body check (optional)"><option value="">No body check</option><option value="contains">Body must contain</option><option value="not_contains">Body must NOT contain</option><option value="regex">Body must match regex</option></select><input type="text" id="mon-body-value" class="form-input" placeholder="text to look for (HTTP only)" maxlength="200" aria-label="text to look for (HTTP only)"></div><span class="hint">For HTTP monitors only: marks the check DOWN if the response body doesn't match — catches a 200 OK that's actually an error page.</span></div><div class="form-group hidden" id="mon-json-grp"><label class="form-label">JSON field check (optional)</label><div class="sb-controls"><input type="text" id="mon-json-path" class="form-input" placeholder="status.healthy  /  items.0.state" maxlength="128" aria-label="JSON field path (optional)"><input type="text" id="mon-json-value" class="form-input" placeholder="expected value (blank = must exist)" maxlength="200" aria-label="Expected JSON value (optional)"></div><span class="hint" data-i18n-html>HTTP only: parse the response as JSON and walk this dot-path (list indexes are numbers, e.g. <code>items.0.state</code>). DOWN if the field is missing — or, when an expected value is set, differs.</span></div><div class="modal-actions"><button class="btn-secondary" data-action="closeModal" data-arg="monitor-add-modal" >Cancel</button><button class="btn-primary" data-action="addMonitor" >Add</button></div></div></div>
 <div class="modal-overlay" role="dialog" aria-modal="true" aria-labelledby="user-add-modal-title" id="user-add-modal"><form class="modal" id="user-add-form" autocomplete="on"><div class="modal-title" id="user-add-modal-title">Add admin user</div><div class="form-group"><label class="form-label" for="new-username">Username</label><input type="text" id="new-username" name="username" class="form-input" autocomplete="username"></div><div class="form-group"><label class="form-label" for="new-password">Password</label><input type="password" id="new-password" name="new_password" class="form-input" autocomplete="new-password"></div><div class="form-group"><label class="form-label" for="new-role">Role</label><select id="new-role" class="form-input"><option value="admin">Admin (full access)</option><option value="viewer">Viewer (read-only dashboard)</option></select></div><div class="modal-actions"><button type="button" class="btn-secondary" data-action="closeModal" data-arg="user-add-modal" >Cancel</button><button type="submit" class="btn-primary" data-action="createUser" >Create</button></div></form></div>
 <div class="modal-overlay" role="dialog" aria-modal="true" aria-labelledby="user-role-modal-title" id="user-role-modal"><div class="modal"><div class="modal-title" id="user-role-modal-title">Change role</div><div class="modal-subtitle" id="user-role-for"></div><div class="form-group"><label class="form-label" for="user-role-select">Role</label><select id="user-role-select" class="form-input"></select></div><div class="modal-actions"><button type="button" class="btn-secondary" data-action="closeModal" data-arg="user-role-modal" >Cancel</button><button type="button" class="btn-primary" data-action="saveUserRole" >Save</button></div></div></div>
 
@@ -11135,7 +11135,7 @@ nextcloud mem=95 sustain=6</pre>
       <label for="sched-script-id" class="form-label">Script</label>
       <select id="sched-script-id" class="form-input"><option value="">Loading…</option></select>
     </div>
-    <div class="meta-sm d-none isl-758" id="sched-upgrade-note">Output appended to <code>/var/log/remotepower/remotepower_update.log</code> on each host.</div>
+    <div class="meta-sm d-none isl-758" id="sched-upgrade-note" data-i18n-html>Output appended to <code>/var/log/remotepower/remotepower_update.log</code> on each host.</div>
     <div class="form-group">
       <label for="sched-recur-type" class="form-label">When</label>
       <select id="sched-recur-type" class="form-input" data-change="onSchedTypeChange" >
@@ -11538,7 +11538,7 @@ nextcloud mem=95 sustain=6</pre>
   <div class="form-group"><label class="form-label"><input type="checkbox" id="autopatch-staged" data-change="onAutopatchStagedToggle"> Staged rollout (rings) — patch in waves, health-gated</label>
     <div class="hint">Instead of patching the whole target at once, patch it in ordered rings (canary → wave → rest). Each ring is verified before the next; a health drop can auto-halt the rollout.</div></div>
   <div id="autopatch-rings-box" class="hidden">
-    <div class="form-group"><label class="form-label">Rings <span class="meta-sm-nm">(one per line: <code>name = tag:canary</code> or <code>group:web</code> or <code>ids:d1,d2</code>)</span></label>
+    <div class="form-group"><label class="form-label">Rings <span class="meta-sm-nm" data-i18n-html>(one per line: <code>name = tag:canary</code> or <code>group:web</code> or <code>ids:d1,d2</code>)</span></label>
       <textarea id="autopatch-rings" class="form-textarea ff-mono" rows="3" placeholder="canary = tag:canary&#10;wave 2 = group:staging&#10;rest = group:prod" aria-label="canary = tag:canary wave 2 = group:staging rest = group:prod"></textarea></div>
     <div class="row-8">
       <div class="form-group flex-1"><label class="form-label"><input type="checkbox" id="autopatch-autopromote" checked> Auto-promote between rings</label></div>
@@ -11573,7 +11573,7 @@ nextcloud mem=95 sustain=6</pre>
     <div class="form-group d-none" id="backupjob-share-group"><label class="form-label">SMB share</label><input type="text" id="backupjob-share" class="form-input" placeholder="backups" aria-label="SMB share"></div>
     <div class="form-group d-none" id="backupjob-credfile-group"><label class="form-label">SMB credentials file (host-side, optional)</label><input type="text" id="backupjob-credfile" class="form-input" placeholder="/etc/remotepower/smb.cred" aria-label="SMB credentials file"></div>
     <div class="form-group"><label class="form-label">Remote path (destination directory)</label><input type="text" id="backupjob-remotepath" class="form-input" placeholder="/backups/host1" aria-label="Remote path"></div>
-    <p class="hint">The server builds the command for you — you never type shell. SSH uses key auth (no password); NFS/SMB are mounted then unmounted. Credentials stay on the host (an ssh key or the SMB credentials file), never in RemotePower. <a href="docs/backups.md" class="c-accent">Documentation</a></p>
+    <p class="hint" data-i18n-html>The server builds the command for you — you never type shell. SSH uses key auth (no password); NFS/SMB are mounted then unmounted. Credentials stay on the host (an ssh key or the SMB credentials file), never in RemotePower. <a href="docs/backups.md" class="c-accent">Documentation</a></p>
   </div>
   <div class="form-group"><label class="form-label">Schedule (cron, optional)</label><input type="text" id="backupjob-cron" class="form-input" placeholder="0 2 * * *" aria-label="Schedule (cron, optional)"></div>
   <div class="modal-actions"><button class="btn-secondary" data-action="closeModal" data-arg="backupjob-modal">Cancel</button><button class="btn-primary" id="backupjob-save-btn" data-action="saveBackupJob">Create</button></div>
@@ -11683,7 +11683,7 @@ nextcloud mem=95 sustain=6</pre>
   <div id="ansible-run-output" class="mt-8"></div>
   <div class="modal-actions"><button class="btn-secondary" data-action="closeModal" data-arg="ansible-run-modal">Close</button><button class="btn-primary" id="ansible-run-btn" data-action="runAnsiblePlaybook">Run</button></div>
 </div></div>
-<div class="modal-overlay" role="dialog" aria-modal="true" aria-labelledby="custom-checks-modal-title" id="custom-checks-modal"><div class="modal modal-wide"><div class="modal-title" id="custom-checks-modal-title">Check catalog</div><div class="modal-subtitle">Pick a ready-made check from the catalog (it fills in the details) or define your own. Checks are pass/fail health signals evaluated from what the agent already reports — process up, port open, file present, systemd unit active — assignable to a host, tag, group, or the whole fleet. They show per-host in the Checks view. (Running your own commands is a separate tool — Custom scripts.)</div><div class="form-row"><div class="form-group flex-1"><label class="form-label" for="cc-catalog-search">Pick from catalog</label><span class="dev-combo"><input type="text" id="cc-catalog-search" class="form-input dev-combo-input" placeholder="Search the ready-made checks…" aria-label="Search the check catalog" autocomplete="off" data-input="ccCatalogSearch" data-input-debounce="100"><div id="cc-catalog-results" class="dev-combo-list" hidden></div></span></div></div><div class="form-row"><div class="form-group"><label class="form-label">Name</label><input type="text" id="cc-name" class="form-input" placeholder="nginx must run" aria-label="Name"></div><div class="form-group"><label class="form-label">Type</label><select id="cc-type" class="form-input" data-change="ccTypeChanged" aria-label="Type"><optgroup label="Evaluated on the server"><option value="process">Process running</option><option value="port_open">Port open</option><option value="port_closed">Port closed</option></optgroup><optgroup label="Evaluated on the host (agent)"><option value="systemd_unit">Systemd unit active (Linux)</option><option value="windows_service">Windows service running</option><option value="registry">Windows registry value</option><option value="launchd_service">launchd job running (macOS)</option><option value="file_present">File present</option><option value="file_absent">File absent</option><option value="job_fresh">Job freshness (file age)</option><option value="log_errors">Log error rate</option><option value="file_hash">File integrity (SHA-256)</option><option value="dir_baseline">Directory integrity (new/changed files)</option><option value="egress_flagged">Outbound to flagged IPs/CIDRs</option><option value="file_contains">File content match (regex)</option><option value="egress_baseline">New outbound destination</option><option value="auth_new_source">SSH login from a new network</option></optgroup></select></div></div><div class="form-row"><div class="form-group" id="cc-param-grp"><label class="form-label" id="cc-param-label">Process name</label><input type="text" id="cc-param" class="form-input" placeholder="nginx" aria-label="Process name"></div><div class="form-group"><label class="form-label">Apply to</label><select id="cc-kind" class="form-input" data-change="ccKindChanged" aria-label="Apply to"><option value="all">Whole fleet</option><option value="host">A host</option><option value="tag">A tag</option><option value="group">A group</option></select></div><div class="form-group hidden" id="cc-target-grp"><label class="form-label" id="cc-target-label">Target</label><input type="text" id="cc-target" class="form-input" placeholder="" aria-label="Target"><span id="cc-host-pick" class="dev-combo hidden"><input type="text" id="cc-host-search" class="form-input dev-combo-input" placeholder="Search a host by name / IP / tag…" aria-label="Search hosts" autocomplete="off" data-input="ccHostSearch" data-input-debounce="150"><div id="cc-host-results" class="dev-combo-list" hidden></div></span></div></div><div class="form-row hidden" id="cc-reg-grp"><div class="form-group flex-1"><label class="form-label" for="cc-reg-path">Registry path (under HKLM)</label><input type="text" id="cc-reg-path" class="form-input" maxlength="200" autocomplete="off" spellcheck="false" aria-label="Registry path (under HKLM)"></div><div class="form-group"><label class="form-label" for="cc-reg-value">Value name</label><input type="text" id="cc-reg-value" class="form-input" maxlength="64" autocomplete="off" spellcheck="false" aria-label="Value name"></div><div class="form-group"><label class="form-label" for="cc-reg-op">Condition</label><select id="cc-reg-op" class="form-input" data-change="ccRegOpChanged" aria-label="Condition"><option value="equals">equals</option><option value="not_equals">does not equal</option><option value="at_least">is at least</option><option value="at_most">is at most</option><option value="exists">is set</option><option value="missing">is not set</option></select></div><div class="form-group" id="cc-reg-expect-grp"><label class="form-label" for="cc-reg-expect">Expected value</label><input type="text" id="cc-reg-expect" class="form-input" maxlength="100" autocomplete="off" spellcheck="false" aria-label="Expected value"></div><div class="form-group flex-1"><span class="hint" id="cc-reg-hint">The agent reads one value under HKLM\SOFTWARE or HKLM\SYSTEM on Windows hosts, and never changes it. Write a number as 5 or 0x5. A text is compared without regard to case. A value that is not set passes “is not set” and “does not equal”, and fails the other conditions.</span></div></div><div class="form-row hidden" id="cc-svc-grp"><div class="form-group"><label class="form-label"><input type="checkbox" id="cc-watch-svc" checked> Also watch this unit on the <strong>Services</strong> page (applies when a single host is targeted)</label></div></div><div class="form-row hidden" id="cc-log-grp"><div class="form-group"><label class="form-label">Window (min)</label><input type="number" id="cc-window" class="form-input" min="1" max="1440" placeholder="15" aria-label="Window (min)"></div><div class="form-group"><label class="form-label">Warn at</label><input type="number" id="cc-warn" class="form-input" min="1" placeholder="1" aria-label="Warn at"></div><div class="form-group"><label class="form-label">Crit at</label><input type="number" id="cc-crit" class="form-input" min="1" placeholder="10" aria-label="Crit at"></div><div class="form-group"><label class="form-label">Unit (optional)</label><input type="text" id="cc-unit" class="form-input" placeholder="nginx.service" aria-label="Unit (optional)"></div></div><div class="form-row hidden" id="cc-job-grp"><div class="form-group"><label class="form-label">Max age (hours)</label><input type="number" id="cc-maxage" class="form-input" min="1" max="8760" placeholder="24" aria-label="Max age (hours)"></div></div><div class="form-row hidden" id="cc-pattern-grp"><div class="form-group flex-1"><label class="form-label" for="cc-pattern">Search pattern (regex)</label><input type="text" id="cc-pattern" class="form-input" placeholder="eval\s*\(\s*(base64_decode|gzinflate)" aria-label="Search pattern"><span class="hint">Files under the path/glob are scanned for this regex (first 256 KB each, up to 2000 files). A match is critical.</span></div></div><div class="form-row hidden" id="cc-protect-grp"><div class="form-group"><label class="form-label"><input type="checkbox" id="cc-protect"> Auto-quarantine new files (Integrity Guard — move them to an on-host vault instead of only alerting)</label><span class="hint">New files matching the path/glob are moved to <span class="mono-12">/var/lib/remotepower/guard-quarantine</span> (preserved for review/restore). Changed or removed files are only reported, never touched.</span></div></div><div class="modal-actions"><button class="btn-primary" id="cc-save-btn" data-action="saveCustomCheck">Add check</button></div><div id="cc-list" class="mt-16"><div class="empty-state">Loading…</div></div><div class="modal-actions"><button class="btn-secondary" data-action="closeModal" data-arg="custom-checks-modal">Close</button></div></div></div>
+<div class="modal-overlay" role="dialog" aria-modal="true" aria-labelledby="custom-checks-modal-title" id="custom-checks-modal"><div class="modal modal-wide"><div class="modal-title" id="custom-checks-modal-title">Check catalog</div><div class="modal-subtitle">Pick a ready-made check from the catalog (it fills in the details) or define your own. Checks are pass/fail health signals evaluated from what the agent already reports — process up, port open, file present, systemd unit active — assignable to a host, tag, group, or the whole fleet. They show per-host in the Checks view. (Running your own commands is a separate tool — Custom scripts.)</div><div class="form-row"><div class="form-group flex-1"><label class="form-label" for="cc-catalog-search">Pick from catalog</label><span class="dev-combo"><input type="text" id="cc-catalog-search" class="form-input dev-combo-input" placeholder="Search the ready-made checks…" aria-label="Search the check catalog" autocomplete="off" data-input="ccCatalogSearch" data-input-debounce="100"><div id="cc-catalog-results" class="dev-combo-list" hidden></div></span></div></div><div class="form-row"><div class="form-group"><label class="form-label">Name</label><input type="text" id="cc-name" class="form-input" placeholder="nginx must run" aria-label="Name"></div><div class="form-group"><label class="form-label">Type</label><select id="cc-type" class="form-input" data-change="ccTypeChanged" aria-label="Type"><optgroup label="Evaluated on the server"><option value="process">Process running</option><option value="port_open">Port open</option><option value="port_closed">Port closed</option></optgroup><optgroup label="Evaluated on the host (agent)"><option value="systemd_unit">Systemd unit active (Linux)</option><option value="windows_service">Windows service running</option><option value="registry">Windows registry value</option><option value="launchd_service">launchd job running (macOS)</option><option value="file_present">File present</option><option value="file_absent">File absent</option><option value="job_fresh">Job freshness (file age)</option><option value="log_errors">Log error rate</option><option value="file_hash">File integrity (SHA-256)</option><option value="dir_baseline">Directory integrity (new/changed files)</option><option value="egress_flagged">Outbound to flagged IPs/CIDRs</option><option value="file_contains">File content match (regex)</option><option value="egress_baseline">New outbound destination</option><option value="auth_new_source">SSH login from a new network</option></optgroup></select></div></div><div class="form-row"><div class="form-group" id="cc-param-grp"><label class="form-label" id="cc-param-label">Process name</label><input type="text" id="cc-param" class="form-input" placeholder="nginx" aria-label="Process name"></div><div class="form-group"><label class="form-label">Apply to</label><select id="cc-kind" class="form-input" data-change="ccKindChanged" aria-label="Apply to"><option value="all">Whole fleet</option><option value="host">A host</option><option value="tag">A tag</option><option value="group">A group</option></select></div><div class="form-group hidden" id="cc-target-grp"><label class="form-label" id="cc-target-label">Target</label><input type="text" id="cc-target" class="form-input" placeholder="" aria-label="Target"><span id="cc-host-pick" class="dev-combo hidden"><input type="text" id="cc-host-search" class="form-input dev-combo-input" placeholder="Search a host by name / IP / tag…" aria-label="Search hosts" autocomplete="off" data-input="ccHostSearch" data-input-debounce="150"><div id="cc-host-results" class="dev-combo-list" hidden></div></span></div></div><div class="form-row hidden" id="cc-reg-grp"><div class="form-group flex-1"><label class="form-label" for="cc-reg-path">Registry path (under HKLM)</label><input type="text" id="cc-reg-path" class="form-input" maxlength="200" autocomplete="off" spellcheck="false" aria-label="Registry path (under HKLM)"></div><div class="form-group"><label class="form-label" for="cc-reg-value">Value name</label><input type="text" id="cc-reg-value" class="form-input" maxlength="64" autocomplete="off" spellcheck="false" aria-label="Value name"></div><div class="form-group"><label class="form-label" for="cc-reg-op">Condition</label><select id="cc-reg-op" class="form-input" data-change="ccRegOpChanged" aria-label="Condition"><option value="equals">equals</option><option value="not_equals">does not equal</option><option value="at_least">is at least</option><option value="at_most">is at most</option><option value="exists">is set</option><option value="missing">is not set</option></select></div><div class="form-group" id="cc-reg-expect-grp"><label class="form-label" for="cc-reg-expect">Expected value</label><input type="text" id="cc-reg-expect" class="form-input" maxlength="100" autocomplete="off" spellcheck="false" aria-label="Expected value"></div><div class="form-group flex-1"><span class="hint" id="cc-reg-hint">The agent reads one value under HKLM\SOFTWARE or HKLM\SYSTEM on Windows hosts, and never changes it. Write a number as 5 or 0x5. A text is compared without regard to case. A value that is not set passes “is not set” and “does not equal”, and fails the other conditions.</span></div></div><div class="form-row hidden" id="cc-svc-grp"><div class="form-group"><label class="form-label"><input type="checkbox" id="cc-watch-svc" checked> <span data-i18n-html>Also watch this unit on the <strong>Services</strong> page (applies when a single host is targeted)</span></label></div></div><div class="form-row hidden" id="cc-log-grp"><div class="form-group"><label class="form-label">Window (min)</label><input type="number" id="cc-window" class="form-input" min="1" max="1440" placeholder="15" aria-label="Window (min)"></div><div class="form-group"><label class="form-label">Warn at</label><input type="number" id="cc-warn" class="form-input" min="1" placeholder="1" aria-label="Warn at"></div><div class="form-group"><label class="form-label">Crit at</label><input type="number" id="cc-crit" class="form-input" min="1" placeholder="10" aria-label="Crit at"></div><div class="form-group"><label class="form-label">Unit (optional)</label><input type="text" id="cc-unit" class="form-input" placeholder="nginx.service" aria-label="Unit (optional)"></div></div><div class="form-row hidden" id="cc-job-grp"><div class="form-group"><label class="form-label">Max age (hours)</label><input type="number" id="cc-maxage" class="form-input" min="1" max="8760" placeholder="24" aria-label="Max age (hours)"></div></div><div class="form-row hidden" id="cc-pattern-grp"><div class="form-group flex-1"><label class="form-label" for="cc-pattern">Search pattern (regex)</label><input type="text" id="cc-pattern" class="form-input" placeholder="eval\s*\(\s*(base64_decode|gzinflate)" aria-label="Search pattern"><span class="hint">Files under the path/glob are scanned for this regex (first 256 KB each, up to 2000 files). A match is critical.</span></div></div><div class="form-row hidden" id="cc-protect-grp"><div class="form-group"><label class="form-label"><input type="checkbox" id="cc-protect"> Auto-quarantine new files (Integrity Guard — move them to an on-host vault instead of only alerting)</label><span class="hint">New files matching the path/glob are moved to <span class="mono-12">/var/lib/remotepower/guard-quarantine</span> (preserved for review/restore). Changed or removed files are only reported, never touched.</span></div></div><div class="modal-actions"><button class="btn-primary" id="cc-save-btn" data-action="saveCustomCheck">Add check</button></div><div id="cc-list" class="mt-16"><div class="empty-state">Loading…</div></div><div class="modal-actions"><button class="btn-secondary" data-action="closeModal" data-arg="custom-checks-modal">Close</button></div></div></div>
 
 <!-- v6.2.3: Baseline checks — apply a recommended set to a scope (checks analogue of Service baselines) -->
 <div class="modal-overlay" role="dialog" aria-modal="true" aria-labelledby="baseline-checks-title" id="baseline-checks-modal"><div class="modal modal-wide">
@@ -11980,7 +11980,7 @@ nextcloud mem=95 sustain=6</pre>
       <div class="form-group"><label class="form-label">VMID</label><input type="number" id="lxc-vmid" class="form-input" min="100" aria-label="VMID"></div>
     </div>
     <div class="form-group"><label class="form-label">OS template</label><select id="lxc-template" class="form-input" aria-label="OS template"></select>
-      <span class="hint" id="lxc-template-hint">Templates available on the node. None? Download one in Proxmox: <code>pveam</code> / Storage → CT Templates.</span></div>
+      <span class="hint" id="lxc-template-hint" data-i18n-html>Templates available on the node. None? Download one in Proxmox: <code>pveam</code> / Storage → CT Templates.</span></div>
     <div class="hc-grid-2">
       <div class="form-group"><label class="form-label">Root-disk storage</label><select id="lxc-storage" class="form-input" aria-label="Root-disk storage"></select></div>
       <div class="form-group"><label class="form-label">Disk size (GB)</label><input type="number" id="lxc-disk" class="form-input" value="8" min="1" max="8192" aria-label="Disk size (GB)"></div>
@@ -12210,7 +12210,7 @@ nextcloud mem=95 sustain=6</pre>
 <div class="modal-overlay" role="dialog" aria-modal="true" aria-labelledby="service-detail-title" id="service-detail-modal"><div class="modal modal-wide"><div class="modal-title" id="service-detail-title">Services</div><div id="service-detail-body" class="isl-223"><div class="empty-state">Loading…</div></div><div class="modal-actions"><button class="btn-secondary" id="service-edit-btn">Edit watched units</button><button class="btn-secondary" data-action="closeModal" data-arg="service-detail-modal" >Close</button></div></div></div>
 <div class="modal-overlay" role="dialog" aria-modal="true" aria-labelledby="service-edit-modal-title" id="service-edit-modal"><div class="modal"><div class="modal-title" id="service-edit-modal-title">Configure watched services</div><div class="isl-224">One systemd unit per line (e.g. <code>nginx.service</code>, <code>postgresql.service</code>). Agent reports their state on every heartbeat.</div><textarea id="service-edit-textarea" rows="10" placeholder="nginx.service&#10;postgresql.service&#10;sshd.service" class="isl-226" aria-label="nginx.service postgresql.service sshd.service"></textarea><div class="isl-224 mt-8"><strong>Fleet baselines</strong> watch a default set of units across many hosts at once (e.g. <code>sshd.service</code>, <code>remotepower-agent.service</code>) — merged with this host's list, no need to edit each host.</div><div class="mb-8"><button class="btn-secondary" data-action="openServiceBaselines">Edit baselines…</button></div><div class="modal-actions"><button class="btn-secondary" data-action="closeModal" data-arg="service-edit-modal" >Cancel</button><button class="btn-primary" id="service-edit-save">Save</button></div></div></div>
 
-<div class="modal-overlay" role="dialog" aria-modal="true" aria-labelledby="service-baseline-modal-title" id="service-baseline-modal"><div class="modal"><div class="modal-title" id="service-baseline-modal-title">Fleet service baselines</div><div class="isl-224">A baseline watches a default set of systemd units across every host its scope covers (merged with each host's own watched list). Use it to enforce e.g. <code>sshd.service</code> / <code>remotepower-agent.service</code> fleet-wide.</div><div id="service-baseline-list" class="scroll-cap"></div><div class="mb-12"><button class="btn-secondary" data-action="addServiceBaseline">+ Add baseline</button></div><div class="modal-actions"><button class="btn-secondary" data-action="closeModal" data-arg="service-baseline-modal" >Cancel</button><button class="btn-primary" data-action="saveServiceBaselines">Save baselines</button></div></div></div>
+<div class="modal-overlay" role="dialog" aria-modal="true" aria-labelledby="service-baseline-modal-title" id="service-baseline-modal"><div class="modal"><div class="modal-title" id="service-baseline-modal-title">Fleet service baselines</div><div class="isl-224" data-i18n-html>A baseline watches a default set of systemd units across every host its scope covers (merged with each host's own watched list). Use it to enforce e.g. <code>sshd.service</code> / <code>remotepower-agent.service</code> fleet-wide.</div><div id="service-baseline-list" class="scroll-cap"></div><div class="mb-12"><button class="btn-secondary" data-action="addServiceBaseline">+ Add baseline</button></div><div class="modal-actions"><button class="btn-secondary" data-action="closeModal" data-arg="service-baseline-modal" >Cancel</button><button class="btn-primary" data-action="saveServiceBaselines">Save baselines</button></div></div></div>
 
 <!-- ── v1.9.0: CMDB modals ───────────────────────────────────────────── -->
 <div class="modal-overlay" role="dialog" aria-modal="true" aria-labelledby="cmdb-vault-setup-modal-title" id="cmdb-vault-setup-modal"><div class="modal">
@@ -12425,7 +12425,7 @@ nextcloud mem=95 sustain=6</pre>
 
   <!-- v3.2.0 (B5): SNMP polling for agentless devices -->
   <div id="cmdb-tab-snmp" class="d-none" role="tabpanel" aria-labelledby="cmdb-tab-btn-snmp">
-    <p class="hint">Pure SNMPv2c (community string) polling of the standard <code>sys*</code> group. The server runs a sweep every 5 minutes — switches, APs, IPMI cards, and printers all use the same protocol. Use "Poll now" after editing to verify.</p>
+    <p class="hint" data-i18n-html>Pure SNMPv2c (community string) polling of the standard <code>sys*</code> group. The server runs a sweep every 5 minutes — switches, APs, IPMI cards, and printers all use the same protocol. Use "Poll now" after editing to verify.</p>
     <div class="form-group">
       <label class="form-label">
         <input type="checkbox" id="cmdb-snmp-enabled">
@@ -12533,7 +12533,7 @@ nextcloud mem=95 sustain=6</pre>
   </div>
   <div class="form-group">
     <label class="click-row-6"><input type="checkbox" id="cmdb-cred-breakglass"> <span>Break-glass (require a second admin's approval to reveal)</span></label>
-    <div class="meta-sm">For root / IPMI / DR secrets. A reveal opens a request that a different admin must approve; both steps are immutably audit-logged and a <code>vault_break_glass</code> alert fires.</div>
+    <div class="meta-sm" data-i18n-html>For root / IPMI / DR secrets. A reveal opens a request that a different admin must approve; both steps are immutably audit-logged and a <code>vault_break_glass</code> alert fires.</div>
   </div>
   <div class="modal-actions">
     <button class="btn-secondary" data-action="closeModal" data-arg="cmdb-cred-add-modal" >Cancel</button>
@@ -12725,7 +12725,7 @@ nextcloud mem=95 sustain=6</pre>
     <div class="form-group">
       <label for="acme-issue-dns" class="form-label">DNS provider</label>
       <select id="acme-issue-dns" class="form-input"></select>
-      <div class="meta-sm">acme.sh's <code>--dns</code> plugin. The API token must already be exported in the agent's environment or written to <code>~/.acme.sh/account.conf</code> on the host.</div>
+      <div class="meta-sm" data-i18n-html>acme.sh's <code>--dns</code> plugin. The API token must already be exported in the agent's environment or written to <code>~/.acme.sh/account.conf</code> on the host.</div>
     </div>
     <div id="acme-issue-token-hint" class="isl-246"></div>
   </div>
@@ -13096,7 +13096,7 @@ nextcloud mem=95 sustain=6</pre>
 <div class="modal-overlay" role="dialog" aria-modal="true" aria-labelledby="log-rule-modal-title" id="log-rule-modal"><div class="modal"><div class="modal-title" id="log-rule-modal-title">Add per-host log alert rule</div>
   <div class="isl-224">Matching log lines fire a <code>log_alert</code> webhook when the threshold is reached within a single agent submission (~5 min window).</div>
   <div class="form-group" id="log-rule-device-row"><label class="form-label">Host</label><select id="log-rule-device" class="device-combo" aria-label="Host"></select></div>
-  <div class="form-group isl-282 d-none" id="log-rule-global-hint">
+  <div class="form-group isl-282 d-none" id="log-rule-global-hint" data-i18n-html>
     Fleet-wide rule: applies to every host that submits logs for this unit. Use <code>*</code> to match any unit on any host (useful for patterns like <code>OOMkilled</code>).
   </div>
   <div class="form-group" id="log-rule-tpl-row">
@@ -13115,11 +13115,11 @@ nextcloud mem=95 sustain=6</pre>
       </label>
     </div>
   </div>
-  <div class="form-group" id="log-rule-unit-row"><label class="form-label">Unit <span id="log-rule-unit-hint" class="isl-283 d-none">(or <code>*</code> for any unit)</span></label><input type="text" id="log-rule-unit" placeholder="nginx.service" maxlength="128" aria-label="Unit (or * for any unit)"></div>
+  <div class="form-group" id="log-rule-unit-row"><label class="form-label">Unit <span id="log-rule-unit-hint" class="isl-283 d-none" data-i18n-html>(or <code>*</code> for any unit)</span></label><input type="text" id="log-rule-unit" placeholder="nginx.service" maxlength="128" aria-label="Unit (or * for any unit)"></div>
   <div class="form-group d-none" id="log-rule-path-row">
     <label class="form-label">File path</label>
     <input type="text" id="log-rule-path" placeholder="/var/log/myapp/application.log" maxlength="512" class="ff-mono" aria-label="File path">
-    <div class="meta-sm">Absolute path on the host. The agent will tail this file and submit new lines as the synthetic unit <code>file:&lt;path&gt;</code>. Handles log rotation and truncation automatically. First-time setup skips existing content — only new lines from then on are sent.</div>
+    <div class="meta-sm" data-i18n-html>Absolute path on the host. The agent will tail this file and submit new lines as the synthetic unit <code>file:&lt;path&gt;</code>. Handles log rotation and truncation automatically. First-time setup skips existing content — only new lines from then on are sent.</div>
   </div>
   <div class="form-group"><label class="form-label">Pattern (regex, case-sensitive; start with (?i) to ignore case)</label><input type="text" id="log-rule-pattern" placeholder="error|critical|FATAL" maxlength="128" class="ff-mono" aria-label="Pattern (regex, case-sensitive; start with (?i) to ignore case)"></div>
   <div class="form-group"><label class="form-label">Threshold (min matches to fire)</label><input type="number" id="log-rule-threshold" value="1" min="1" max="100" aria-label="Threshold (min matches to fire)"></div>
@@ -13422,7 +13422,7 @@ nextcloud mem=95 sustain=6</pre>
     <input type="text" id="agentcon-input" class="form-input flex-1 ff-mono" placeholder="Get-Service | Where-Object Status -eq 'Stopped'" aria-label="Command" autocomplete="off">
     <button class="btn-primary" data-action="agentConsoleRun">Run</button>
   </div>
-  <p class="hint mt-4">Each command runs as its own process through the agent — there is no persistent shell: a <code>cd</code> carries over to the next command in PowerShell and in the shell, but variables and anything else do not, and interactive programs will hang until the timeout. Every command is queued through the normal exec path: admin-only, allowlist-enforced and audit-logged, exactly like the drawer's Run command. <a href="docs/remote-access.md" class="c-accent">Documentation</a></p>
+  <p class="hint mt-4" data-i18n-html>Each command runs as its own process through the agent — there is no persistent shell: a <code>cd</code> carries over to the next command in PowerShell and in the shell, but variables and anything else do not, and interactive programs will hang until the timeout. Every command is queued through the normal exec path: admin-only, allowlist-enforced and audit-logged, exactly like the drawer's Run command. <a href="docs/remote-access.md" class="c-accent">Documentation</a></p>
   <div class="modal-actions"><button class="btn-secondary" data-action="closeModal" data-arg="agent-console-modal">Close</button></div>
 </div></div>
 
@@ -13520,7 +13520,7 @@ nextcloud mem=95 sustain=6</pre>
         <option value="exit">Pass or fail: exit code 0 passes</option>
         <option value="nagios">Nagios plugin: 0 OK, 1 warning, 2 critical, 3 unknown</option>
       </select>
-      <div class="meta-sm">A plugin can end its first line with performance data, <code>TEXT | label=value;warn;crit</code>, which RemotePower shows beside the result.</div>
+      <div class="meta-sm" data-i18n-html>A plugin can end its first line with performance data, <code>TEXT | label=value;warn;crit</code>, which RemotePower shows beside the result.</div>
     </div>
 
     <!-- AI generation row -->
@@ -13607,54 +13607,54 @@ nextcloud mem=95 sustain=6</pre>
 
     <!-- Text sections (repos, netplan, nmcli, resolv_conf, hosts, sudoers, motd) -->
     <div class="hc-panel" id="hc-panel-repos">
-      <div class="hint-mb">Full content of <code>/etc/apt/sources.list</code> + <code>sources.list.d/</code> (incl. deb822 <code>.sources</code>), or <code>/etc/yum.repos.d/*.repo</code></div>
+      <div class="hint-mb" data-i18n-html>Full content of <code>/etc/apt/sources.list</code> + <code>sources.list.d/</code> (incl. deb822 <code>.sources</code>), or <code>/etc/yum.repos.d/*.repo</code></div>
       <div class="row-8-mb8"><button class="btn-icon" data-action="hcFetchCurrent" data-arg="repos" ><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" width="14" height="14" aria-hidden="true"><use href="#ic-c923885c"/></svg>Fetch current</button><div id="hc-drift-repos" class="meta-amber"></div></div>
       <textarea id="hc-text-repos" class="form-textarea isl-298" placeholder="deb http://deb.debian.org/debian bookworm main contrib non-free" aria-label="deb http://deb.debian.org/debian bookworm main contrib non-free"></textarea>
     </div>
     <div class="hc-panel d-none" id="hc-panel-netplan">
-      <div class="hint-mb">Written to <code>/etc/netplan/01-remotepower.yaml</code> then <code>netplan apply</code></div>
+      <div class="hint-mb" data-i18n-html>Written to <code>/etc/netplan/01-remotepower.yaml</code> then <code>netplan apply</code></div>
       <div class="row-8-mb8"><button class="btn-icon" data-action="hcFetchCurrent" data-arg="netplan" ><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" width="14" height="14" aria-hidden="true"><use href="#ic-c923885c"/></svg>Fetch current</button><div id="hc-drift-netplan" class="meta-amber"></div></div>
       <textarea id="hc-text-netplan" class="form-textarea isl-298" placeholder="network:&#10;  version: 2&#10;  ethernets:&#10;    eth0:&#10;      dhcp4: true" aria-label="network: version: 2 ethernets: eth0: dhcp4: true"></textarea>
     </div>
     <div class="hc-panel d-none" id="hc-panel-nmcli">
-      <div class="hint-mb">Written to <code>/etc/NetworkManager/system-connections/remotepower-managed.nmconnection</code></div>
+      <div class="hint-mb" data-i18n-html>Written to <code>/etc/NetworkManager/system-connections/remotepower-managed.nmconnection</code></div>
       <div class="row-8-mb8"><button class="btn-icon" data-action="hcFetchCurrent" data-arg="nmcli" ><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" width="14" height="14" aria-hidden="true"><use href="#ic-c923885c"/></svg>Fetch current</button><div id="hc-drift-nmcli" class="meta-amber"></div></div>
       <textarea id="hc-text-nmcli" class="form-textarea isl-298" placeholder="[connection]&#10;id=remotepower-managed&#10;type=ethernet" aria-label="[connection] id=remotepower-managed type=ethernet"></textarea>
     </div>
     <div class="hc-panel d-none" id="hc-panel-resolv_conf">
-      <div class="hint-mb">Written to <code>/etc/resolv.conf</code> (resolves symlinks on systemd-resolved systems)</div>
+      <div class="hint-mb" data-i18n-html>Written to <code>/etc/resolv.conf</code> (resolves symlinks on systemd-resolved systems)</div>
       <div class="row-8-mb8"><button class="btn-icon" data-action="hcFetchCurrent" data-arg="resolv_conf" ><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" width="14" height="14" aria-hidden="true"><use href="#ic-c923885c"/></svg>Fetch current</button><div id="hc-drift-resolv_conf" class="meta-amber"></div></div>
       <textarea id="hc-text-resolv_conf" class="form-textarea isl-299" placeholder="nameserver 1.1.1.1&#10;nameserver 8.8.8.8&#10;search example.com" aria-label="nameserver 1.1.1.1 nameserver 8.8.8.8 search example.com"></textarea>
     </div>
     <div class="hc-panel d-none" id="hc-panel-hosts">
-      <div class="hint-mb">Full content of <code>/etc/hosts</code></div>
+      <div class="hint-mb" data-i18n-html>Full content of <code>/etc/hosts</code></div>
       <div class="row-8-mb8"><button class="btn-icon" data-action="hcFetchCurrent" data-arg="hosts" ><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" width="14" height="14" aria-hidden="true"><use href="#ic-c923885c"/></svg>Fetch current</button><div id="hc-drift-hosts" class="meta-amber"></div></div>
       <textarea id="hc-text-hosts" class="form-textarea isl-300" placeholder="127.0.0.1   localhost&#10;::1         localhost&#10;192.168.1.10 myserver" aria-label="127.0.0.1 localhost ::1 localhost 192.168.1.10 myserver"></textarea>
     </div>
     <div class="hc-panel d-none" id="hc-panel-sudoers">
-      <div class="hint-mb">Written to <code>/etc/sudoers.d/remotepower</code> (validated with <code>visudo -c</code> before applying)</div>
+      <div class="hint-mb" data-i18n-html>Written to <code>/etc/sudoers.d/remotepower</code> (validated with <code>visudo -c</code> before applying)</div>
       <div class="row-8-mb8"><button class="btn-icon" data-action="hcFetchCurrent" data-arg="sudoers" ><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" width="14" height="14" aria-hidden="true"><use href="#ic-c923885c"/></svg>Fetch current</button><div id="hc-drift-sudoers" class="meta-amber"></div></div>
       <textarea id="hc-text-sudoers" class="form-textarea isl-299" placeholder="alice ALL=(ALL) NOPASSWD:ALL" aria-label="alice ALL=(ALL) NOPASSWD:ALL"></textarea>
     </div>
     <div class="hc-panel d-none" id="hc-panel-motd">
-      <div class="hint-mb">Written to <code>/etc/motd</code></div>
+      <div class="hint-mb" data-i18n-html>Written to <code>/etc/motd</code></div>
       <div class="row-8-mb8"><button class="btn-icon" data-action="hcFetchCurrent" data-arg="motd" ><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" width="14" height="14" aria-hidden="true"><use href="#ic-c923885c"/></svg>Fetch current</button><div id="hc-drift-motd" class="meta-amber"></div></div>
       <textarea id="hc-text-motd" class="form-textarea isl-301" placeholder="Welcome to production. All access is logged." aria-label="Welcome to production. All access is logged"></textarea>
     </div>
     <div class="hc-panel d-none" id="hc-panel-logrotate">
-      <div class="hint-mb">Written to <code>/etc/logrotate.d/remotepower</code> — standard logrotate config syntax.</div>
+      <div class="hint-mb" data-i18n-html>Written to <code>/etc/logrotate.d/remotepower</code> — standard logrotate config syntax.</div>
       <div class="row-8-mb8"><button class="btn-icon" data-action="hcFetchCurrent" data-arg="logrotate" ><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" width="14" height="14" aria-hidden="true"><use href="#ic-c923885c"/></svg>Fetch current</button><div id="hc-drift-logrotate" class="meta-amber"></div></div>
       <textarea id="hc-text-logrotate" class="form-textarea isl-752" placeholder="/var/log/myapp/*.log {&#10;    daily&#10;    rotate 7&#10;    compress&#10;    missingok&#10;    notifempty&#10;}" aria-label="/var/log/myapp/*.log { daily rotate 7 compress missingok notifempty }"></textarea>
     </div>
     <div class="hc-panel d-none" id="hc-panel-cron">
-      <div class="hint-mb">Root crontab entries — written via <code>crontab -</code> as root. One entry per line in standard crontab format.</div>
+      <div class="hint-mb" data-i18n-html>Root crontab entries — written via <code>crontab -</code> as root. One entry per line in standard crontab format.</div>
       <div class="row-8-mb8"><button class="btn-icon" data-action="hcFetchCurrent" data-arg="cron" ><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" width="14" height="14" aria-hidden="true"><use href="#ic-c923885c"/></svg>Fetch current</button><div id="hc-drift-cron" class="meta-amber"></div></div>
       <textarea id="hc-text-cron" class="form-textarea isl-753" placeholder="# m h  dom mon dow   command&#10;0 3 * * 0  /usr/local/bin/weekly-cleanup.sh&#10;@reboot    /usr/local/bin/startup.sh" aria-label="Root crontab entries"></textarea>
     </div>
 
     <!-- Services section -->
     <div class="hc-panel d-none" id="hc-panel-services">
-      <div class="hint-mb">Services that should be <strong>enabled</strong> on this host. One per line. Agent runs <code>systemctl enable --now</code> for each.</div>
+      <div class="hint-mb" data-i18n-html>Services that should be <strong>enabled</strong> on this host. One per line. Agent runs <code>systemctl enable --now</code> for each.</div>
       <div class="row-8-mb8"><button class="btn-icon" data-action="hcFetchCurrent" data-arg="services" ><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" width="14" height="14" aria-hidden="true"><use href="#ic-c923885c"/></svg>Fetch current</button><div id="hc-drift-services" class="meta-amber"></div></div>
       <textarea id="hc-text-services" class="form-textarea isl-300" placeholder="nginx.service&#10;docker.service&#10;ssh.service" aria-label="nginx.service docker.service ssh.service"></textarea>
     </div>
@@ -13684,12 +13684,12 @@ nextcloud mem=95 sustain=6</pre>
     <div class="hc-enforce-row mt-16">
       <label class="click-row-6">
         <input type="checkbox" id="hc-apply-enabled" data-change="_hcToggleApplyWarn">
-        <span class="fs-12"><strong>Enforce on host</strong> — apply this config on the agent (writes <code>/etc/hosts</code>, netplan, services, users…)</span>
+        <span class="fs-12" data-i18n-html><strong>Enforce on host</strong> — apply this config on the agent (writes <code>/etc/hosts</code>, netplan, services, users…)</span>
       </label>
       <div class="hint c-amber d-none" id="hc-apply-warn">Enforcement is ON: the agent will overwrite the host's live config to match the desired config on its next poll. Leave OFF to only monitor drift.</div>
       <label class="click-row-6 mt-8">
         <input type="checkbox" id="hc-enforce-drift">
-        <span class="fs-12"><strong>Correct on drift</strong> — re-apply the desired config only when the host drifts from it (lighter than always-enforce above)</span>
+        <span class="fs-12" data-i18n-html><strong>Correct on drift</strong> — re-apply the desired config only when the host drifts from it (lighter than always-enforce above)</span>
       </label>
     </div>
     <div class="modal-actions mt-16">
@@ -13763,7 +13763,7 @@ nextcloud mem=95 sustain=6</pre>
     </div>
   </div>
   <div class="kmip-step d-none" data-step="2">
-    <p class="hint">Certificate issued. <strong>Download all three files now</strong> — the private key is shown once and never stored on the server. If it is lost, re-issue from the client row (keys are kept).</p>
+    <p class="hint" data-i18n-html>Certificate issued. <strong>Download all three files now</strong> — the private key is shown once and never stored on the server. If it is lost, re-issue from the client row (keys are kept).</p>
     <div class="toolbar">
       <button class="btn-icon" data-action="kmipDownloadCred" data-arg="ca">ca.crt</button>
       <button class="btn-icon" data-action="kmipDownloadCred" data-arg="cert">client.crt</button>
@@ -13773,7 +13773,7 @@ nextcloud mem=95 sustain=6</pre>
   </div>
   <div class="kmip-step d-none" data-step="3">
     <div id="kmip-wiz-instructions"></div>
-    <p class="hint mt-8">Full walkthrough with screenshots of each field and a troubleshooting table: <a href="docs/kmip.md" class="c-accent">Documentation</a>.</p>
+    <p class="hint mt-8" data-i18n-html>Full walkthrough with screenshots of each field and a troubleshooting table: <a href="docs/kmip.md" class="c-accent">Documentation</a>.</p>
     <div id="kmip-wiz-waiting" class="hint mt-12"></div>
   </div>
   <div class="modal-actions">
@@ -13858,39 +13858,39 @@ nextcloud mem=95 sustain=6</pre>
      /api/me reports one, and when the Settings language picker is opened.
      Every RPi18n call site in app.js is already `window.RPi18n && ...`-guarded,
      so its absence degrades to English rather than breaking. -->
-<script defer src="static/js/app.js?v=8.0.2-105"></script>
+<script defer src="static/js/app.js?v=8.0.2-106"></script>
 <!-- v3.4.0: feature modules split out of app.js (plain classic scripts, shared
      global scope, loaded after app.js; page init is DOMContentLoaded-deferred). -->
-<script defer src="static/js/app-calendar.js?v=8.0.2-105"></script>
-<script defer src="static/js/app-cmdb.js?v=8.0.2-105"></script>
-<script defer src="static/js/app-containers.js?v=8.0.2-105"></script>
-<script defer src="static/js/app-network.js?v=8.0.2-105"></script>
+<script defer src="static/js/app-calendar.js?v=8.0.2-106"></script>
+<script defer src="static/js/app-cmdb.js?v=8.0.2-106"></script>
+<script defer src="static/js/app-containers.js?v=8.0.2-106"></script>
+<script defer src="static/js/app-network.js?v=8.0.2-106"></script>
 <!-- v3.13.0: further app.js split (classic scripts, shared global scope, after app.js) -->
-<script defer src="static/js/app-hostconfig.js?v=8.0.2-105"></script>
-<script defer src="static/js/app-compliance.js?v=8.0.2-105"></script>
+<script defer src="static/js/app-hostconfig.js?v=8.0.2-106"></script>
+<script defer src="static/js/app-compliance.js?v=8.0.2-106"></script>
 <!-- v5.1.0: page modules split out of app.js (classic scripts, shared global
      scope, loaded after app.js; renderers are called at runtime via showPage /
      the data-action dispatcher, so declaration order among these is irrelevant). -->
-<script defer src="static/js/app-ai.js?v=8.0.2-105"></script>
-<script defer src="static/js/app-dns.js?v=8.0.2-105"></script>
-<script defer src="static/js/app-drift.js?v=8.0.2-105"></script>
-<script defer src="static/js/app-cve.js?v=8.0.2-105"></script>
-<script defer src="static/js/app-firewall.js?v=8.0.2-105"></script>
-<script defer src="static/js/app-backups.js?v=8.0.2-105"></script>
-<script defer src="static/js/app-iac.js?v=8.0.2-105"></script>
-<script defer src="static/js/app-proxmox.js?v=8.0.2-105"></script>
-<script defer src="static/js/app-virt.js?v=8.0.2-105"></script>
+<script defer src="static/js/app-ai.js?v=8.0.2-106"></script>
+<script defer src="static/js/app-dns.js?v=8.0.2-106"></script>
+<script defer src="static/js/app-drift.js?v=8.0.2-106"></script>
+<script defer src="static/js/app-cve.js?v=8.0.2-106"></script>
+<script defer src="static/js/app-firewall.js?v=8.0.2-106"></script>
+<script defer src="static/js/app-backups.js?v=8.0.2-106"></script>
+<script defer src="static/js/app-iac.js?v=8.0.2-106"></script>
+<script defer src="static/js/app-proxmox.js?v=8.0.2-106"></script>
+<script defer src="static/js/app-virt.js?v=8.0.2-106"></script>
 <!-- v5.6.0: further page modules split out of app.js (same pattern) -->
-<script defer src="static/js/app-logs.js?v=8.0.2-105"></script>
-<script defer src="static/js/app-remote.js?v=8.0.2-105"></script>
-<script defer src="static/js/app-tickets.js?v=8.0.2-105"></script>
+<script defer src="static/js/app-logs.js?v=8.0.2-106"></script>
+<script defer src="static/js/app-remote.js?v=8.0.2-106"></script>
+<script defer src="static/js/app-tickets.js?v=8.0.2-106"></script>
 <!-- v6.4.1: app.js split. app-self.js is EAGER on purpose — app-backups.js
      calls loadSelfStatus()/_selfFmtBytes() from the Backups page, so it cannot
      be keyed on navigating to `self`. The other extracted modules are lazy. -->
-<script defer src="static/js/app-self.js?v=8.0.2-105"></script>
+<script defer src="static/js/app-self.js?v=8.0.2-106"></script>
 <!-- v7.4.0: the shared tooltip. Eager because it listens at the document from the
      first hover; it has no page and no entry in the lazy map. -->
-<script defer src="static/js/app-tooltip.js?v=8.0.2-105"></script>
+<script defer src="static/js/app-tooltip.js?v=8.0.2-106"></script>
 <!-- v6.2.2: LAZY page modules — not loaded at boot. app.js's
      _LAZY_PAGE_MODULES map injects each on first navigation to its page (the
      data-action dispatcher has a load-and-replay fallback for stray cross-page
@@ -13900,6 +13900,6 @@ nextcloud mem=95 sustain=6</pre>
      with this comment; a module BOTH here and there loads twice. -->
 
 
-<script defer src="static/js/sw-register.js?v=8.0.2-105"></script>
+<script defer src="static/js/sw-register.js?v=8.0.2-106"></script>
 </body>
 </html>

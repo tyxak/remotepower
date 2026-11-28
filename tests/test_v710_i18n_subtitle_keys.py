@@ -48,6 +48,15 @@ _READ = """() => [...document.querySelectorAll('.page-subtitle')].map(el => {
 })"""
 
 
+# 8.0.2: an element marked data-i18n-html is translated whole through HTMLDICT, exactly like a subtitle (a paragraph whose sentence goes on around a <strong>, an <em> or a link cannot be
+# translated one text node at a time). Some of them sit in a <template> that the page clones when a pane is opened, so the template content is read as well.
+_READ_PARAS = """() => [...document.querySelectorAll('[data-i18n-html]'), ...[...document.querySelectorAll('template')].flatMap(t => [...t.content.querySelectorAll('[data-i18n-html]')])].map(el => {
+  const c = el.cloneNode(true);
+  c.querySelectorAll('.rel-pages, [data-i18n-park]').forEach(n => n.remove());
+  return c.innerHTML.replace(/\\s+/g, ' ').replace(/^\\s+|\\s+$/g, '');
+})"""
+
+
 def htmldict_keys():
     src = _I18N.read_text(encoding='utf-8')
     m = re.search(r'var HTMLDICT = \{(.*?)\n  \};', src, re.S)
@@ -75,6 +84,7 @@ class TestSubtitleKeysMatchTheRenderedMarkup(unittest.TestCase):
         try:
             page.set_content(_HTML.read_text(encoding='utf-8'))
             cls.subtitles = [s for s in page.evaluate(_READ) if s]
+            cls.paragraphs = [s for s in page.evaluate(_READ_PARAS) if s]
         finally:
             page.close()
         cls.keys = htmldict_keys() | set(dict_rows())
@@ -95,6 +105,23 @@ class TestSubtitleKeysMatchTheRenderedMarkup(unittest.TestCase):
                          '%d subtitles read back from the browser have no HTMLDICT/DICT key. If the source has a '
                          'valueless attribute, give it a value; if the app appends a widget, mark it data-i18n-park.'
                          % len(missing))
+
+    def test_every_marked_paragraph_is_a_key_as_the_browser_writes_it(self):
+        """The paragraphs marked data-i18n-html (the Account page hints, two Settings texts that sit in a template) are looked up the way a subtitle is."""
+        self.assertGreaterEqual(len(self.paragraphs), 7, 'only %d marked paragraphs read from index.html (seven at 8.0.2)' % len(self.paragraphs))
+        missing = [s for s in self.paragraphs if s not in htmldict_keys()]
+        self.assertEqual([], [s[:160] for s in missing],
+                         '%d marked paragraphs have no HTMLDICT key as the browser writes the markup (a valueless attribute reads back as name="")' % len(missing))
+
+    def test_the_paragraph_check_sees_a_paragraph_without_a_key(self):
+        page = self._browser.new_page()
+        try:
+            page.set_content('<p data-i18n-html>Zzz <strong>no key</strong> for this</p><template><li data-i18n-html>Zzz <code>in a template</code></li></template>')
+            got = page.evaluate(_READ_PARAS)
+        finally:
+            page.close()
+        self.assertEqual(got, ['Zzz <strong>no key</strong> for this', 'Zzz <code>in a template</code>'], 'control: a paragraph and one inside a template are both read')
+        self.assertFalse(set(got) & htmldict_keys(), 'control: neither is a key')
 
     def test_a_valueless_attribute_is_what_the_check_catches(self):
         """The checker on its own: a subtitle serialised with name="" does not match a key written without it."""

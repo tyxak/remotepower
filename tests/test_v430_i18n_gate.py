@@ -17,7 +17,7 @@ import unittest
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from i18n_engine import dict_rows, text_node_cap   # noqa: E402
+from i18n_engine import _languages as _entry_languages, dict_rows, text_node_cap   # noqa: E402
 
 _ROOT = Path(__file__).parent.parent
 INDEX = (_ROOT / "server" / "html" / "index.html").read_text()
@@ -57,11 +57,13 @@ def _htmldict_entries():
     m = re.search(r'var HTMLDICT = \{(.*?)\n  \};', I18N, re.S)
     assert m, "HTMLDICT block not found in i18n.js"
     entries = {}
-    for em in re.finditer(r'^\s{4}"((?:[^"\\]|\\.)*)":\s*\{([^}]*)\}', m.group(1), re.M):
+    # The value is read to its closing brace by tokens (a string is taken whole), not up to the first "}": a translation of a paragraph that
+    # shows `{lines:[…]}` in a code span holds a brace of its own, and the first reading cut such an entry short and reported its languages missing.
+    body = m.group(1)
+    for em in re.finditer(r'^\s{4}"((?:[^"\\]|\\.)*)":\s*(\{)', body, re.M):
         # Unescape the JS string-literal key into the runtime innerHTML it matches.
         key = em.group(1).replace('\\"', '"').replace('\\\\', '\\')
-        langs = set(re.findall(r'["\']?(\w+)["\']?\s*:', em.group(2)))
-        entries[key] = langs
+        entries[key] = _entry_languages(body, em.start(2))
     return entries
 
 

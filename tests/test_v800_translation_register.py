@@ -40,7 +40,7 @@ function literal(name) {
   }
   return vm.runInNewContext('(' + src.slice(i, end + 1) + ')', {}, {timeout: 20000});
 }
-process.stdout.write(JSON.stringify({DICT: literal('DICT'), HTMLDICT: literal('HTMLDICT'), NUMDICT: literal('NUMDICT'), PREFDICT: literal('PREFDICT')}));
+process.stdout.write(JSON.stringify({DICT: literal('DICT'), HTMLDICT: literal('HTMLDICT'), NUMDICT: literal('NUMDICT'), PREFDICT: literal('PREFDICT'), STRDICT: literal('STRDICT')}));
 """
 
 INFORMAL = {
@@ -108,6 +108,7 @@ def load_dict():
     merged.update({'[html] ' + k: v for k, v in both['HTMLDICT'].items()})      # the page subtitles are keyed by their markup
     merged.update({'[num] ' + k: v for k, v in both['NUMDICT'].items()})         # the number templates of 8.0.2 ({1} stands for a number)
     merged.update({'[pref] ' + k: v for k, v in both['PREFDICT'].items()})       # the label-and-name prefixes of 8.0.2
+    merged.update({'[str] ' + k: v for k, v in both['STRDICT'].items()})         # the templates with a name or a number slot of 8.0.2
     return merged
 
 
