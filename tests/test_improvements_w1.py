@@ -523,13 +523,14 @@ class TestAlertKbRunbookLink(_HandlerBase):
         api._annotate_alert_kb(alerts)
         self.assertNotIn('kb_link', alerts[0])
 
-    def test_kb_flag_off_still_links(self):
-        # v6.0.0: the KB is an always-on module — a config with the old flag
-        # off must NOT lose alert→runbook links any more.
+    def test_kb_module_off_has_no_link(self):
+        # 8.0.2: the knowledge base is a module again (`_MODULES['kb']`, Settings -> Advanced, config key kb_enabled, off by default) and /api/kb
+        # answers 404 while it is off, so an alert does not link to an article that the page cannot open. v6.0.0 had made `_kb_enabled()` always
+        # true, which kept the runbook links after the switch was turned off.
         self._cfg({'metric_critical': 'kb_a'}, kb_on=False)
         alerts = [{'id': '1', 'event': 'metric_critical', 'payload': {}}]
         api._annotate_alert_kb(alerts)
-        self.assertIn('kb_link', alerts[0])
+        self.assertNotIn('kb_link', alerts[0])
 
     def test_stale_article_id_ignored(self):
         self._cfg({'metric_critical': 'kb_gone'})

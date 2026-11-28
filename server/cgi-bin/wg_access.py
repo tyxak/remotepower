@@ -227,7 +227,7 @@ def dashboard_ports():
     dashboard. The privileged helper opens exactly these on the tunnel interface, plus ping and DNS for the resolver the tunnel hands out.
     """
     ports = []
-    for part in os.environ.get("RP_WG_DASHBOARD_PORTS", "").replace(" ", "").split(","):
+    for part in str(os.environ.get("RP_WG_DASHBOARD_PORTS", "")).replace(" ", "").split(","):
         if part.isdigit() and part.isascii() and 1 <= int(part) <= 65535 and int(part) not in ports:
             ports.append(int(part))
     return ports[:MAX_DASHBOARD_PORTS] or list(DEFAULT_DASHBOARD_PORTS)
