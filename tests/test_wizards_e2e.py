@@ -577,7 +577,7 @@ class TestEnrollWizard(_Base):
 
 # ── Add a notification destination ───────────────────────────────────────────────────────────────────────────────────────────
 # What the editor in Settings keeps for every destination whatever the service; the wizard does not draw these (the full editor has them).
-_EDITOR_COMMON = {'enabled', 'name', 'format', 'url', 'on_ack', 'min_priority', 'digest_minutes', 'events', 'scope_type', 'scope_values',
+_EDITOR_COMMON = {'enabled', 'name', 'format', 'url', 'on_ack', 'dry_run', 'min_priority', 'digest_minutes', 'events', 'scope_type', 'scope_values',
                   'tenant_values'}
 # Fields the editor has and the wizard leaves to it: request headers of a generic destination.
 _EDITOR_ONLY = {'custom_headers'}
