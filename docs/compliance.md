@@ -188,6 +188,9 @@ The checklist assesses these host facts:
   the SQL Server releases are supported: it says nothing about other applications. It reads **N/A** until a host reports a SQL Server instance. Operating systems have their own
   Essential Eight row (E8-6), and the end-of-life controls of HIPAA and SMB1001 are about operating systems only.
   A failing end-of-life control has a **Fix →** link to the [Security Advisory](security-advisory.md).
+  So does a failing host firewall, sshd or anti-malware control (since 8.0.2): the Advisory lists a host with no active firewall, a root login or a password on sshd, an active
+  malware detection and a scanner that is not watching. The disk encryption control has no link, because the Advisory lists a Linux disk without LUKS only when the Checks row
+  for it is switched on, and this control reads the answer without that switch.
 
 Four more collected sources are evidence *(v7.0.3)*:
 

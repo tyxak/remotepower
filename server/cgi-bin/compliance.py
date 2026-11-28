@@ -749,6 +749,12 @@ _TOPICS = {
     _eol_control:               'eol',
     _eol_software_control:      'eol',
     _eol_applications_control:  'eol',
+    # 8.0.2: the host firewall, sshd and anti-malware controls. The Security Advisory lists each of those findings (no active firewall, a root login or a password on sshd, an active
+    # detection or a scanner that is not watching), so the link lands where the problem is shown. Disk encryption has no link on purpose: the advisory lists a Linux disk without
+    # LUKS only behind the opt-in of its Checks row, while this control reads the answer without it, so for a Linux host the link would land where the host is not listed.
+    _traffic_restrict_control:  'firewall',
+    _remote_access_control:     'sshd',
+    _av_control:                'av',
 }
 
 

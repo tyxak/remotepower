@@ -29249,6 +29249,9 @@ const _COMPLIANCE_FIX_PAGE = {
   clock: 'checks',
   // 8.0.2: the end-of-life controls; the Security Advisory lists the operating systems and the SQL Server releases that are out of support
   eol: 'advisory',
+  // 8.0.2: the host firewall, sshd and anti-malware controls; the Security Advisory lists a host with no active firewall, a root login or a password on sshd, and an
+  // active malware detection or a scanner that is not watching. Disk encryption has no entry on purpose (the advisory lists a Linux disk without LUKS only behind an opt-in).
+  firewall: 'advisory', sshd: 'advisory', av: 'advisory',
 };
 
 function complianceFix(topic) {

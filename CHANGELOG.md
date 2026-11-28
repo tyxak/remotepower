@@ -433,6 +433,11 @@ what it can see and reports the kernel it runs. The release page is [docs/v8.0.2
   clear". It stands down while Alerts is off now, and its receipts wait for verification until the module is back on. **Behaviour that changed for the operator:** an install that switched Alerts off and kept
   Autonomy on no longer gets receipts for the old rows. This is in 8.0.0. **Held by** `tests/test_v802_correct_autonomy.py`, and the module gate test lists two sites fewer.
 
+- **A failing host firewall, sshd or anti-malware control of the compliance report has a Fix link.** Four controls had none. The Security Advisory lists the three findings (no active firewall, a root login
+  or a password on sshd, an active malware detection or a scanner that is not watching), so the link goes there, as the end-of-life controls do. The disk encryption control is left without one on purpose: the
+  Advisory lists a Linux disk without LUKS only when the opt-in of its Checks row is on, while the control reads that answer without the opt-in, so for a Linux host the link would land where the host is not listed.
+  **Held by** `tests/test_v802_compliance_fix_links_more.py` (the topic on the server, the page map, and the Advisory built from a host in the state the control fails on; 4 of its 9 tests fail on the old code).
+
 - **The shipped nginx configs sent 10 MB of JavaScript uncompressed on a recent nginx.** `gzip_types` named `application/javascript`, and the `mime.types` of a recent nginx (the full list that follows the IANA
   registry: Arch, the nginx.org packages, newer Debian) gives a `.js` file the type `text/javascript`, which was not in the list. Measured with the real nginx 1.30 and the shipped line: `Content-Type: text/javascript`,
   no `Content-Encoding`, `Content-Length: 1978281` for `app.js` (`i18n.js` is 6.4 MB) while the CSS beside it was compressed. `server/conf/remotepower.conf` and both Docker configs name both types now. An existing
