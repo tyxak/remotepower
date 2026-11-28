@@ -433,6 +433,12 @@ what it can see and reports the kernel it runs. The release page is [docs/v8.0.2
   clear". It stands down while Alerts is off now, and its receipts wait for verification until the module is back on. **Behaviour that changed for the operator:** an install that switched Alerts off and kept
   Autonomy on no longer gets receipts for the old rows. This is in 8.0.0. **Held by** `tests/test_v802_correct_autonomy.py`, and the module gate test lists two sites fewer.
 
+- **The shipped nginx configs sent 10 MB of JavaScript uncompressed on a recent nginx.** `gzip_types` named `application/javascript`, and the `mime.types` of a recent nginx (the full list that follows the IANA
+  registry: Arch, the nginx.org packages, newer Debian) gives a `.js` file the type `text/javascript`, which was not in the list. Measured with the real nginx 1.30 and the shipped line: `Content-Type: text/javascript`,
+  no `Content-Encoding`, `Content-Length: 1978281` for `app.js` (`i18n.js` is 6.4 MB) while the CSS beside it was compressed. `server/conf/remotepower.conf` and both Docker configs name both types now. An existing
+  install keeps the old line until its nginx config is replaced or the line is edited by hand: add `text/javascript` to `gzip_types` and reload nginx. **Held by** `tests/test_v802_nginx_gzips_javascript.py` (a text
+  check of every shipped config, and a real nginx that serves a script typed either way; 6 of its 8 checks fail on the old lines).
+
 - **Three SOC 2 rows of the compliance report cited a criterion whose text is about something else.** The patch row stood under CC6.7 (the transmission and movement of information), the TLS row under CC6.6
   (threats from outside the boundary) with a title that is CC6.7's own wording, and the reboot row under CC7.4 (incident response). The compliance guide's capability table already put vulnerability management
   under CC7.1 and encryption in transit under CC6.7, so the report and the guide disagreed. The rows are CC7.1d (patching), CC6.7 (TLS) and CC7.1e (security reboots) now, in the same order as before; nothing
