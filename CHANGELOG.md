@@ -1356,6 +1356,11 @@ what it can see and reports the kernel it runs. The release page is [docs/v8.0.2
   `tools/sign-agent-release.sh` signed the Linux agent only, so a Windows or macOS host that pinned the key could never update. All three sign every published agent now, and skip a file that is not published
   (`tools/sign-agent-release.sh -a <file>` still signs one). The answer of the signing call and `GET /api/signing/status` carry `os_agents` with the state of each of the two (`valid`, `invalid`, `unsigned`, `unverifiable`
   or `not published`), the Release Signing page draws a row for each file that is published, and the audit entry names the agents it signed. This is in 8.0.0. Held by `tests/test_v802_correct_release_signing_os_agents.py`, which runs the real gpg, and fails on the old code.
+- **A Settings tab holds its label at phone width in German and French, and ten filter boxes have room for their placeholders.** The narrow rule gave each Settings tab `min-width: 100px`, which replaces the automatic
+  minimum (the text), so "Ignorierte Elemente", "Benachrichtigungen", "Moniteur de boîte mail" and "Paramètres des alertes" were drawn 6 to 22 px past their buttons at 390 px. The filter boxes (Checks, Business
+  services, Problems, Repositories, Containers, Image updates, Links and others) set a minimum of 240 px after `.input-filter` had set 260 px, and the Checks filter's placeholder needs 228 px in a box that had 224
+  when its row was full. The tab labels spilled in 8.0.0 too (the new test fails on that tag). Held by `tests/test_v802_settings_tabs_narrow_e2e.py` (the real strip, stylesheet and engine in seven languages at 390 and
+  360 px; fails on the old rule) and by the placeholder walk in `tests/test_sidebar_pages_rendered_e2e.py`.
 
 ### Performance
 
