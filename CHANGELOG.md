@@ -433,6 +433,11 @@ what it can see and reports the kernel it runs. The release page is [docs/v8.0.2
   clear". It stands down while Alerts is off now, and its receipts wait for verification until the module is back on. **Behaviour that changed for the operator:** an install that switched Alerts off and kept
   Autonomy on no longer gets receipts for the old rows. This is in 8.0.0. **Held by** `tests/test_v802_correct_autonomy.py`, and the module gate test lists two sites fewer.
 
+- **A Windows or macOS host could enrol while agent mutual TLS was required, and was then turned away on every beat.** Only the Linux agent can present a client certificate. Settings already refused to turn the
+  requirement on while such a host was enrolled; the other order was open: the host enrolled, every request of it got a 403, and it sat in the list as offline with nothing on the page to say why.
+  `POST /api/enroll/register` refuses it now, with a message that names the setting, before a PIN or a use of a token is taken (the credential still works once the setting is off), and the self-test has an
+  **Agent mutual TLS** row that counts the Windows and macOS hosts an install that turned the setting on earlier is turning away. **Held by** `tests/test_v802_mtls_windows_macos.py` (5 of its 6 tests fail on the old code).
+
 - **A traffic row that the server had stored was not a fixed point of its own cleaner.** The name of a program is cut to 48 characters after it is stripped, so a name with a space at the cut kept a trailing
   space, and cleaning the stored row again changed it. Nothing displayed it differently, but the property test of the Traffic module (`tests/test_v800_properties.py`) found the case at random, with a list for a
   name, and a gate that finds it at random is a gate that fails one run in some. It is stripped after the cut as well now. This is in 8.0.0. **Held by** `tests/test_v800_traffic.py`, which holds the case that was found.

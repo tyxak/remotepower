@@ -77,7 +77,8 @@ The trust boundary around the agents and the secrets store:
   enrolment token. Optional and additive; enable it per host or enforce it
   fleet-wide once every agent has a certificate (**Settings → Security → Agent
   mutual TLS (mTLS)**). Only the Linux agent can present one, so the switch refuses to
-  turn on while a Windows or macOS host is enrolled.
+  turn on while a Windows or macOS host is enrolled, and a Windows or macOS host is
+  refused at enrolment while it is on.
 - **Encrypted disaster-recovery backups.** Data backups can be encrypted **at
   rest with AES-256-GCM**, with the key derived via **PBKDF2-SHA256** from a
   passphrase supplied in the environment (`RP_BACKUP_PASSPHRASE`) — the

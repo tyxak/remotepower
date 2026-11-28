@@ -24714,6 +24714,13 @@ def handle_enroll_register():
         respond(429, {'error': 'Too many enrollment attempts — retry in a minute'})
     body = _read_valid(request_models.EnrollRegisterRequest)
 
+    # 8.0.2: with agent mutual TLS required, a Windows or macOS host would enrol and then be turned away on every beat (403) and sit in the list as offline, with nothing
+    # on the page to say why: only the Linux agent can present a client certificate. The Settings switch refuses to go on while such a host is enrolled; this is the other
+    # order. It is said here, before a PIN or a use of a token is taken, so the credential is still good when the operator has turned the switch off.
+    if _config_ro().get('require_agent_mtls') and _device_os_family({'os': body.get('os')}) != 'linux':
+        respond(400, {'error': 'This server requires mutual TLS for agents, and the Windows and macOS agents cannot present a client certificate: turn off Settings → Security → Agent mutual TLS (mTLS) to enrol this host',
+                      'field': 'require_agent_mtls'})
+
     # v1.11.10: enrollment can use either a 6-digit PIN (interactive) OR
     # a long pre-shared token (non-interactive — Ansible, cloud-init,
     # group policy, a golden image). Either path validates and takes its
@@ -41854,6 +41861,17 @@ def handle_self_test():
              f'{online}/{len(agents)} agents online')
     except Exception as e:
         _add('Agent reachability', False, str(e))
+    # 8.0.2: with agent mutual TLS required, a Windows or macOS agent cannot present a client certificate, so every request of it gets a 403 and the host sits in the list as
+    # offline with nothing to say why. Named here, with the count. Absent while the switch is off.
+    try:
+        if cfg.get('require_agent_mtls'):
+            _no_cert = sum(1 for d in (_load_ro(DEVICES_FILE) or {}).values()
+                           if isinstance(d, dict) and not d.get('agentless') and _device_os_family(d) != 'linux')
+            _add('Agent mutual TLS', _no_cert == 0,
+                 'required: a host that presents no verified client certificate is turned away' if not _no_cert else
+                 f'required, and {_no_cert} Windows or macOS {"host is" if _no_cert == 1 else "hosts are"} turned away: their agents cannot present a client certificate')
+    except Exception as e:
+        _add('Agent mutual TLS', False, str(e))
     # AI / API keys configured (informational, never fails the suite)
     try:
         ai_ok = bool((cfg.get('ai') or {}).get('api_key'))
