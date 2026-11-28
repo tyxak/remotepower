@@ -349,7 +349,6 @@ class TestNoOtherReadOpensAPathWithAPlainOpen(unittest.TestCase):
         },
         "windows": {
             "self_sha256": "the agent's own file",
-            "_handle_file_op_win": "a file the admin asked for by name in the file manager, on a platform with no FIFOs in a directory tree",
         },
         "macos": {
             "self_sha256": "the agent's own file",

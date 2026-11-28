@@ -850,6 +850,347 @@ def _file_mgr_allowed_win(path):
     return False
 
 
+# 8.0.2 (SECURITY): the handler resolved a path with realpath, checked the answer against the roots and then opened the resolved STRING. Windows resolves a string again at
+# every open, and a standard user who owns a folder on the way (a profile, a folder under ProgramData) can swap it for a junction in between, which needs no privilege:
+# the agent, which runs as SYSTEM, then read, wrote, deleted or made folders wherever the junction pointed. Python on Windows has no open relative to a folder and no
+# O_NOFOLLOW, so the Linux fix (a descriptor for each folder on the way) cannot be copied. What is done here instead:
+#   1. a link, a junction or a mount point at the allowlisted root or anywhere below it is refused (`_fm_chain` looks at every name with lstat). The last name may be a link
+#      only for a delete and for an upload that may not overwrite, where it is what is removed or what counts as taken;
+#   2. a file is opened, and before a byte is read or written the agent asks Windows where the handle really is (`_fm_final_path`). It must be the path that was opened, inside the
+#      roots and outside the deny list. A swap that lands after the look in 1 ends here, and no answer is a refusal;
+#   3. a write goes to a temporary file with a random name that is created exclusively, is checked as in 2, and is looked at again (the folder and the handle) before it is
+#      renamed over the target;
+#   4. a listing, a mkdir and a delete have no handle to ask. They look at the path before and after (a listing after each entry), a mkdir and a delete ask whether the folder
+#      they made or the name they removed is where the path leads, and they say so when a folder on the way changed. That narrows the window and does not close it: a swap
+#      that is made and undone in the instant between two looks cannot be seen on Windows.
+# Not run on a real host: the one Windows call (`_fm_final_path`) is written from its documentation and was checked with a stand-in. The rest runs on any system.
+_FM_REPARSE = 0x400                 # FILE_ATTRIBUTE_REPARSE_POINT: a link, a junction or a mount point, and some files that only hold their own data
+_FM_DIRECTORY = 0x10                # FILE_ATTRIBUTE_DIRECTORY
+_FM_SURROGATE = 0x20000000          # bit 29 of a reparse tag: the point stands for another name (a symbolic link, a junction, a mount point)
+_FM_TMP = '.rp-tmp-'                # the temporary file of a write is <name>.rp-tmp-<16 hex digits>
+_FM_ERR_LINK = 'a link or junction on the way to this path, so nothing was done'
+_FM_ERR_LOOK = 'a folder on the way to this path could not be looked at, so nothing was done'
+_FM_ERR_WHERE = 'the agent could not confirm where the file is, so nothing was done'
+_FM_ERR_ESCAPED = 'the file is not where its path says it is (a link or junction was put in the way), so nothing was done'
+_FM_ERR_MOVED = 'a folder on the way to this path changed while the agent worked, so nothing was done'
+_FM_ERR_AFTER = 'a folder on the way to this path changed while the agent worked, so the change may have been made somewhere else: check the host'
+_FM_ERR_CHANGED = 'the file changed while it was read, so nothing is shown'
+_FM_ERR_TAKEN = 'file exists (overwrite not permitted)'
+
+
+class _FmRefused(Exception):
+    """A file manager request that was refused: the text is the answer."""
+
+
+def _fm_is_link(st):
+    """True for what sends a path somewhere else: a symbolic link and, on Windows, a junction, a mount point or any other reparse point that stands for a name (the name-surrogate
+    bit of its tag). A reparse point of another kind (a OneDrive placeholder, a deduplicated or compressed file) holds the file's own data and does not redirect a path, so it is
+    not refused. A reparse point whose tag cannot be read counts as a link: the check fails closed."""
+    if stat.S_ISLNK(st.st_mode):
+        return True
+    if not getattr(st, 'st_file_attributes', 0) & _FM_REPARSE:
+        return False
+    tag = getattr(st, 'st_reparse_tag', 0)
+    return not tag or bool(tag & _FM_SURROGATE)
+
+
+def _fm_is_dir_link(st):
+    """True for a link that stands for a folder (a junction, a mount point, a symbolic link made for a folder): it is removed with rmdir, a link to a file with remove."""
+    return bool(getattr(st, 'st_file_attributes', 0) & _FM_DIRECTORY) or stat.S_ISDIR(st.st_mode)
+
+
+def _fm_strip_prefix(path):
+    r"""A final path without the prefix Windows puts on it: `\\?\C:\x` is `C:\x` and `\\?\UNC\server\share\x` is `\\server\share\x`. Anything else is returned as it is (a volume
+    without a drive letter is left alone, and is not under any root)."""
+    if path[:8].upper() == '\\\\?\\UNC\\':
+        return '\\\\' + path[8:]
+    if path[:4] == '\\\\?\\' and path[5:6] == ':':
+        return path[4:]
+    return path
+
+
+def _fm_final_path(fd):
+    """Where Windows says the open file `fd` really is, as an ordinary path, or None when that cannot be had (the call fails, or this is not Windows).
+
+    Not run on a real host: this is the one place the file manager calls Windows. It asks GetFinalPathNameByHandleW (kernel32) for the path of the handle behind the descriptor, in
+    the form of a drive letter and a normalized name (flags 0), and grows the buffer once when the path is longer than the first guess. Every caller treats None as a refusal."""
+    try:
+        import ctypes
+        import msvcrt
+        handle = msvcrt.get_osfhandle(fd)
+        query = ctypes.WinDLL('kernel32').GetFinalPathNameByHandleW
+        query.argtypes = [ctypes.c_void_p, ctypes.c_wchar_p, ctypes.c_uint32, ctypes.c_uint32]
+        query.restype = ctypes.c_uint32
+        size = 1024
+        for _ in range(2):
+            buf = ctypes.create_unicode_buffer(size)
+            got = query(handle, buf, size, 0)
+            if got == 0:
+                return None
+            if got < size:
+                return _fm_strip_prefix(buf.value)
+            size = got + 1              # too small: the answer is the size that is needed, with the end mark
+    except Exception:
+        pass
+    return None
+
+
+def _fm_same_path(a, b):
+    """True when two paths name the same place by their text: normalized, and compared without regard to case as Windows does."""
+    return os.path.normpath(a).casefold() == os.path.normpath(b).casefold()
+
+
+def _fm_steps(path):
+    """The names to look at on the way to `path`: the outermost allowlisted root that holds it, and each name below that root down to `path` itself. Where roots overlap the
+    outermost counts, so that a link between the two is seen. None when no root holds `path`."""
+    norm = os.path.normpath(path)
+    key = norm.casefold()
+    parts = norm.split(os.sep)
+    best = None                                 # (the number of names in the root, the root as normalized)
+    for r in _file_mgr_roots_win():
+        rn = os.path.normpath(r)
+        rk = rn.casefold()
+        if key == rk or key.startswith(rk + os.sep):
+            here = len(rn.rstrip(os.sep).split(os.sep))
+            if best is None or here < best[0]:
+                best = (here, rn)
+    if best is None:
+        return None
+    return [best[1]] + [os.sep.join(parts[:i]) for i in range(best[0] + 1, len(parts) + 1)]
+
+
+def _fm_chain(path, leaf_link_ok=False):
+    """None when no name from the allowlisted root down to `path` is a link, a junction or a mount point; else the sentence to answer with. A name that is not there ends the
+    look (what comes after it is made by the agent), any other failure to look is a refusal. The last name may be a link when `leaf_link_ok` is set. The root is looked at too,
+    since a standard user can make one that does not exist yet (C:\\Temp); what is above the root is the administrator's and is not looked at, so a root should not be a folder
+    that others can rename or whose parent they can write. A path that no root holds has nothing to look at here: the callers have checked the allowlist."""
+    steps = _fm_steps(path)
+    if not steps:
+        return None
+    last = len(steps) - 1
+    for i, step in enumerate(steps):
+        try:
+            st = os.lstat(step)
+        except (FileNotFoundError, NotADirectoryError):
+            return None
+        except OSError:
+            return _FM_ERR_LOOK
+        if _fm_is_link(st) and not (leaf_link_ok and i == last):
+            return _FM_ERR_LINK
+    return None
+
+
+def _fm_ident(path):
+    """What names a folder now: (volume, file number, is a link), or None when it is not there. Taken before and after an operation, a different answer is a folder that was swapped."""
+    try:
+        st = os.lstat(path)
+    except OSError:
+        return None
+    return (st.st_dev, st.st_ino, _fm_is_link(st))
+
+
+def _fm_moved(path, before):
+    """None while the folder `path` is what it was when `before` (its `_fm_ident`) was taken: nothing from the root down to it is a link, and it has the same volume and file
+    number. Otherwise the sentence to answer with."""
+    return _fm_chain(path) or (None if _fm_ident(path) == before else _FM_ERR_MOVED)
+
+
+def _fm_where_error(where, expected):
+    """None when `where` (what `_fm_final_path` said) is `expected` and the allowlist and the deny list allow it; else the sentence to answer with. No answer is a refusal."""
+    if not where:
+        return _FM_ERR_WHERE
+    if not _file_mgr_allowed_win(where) or not _fm_same_path(where, expected):
+        return _FM_ERR_ESCAPED
+    return None
+
+
+def _fm_same_file(fd, path):
+    """True when `path` still names the file `fd` is (volume and file number) and is not a link. Where Windows does not say which file it is (a number of zero on either side) the
+    check for a link is what is left."""
+    try:
+        a, b = os.fstat(fd), os.lstat(path)
+    except OSError:
+        return False
+    if _fm_is_link(b):
+        return False
+    if not (a.st_dev and a.st_ino and b.st_dev and b.st_ino):
+        return True
+    return (a.st_dev, a.st_ino) == (b.st_dev, b.st_ino)
+
+
+def _fm_alarm(what, path):
+    """A refusal that looks like a person at work on a folder (a link where there was none, a file that is not where it was opened): the agent's log keeps it."""
+    try:
+        log.warning('file manager: %s (%r)', what, str(path)[:240])
+    except Exception:
+        pass
+
+
+def _fm_drop_tmp(tmp, where, parent, before):
+    """Take a temporary file away after a refusal or an error. `where` is the system's own answer for the open file just before it was closed: its path as it is now, which names
+    the file exactly even after its folder was renamed. The name the file was made with is used only while the folder is still the one it was; after a swap that name leads
+    somewhere else, and nothing is removed by it."""
+    names = [where] if where else []
+    if _fm_moved(parent, before) is None:
+        names.append(tmp)
+    for name in names:
+        try:
+            os.unlink(name)
+        except OSError:
+            pass
+
+
+def _fm_list(real):
+    """The entries of the folder `real` (at most 2000, by name). Nothing is shown when the folder changed while it was scanned. There is no handle to ask for a folder, so a swap that
+    is undone before the agent looks again cannot be seen; the folder is looked at again right after each entry is read, so that what could get through is one entry."""
+    why = _fm_chain(real)
+    if why:
+        raise _FmRefused(why)
+    before = _fm_ident(real)
+    try:
+        names = sorted(os.listdir(real))[:2000]
+    except Exception as e:
+        raise _FmRefused(str(e)[:200])
+    entries = []
+    for nm in names:
+        try:
+            st = os.lstat(os.path.join(real, nm))
+        except Exception:
+            continue
+        if _fm_ident(real) != before:
+            _fm_alarm(_FM_ERR_MOVED, real)
+            raise _FmRefused(_FM_ERR_MOVED)
+        try:
+            kind = 'link' if _fm_is_link(st) else ('dir' if stat.S_ISDIR(st.st_mode) else 'file')
+            entries.append({'name': nm, 'type': kind, 'size': st.st_size,
+                            'mtime': int(st.st_mtime), 'mode': ''})
+        except Exception:
+            continue
+    why = _fm_moved(real, before)
+    if why:
+        _fm_alarm(why, real)
+        raise _FmRefused(_FM_ERR_MOVED)
+    return entries
+
+
+def _fm_read(real):
+    """(the first FILE_MGR_MAX_READ + 1 bytes of the file `real` at most, its size). The handle is asked where it is before a byte is read, and the name must still be the file that
+    was read when the read is done, or nothing is returned."""
+    why = _fm_chain(real)
+    if why:
+        raise _FmRefused(why)
+    f = _open_regular(real)
+    if f is None:
+        raise _FmRefused('not a regular file')
+    with f:
+        why = _fm_where_error(_fm_final_path(f.fileno()), real)
+        if why:
+            _fm_alarm(why, real)
+            raise _FmRefused(why)
+        data = f.read(FILE_MGR_MAX_READ + 1)
+        size = os.fstat(f.fileno()).st_size
+        if not _fm_same_file(f.fileno(), real) or _fm_chain(real):
+            _fm_alarm(_FM_ERR_CHANGED, real)
+            raise _FmRefused(_FM_ERR_CHANGED)
+    return data, size
+
+
+def _fm_put(real, payload, may_replace):
+    """Write `payload` as the file `real` through a temporary file in the same folder, which replaces `real` in one step. With `may_replace` unset a name that is taken (a link that
+    leads nowhere included) is refused. Raises _FmRefused, or OSError for what the system says, and takes the temporary file away when it does."""
+    why = _fm_chain(real, leaf_link_ok=not may_replace)
+    if why:
+        raise _FmRefused(why)
+    if not may_replace and os.path.lexists(real):
+        raise _FmRefused(_FM_ERR_TAKEN)
+    parent = os.path.dirname(real)
+    before = _fm_ident(parent)
+    tmp = real + _FM_TMP + os.urandom(8).hex()
+    f = open(tmp, 'xb')                     # random and exclusive: nobody knows the name in time to plant a file or a link at it, and a name that is taken is never reused
+    done = False
+    try:
+        why = _fm_where_error(_fm_final_path(f.fileno()), tmp)
+        if why:
+            _fm_alarm(why, tmp)
+            raise _FmRefused(why)           # no byte has gone in
+        f.write(payload)
+        f.flush()
+        why = _fm_moved(parent, before) or _fm_where_error(_fm_final_path(f.fileno()), tmp)
+        if why:
+            _fm_alarm(why, tmp)
+            raise _FmRefused(why)
+        done = True
+    finally:
+        now = None
+        if not done:
+            try:
+                now = _fm_final_path(f.fileno())
+                if now and not _fm_same_file(f.fileno(), now):
+                    now = None                  # the answer names some other file: it is not removed
+            except Exception:
+                now = None
+        f.close()
+        if not done:
+            _fm_drop_tmp(tmp, now, parent, before)
+    try:
+        if may_replace:
+            os.replace(tmp, real)
+        else:
+            os.rename(tmp, real)            # Windows refuses a name that has appeared since the look above
+    except FileExistsError:
+        _fm_drop_tmp(tmp, None, parent, before)
+        raise _FmRefused(_FM_ERR_TAKEN)
+    except BaseException:
+        _fm_drop_tmp(tmp, None, parent, before)
+        raise
+    why = _fm_moved(parent, before)
+    if why:
+        _fm_alarm(why, real)
+        raise _FmRefused(_FM_ERR_AFTER)
+
+
+def _fm_mkdir(real):
+    """Make the folder `real` and the ones above it that are missing. There is no handle to ask for a folder: the path is looked at before and after, and the folder that was the
+    deepest one there before is compared by its volume and file number."""
+    why = _fm_chain(real)
+    if why:
+        raise _FmRefused(why)
+    anchor = real
+    while not os.path.lexists(anchor):
+        up = os.path.dirname(anchor)
+        if up == anchor:
+            break
+        anchor = up
+    before = _fm_ident(anchor)
+    os.makedirs(real, exist_ok=True)
+    # A swap that is undone before the look below cannot be seen in the path, but the folder that was made is then not where the path leads, and that is.
+    why = _fm_moved(anchor, before) or _fm_chain(real) or (None if os.path.isdir(real) else _FM_ERR_MOVED)
+    if why:
+        _fm_alarm(why, real)
+        raise _FmRefused(_FM_ERR_AFTER)
+
+
+def _fm_delete(real):
+    """Remove the name `real`: an empty folder, a file, or a link, which goes without what it points at being touched. Looked at before and after, as mkdir is."""
+    why = _fm_chain(real, leaf_link_ok=True)
+    if why:
+        raise _FmRefused(why)
+    parent = os.path.dirname(real)
+    before = _fm_ident(parent)
+    st = os.lstat(real)
+    if _fm_is_link(st):
+        (os.rmdir if _fm_is_dir_link(st) else os.remove)(real)     # neither follows the link it removes
+    elif stat.S_ISDIR(st.st_mode):
+        os.rmdir(real)                      # empty dirs only
+    else:
+        os.remove(real)
+    # As in mkdir: a swap that is undone before the look cannot be seen in the path, but a name that is still there after it was removed was not the one that went.
+    why = _fm_moved(parent, before) or (_FM_ERR_MOVED if os.path.lexists(real) else None)
+    if why:
+        _fm_alarm(why, real)
+        raise _FmRefused(_FM_ERR_AFTER)
+
+
 def _handle_file_op_win(cmd):
     """Execute a `files:` op → cmd_output dict with a JSON `output`. Never raises."""
     import base64 as _b64
@@ -874,35 +1215,30 @@ def _handle_file_op_win(cmd):
         if op in ('write', 'mkdir', 'delete', 'upload') and _audit_mode():
             return {'cmd': cmd, 'rc': 126,
                     'output': json.dumps({'error': 'agent is in audit (read-only) mode'})}
-        # Realpath re-check: resolve junctions/symlinks and confirm the resolved
-        # target is STILL inside an allowed root (traversal / TOCTOU guard).
-        real = os.path.realpath(logical)
+        # v7.0.2: honour the overwrite flag, which this agent ignored — it
+        # refused every existing path outright, so an operator who ticked
+        # "overwrite" on a Windows host got "overwrite not permitted" and
+        # nothing to explain why the same action worked on Linux.
+        allow_overwrite = len(bits) > 4 and bits[4] == '1'
+        # 8.0.2 (SECURITY): see the block comment above. The path is looked at name by name before it is resolved, and the answer has to be the path that was asked for.
+        # The last name is resolved too, except where it is what is removed or what counts as taken: there it is seen as the link it is and never followed.
+        # What is then opened, written or removed is checked again by the operation itself.
+        leaf_link_ok = op == 'delete' or (op == 'upload' and not allow_overwrite)
+        why = _fm_chain(logical, leaf_link_ok=leaf_link_ok)
+        if why:
+            raise _FmRefused(why)
+        real = (os.path.join(os.path.realpath(os.path.dirname(logical)), os.path.basename(logical)) if leaf_link_ok
+                else os.path.realpath(logical))
         if not _file_mgr_allowed_win(real):
             return {'cmd': cmd, 'rc': 1,
                     'output': json.dumps({'error': 'resolved path escapes the allowlisted roots'})}
+        if not _fm_same_path(real, logical):
+            raise _FmRefused(_FM_ERR_LINK)      # a link, a junction or a short name above the last name: the path does not lead where it says
 
         if op == 'list':
-            entries = []
-            try:
-                names = sorted(os.listdir(real))[:2000]
-            except Exception as e:
-                return {'cmd': cmd, 'rc': 1, 'output': json.dumps({'error': str(e)[:200]})}
-            for nm in names:
-                fp = os.path.join(real, nm)
-                try:
-                    st = os.lstat(fp)
-                    import stat as _stat
-                    kind = ('dir' if _stat.S_ISDIR(st.st_mode)
-                            else ('link' if _stat.S_ISLNK(st.st_mode) else 'file'))
-                    entries.append({'name': nm, 'type': kind, 'size': st.st_size,
-                                    'mtime': int(st.st_mtime), 'mode': ''})
-                except Exception:
-                    continue
-            res = {'path': logical, 'entries': entries}
+            res = {'path': logical, 'entries': _fm_list(real)}
         elif op == 'read':
-            with open(real, 'rb') as f:
-                data = f.read(FILE_MGR_MAX_READ + 1)
-                size = os.fstat(f.fileno()).st_size
+            data, size = _fm_read(real)
             truncated = len(data) > FILE_MGR_MAX_READ
             data = data[:FILE_MGR_MAX_READ]
             try:
@@ -920,39 +1256,24 @@ def _handle_file_op_win(cmd):
             if len(enc) > FILE_MGR_MAX_WRITE:
                 return {'cmd': cmd, 'rc': 1,
                         'output': json.dumps({'error': f'content exceeds {FILE_MGR_MAX_WRITE} bytes'})}
-            tmp = real + '.rp-tmp'
-            with open(tmp, 'wb') as f:
-                f.write(enc)
-            os.replace(tmp, real)
+            _fm_put(real, enc, True)
             res = {'path': logical, 'written': len(enc)}
         elif op == 'upload':
             raw = _b64.urlsafe_b64decode(bits[3]) if len(bits) > 3 else b''
-            # v7.0.2: honour the overwrite flag, which this agent ignored — it
-            # refused every existing path outright, so an operator who ticked
-            # "overwrite" on a Windows host got "overwrite not permitted" and
-            # nothing to explain why the same action worked on Linux.
-            allow_overwrite = len(bits) > 4 and bits[4] == '1'
             if len(raw) > 8 * 1024 * 1024:
                 return {'cmd': cmd, 'rc': 1, 'output': json.dumps({'error': 'upload too large'})}
-            if os.path.exists(real) and not allow_overwrite:
-                rc, res = 1, {'error': 'file exists (overwrite not permitted)'}
-            else:
-                tmp = real + '.rp-tmp'
-                with open(tmp, 'wb') as f:
-                    f.write(raw)
-                os.replace(tmp, real)
-                res = {'path': logical, 'uploaded': len(raw)}
+            _fm_put(real, raw, allow_overwrite)
+            res = {'path': logical, 'uploaded': len(raw)}
         elif op == 'mkdir':
-            os.makedirs(real, exist_ok=True)
+            _fm_mkdir(real)
             res = {'path': logical, 'created': True}
         elif op == 'delete':
-            if os.path.isdir(real):
-                os.rmdir(real)          # empty dirs only
-            else:
-                os.remove(real)
+            _fm_delete(real)
             res = {'path': logical, 'deleted': True}
         else:
             rc, res = 1, {'error': f'unknown file op: {op}'}
+    except _FmRefused as e:
+        rc, res = 1, {'error': str(e)}
     except Exception as e:
         rc, res = 1, {'error': str(e)[:300]}
     return {'cmd': cmd, 'rc': rc, 'output': json.dumps(res)}

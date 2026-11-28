@@ -415,6 +415,23 @@ An alert for these events is in the Alerts inbox and Recent Activity by default.
 
 Deleting a host deletes its inventory and its log. The agent keeps the time of its last inventory in `%ProgramData%\RemotePower\persistence_ts`.
 
+### File manager
+
+The agent has a file manager of its own, with Windows paths. It reaches the folders on a list (the roots): `C:\Users`, `C:\ProgramData`, `C:\inetpub` and `C:\Temp`, or the folders you put in `%ProgramData%\RemotePower\file-roots`, one on each line. `C:\Windows` and `C:\Program Files\WindowsApps` are never reachable, even when a root holds them. In audit mode it lists and reads, and it refuses every change. A file it reads is cut at 256 KiB, a file it writes is at most 512 KiB and an upload is at most 8 MiB. The File manager page builds Linux paths only, so it does not send file manager commands to a Windows host today; the checks below hold whichever way a command arrives.
+
+The agent runs as SYSTEM. A person who owns a folder below a root (their own profile, for one) can replace that folder with a junction at any moment, and without care the agent would then read, write or delete wherever the junction points. So the agent does this:
+
+- It refuses a link, a junction or a mount point at a root or anywhere below it, for every operation, and answers *a link or junction on the way to this path*. The only exception is the last name of a delete: the link is removed and what it points at is left alone. An upload that must not overwrite counts a link at the name as a name that is taken. A listing shows a link or junction as `link`.
+- It refuses a path that Windows resolves to another place than the one you gave (a link above a root, a short 8.3 name). Give the real path, and put the real folder in `file-roots`.
+- It asks Windows where an open file really is before it reads or writes a byte. If that is not the path you asked for, or is outside the roots, or is in a folder that is never reachable, the agent refuses and writes nothing. If Windows does not answer, it refuses.
+- A write goes to a temporary file with a random name (`<name>.rp-tmp-<random>`) that is created exclusively, so nobody can plant a file or a link at the name in advance and a name that is taken is never reused. The agent looks at the folder and at the open file again before it renames the temporary file over the target, and takes the temporary file away when anything is wrong.
+- A read returns nothing when the name no longer stands for the file the agent read.
+- A file that Windows keeps in the cloud or in a deduplicated store (a OneDrive placeholder, for one) carries the reparse attribute and is not a link. It is read as usual.
+
+Windows cannot close one gap, as the Linux agent does with relative opens. A listing, a new folder and a delete have no open file to ask about, so the agent looks at the path before and after (and a listing after each entry), and answers *a folder on the way changed* when it did. That narrows the window and does not close it: a swap that is made and undone in the instant between two looks is not seen, and the final rename of a write has the same instant. What can get through is small: the name, size and time of one entry in a listing, a folder made in the wrong place, or a name removed in the wrong place. The agent writes these refusals and answers to its log.
+
+Keep the roots to folders that only administrators can rename or replace, and do not list a folder whose parent a standard user can write: the agent does not look above a root. A read, a write and an upload are still checked against the open file there. A listing, a new folder and a delete are not.
+
 ### Interpreter selection (`exec:` vs `ps:` vs `cmd:`)
 
 On Windows `exec:` runs the command body through **PowerShell** (the native
