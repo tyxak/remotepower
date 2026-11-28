@@ -187,7 +187,8 @@ class TestTheMaintenanceForm(unittest.TestCase):
             with self.subTest(scope=scope):
                 self.create(scope=scope, target=target)
                 w = self.windows()
-                self.assertEqual([(x["scope"], x["target"]) for x in w], [(scope, target)], w)
+                stored = made["id"] if scope == "site" else target     # 8.0.2: a site typed by its name is stored by its id (the page shows the name)
+                self.assertEqual([(x["scope"], x["target"]) for x in w], [(scope, stored)], w)
                 self.page.evaluate("""async (reason) => {
                     const r = await api('GET', '/maintenance');
                     for (const w of (r.windows || [])) if (w.reason === reason) await api('DELETE', '/maintenance/' + w.id);
