@@ -35,6 +35,19 @@ sys.path.insert(0, str(_ROOT / 'server' / 'cgi-bin'))
 from request_harness import RequestCase  # noqa: E402
 
 
+def setUpModule():
+    # The demo seeder is loaded under a name of its own in a function: what api and storage hold is put back when the module ends (tests/api_guard.py).
+    import api_guard
+
+    api_guard.save(__name__)
+
+
+def tearDownModule():
+    import api_guard
+
+    api_guard.restore(__name__)
+
+
 def verdict(api, distro, version_id, os_text=''):
     return api._device_os_eol({'os': os_text}, {'os_id': distro, 'version_id': version_id})
 

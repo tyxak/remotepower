@@ -36,15 +36,20 @@ from test_v745_host_addresses import _docker0, _eth0, _lo  # noqa: E402
 
 def setUpModule():
     # The request variables the heartbeat harness writes are put back by tearDownModule, so the next module of the process does not read them (tests/env_guard.py).
+    # The seeder is loaded under a name of its own in a function, so what api and storage hold is put back as well (tests/api_guard.py).
+    import api_guard
     import env_guard
 
+    api_guard.save(__name__)
     env_guard.save(__name__)
 
 
 def tearDownModule():
+    import api_guard
     import env_guard
 
     env_guard.restore(__name__)
+    api_guard.restore(__name__)
 
 
 def _load(name, path):
