@@ -259,6 +259,9 @@ class TestBareRequireAuthMutations(unittest.TestCase):
         # 8.0.2: the browser extension list. Flagged for the verify_token call that puts the caller's session in the key of the answer cache (it can expire a stale session) and for
         # the cache itself, an in-process dictionary that holds a copy of the answer for a few seconds. Nothing is stored, and the hosts are confined by role scope and tenant first.
         "handle_browser_extensions",
+        # 8.0.2: the user list. An administrator and the auditor role get the whole row of an account; every other role gets a name, a team and the disabled flag. The role lookup goes
+        # through verify_token, which can expire a stale session. Flagged for that reason only; the handler writes nothing (tests/test_v802_correct_users_roster.py).
+        "handle_users_list",
     }
 
     def test_new_bare_auth_mutating_handlers_get_reviewed(self):
