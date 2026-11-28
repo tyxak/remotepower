@@ -50,6 +50,8 @@ OWNED = {
     'detections': ('DETECTIONS_FILE',),
 }
 WRAPPERS = {'tickets': {'_tickets_enabled'}, 'billing': {'_billing_enabled'}, 'kb': {'_kb_enabled'}}
+# lock classes that name a store inside themselves: opening one is reaching that store
+WRAP_STORES = {'_LockedAlerts': 'ALERTS_FILE'}
 # every request, and the recorders, pass through these: reaching a store through them says nothing about a module
 STOP = {'main', 'audit_log', 'fire_webhook', 'log_command', 'respond', '_begin_request', '_record_fleet_event', 'dispatch', '_dispatch'}
 DEPTH = 6
@@ -92,6 +94,11 @@ class Tree:
                         out.add(n.id)
                     elif isinstance(n, ast.Attribute):
                         out.add(n.attr)
+            # a lock class that holds the store's name for its callers: a function that opens it reaches the store as much as one that names the file (the ten resolvers
+            # that moved to `_LockedAlerts` stopped being sites for a scan of names, and the list of them read as stale)
+            for wrapper, store in WRAP_STORES.items():
+                if wrapper in out:
+                    out.add(store)
             self._names[name] = out
         return self._names[name]
 
