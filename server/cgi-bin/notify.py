@@ -31,10 +31,14 @@ WEBHOOK_SCHEMA_VERSION = "1"  # api.WEBHOOK_SCHEMA_VERSION (payload contract)
 _RECOVER_EVENTS: frozenset = frozenset()  # events that RESOLVE an alert (PagerDuty action)
 _tags_fn = lambda event: "bell"  # noqa: E731 — EVENT_REGISTRY tags lookup
 _label_fn = lambda event: ""  # noqa: E731 — EVENT_REGISTRY label lookup
-_resolves_fn = lambda event: event  # noqa: E731 — the firing event a recover event resolves (EVENT_REGISTRY `resolves`, first target)
+_resolves_fn = (
+    lambda event: event
+)  # noqa: E731 — the firing event a recover event resolves (EVENT_REGISTRY `resolves`, first target)
 
 
-def configure(server_version, schema_version, recover_events, tags_fn, label_fn=None, resolves_fn=None):
+def configure(
+    server_version, schema_version, recover_events, tags_fn, label_fn=None, resolves_fn=None
+):
     """Called once by api.py after the EVENT_REGISTRY derivations exist."""
     global SERVER_VERSION, WEBHOOK_SCHEMA_VERSION, _RECOVER_EVENTS, _tags_fn, _label_fn, _resolves_fn
     SERVER_VERSION = server_version
@@ -432,7 +436,12 @@ def opsgenie_close_url(url, event, safe_payload):
     if event not in _RECOVER_EVENTS:
         return url
     parts = urllib.parse.urlsplit(url)
-    path = parts.path.rstrip("/") + "/" + urllib.parse.quote(_incident_key(event, safe_payload), safe="") + "/close"
+    path = (
+        parts.path.rstrip("/")
+        + "/"
+        + urllib.parse.quote(_incident_key(event, safe_payload), safe="")
+        + "/close"
+    )
     return urllib.parse.urlunsplit((parts.scheme, parts.netloc, path, "identifierType=alias", ""))
 
 
@@ -451,7 +460,11 @@ def _build_opsgenie_body(event, title, message, priority, dest, safe_payload):
     p = safe_payload or {}
     if event in _RECOVER_EVENTS:
         close = json.dumps(
-            {"user": "RemotePower", "source": "RemotePower", "note": (message or title or str(event))[:25000]}
+            {
+                "user": "RemotePower",
+                "source": "RemotePower",
+                "note": (message or title or str(event))[:25000],
+            }
         ).encode()
         return close, {"Authorization": f"GenieKey {key}"}, "application/json"
     pri = "P1" if priority >= 5 else "P2" if priority >= 4 else "P3" if priority >= 3 else "P4"

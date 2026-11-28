@@ -182,7 +182,8 @@ def billable_for_site(entries, site_id, period_from="", period_to="", include_lo
 
 def fee_key(fee):
     """The identity of a recurring fee on an invoice line: its id when it has one, else what it says (kind, label, unit, quantity).
-    Two fees that read the same are one fee: a customer is not charged twice for a line that looks the same."""
+    Two fees that read the same are one fee: a customer is not charged twice for a line that looks the same.
+    """
     fid = str(fee.get("id") or "").strip()
     if fid:
         return "id:" + fid
@@ -208,18 +209,28 @@ def billed_fees(invoices, site_id):
     """{(month, fee key): invoice number} of the recurring fees that an invoice of this customer already carries.
 
     A void invoice does not count, so voiding one frees its fees again. An invoice made before the lines carried `fee` has none of them:
-    it blocks nothing, so the first invoice after an upgrade can still repeat a fee that an older one carried."""
+    it blocks nothing, so the first invoice after an upgrade can still repeat a fee that an older one carried.
+    """
     out = {}
     for inv in invoices or []:
-        if not isinstance(inv, dict) or inv.get("site_id") != site_id or inv.get("status") == "void":
+        if (
+            not isinstance(inv, dict)
+            or inv.get("site_id") != site_id
+            or inv.get("status") == "void"
+        ):
             continue
         for li in inv.get("line_items") or []:
             if isinstance(li, dict) and li.get("fee") and li.get("fee_month"):
-                out.setdefault((str(li["fee_month"]), str(li["fee"])), str(inv.get("number") or inv.get("id") or ""))
+                out.setdefault(
+                    (str(li["fee_month"]), str(li["fee"])),
+                    str(inv.get("number") or inv.get("id") or ""),
+                )
     return out
 
 
-def compute_worksheet(cfg, site_id, entries, period_from="", period_to="", include_fees=True, billed=None):
+def compute_worksheet(
+    cfg, site_id, entries, period_from="", period_to="", include_fees=True, billed=None
+):
     """Build a pre-invoice billing worksheet for ONE site over a period.
 
     `entries` is the full ledger; we select the billable, in-period, un-invoiced
@@ -256,7 +267,9 @@ def compute_worksheet(cfg, site_id, entries, period_from="", period_to="", inclu
         entry_ids.extend(slot["entry_ids"])
 
     fee_lines = []
-    already = []  # fees left out because an invoice of this customer already carries them for the month
+    already = (
+        []
+    )  # fees left out because an invoice of this customer already carries them for the month
     month = fee_month(period_from, period_to)
     if include_fees:
         for f in site_billing(cfg, site_id).get("recurring") or []:

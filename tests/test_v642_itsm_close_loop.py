@@ -231,11 +231,17 @@ class TestOutboundClose(_Base):
         alert store open across a network timeout."""
         from srcpin import py_function
         src = (_CGI / "api.py").read_text()
+        # 8.0.2: the close moved into `_LockedAlerts`, the block every resolver of an alert uses: it closes the tickets of the rows the block resolved in its `__exit__`, after the
+        # store's lock is released. So the two resolvers open the block, and the block's exit does the close after the lock.
         for fn in ("_auto_resolve_alerts", "handle_alert_resolve"):
             with self.subTest(fn=fn):
                 body = py_function(src, fn)
-                i = body.index("_close_external_tickets")
-                self.assertNotIn("_LockedUpdate", body[i:])
+                self.assertIn("_LockedAlerts", body, fn + ' no longer resolves inside the block that closes the ticket after the lock')
+                self.assertNotIn("_close_external_tickets", body, fn + ' closes the ticket itself: it would run inside whatever lock it holds')
+        block = src[src.index("class _LockedAlerts"):]
+        block = block[:block.index("\ndef ")]
+        self.assertLess(block.index("self._lock.__exit__"), block.index("_close_external_tickets(closing)"),
+                        'the close has to follow the release of the alerts lock')
 
     def test_a_failing_provider_does_not_block_the_resolve(self):
         """RemotePower resolving its own alert must not depend on Jira."""
