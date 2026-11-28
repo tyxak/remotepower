@@ -62,6 +62,9 @@ def _stub_auth(username='admin'):
     # v5.5.0 (H1): handle_drift_fetch_content now gates on require_perm('command',
     # [dev_id]); stub it too or it does a real scope check and 401s the tests.
     api.require_perm = lambda *a, **kw: username
+    # 8.0.2: the stored text of a watched file goes to an administrator and to a role that may run commands, and the handler reads the caller from the token
+    # (`_caller_may_read_code_text`), not from require_auth: without a role the captures come back empty and `redacted`
+    api.verify_token = lambda t: (username, 'admin')
 
 
 def _set_method(m='GET', body=None, qs=None):
