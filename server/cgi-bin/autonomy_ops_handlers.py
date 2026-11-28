@@ -1320,6 +1320,11 @@ def run_autonomy_if_due():
         return
     if not A._module_on('autonomy'):
         return
+    # 8.0.2: the inbox is the Alerts module's. With the module switched off nothing else reads it (the pages, the digests and the assistant do not) and nothing resolves a row, so
+    # the rows it still holds are history: the loop neither acts on one nor judges an earlier action by one (a row that nothing can resolve would read as "did not clear"). An
+    # operator who switched Alerts off to stop alert-driven work did not mean this loop to go on with what was left. Receipts wait for verification until the module is back on.
+    if not A._module_on('alerts'):
+        return
 
     # Close out anything whose verify window has elapsed BEFORE looking for new
     # work, so a host that a previous action made worse is on record before this

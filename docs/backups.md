@@ -160,8 +160,10 @@ path in it, so a host that does not have the path reports it missing and raises
   the agent's environment, for example `RESTIC_PASSWORD_FILE` or `BORG_PASSPHRASE`.
   The check and the drill also take a remote repository address (`sftp:`, `rest:`,
   `s3:`, `b2:`, `azure:`, `gs:`, `swift:`, `rclone:` or `ssh://`) as the path. The
-  freshness check reads local files only, so a monitor with such an address always
-  reports the path as missing.
+  freshness check reads the date of a file on the host, and an address names no file
+  there, so a repository address is not judged by age and never raises **Backup
+  stale**. Before 8.0.2 it always read as missing. Turn on **Verify** to see whether
+  such a repository is sound.
 - **Restore drill.** With **Restore drill** on, the Linux agent restores the **Drill
   sample path** (a path inside the backup, such as `etc/hostname`) from the latest
   backup into a sandbox under its own state folder, checks that something non-empty

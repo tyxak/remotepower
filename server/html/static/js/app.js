@@ -1165,6 +1165,7 @@ async function showApp() {
   // returns null and we proceed with empty prefs.
   await loadUiPrefs();
   loadMe();   // v3.12.0: populate the top-right account avatar/name (best-effort)
+  _ensureSiteNames();   // 8.0.2: the scope boxes of Settings show a site by its name (`_scopeValuesText`); best-effort, the ids show until it is back
   // v2.2.1: Home is the new default landing page. We still kick off
   // loadDevices() so the device search/group dropdowns and the cached
   // devices array are warm for whenever the operator clicks Devices.
@@ -2247,6 +2248,12 @@ function expandAllSidebarGroups() {
 // v6.0.1: sort each sidebar group's sub-menu items alphabetically by label.
 // Runs once at load (before i18n translates the DOM), so the order is by the
 // canonical English label — stable regardless of UI language.
+// 8.0.2: except the three escapes that tests/test_v643_nav_ordering.py declares and holds against index.html, which this sort had put back in alphabetical order since 6.4.3: the entry
+// point that leads its group (Needs Attention, where triage starts), the trailing conventions (Documentation and About), and a group whose order is a workflow (Patches, Auto-patch,
+// Rollouts). Keyed on the page id, so they hold in every language, and a group of the workflow kind keeps the order of the markup.
+const _SIDEBAR_PIN_FIRST = { monitoring: ['attention'] };
+const _SIDEBAR_PIN_LAST = { admin: ['docs', 'about'] };
+const _SIDEBAR_SEQUENCE = { patching: ['patches', 'autopatch', 'rollouts'] };
 function _sortSidebarGroups() {
   const label = (b) => {
     const s = Array.from(b.querySelectorAll('span')).find(x =>
@@ -2256,8 +2263,16 @@ function _sortSidebarGroups() {
   document.querySelectorAll('.sidebar-group-items').forEach(items => {
     const btns = Array.from(items.querySelectorAll(':scope > .nav-btn'));
     if (btns.length < 2) return;
-    btns.sort((a, b) => label(a).localeCompare(label(b)));
-    btns.forEach(b => items.appendChild(b));   // re-append in sorted order
+    const gid = String(items.id || '').replace(/^sbg-/, '');
+    if (_SIDEBAR_SEQUENCE[gid]) return;      // a workflow: the order of the markup is the order
+    const page = (b) => (b.dataset && b.dataset.page) || '';
+    const first = _SIDEBAR_PIN_FIRST[gid] || [];
+    const last = _SIDEBAR_PIN_LAST[gid] || [];
+    const pinned = new Set(first.concat(last));
+    const head = first.map(p => btns.find(b => page(b) === p)).filter(Boolean);
+    const tail = last.map(p => btns.find(b => page(b) === p)).filter(Boolean);
+    const middle = btns.filter(b => !pinned.has(page(b))).sort((a, b) => label(a).localeCompare(label(b)));
+    head.concat(middle, tail).forEach(b => items.appendChild(b));   // re-append in the order
   });
 }
 function _restoreSidebarGroups() {
@@ -5186,7 +5201,7 @@ async function loadRoles() {
   _rolesCache = r.roles;
   const custom = r.roles.filter(x => !x.builtin);
   if (!custom.length) { out.innerHTML = '<div class="empty-state">No custom roles. Built-in admin / viewer always exist. Click <strong>Add role</strong> to define a scoped operator role.</div>'; return; }
-  const scopeLabel = s => (s && s.type && s.type !== 'all') ? `${s.type}: ${escHtml((s.values || []).join(', '))}` : 'all hosts';
+  const scopeLabel = s => (s && s.type && s.type !== 'all') ? `${s.type}: ${escHtml(_scopeValuesText(s))}` : 'all hosts';
   const sorted = tableCtl.sortRows('roles', custom.slice(), role => ({
     role: role.name,
     permissions: (role.permissions || []).join(','),
@@ -5242,7 +5257,7 @@ function editRole(name) {
   const st = (role.scope && role.scope.type) || 'all';
   document.getElementById('role-scope-type').value = st;
   const v = document.getElementById('role-scope-values');
-  v.value = ((role.scope && role.scope.values) || []).join(', ');
+  v.value = _scopeValuesText(role.scope);
   v.classList.toggle('d-none', st === 'all');
   openModal('role-add-modal');
 }
@@ -5863,7 +5878,7 @@ async function loadSettings() {
   if (_ssT && _ssV) {
     const _sf = (data.smtp_scope_filter && typeof data.smtp_scope_filter === 'object') ? data.smtp_scope_filter : {};
     _ssT.value = ['groups', 'tags', 'sites'].includes(_sf.type) ? _sf.type : 'all';
-    _ssV.value = Array.isArray(_sf.values) ? _sf.values.join(', ') : '';
+    _ssV.value = _scopeValuesText(_sf);
     _smtpScopeLoaded = true;
   }
 
@@ -10003,7 +10018,7 @@ async function loadMyNotifyPrefs() {
   set('un-minprio', String(p.min_priority || 0));
   const sf = p.scope_filter || { type: 'all' };
   set('un-scope-type', sf.type || 'all');
-  set('un-scope-val', (sf.values || []).join(', '));
+  set('un-scope-val', _scopeValuesText(sf));
   unScopeChange();
 }
 async function saveMyNotifyPrefs() {
@@ -10128,7 +10143,7 @@ async function loadAccount() {
       const perms = me.permissions || [];
       const scopeType = (me.scope && me.scope.type) || 'all';
       const scopeTxt = scopeType === 'all' ? 'all hosts'
-        : `${escHtml(scopeType)}: ${escHtml((me.scope.values || []).join(', ') || '—')}`;
+        : `${escHtml(scopeType)}: ${escHtml(_scopeValuesText(me.scope) || '—')}`;
       pe.innerHTML = perms.length
         ? `Allowed actions: <strong>${perms.map(escHtml).join(', ')}</strong> · Scope: ${scopeTxt}`
         : 'Read-only (viewer) — no action permissions.';
@@ -11648,7 +11663,7 @@ function _setApiKeyScope(scope) {
   const st = document.getElementById('apikey-scope-type');
   const sv = document.getElementById('apikey-scope-values');
   if (st) st.value = (scope && scope.type) || 'all';
-  if (sv) sv.value = (scope && Array.isArray(scope.values)) ? scope.values.join(', ') : '';
+  if (sv) sv.value = _scopeValuesText(scope);
 }
 function openApiKeyCreate() { _apiKeyEditId = null; const t = _apiKeyModalTitle(); if (t) t.textContent = 'Create API key'; document.getElementById('apikey-name').value = ''; document.getElementById('apikey-role').value = 'admin'; const ex = document.getElementById('apikey-expires'); if (ex) ex.value = ''; const rl = document.getElementById('apikey-rate'); if (rl) rl.value = ''; const rd = document.getElementById('apikey-rotate-days'); if (rd) rd.value = ''; _setApiKeyScope(null); const ia = document.getElementById('apikey-ip-allow'); if (ia) ia.value = ''; document.getElementById('apikey-result').style.display = 'none'; const btn = document.getElementById('apikey-create-btn'); btn.style.display = ''; btn.textContent = 'Create'; openModal('apikey-create-modal'); }
 function editApiKey(id) {
@@ -11732,6 +11747,15 @@ let _sitesRegistered = false;
 let _sitesCache = [];
 let _siteNameById = {};        // id → name, for labelling the devices filter
 let _siteNamesLoading = false;
+// 8.0.2: the text of a saved scope, for a box that a person edits. A scope of sites stores ids, and the save accepts a name or an id, so the box shows the names (a name that two sites
+// share stays an id: a shared name is refused at the save). The names load once after sign-in (`_ensureSiteNames`); until they have, the ids show, as they did.
+function _scopeValuesText(scope) {
+  const vals = (scope && Array.isArray(scope.values)) ? scope.values : [];
+  if (!scope || scope.type !== 'sites') return vals.join(', ');
+  const count = {};
+  Object.values(_siteNameById).forEach(n => { count[n] = (count[n] || 0) + 1; });
+  return vals.map(v => { const n = _siteNameById[v]; return (n && count[n] === 1) ? n : v; }).join(', ');
+}
 async function _ensureSiteNames() {
   if (_siteNamesLoading) return;
   _siteNamesLoading = true;
@@ -13770,7 +13794,7 @@ function _renderServiceBaselines() {
       <div class="settings-row"><div class="form-group"><label class="form-label" for="bl-scopetype-${i}">Applies to</label>
         <select class="form-input mw-160" id="bl-scopetype-${i}" data-blf="scopetype" data-bl="${i}">${opt(b, 'all', 'All hosts')}${opt(b, 'groups', 'Groups')}${opt(b, 'tags', 'Tags')}${opt(b, 'sites', 'Sites')}</select></div>
         <div class="form-group"><label class="form-label" for="bl-scopevals-${i}">Names (comma-separated; ignored for "All")</label>
-        <input type="text" class="form-input" id="bl-scopevals-${i}" data-blf="scopevals" data-bl="${i}" value="${escAttr(((b.scope || {}).values || []).join(', '))}" placeholder="prod, db"></div></div>
+        <input type="text" class="form-input" id="bl-scopevals-${i}" data-blf="scopevals" data-bl="${i}" value="${escAttr(_scopeValuesText(b.scope))}" placeholder="prod, db"></div></div>
     </div>`).join('') : '<div class="empty-state">No baselines yet. Click "+ Add baseline".</div>';
 }
 function _collectServiceBaselines() {
@@ -13845,7 +13869,7 @@ function _renderServiceBaselinesCard() {
       <div class="settings-row"><div class="form-group"><label class="form-label" for="bl2-scopetype-${i}">Applies to</label>
         <select class="form-input mw-160" id="bl2-scopetype-${i}" data-bl2f="scopetype" data-bl2="${i}">${opt(b, 'all', 'All hosts')}${opt(b, 'groups', 'Groups')}${opt(b, 'tags', 'Tags')}${opt(b, 'sites', 'Sites')}</select></div>
         <div class="form-group"><label class="form-label" for="bl2-scopevals-${i}">Names (comma-separated; ignored for "All")</label>
-        <input type="text" class="form-input" id="bl2-scopevals-${i}" data-bl2f="scopevals" data-bl2="${i}" value="${escAttr(((b.scope || {}).values || []).join(', '))}" placeholder="prod, db"></div></div>
+        <input type="text" class="form-input" id="bl2-scopevals-${i}" data-bl2f="scopevals" data-bl2="${i}" value="${escAttr(_scopeValuesText(b.scope))}" placeholder="prod, db"></div></div>
     </div>`).join('') : '<div class="empty-state">No baselines yet. Click "+ Add baseline".</div>';
 }
 function _collectServiceBaselinesCard() {
@@ -34707,7 +34731,7 @@ function renderWebhookDests() {
 function _destScopeHtml(d) {
   const sf = (d && typeof d.scope_filter === 'object' && d.scope_filter) || {};
   const t = ['groups', 'tags', 'sites'].includes(sf.type) ? sf.type : 'all';
-  const vals = Array.isArray(sf.values) ? sf.values.join(', ') : '';
+  const vals = _scopeValuesText(sf);
   const tenants = Array.isArray(d.tenants) ? d.tenants.join(', ') : '';
   const opt = (v, lbl) => `<option value="${v}"${t === v ? ' selected' : ''}>${lbl}</option>`;
   return `<div class="meta-sm-nm">Deliver only events from part of the fleet:</div>
@@ -34866,7 +34890,7 @@ function renderEmailRoutes() {
   wrap.innerHTML = _emailRoutes.map((r, idx) => {
     const sf = (r && typeof r.scope_filter === 'object' && r.scope_filter) || {};
     const t = ['groups', 'tags', 'sites'].includes(sf.type) ? sf.type : 'all';
-    const vals = Array.isArray(sf.values) ? sf.values.join(', ') : '';
+    const vals = _scopeValuesText(sf);
     const rcpts = Array.isArray(r.recipients) ? r.recipients.join(', ') : (r.recipients || '');
     const opt = (v, lbl) => `<option value="${v}"${t === v ? ' selected' : ''}>${lbl}</option>`;
     return `<div class="webhook-dest-card email-route-card" data-idx="${idx}">

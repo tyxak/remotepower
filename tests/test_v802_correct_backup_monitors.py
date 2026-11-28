@@ -13,6 +13,7 @@ The heartbeat part drives the real handler through the harness of tests/test_v74
 """
 import json
 import os
+import pathlib
 import sys
 import tempfile
 import time
@@ -130,6 +131,54 @@ class TestTheHeartbeatKnowsWhichMonitorsAreForTheHost(_Beats):
         self.assertNotIn('restore_drill_failed', [e for e, _p in self.events])
         self.beat(backup_verify=[{'path': DB, 'verify_status': 'failed', 'verify_output': 'x'}])
         self.assertIn('backup_verify_failed', [e for e, _p in self.events], 'the control: the host the monitor is for is still told')
+
+
+REMOTE = 'sftp:backup@nas.example.com:/restic'
+
+
+class TestARepositoryAddressIsNotJudgedByTheAgeOfAFile(_Beats):
+    """8.0.2: a restic or borg repository on another machine is named by an address, and an address is no file on this host. The agent looks at the path, finds nothing and reports it
+    missing, so the monitor of a backup that was fine raised backup_stale on every beat. The age of a file is not asked of an address; Verify is what tells that such a repository is sound."""
+
+    def setUp(self):
+        super().setUp()
+        api.save(api.CONFIG_FILE, {'backup_monitors': [{'path': REMOTE, 'label': 'nas repository', 'max_age_hours': 24}, {'path': WEB, 'label': 'web', 'max_age_hours': 24}]})
+        api._LOAD_CACHE.clear()
+
+    def test_a_repository_address_raises_no_alert_when_the_agent_cannot_find_it(self):
+        self.beat(dev='d2', token='tok2', backup_status=[{'path': REMOTE, 'exists': False, 'mtime': 0}])
+        self.assertEqual(self.stale_events(), [])
+        self.assertTrue(self.state()['d2:' + REMOTE]['ok'])
+
+    def test_every_scheme_the_agent_accepts_is_one(self):
+        for p in ('sftp:u@h:/r', 'rest:https://h/r', 's3:s3.amazonaws.com/b', 'b2:bucket:r', 'azure:c:/r', 'gs:b:/r', 'swift:c:/r', 'rclone:remote:r', 'ssh://u@h/r'):
+            with self.subTest(path=p):
+                self.assertTrue(api._backup_path_is_remote(p))
+        for p in ('/srv/backups/x', 'relative/path', '', None, 'C:\\backups', '-r'):
+            with self.subTest(path=p):
+                self.assertFalse(api._backup_path_is_remote(p))
+
+    def test_a_path_on_the_host_that_is_missing_still_raises_it(self):
+        self.beat(dev='d2', token='tok2', backup_status=[{'path': WEB, 'exists': False, 'mtime': 0}])
+        self.assertEqual(self.stale_events(), [('backup_stale', 'd2', WEB)])
+
+    def test_an_alert_that_the_old_reading_raised_is_resolved(self):
+        api.save(api.DATA_DIR / 'backup_state.json', {'d2:' + REMOTE: {'ok': False, 'age_h': None}})
+        api._LOAD_CACHE.clear()
+        self.beat(dev='d2', token='tok2', backup_status=[{'path': REMOTE, 'exists': False, 'mtime': 0}])
+        self.assertIn(('backup_recovered', 'd2'), [(e, p.get('device_id')) for e, p in self.events], 'the false alarm of an earlier beat is closed')
+        self.assertTrue(self.state()['d2:' + REMOTE]['ok'])
+
+    def test_the_server_and_the_agent_name_the_same_schemes(self):
+        import ast
+        tree = ast.parse((pathlib.Path(__file__).resolve().parent.parent / 'client' / 'remotepower-agent.py').read_text(encoding='utf-8'))
+        found = None
+        for n in tree.body:
+            if isinstance(n, ast.Assign) and any(isinstance(t, ast.Name) and t.id == '_BACKUP_REPO_SCHEMES' for t in n.targets):
+                found = tuple(e.value for e in n.value.elts)
+        self.assertIsNotNone(found, 'the agent no longer names its repository schemes')
+        agent_schemes = tuple(s for s in found)
+        self.assertEqual(tuple(api._BACKUP_REMOTE_SCHEMES), agent_schemes, 'the agent accepts a repository the server would judge by file age (or the other way round)')
 
 
 class TestNarrowingAMonitorTakesAwayWhatOthersReported(_Beats):

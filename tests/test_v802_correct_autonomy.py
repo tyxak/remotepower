@@ -188,6 +188,18 @@ class TestARepeatedQuietDecisionIsOneReceipt(_Base):
         self.assertEqual([r['verdict'] for r in rows], ['shadow', 'refuse'])
         self.assertEqual([r.get('repeats', 1) for r in rows], [1, 2])
 
+    def test_the_loop_stands_down_while_the_alerts_module_is_off(self):
+        """8.0.2: the inbox is the Alerts module's. With it switched off the rows that are left are history: the loop neither acts on one nor judges an earlier action by one."""
+        self.shadow()
+        api.save(api.CONFIG_FILE, {'autonomy_enabled': True, 'alerts_enabled': False})
+        api._LOAD_CACHE.clear()
+        self.sweep()
+        self.assertEqual(self.receipts(), [], 'the loop took a decision about an alert while Alerts was off')
+        api.save(api.CONFIG_FILE, {'autonomy_enabled': True, 'alerts_enabled': True})
+        api._LOAD_CACHE.clear()
+        self.sweep()
+        self.assertEqual([r['verdict'] for r in self.receipts()], ['shadow'], 'the control: the same alert is judged once the module is back on')
+
     def test_two_alerts_are_two_receipts(self):
         api.save(api.ALERTS_FILE, {'alerts': [
             {'id': 'a1', 'event': 'failed_unit', 'device_id': 'd1', 'severity': 'high', 'payload': {'unit': 'nginx.service'}},

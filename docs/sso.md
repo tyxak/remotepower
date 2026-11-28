@@ -190,7 +190,8 @@ with the token in the URL hash exactly like OIDC.
 ## LDAP / LDAPS
 
 **Prerequisite**: the `ldap3` library (`pip3 install ldap3` — pure Python, no
-native deps).
+native deps). The container image has it since 8.0.2; before that you added it to
+the image yourself, and until you did the LDAP option was hidden.
 
 LDAP is a fallback on the **normal login form**: local users are verified
 first, and only when local verification fails is LDAP tried. Flow: bind as a

@@ -62,7 +62,7 @@ function _apDraw(d) {
   if (cannot.childNodes.length) body.appendChild(_apRow('Cannot start', cannot));
 
   const sc = d.scope && typeof d.scope === 'object' ? d.scope : {};
-  const scopeText = sc.type && sc.type !== 'all' ? `${sc.type}: ${(Array.isArray(sc.values) ? sc.values : []).join(', ')}` : '';
+  const scopeText = sc.type && sc.type !== 'all' ? `${sc.type}: ${typeof _scopeValuesText === 'function' ? _scopeValuesText(sc) : (Array.isArray(sc.values) ? sc.values : []).join(', ')}` : '';
   const hosts = d.hosts && typeof d.hosts === 'object' ? d.hosts : {};
   const num = v => String(Number.isFinite(v) ? v : 0);
   const reach = _apNode('div', 'mb-6');

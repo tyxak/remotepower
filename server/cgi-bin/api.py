@@ -27311,7 +27311,10 @@ def handle_heartbeat():
                             _label = _mon.get('label', _path)
                             _state_key = f'{dev_id}:{_path}'
                             _was_ok = _bak_state.get(_state_key, {}).get('ok', True)
-                            _is_ok  = _exists and _age_h is not None and _age_h <= _max_h
+                            # 8.0.2: the freshness is the age of a file on this host. A repository address (sftp:, rest:, s3: ...) names no file there, so it always read as missing
+                            # and raised backup_stale for a backup that was fine. It is not judged by age; Verify (restic or borg check) is what tells whether such a repository is sound.
+                            _remote = _backup_path_is_remote(_path)
+                            _is_ok  = True if _remote else (_exists and _age_h is not None and _age_h <= _max_h)
                             if not _is_ok and _was_ok:
                                 # Edge-triggered: just turned bad
                                 try:
@@ -48882,6 +48885,15 @@ def _prune_backup_state(monitors):
             _auto_resolve_alerts('backup_recovered', {'device_id': did, 'path': p})
         except Exception as _e:
             sys.stderr.write(f'[remotepower] backup alert not closed after a scope change: {_e}\n')
+
+
+# 8.0.2: the address shapes that the agent accepts as a backup repository besides an absolute path (`_BACKUP_REPO_SCHEMES` of client/remotepower-agent.py; a test holds the two the same).
+_BACKUP_REMOTE_SCHEMES = ('sftp:', 'rest:', 's3:', 'b2:', 'azure:', 'gs:', 'swift:', 'rclone:', 'ssh://')
+
+
+def _backup_path_is_remote(path):
+    """Whether a backup monitor's path is a repository address and not a path on the host: its age is not a file's, so it is not judged by it."""
+    return str(path or '').startswith(_BACKUP_REMOTE_SCHEMES)
 
 
 def _backup_is_shrunk(size, hist, pct):
@@ -82566,6 +82578,7 @@ def _dispatcher_routes():
                             out.append((me, pfx + '/{id}'))
     except Exception:
         pass
+    out.extend(_OPENAPI_CODE_ROUTES)
     # dedupe, keep order
     _seen = set()
     _uniq = []
@@ -82575,6 +82588,21 @@ def _dispatcher_routes():
             _uniq.append(t)
     _DISPATCHER_ROUTES_CACHE = _uniq
     return _uniq
+
+
+# 8.0.2: the operations that the dispatcher serves by code (a router that splits the path and calls the handler) and that the line parser above cannot read, so the OpenAPI document
+# and the Swagger page left them out although the reference says everything shipped is in it. The authorization matrix lists the routed operations by import and compares them with
+# the document: 19 were missing. They are declared here, and `tests/test_v802_openapi_code_routes.py` asks that each is still routed and that the parser does not read it already.
+_OPENAPI_CODE_ROUTES = (
+    ('POST', '/api/acme/{device_id}/cancel/{aid}'), ('POST', '/api/acme/{device_id}/ignore/{aid}'), ('GET', '/api/acme/{device_id}/log/{aid}'),
+    ('GET', '/api/acme/{device_id}/{domain}'), ('POST', '/api/acme/{device_id}/{domain}/renew'), ('POST', '/api/acme/{device_id}/{domain}/revoke'),
+    ('DELETE', '/api/cmdb/{device_id}/docs/{doc_id}'), ('PUT', '/api/cmdb/{device_id}/docs/{doc_id}'),
+    ('POST', '/api/devices/{device_id}'), ('GET', '/api/devices/{device_id}/netconfig/{rev}'),
+    ('GET', '/api/devices/{device_id}/metric-thresholds'), ('PATCH', '/api/devices/{device_id}/metric-thresholds'), ('DELETE', '/api/devices/{device_id}/metric-thresholds'),
+    ('POST', '/api/mitigate/{device_id}/ai/{aid}'), ('GET', '/api/mitigate/{device_id}/status/{aid}'),
+    ('POST', '/api/proxmox/lxc/{id}/{action}'), ('POST', '/api/proxmox/qemu/{id}/{action}'),
+    ('POST', '/api/rollouts/{id}/{action}'), ('GET', '/api/tickets/{id}/attachments/{aid}'),
+)
 
 
 def _build_exact_routes():

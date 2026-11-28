@@ -215,6 +215,10 @@ email are separate delivery channels, and the Recent Activity / fleet-event
 history is a separate store, so both carry on. That makes notification-only a
 supported setup — your phone still pings, there is just no inbox to triage.
 
+The autonomy loop works from the inbox, so it stands down while Alerts is off: it takes
+no decision about the rows that are left and does not judge an earlier action by them.
+Its receipts wait for verification until you switch Alerts back on.
+
 ## Ignored items, and keeping them from piling up
 
 Hiding a Needs-Attention card (the × on the card) sends it to **Settings →

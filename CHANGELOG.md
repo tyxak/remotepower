@@ -428,6 +428,35 @@ what it can see and reports the kernel it runs. The release page is [docs/v8.0.2
   operator's, and the operator can move it on the host's form. The enumerations of the tenant tests had skipped the route, because it sits under the path of the hosts and takes no host id, and the matrix sends
   an empty body to every route that makes something. This is in 8.0.0. **Held by** `tests/test_v802_authz_limited_key_labels.py`.
 
+- **The autonomy loop went on deciding about alert rows after Alerts was switched off.** The inbox belongs to the Alerts module: with it off, nothing else reads the rows that are left (the pages, the digests and the
+  assistant ask the switch) and nothing resolves one, so they are history. The loop still took a decision about each open row, and judged an earlier action by a row that nothing could resolve, which reads as "did not
+  clear". It stands down while Alerts is off now, and its receipts wait for verification until the module is back on. **Behaviour that changed for the operator:** an install that switched Alerts off and kept
+  Autonomy on no longer gets receipts for the old rows. This is in 8.0.0. **Held by** `tests/test_v802_correct_autonomy.py`, and the module gate test lists two sites fewer.
+
+- **A backup monitor whose path is a repository address raised "Backup stale" for a backup that was fine.** A restic or borg repository on another machine is named `sftp:`, `rest:`, `s3:` and so on. The
+  freshness check is the age of a file on the host, an address names no file there, and so the agent reported it missing on every beat. The server does not judge an address by age now, and an alert that an
+  earlier beat raised is closed. **Verify** is what tells whether such a repository is sound. This is in 8.0.0. **Held by** `tests/test_v802_correct_backup_monitors.py`, which also holds the server's
+  list of schemes equal to the agent's.
+
+- **The sidebar put every group back in alphabetical order, so the order that 6.4.3 declared never showed.** The ordering test declares three escapes with a reason each (Needs Attention leads Monitoring, because
+  triage starts there; Documentation and About come last in Admin; Patching reads Patches, Auto-patch, Rollouts, the order of the work) and holds index.html to them, and the page sorted each group at load, which
+  put Needs Attention among the M's, About first and the patch workflow backwards. The sort honours the escapes now, keyed on the page id so that they hold in every language, and the navigation guide says
+  so. **Held by** `tests/test_v802_sidebar_order_is_the_declared_one.py`, which runs the real function under node on the real markup.
+
+- **The Settings boxes that take a site showed its id after a save.** A scope of sites stores ids, the save accepts a name or an id, and the boxes (the role, the API key, the notification destinations, the
+  e-mail routes, the recipient list, your own notification scope, the check baselines and the backup monitor) were filled with what was stored, so a box that had taken "Berlin" showed `st_8f3a` the next time.
+  They show the names now, through one helper, and a name that two sites share stays an id, because the save refuses a shared name. The names load once after sign-in. **Held by**
+  `tests/test_v802_scope_boxes_show_site_names.py` (it runs the helper under node and reads the page for any box that is still filled from the raw values).
+
+- **19 routes that the dispatcher serves by code were missing from the OpenAPI document and the Swagger page.** The document is built from the dispatcher's rows by a line parser, and a router that splits the
+  path in code is not a row. The authorization matrix lists the routed operations by import and found them: the save of a host's form (`POST /api/devices/{id}`, which the API guide lists), the ACME detail and
+  its actions, the edit and delete of a CMDB document, a rollout's action, a Proxmox guest's action, a ticket's attachment, a host's metric thresholds and the config revision of a host. They are declared
+  (`_OPENAPI_CODE_ROUTES`), the guide says 819 paths where it said 804, and a test holds that each is still routed, that the parser does not read it already, and that every row of the guide is an operation
+  of the document. **Held by** `tests/test_v802_openapi_code_routes.py`.
+
+- **The container image did not install `ldap3`, so the LDAP sign-in was hidden in a container.** The server shows the LDAP option only when the library imports, the guide lists `ldap3` as the prerequisite, and
+  the package manifest and the AUR package name it, but the image's `pip install` line did not. It installs it now (pure Python, no native dependency). If you added it to your own image, you can drop that line.
+
 - **A viewer, an auditor, a finance account or an API key of the `mcp` role could read the text of every saved script.** A script body is code that runs as root, and it is where addresses,
   variables and credentials end up. The playbook list has hidden its YAML from roles that cannot run playbooks since 7.5.0. Three other readers had not been brought along: the script library, the monitoring scripts and the
   command library. One rule decides it now. An administrator reads the text, and so does a role that holds the permission to run it (`command` or `script` for a saved script, `command` for a snippet). The monitoring

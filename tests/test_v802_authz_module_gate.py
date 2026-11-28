@@ -213,7 +213,7 @@ _fill([
     ('alerts', ('_purge_device', '_purge_old_data'), R_PURGE),
     ('alerts', ('handle_incidents', 'handle_tickets', 'handle_ticket_update'), R_LINK),
     ('alerts', ('_alert_mute_set', '_alert_mutes_load'), R_MUTES),
-    ('alerts', ('_verify_due_receipts', 'run_autonomy_if_due', 'run_incident_memory_if_due', 'run_mitigate_verify_if_due', 'run_remediation_verify_if_due'), R_SWEEP_READS),
+    ('alerts', ('run_incident_memory_if_due', 'run_mitigate_verify_if_due', 'run_remediation_verify_if_due'), R_SWEEP_READS),
     ('autonomy', ('command_is_stale',), R_TTL),
     ('billing', ('_rag_source_files',), R_NAME),
     ('compliance', ('_build_advisory', '_compliance_facts'), R_ROLLUP),

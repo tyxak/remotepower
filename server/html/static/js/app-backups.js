@@ -512,7 +512,7 @@ function editBackupMonitor(idx) {
   const _bdh = document.getElementById('bm-drill-hours'); if (_bdh) _bdh.value = String(m.restore_drill_max_age_hours || 168);
   const _bsc = m.scope && Array.isArray(m.scope.values) && m.scope.values.length ? m.scope : null;      // 8.0.2: the hosts the monitor concerns
   const _bst = document.getElementById('bm-scope-type'); if (_bst) _bst.value = _bsc ? _bsc.type : 'all';
-  const _bsv = document.getElementById('bm-scope-values'); if (_bsv) _bsv.value = _bsc ? _bsc.values.join(', ') : '';
+  const _bsv = document.getElementById('bm-scope-values'); if (_bsv) _bsv.value = _bsc ? _scopeValuesText(_bsc) : '';
   bmScopeChange();
   _backupEditIdx = idx;
   renderBackupMonitors(_backupMonitors);  // re-render so the button flips to "Save"
