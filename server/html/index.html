@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <!-- The translation dictionary, loaded on demand by app.js (_ensureI18n). Its URL
      lives here so the cache-bust tools stamp it like every other asset. -->
-<meta name="rp-i18n" content="static/js/i18n.js?v=8.0.2-102">
+<meta name="rp-i18n" content="static/js/i18n.js?v=8.0.2-103">
 <!-- v2.0: real favicon. v2.4.4: favicon.ico restored — browsers
      auto-request /favicon.ico, so it must exist as a real file. -->
 <link rel="icon" type="image/x-icon" href="favicon.ico">
@@ -28,7 +28,7 @@
 <!-- (v6.0.0: the self-hosted Inter/JetBrains/IBM Plex/Space Grotesk sheets are
      no longer loaded — the design uses the system font stacks. The vendored
      files stay on disk until the final industrial cleanup.) -->
-<link rel="stylesheet" href="static/css/styles.css?v=8.0.2-102">
+<link rel="stylesheet" href="static/css/styles.css?v=8.0.2-103">
 
 </head>
 <body>
@@ -8894,8 +8894,8 @@ nextcloud mem=95 sustain=6</pre>
                 <th scope="col" data-col="os">OS</th>
                 <th scope="col" data-col="ip">IP</th>
                 <th scope="col" data-col="hypervisor_url">Hypervisor</th>
-                <th scope="col" data-col="docs_count">Docs</th>
-                <th scope="col" data-col="creds_count">Creds</th>
+                <th scope="col" data-col="docs_count" class="ta-center">Docs</th>
+                <th scope="col" data-col="creds_count" class="ta-center">Creds</th>
                 <th scope="col"></th>
               </tr>
             </thead>
@@ -9495,7 +9495,7 @@ nextcloud mem=95 sustain=6</pre>
             <thead id="secrets-thead"><tr>
               <th scope="col" data-col="device">Host</th><th scope="col" data-col="rule">Type</th>
               <th scope="col" data-col="path">Path</th><th scope="col" data-col="preview">Preview</th>
-              <th scope="col" data-col="line">Line</th><th scope="col"></th>
+              <th scope="col" data-col="line" class="ta-center">Line</th><th scope="col"></th>
             </tr></thead>
             <tbody id="secrets-tbody"><tr><td colspan="6" class="hint">Loading…</td></tr></tbody>
           </table>
@@ -9930,7 +9930,7 @@ nextcloud mem=95 sustain=6</pre>
             <thead id="ssh-keys-thead"><tr>
               <th scope="col" data-col="device">Host</th><th scope="col" data-col="user">User</th>
               <th scope="col" data-col="type">Type</th><th scope="col" data-col="comment">Comment</th>
-              <th scope="col" data-col="fingerprint">Fingerprint</th><th scope="col" data-col="hosts">Hosts</th>
+              <th scope="col" data-col="fingerprint">Fingerprint</th><th scope="col" data-col="hosts" class="ta-center">Hosts</th>
               <th scope="col" class="ta-right">Action</th>
             </tr></thead>
             <tbody id="ssh-keys-tbody"><tr><td colspan="7" class="hint">Loading…</td></tr></tbody>
@@ -9953,8 +9953,8 @@ nextcloud mem=95 sustain=6</pre>
           <table class="data-table w-full">
             <thead id="power-thead"><tr>
               <th scope="col" data-col="device">Host</th><th scope="col" data-col="status">UPS status</th>
-              <th scope="col" data-col="battery_pct">Battery</th><th scope="col" data-col="load_pct">Load</th>
-              <th scope="col" data-col="runtime_s">Runtime</th><th scope="col" data-col="watts">Power</th>
+              <th scope="col" data-col="battery_pct" class="ta-center">Battery</th><th scope="col" data-col="load_pct" class="ta-center">Load</th>
+              <th scope="col" data-col="runtime_s" class="ta-center">Runtime</th><th scope="col" data-col="watts" class="ta-center">Power</th>
             </tr></thead>
             <tbody id="power-tbody"><tr><td colspan="6" class="hint">Loading…</td></tr></tbody>
           </table>
@@ -9983,8 +9983,8 @@ nextcloud mem=95 sustain=6</pre>
           <table class="data-table w-full">
             <thead id="disk-health-thead"><tr>
               <th scope="col" data-col="risk">Risk</th><th scope="col" data-col="device">Host</th>
-              <th scope="col" data-col="disk">Disk</th><th scope="col" data-col="wear">Wear</th>
-              <th scope="col" data-col="eta">ETA</th><th scope="col" data-col="reasons">Signals</th>
+              <th scope="col" data-col="disk">Disk</th><th scope="col" data-col="wear" class="ta-center">Wear</th>
+              <th scope="col" data-col="eta" class="ta-center">ETA</th><th scope="col" data-col="reasons">Signals</th>
             </tr></thead>
             <tbody id="disk-health-tbody"><tr><td colspan="6" class="hint">Loading…</td></tr></tbody>
           </table>
@@ -9996,7 +9996,7 @@ nextcloud mem=95 sustain=6</pre>
         <div class="table-card">
           <table class="data-table w-full">
             <thead id="unstable-thead"><tr>
-              <th scope="col" data-col="device">Host</th><th scope="col" data-col="restarts">Restarts (7d)</th>
+              <th scope="col" data-col="device">Host</th><th scope="col" data-col="restarts" class="ta-center">Restarts (7d)</th>
               <th scope="col" data-col="reason">Last boot reason</th>
             </tr></thead>
             <tbody id="unstable-tbody"><tr><td colspan="3" class="hint">—</td></tr></tbody>
@@ -10540,7 +10540,7 @@ nextcloud mem=95 sustain=6</pre>
                 <th scope="col" data-col="device_name">Host</th>
                 <th scope="col" data-col="root_cause">What happened</th>
                 <th scope="col" data-col="resolution">Closed by</th>
-                <th scope="col" data-col="rating">Rated</th>
+                <th scope="col" data-col="rating" class="ta-center">Rated</th>
                 <th scope="col"></th>
               </tr></thead>
               <tbody id="incident-mem-tbody">
@@ -13026,15 +13026,15 @@ nextcloud mem=95 sustain=6</pre>
 <!-- ── v1.8.3: Calendar event modal ──────────────────────────────────── -->
 <div class="modal-overlay" role="dialog" aria-modal="true" aria-labelledby="event-modal-title" id="event-modal"><div class="modal">
   <div class="modal-title" id="event-modal-title">New event</div>
-  <div class="form-group"><label>Title</label><input type="text" id="event-title" maxlength="120" placeholder="e.g. Prod DB backup" aria-label="Title"></div>
-  <div class="form-group"><label>Description</label><textarea id="event-description" rows="3" maxlength="2000" placeholder="Optional notes…" class="isl-271" aria-label="Description"></textarea></div>
+  <div class="form-group"><label class="form-label">Title</label><input type="text" id="event-title" maxlength="120" placeholder="e.g. Prod DB backup" aria-label="Title"></div>
+  <div class="form-group"><label class="form-label">Description</label><textarea id="event-description" rows="3" maxlength="2000" placeholder="Optional notes…" class="isl-271" aria-label="Description"></textarea></div>
   <div class="grid-2col">
-    <div class="form-group"><label>Start</label><input type="datetime-local" id="event-start" aria-label="Start"></div>
-    <div class="form-group"><label>End</label><input type="datetime-local" id="event-end" aria-label="End"></div>
+    <div class="form-group"><label class="form-label">Start</label><input type="datetime-local" id="event-start" aria-label="Start"></div>
+    <div class="form-group"><label class="form-label">End</label><input type="datetime-local" id="event-end" aria-label="End"></div>
   </div>
   <div class="grid-2col">
     <div class="form-group"><label><input type="checkbox" id="event-all-day"> All day</label></div>
-    <div class="form-group"><label>Recurrence</label>
+    <div class="form-group"><label class="form-label">Recurrence</label>
       <select id="event-recur" class="form-input" aria-label="Recurrence">
         <option value="none">None (one-off)</option>
         <option value="daily">Daily</option>
@@ -13044,7 +13044,7 @@ nextcloud mem=95 sustain=6</pre>
       </select>
     </div>
   </div>
-  <div class="form-group"><label>Color</label>
+  <div class="form-group"><label class="form-label">Color</label>
     <div id="event-color-picker" class="isl-43">
       <div data-color="blue"   class="ev-color isl-272"></div>
       <div data-color="green"  class="ev-color isl-273"></div>
@@ -13067,10 +13067,10 @@ nextcloud mem=95 sustain=6</pre>
 <!-- ── v1.8.3: Task modal ──────────────────────────────────────────── -->
 <div class="modal-overlay" role="dialog" aria-modal="true" aria-labelledby="task-modal-title" id="task-modal"><div class="modal">
   <div class="modal-title" id="task-modal-title">New task</div>
-  <div class="form-group"><label>Title</label><input type="text" id="task-title" maxlength="200" placeholder="What needs doing?" aria-label="Title"></div>
-  <div class="form-group"><label>Description</label><textarea id="task-description" rows="5" maxlength="4000" placeholder="Optional details…" class="isl-271" aria-label="Description"></textarea></div>
+  <div class="form-group"><label class="form-label">Title</label><input type="text" id="task-title" maxlength="200" placeholder="What needs doing?" aria-label="Title"></div>
+  <div class="form-group"><label class="form-label">Description</label><textarea id="task-description" rows="5" maxlength="4000" placeholder="Optional details…" class="isl-271" aria-label="Description"></textarea></div>
   <div class="grid-2col">
-    <div class="form-group"><label>State</label>
+    <div class="form-group"><label class="form-label">State</label>
       <select id="task-state" aria-label="State">
         <option value="upcoming">Upcoming</option>
         <option value="ongoing">Ongoing</option>
@@ -13078,7 +13078,7 @@ nextcloud mem=95 sustain=6</pre>
         <option value="closed">Closed</option>
       </select>
     </div>
-    <div class="form-group"><label>Linked host (optional)</label>
+    <div class="form-group"><label class="form-label">Linked host (optional)</label>
       <select id="task-device" class="form-input device-combo" data-combo-placeholder="Search hosts…" aria-label="Linked host (optional)"><option value="">— None —</option></select>
     </div>
   </div>
@@ -13094,17 +13094,17 @@ nextcloud mem=95 sustain=6</pre>
 
 <div class="modal-overlay" role="dialog" aria-modal="true" aria-labelledby="log-rule-modal-title" id="log-rule-modal"><div class="modal"><div class="modal-title" id="log-rule-modal-title">Add per-host log alert rule</div>
   <div class="isl-224">Matching log lines fire a <code>log_alert</code> webhook when the threshold is reached within a single agent submission (~5 min window).</div>
-  <div class="form-group" id="log-rule-device-row"><label>Host</label><select id="log-rule-device" class="device-combo" aria-label="Host"></select></div>
+  <div class="form-group" id="log-rule-device-row"><label class="form-label">Host</label><select id="log-rule-device" class="device-combo" aria-label="Host"></select></div>
   <div class="form-group isl-282 d-none" id="log-rule-global-hint">
     Fleet-wide rule: applies to every host that submits logs for this unit. Use <code>*</code> to match any unit on any host (useful for patterns like <code>OOMkilled</code>).
   </div>
   <div class="form-group" id="log-rule-tpl-row">
-    <label for="log-rule-tpl">Ready-made Windows rule</label>
+    <label class="form-label" for="log-rule-tpl">Ready-made Windows rule</label>
     <select id="log-rule-tpl" class="form-input" data-change="logRulePickTemplate" aria-label="Ready-made Windows rule"><option value="">None, I will write my own</option></select>
     <div class="meta-sm" id="log-rule-tpl-note"></div>
   </div>
   <div class="form-group">
-    <label>Source type</label>
+    <label class="form-label">Source type</label>
     <div class="isl-267">
       <label class="click-row-6">
         <input type="radio" name="log-rule-source" value="unit" checked data-change="_toggleLogRuleSource" > systemd unit (via journalctl)
@@ -13114,15 +13114,15 @@ nextcloud mem=95 sustain=6</pre>
       </label>
     </div>
   </div>
-  <div class="form-group" id="log-rule-unit-row"><label>Unit <span id="log-rule-unit-hint" class="isl-283 d-none">(or <code>*</code> for any unit)</span></label><input type="text" id="log-rule-unit" placeholder="nginx.service" maxlength="128" aria-label="Unit (or * for any unit)"></div>
+  <div class="form-group" id="log-rule-unit-row"><label class="form-label">Unit <span id="log-rule-unit-hint" class="isl-283 d-none">(or <code>*</code> for any unit)</span></label><input type="text" id="log-rule-unit" placeholder="nginx.service" maxlength="128" aria-label="Unit (or * for any unit)"></div>
   <div class="form-group d-none" id="log-rule-path-row">
-    <label>File path</label>
+    <label class="form-label">File path</label>
     <input type="text" id="log-rule-path" placeholder="/var/log/myapp/application.log" maxlength="512" class="ff-mono" aria-label="File path">
     <div class="meta-sm">Absolute path on the host. The agent will tail this file and submit new lines as the synthetic unit <code>file:&lt;path&gt;</code>. Handles log rotation and truncation automatically. First-time setup skips existing content — only new lines from then on are sent.</div>
   </div>
-  <div class="form-group"><label>Pattern (regex, case-sensitive; start with (?i) to ignore case)</label><input type="text" id="log-rule-pattern" placeholder="error|critical|FATAL" maxlength="128" class="ff-mono" aria-label="Pattern (regex, case-sensitive; start with (?i) to ignore case)"></div>
-  <div class="form-group"><label>Threshold (min matches to fire)</label><input type="number" id="log-rule-threshold" value="1" min="1" max="100" aria-label="Threshold (min matches to fire)"></div>
-  <div class="form-group"><label>Severity</label>
+  <div class="form-group"><label class="form-label">Pattern (regex, case-sensitive; start with (?i) to ignore case)</label><input type="text" id="log-rule-pattern" placeholder="error|critical|FATAL" maxlength="128" class="ff-mono" aria-label="Pattern (regex, case-sensitive; start with (?i) to ignore case)"></div>
+  <div class="form-group"><label class="form-label">Threshold (min matches to fire)</label><input type="number" id="log-rule-threshold" value="1" min="1" max="100" aria-label="Threshold (min matches to fire)"></div>
+  <div class="form-group"><label class="form-label">Severity</label>
     <select id="log-rule-severity" class="form-input" aria-label="Severity">
       <option value="WARN" selected>WARN — fire as warning (default)</option>
       <option value="CRIT">CRIT — fire as critical</option>
@@ -13130,9 +13130,9 @@ nextcloud mem=95 sustain=6</pre>
     </select>
     <div class="meta-sm">CheckMK-style: WARN/CRIT fire webhooks; OK rules are noise-suppressors that confirm an expected pattern is still present.</div>
   </div>
-  <div class="form-group"><label>Exclude pattern (optional)</label><input type="text" id="log-rule-exclude" placeholder="postfix/" maxlength="128" class="ff-mono" aria-label="Exclude pattern (optional)"><div class="meta-sm">Lines matching this regex are ignored even if they match the pattern above.</div></div>
+  <div class="form-group"><label class="form-label">Exclude pattern (optional)</label><input type="text" id="log-rule-exclude" placeholder="postfix/" maxlength="128" class="ff-mono" aria-label="Exclude pattern (optional)"><div class="meta-sm">Lines matching this regex are ignored even if they match the pattern above.</div></div>
   <div class="form-group">
-    <label>Display template (optional)</label>
+    <label class="form-label">Display template (optional)</label>
     <input type="text" id="log-rule-template" placeholder="{device}: {unit} rejected {count} — {sample0}" maxlength="256" class="ff-mono" data-input="_renderLogTemplatePreview" aria-label="Display template (optional)">
     <div class="meta-sm">Customizes how the alert reads on Needs Attention / Alerts / webhook subjects. Placeholders: <code>{device}</code> <code>{unit}</code> <code>{pattern}</code> <code>{count}</code> <code>{sample}</code> <code>{sample0}</code> <code>{sample1}</code> <code>{sample2}</code>. Leave empty for the default (first matched line).</div>
     <div class="meta-sm" id="log-rule-template-preview"></div>
@@ -13141,8 +13141,8 @@ nextcloud mem=95 sustain=6</pre>
 </div></div>
 <div class="modal-overlay" role="dialog" aria-modal="true" aria-labelledby="new-maint-modal-title" id="new-maint-modal" data-wiz-steps><div class="modal"><div class="modal-title" id="new-maint-modal-title">New maintenance window</div>
     <label class="wiz-switch"><input type="checkbox" data-change="wizFormToggle" data-change-arg="new-maint-modal"> <span>Step by step</span></label>
-  <div class="form-group"><label>Reason</label><input type="text" id="maint-reason" placeholder="Monthly patching" maxlength="120" aria-label="Reason"></div>
-  <div class="form-group"><label>Scope</label>
+  <div class="form-group"><label class="form-label">Reason</label><input type="text" id="maint-reason" placeholder="Monthly patching" maxlength="120" aria-label="Reason"></div>
+  <div class="form-group"><label class="form-label">Scope</label>
     <select id="maint-scope" data-change="onMaintScopeChange" aria-label="Scope">
       <option value="device">Single host</option>
       <option value="group">Group</option>
@@ -13152,11 +13152,11 @@ nextcloud mem=95 sustain=6</pre>
       <option value="global">Entire fleet</option>
     </select>
   </div>
-  <div class="form-group" id="maint-target-row"><label>Target</label>
+  <div class="form-group" id="maint-target-row"><label class="form-label">Target</label>
     <select id="maint-target-device" class="device-combo" aria-label="Target"></select>
     <input type="text" id="maint-target-group" placeholder="group name" maxlength="60" class="d-none" aria-label="group name">
   </div>
-  <div class="form-group"><label>Window type</label>
+  <div class="form-group"><label class="form-label">Window type</label>
     <select id="maint-type" data-change="onMaintTypeChange" aria-label="Window type">
       <option value="oneshot">One-shot (specific time)</option>
       <option value="cron">Recurring (cron)</option>
@@ -13164,16 +13164,16 @@ nextcloud mem=95 sustain=6</pre>
     </select>
   </div>
   <div id="maint-period-row" class="d-none">
-    <div class="form-group"><label for="maint-period">Time period</label>
+    <div class="form-group"><label class="form-label" for="maint-period">Time period</label>
       <select id="maint-period" data-tp-select data-tp-none="Choose a time period" aria-label="Time period"><option value="">Choose a time period</option></select>
       <span class="hint">The window is open whenever the period is. Define periods under Settings, Time periods.</span></div>
   </div>
   <div id="maint-oneshot-row">
-    <div class="form-group"><label>Start (local time)</label><input type="datetime-local" id="maint-start" aria-label="Start (local time)"></div>
-    <div class="form-group"><label>End (local time)</label><input type="datetime-local" id="maint-end" aria-label="End (local time)"></div>
+    <div class="form-group"><label class="form-label">Start (local time)</label><input type="datetime-local" id="maint-start" aria-label="Start (local time)"></div>
+    <div class="form-group"><label class="form-label">End (local time)</label><input type="datetime-local" id="maint-end" aria-label="End (local time)"></div>
   </div>
   <div id="maint-cron-row" class="d-none">
-    <div class="form-group"><label>Weekly schedule builder (optional)</label>
+    <div class="form-group"><label class="form-label">Weekly schedule builder (optional)</label>
       <div id="maint-dow-box" class="isl-284">
         <label><input type="checkbox" class="maint-dow-cb" value="0"> Sun</label>
         <label><input type="checkbox" class="maint-dow-cb" value="1"> Mon</label>
@@ -13185,10 +13185,10 @@ nextcloud mem=95 sustain=6</pre>
       </div>
       <div class="settings-row"><label class="form-label" for="maint-dow-time">at</label><input type="time" id="maint-dow-time" value="03:00"><button type="button" class="btn-secondary" data-action="buildMaintWeeklyCron">Fill cron from selection</button></div>
     </div>
-    <div class="form-group"><label>Cron expression</label><input type="text" id="maint-cron" placeholder="0 3 * * SUN (Sundays at 03:00)" maxlength="64" aria-label="Cron expression"><div class="hint" data-server-tz-note></div></div>
-    <div class="form-group"><label>Duration (minutes)</label><input type="number" id="maint-duration" min="1" max="10080" value="60" aria-label="Duration (minutes)"></div>
+    <div class="form-group"><label class="form-label">Cron expression</label><input type="text" id="maint-cron" placeholder="0 3 * * SUN (Sundays at 03:00)" maxlength="64" aria-label="Cron expression"><div class="hint" data-server-tz-note></div></div>
+    <div class="form-group"><label class="form-label">Duration (minutes)</label><input type="number" id="maint-duration" min="1" max="10080" value="60" aria-label="Duration (minutes)"></div>
   </div>
-  <div class="form-group"><label>Events to suppress (leave empty for all)</label>
+  <div class="form-group"><label class="form-label">Events to suppress (leave empty for all)</label>
     <div id="maint-events-box" class="isl-284">
       <label><input type="checkbox" class="maint-event-cb" value="device_offline"> device_offline</label>
       <label><input type="checkbox" class="maint-event-cb" value="device_online"> device_online</label>
@@ -13201,7 +13201,7 @@ nextcloud mem=95 sustain=6</pre>
       <label><input type="checkbox" class="maint-event-cb" value="log_alert"> log_alert</label>
     </div>
   </div>
-  <div class="form-group"><label for="maint-suppress">While the window is active</label>
+  <div class="form-group"><label class="form-label" for="maint-suppress">While the window is active</label>
     <select id="maint-suppress" aria-label="While the window is active">
       <option value="notifications">Hold notifications only</option>
       <option value="alerts">Raise no alerts at all</option>
@@ -13217,20 +13217,20 @@ nextcloud mem=95 sustain=6</pre>
 
 <div class="modal-overlay" role="dialog" aria-modal="true" aria-labelledby="new-rollout-modal-title" id="new-rollout-modal" data-wiz-steps><div class="modal"><div class="modal-title" id="new-rollout-modal-title">New rollout</div>
     <label class="wiz-switch"><input type="checkbox" data-change="wizFormToggle" data-change-arg="new-rollout-modal"> <span>Step by step</span></label>
-  <div class="form-group"><label>Name</label><input type="text" id="ro-name" placeholder="May security patches" maxlength="80" aria-label="Name"></div>
-  <div class="form-group"><label>Action</label>
+  <div class="form-group"><label class="form-label">Name</label><input type="text" id="ro-name" placeholder="May security patches" maxlength="80" aria-label="Name"></div>
+  <div class="form-group"><label class="form-label">Action</label>
     <select id="ro-action" data-change="onRolloutActionChange" aria-label="Action">
       <option value="upgrade">OS package upgrade (verified)</option>
       <option value="script">Run a saved script</option>
       <option value="self-update">Agent self-update (hash-verified)</option>
     </select>
   </div>
-  <div class="form-group d-none" id="ro-script-row"><label>Saved script</label><select id="ro-script" aria-label="Saved script"></select>
+  <div class="form-group d-none" id="ro-script-row"><label class="form-label">Saved script</label><select id="ro-script" aria-label="Saved script"></select>
     <div class="page-subtitle mt-4">Scripts can only be confirmed as <em>delivered</em>, not verified for success — upgrades get true post-deploy verification.</div>
     <label class="mt-8">Rollback script (optional)</label><select id="ro-rollback-script" aria-label="Rollback script (optional)"></select>
     <div class="page-subtitle mt-4">Enables a one-click <strong>Rollback</strong> that re-runs this script on exactly the hosts the rollout reached.</div>
   </div>
-  <div class="form-group"><label>Rings (top to bottom; empty rings are skipped)</label>
+  <div class="form-group"><label class="form-label">Rings (top to bottom; empty rings are skipped)</label>
     <div id="ro-rings">
       <div class="row-8-center mb-8 ro-ring"><input type="text" class="form-input ro-ring-name" placeholder="canary" maxlength="40" aria-label="Rings (top to bottom; empty rings are skipped)"><select class="form-input input-auto ro-ring-type" data-change="roRingTypeChange" aria-label="Ring type"><option value="group">group</option><option value="tag">tag</option><option value="site">site</option><option value="smart">smart group</option><option value="percent">% of fleet</option><option value="count">first N hosts</option><option value="remaining">everything else</option><option value="ids">host ids</option></select><input type="text" class="form-input ro-ring-value" placeholder="group / tag / site / smart-group / id,id" aria-label="Ring value"></div>
       <div class="row-8-center mb-8 ro-ring"><input type="text" class="form-input ro-ring-name" placeholder="pilot" maxlength="40" aria-label="pilot"><select class="form-input input-auto ro-ring-type" data-change="roRingTypeChange" aria-label="Ring type"><option value="group">group</option><option value="tag">tag</option><option value="site">site</option><option value="smart">smart group</option><option value="percent">% of fleet</option><option value="count">first N hosts</option><option value="remaining">everything else</option><option value="ids">host ids</option></select><input type="text" class="form-input ro-ring-value" placeholder="group / tag / site / smart-group / id,id" aria-label="Ring value"></div>
@@ -13239,7 +13239,7 @@ nextcloud mem=95 sustain=6</pre>
       <button class="btn-icon" data-action="addRolloutRing" title="Add another ring (up to 10)">+ Add ring</button>
       <p class="hint mt-4">A ring can be a group, a tag, a site, a smart group, a percentage of the fleet, the first N hosts, or <strong>everything else</strong> — the last one takes every host the rings above it did not, so nothing is silently left out. Percent and count are resolved in host-id order and are re-resolved when the ring is released.</p>
   </div>
-  <div class="form-group"><label>Verify window per ring (minutes)</label><input type="number" id="ro-verify" min="1" max="1440" value="30" aria-label="Verify window per ring (minutes)"></div>
+  <div class="form-group"><label class="form-label">Verify window per ring (minutes)</label><input type="number" id="ro-verify" min="1" max="1440" value="30" aria-label="Verify window per ring (minutes)"></div>
   <div class="form-group"><label class="row-8-center"><input type="checkbox" id="ro-auto"> <span>Auto-promote to the next ring when the current one verifies</span></label></div>
   <div class="form-group"><label class="row-8-center"><input type="checkbox" id="ro-health-gate"> <span>Auto-halt if a dispatched host's health drops below</span> <input type="number" id="ro-health-threshold" class="form-input mw-200" min="1" max="100" value="70"> <span>during the verify window</span></label><p class="hint mt-4">A safety net: if a host's health score falls under the floor after the action (and wasn't already below it), the rollout halts (it ends as failed) and fires <code>rollout_halted</code>. It never rolls back on its own: cancel it, fix the cause and start a new rollout.</p></div>
   <div class="modal-actions"><button class="btn-secondary" data-action="closeModal" data-arg="new-rollout-modal">Cancel</button><button class="btn-primary" data-action="saveRollout">Create</button></div>
@@ -13247,8 +13247,8 @@ nextcloud mem=95 sustain=6</pre>
 
 <div class="modal-overlay" role="dialog" aria-modal="true" aria-labelledby="one-time-install-modal-title" id="one-time-install-modal"><div class="modal"><div class="modal-title" id="one-time-install-modal-title">One-time install</div>
   <div class="modal-subtitle">Install a package immediately via each target's own package manager (apt / dnf / yum / zypper / pacman / apk). Not staged — it runs as soon as the target heartbeats.</div>
-  <div class="form-group"><label>Packages</label><input type="text" id="oti-pkgs" class="form-input" placeholder="e.g. nginx htop" aria-label="Packages"><div class="page-subtitle mt-4">Package names only (no shell). Space- or comma-separated, up to 30.</div></div>
-  <div class="form-group"><label>Target</label>
+  <div class="form-group"><label class="form-label">Packages</label><input type="text" id="oti-pkgs" class="form-input" placeholder="e.g. nginx htop" aria-label="Packages"><div class="page-subtitle mt-4">Package names only (no shell). Space- or comma-separated, up to 30.</div></div>
+  <div class="form-group"><label class="form-label">Target</label>
     <div class="row-8-center">
       <select id="oti-target-type" class="form-input input-auto" data-change="onOtiTargetChange" aria-label="Target">
         <option value="device">Single host</option>
@@ -13857,39 +13857,39 @@ nextcloud mem=95 sustain=6</pre>
      /api/me reports one, and when the Settings language picker is opened.
      Every RPi18n call site in app.js is already `window.RPi18n && ...`-guarded,
      so its absence degrades to English rather than breaking. -->
-<script defer src="static/js/app.js?v=8.0.2-102"></script>
+<script defer src="static/js/app.js?v=8.0.2-103"></script>
 <!-- v3.4.0: feature modules split out of app.js (plain classic scripts, shared
      global scope, loaded after app.js; page init is DOMContentLoaded-deferred). -->
-<script defer src="static/js/app-calendar.js?v=8.0.2-102"></script>
-<script defer src="static/js/app-cmdb.js?v=8.0.2-102"></script>
-<script defer src="static/js/app-containers.js?v=8.0.2-102"></script>
-<script defer src="static/js/app-network.js?v=8.0.2-102"></script>
+<script defer src="static/js/app-calendar.js?v=8.0.2-103"></script>
+<script defer src="static/js/app-cmdb.js?v=8.0.2-103"></script>
+<script defer src="static/js/app-containers.js?v=8.0.2-103"></script>
+<script defer src="static/js/app-network.js?v=8.0.2-103"></script>
 <!-- v3.13.0: further app.js split (classic scripts, shared global scope, after app.js) -->
-<script defer src="static/js/app-hostconfig.js?v=8.0.2-102"></script>
-<script defer src="static/js/app-compliance.js?v=8.0.2-102"></script>
+<script defer src="static/js/app-hostconfig.js?v=8.0.2-103"></script>
+<script defer src="static/js/app-compliance.js?v=8.0.2-103"></script>
 <!-- v5.1.0: page modules split out of app.js (classic scripts, shared global
      scope, loaded after app.js; renderers are called at runtime via showPage /
      the data-action dispatcher, so declaration order among these is irrelevant). -->
-<script defer src="static/js/app-ai.js?v=8.0.2-102"></script>
-<script defer src="static/js/app-dns.js?v=8.0.2-102"></script>
-<script defer src="static/js/app-drift.js?v=8.0.2-102"></script>
-<script defer src="static/js/app-cve.js?v=8.0.2-102"></script>
-<script defer src="static/js/app-firewall.js?v=8.0.2-102"></script>
-<script defer src="static/js/app-backups.js?v=8.0.2-102"></script>
-<script defer src="static/js/app-iac.js?v=8.0.2-102"></script>
-<script defer src="static/js/app-proxmox.js?v=8.0.2-102"></script>
-<script defer src="static/js/app-virt.js?v=8.0.2-102"></script>
+<script defer src="static/js/app-ai.js?v=8.0.2-103"></script>
+<script defer src="static/js/app-dns.js?v=8.0.2-103"></script>
+<script defer src="static/js/app-drift.js?v=8.0.2-103"></script>
+<script defer src="static/js/app-cve.js?v=8.0.2-103"></script>
+<script defer src="static/js/app-firewall.js?v=8.0.2-103"></script>
+<script defer src="static/js/app-backups.js?v=8.0.2-103"></script>
+<script defer src="static/js/app-iac.js?v=8.0.2-103"></script>
+<script defer src="static/js/app-proxmox.js?v=8.0.2-103"></script>
+<script defer src="static/js/app-virt.js?v=8.0.2-103"></script>
 <!-- v5.6.0: further page modules split out of app.js (same pattern) -->
-<script defer src="static/js/app-logs.js?v=8.0.2-102"></script>
-<script defer src="static/js/app-remote.js?v=8.0.2-102"></script>
-<script defer src="static/js/app-tickets.js?v=8.0.2-102"></script>
+<script defer src="static/js/app-logs.js?v=8.0.2-103"></script>
+<script defer src="static/js/app-remote.js?v=8.0.2-103"></script>
+<script defer src="static/js/app-tickets.js?v=8.0.2-103"></script>
 <!-- v6.4.1: app.js split. app-self.js is EAGER on purpose — app-backups.js
      calls loadSelfStatus()/_selfFmtBytes() from the Backups page, so it cannot
      be keyed on navigating to `self`. The other extracted modules are lazy. -->
-<script defer src="static/js/app-self.js?v=8.0.2-102"></script>
+<script defer src="static/js/app-self.js?v=8.0.2-103"></script>
 <!-- v7.4.0: the shared tooltip. Eager because it listens at the document from the
      first hover; it has no page and no entry in the lazy map. -->
-<script defer src="static/js/app-tooltip.js?v=8.0.2-102"></script>
+<script defer src="static/js/app-tooltip.js?v=8.0.2-103"></script>
 <!-- v6.2.2: LAZY page modules — not loaded at boot. app.js's
      _LAZY_PAGE_MODULES map injects each on first navigation to its page (the
      data-action dispatcher has a load-and-replay fallback for stray cross-page
@@ -13899,6 +13899,6 @@ nextcloud mem=95 sustain=6</pre>
      with this comment; a module BOTH here and there loads twice. -->
 
 
-<script defer src="static/js/sw-register.js?v=8.0.2-102"></script>
+<script defer src="static/js/sw-register.js?v=8.0.2-103"></script>
 </body>
 </html>

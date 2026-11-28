@@ -9558,7 +9558,7 @@ async function loadDeviceMetrics() {
   const snmpSum = document.getElementById('snmp-metrics-summary');
   if (snmpSum) {
     const parts = [];
-    if (snmpOk)     parts.push(`${_icon('radio',12)} <span class="c-green">${snmpOk} ok</span>`);
+    if (snmpOk)     parts.push(`<span class="icon-text">${_icon('radio',12)}<span class="c-green">${snmpOk} ok</span></span>`);
     if (snmpFail)   parts.push(`<span class="c-red">${snmpFail} failing</span>`);
     if (snmpSilent) parts.push(`<span class="c-muted">${snmpSilent} silent</span>`);
     if (!parts.length) parts.push('<span class="c-muted">no SNMP hosts</span>');
@@ -25190,7 +25190,7 @@ async function loadChannelMatrix() {
   const channels = data.channels || ['needs_attention', 'recent_activity', 'alerts', 'webhook'];
   // Header
   const head = `<thead><tr>
-    <th class="ta-left">Kind</th>
+    <th>Kind</th>
     ${channels.map(c => `<th class="ta-center">${escHtml(CHANNEL_LABELS[c] || c)}</th>`).join('')}
   </tr></thead>`;
   // Group by group field
@@ -25972,7 +25972,7 @@ async function loadCustomMetrics(id) {
   const rows = r.metrics || [];
   if (!rows.length) { box.innerHTML = '<div class="meta-sm-nm">No custom metrics reported.</div>'; return; }
   box.innerHTML = '<div class="scrollable-table-wrap audit-scroll"><table class="audit-table">'
-    + '<thead><tr><th>Metric</th><th>Now</th><th>Threshold</th><th>Trend</th></tr></thead><tbody>'
+    + '<thead><tr><th>Metric</th><th class="ta-center">Now</th><th class="ta-center">Threshold</th><th>Trend</th></tr></thead><tbody>'
     + rows.map(m => {
         const t = m.threshold;
         // A threshold is {op, value, severity}; say it in words rather than
@@ -27216,7 +27216,7 @@ async function _loadAuditSection(key) {
         // Reboot-required indicator — data already in sysinfo.
         if (si.reboot_required === true) {
           const rebootIco = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="14" height="14" stroke-linecap="round" stroke-linejoin="round" class="va-middle"><path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/></svg>`;
-          h += `<div class="fs-12 mt-8 c-amber">${rebootIco} <strong>Reboot required</strong>${
+          h += `<div class="fs-12 mt-8 c-amber"><span class="icon-text">${rebootIco}<strong>Reboot required</strong></span>${
             si.reboot_reason ? ` <span class="c-muted">(${escHtml(String(si.reboot_reason))})</span>` : ''
           }</div>`;
         }
@@ -27243,7 +27243,7 @@ async function _loadAuditSection(key) {
           // v3.13.0: network shares (NFS/SMB/CIFS) get a badge + their server,
           // and a stalled share (no usable usage) shows "stalled" not "null%".
           h += `<div class="scrollable-table-wrap audit-scroll"><table class="isl-627">
-            <thead><tr class="c-muted"><th class="isl-628">Mount</th><th>FS</th><th>Used</th><th>Total</th><th>%</th><th class="ta-center">Inode%</th></tr></thead>
+            <thead><tr class="c-muted"><th class="isl-628">Mount</th><th>FS</th><th class="ta-center">Used</th><th class="ta-center">Total</th><th class="ta-center">%</th><th class="ta-center">Inode%</th></tr></thead>
             <tbody>` + si.mounts.map(m=>{
               const netBadge = m.network ? ` <span class="pill" data-color="var(--accent)">net</span>` : '';
               // v4.1.0: a silently remounted read-only filesystem is a data-loss
@@ -27998,7 +27998,7 @@ async function _loadAuditSection(key) {
         body.innerHTML = `<div class="scrollable-table-wrap audit-scroll"><table class="isl-649">
           <thead><tr class="c-muted">
             <th class="isl-650">Name</th>
-            <th>Status</th><th>Restarts</th><th>Image</th><th>CPU / Mem</th><th>Ports</th><th>Age</th>
+            <th class="ta-center">Status</th><th>Restarts</th><th class="ta-center">Image</th><th>CPU / Mem</th><th>Ports</th><th>Age</th>
           </tr></thead>
           <tbody>
             ${ctrs.map(c => {
@@ -28424,7 +28424,7 @@ async function _loadAuditSection(key) {
             <th data-col="name">Release</th><th data-col="namespace">Namespace</th>
             <th data-col="chart">Chart</th><th data-col="appver">App version</th>
             <th data-col="status">Status</th>
-            <th data-col="revision">Rev</th><th data-col="updated">Updated</th></tr></thead>
+            <th data-col="revision" class="ta-center">Rev</th><th data-col="updated">Updated</th></tr></thead>
           <tbody>` + rows.map(r => {
             const ok = String(r.status).toLowerCase() === 'deployed';
             // helm's `updated` is a long "YYYY-MM-DD HH:MM:SS. ... UTC" string;
@@ -28703,9 +28703,9 @@ function _renderHardwareSection(id, hw, fc, ch) {
     h += `<div class="hw-block"><div class="hw-h">SMART disk health</div>
       <div class="scrollable-table-wrap audit-scroll"><table class="audit-table"><thead id="hw-smart-thead"><tr>
         <th data-col="device">Disk</th><th data-col="model">Model</th>
-        <th data-col="health">Health</th><th data-col="realloc">Realloc</th>
-        <th data-col="pending">Pending</th><th data-col="crc" title="CRC errors / uncorrectable sectors — these drive the FAILED verdict">CRC / Unc.</th><th data-col="temp">Temp</th>
-        <th data-col="hours">Power-on h</th><th data-col="wear" title="SSD/NVMe wear (used %); projected life from wear rate">Wear</th></tr></thead><tbody>` +
+        <th data-col="health">Health</th><th data-col="realloc" class="ta-center">Realloc</th>
+        <th data-col="pending" class="ta-center">Pending</th><th data-col="crc" class="ta-center" title="CRC errors / uncorrectable sectors — these drive the FAILED verdict">CRC / Unc.</th><th data-col="temp" class="ta-center">Temp</th>
+        <th data-col="hours" class="ta-center">Power-on h</th><th data-col="wear" class="ta-center" title="SSD/NVMe wear (used %); projected life from wear rate">Wear</th></tr></thead><tbody>` +
       sorted.map(d => {
         const hUp = String(d.health||'').toUpperCase();
         const healthCls = d.failed ? 'c-red'
@@ -28778,8 +28778,8 @@ function _renderHardwareSection(id, hw, fc, ch) {
       <div class="hint mb-6">Busy is the share of the last interval the disk had a request in flight, and Wait is the average time a request takes. Whole disks and RAID arrays are listed, not partitions.</div>
       ${ioWindow ? `<div class="hint mb-6">Each figure is an average over the last ${Math.max(1, Math.round(ioWindow.secs / 60))} min, reported ${timeAgoHtml(ioWindow.ts, { clamp: true })}: a short burst of I/O does not show in it.</div>` : ''}
       <div class="scrollable-table-wrap audit-scroll"><table class="audit-table"><thead id="hw-diskio-thead"><tr>
-        <th data-col="disk">Disk</th><th data-col="busy">Busy</th><th data-col="read">Read</th>
-        <th data-col="write">Write</th><th data-col="iops">IOPS</th><th data-col="wait">Wait</th>
+        <th data-col="disk">Disk</th><th data-col="busy" class="ta-center">Busy</th><th data-col="read" class="ta-center">Read</th>
+        <th data-col="write" class="ta-center">Write</th><th data-col="iops" class="ta-center">IOPS</th><th data-col="wait" class="ta-center">Wait</th>
         <th>Trend</th></tr></thead><tbody>` +
       sortedIo.map(r => {
         const level = (r.crit != null && r.busy_pct >= r.crit) ? 'crit'
@@ -28881,7 +28881,7 @@ function _renderHardwareSection(id, hw, fc, ch) {
   if (risers.length) {
     h += `<div class="hw-block"><div class="hw-h">Disk-fill forecast <span class="c-muted fs-11">(${fc.sample_days||0} daily samples)</span></div>
       <div class="scrollable-table-wrap audit-scroll"><table class="audit-table"><thead><tr>
-        <th>Mount</th><th>Used</th><th>Trend</th><th>Fills in</th></tr></thead><tbody>` +
+        <th>Mount</th><th class="ta-center">Used</th><th class="ta-center">Trend</th><th class="ta-center">Fills in</th></tr></thead><tbody>` +
       risers.map(m => `<tr><td><code>${escHtml(m.path)}</code></td>
         <td class="ta-center">${m.current_percent}%</td>
         <td class="ta-center">${m.trend_gb_per_day} GB/day</td>
@@ -28904,7 +28904,7 @@ function _renderHardwareSection(id, hw, fc, ch) {
   if (resRows.length) {
     h += `<div class="hw-block"><div class="hw-h">Resource headroom</div>
       <div class="scrollable-table-wrap audit-scroll"><table class="audit-table"><thead><tr>
-        <th>Resource</th><th>Now</th><th>Ceiling</th><th>Trend</th><th>Saturates in</th></tr></thead><tbody>` +
+        <th>Resource</th><th class="ta-center">Now</th><th class="ta-center">Ceiling</th><th class="ta-center">Trend</th><th class="ta-center">Saturates in</th></tr></thead><tbody>` +
       resRows.map(r => {
         const d2s = r.days_to_saturation;
         const cls = r.saturated ? 'c-red' : d2s == null ? 'c-muted' : d2s < 14 ? 'c-red' : d2s < 45 ? 'c-amber' : '';
@@ -31226,9 +31226,9 @@ function _renderForecastTable() {
     : '';
   body.innerHTML = `<div class="table-card"><table class="audit-table"><thead id="forecast-thead"><tr>
     <th data-col="device">Host</th><th data-col="mount">Mount</th>
-    <th data-col="gb">Used</th><th data-col="used">%</th>
-    <th data-col="perday">Trend</th><th data-col="days">Fills in</th>
-    <th data-col="fill">Fill date</th></tr></thead><tbody>${rows}</tbody></table></div>${emptyNote}${footer}`;
+    <th data-col="gb" class="ta-center">Used</th><th data-col="used" class="ta-center">%</th>
+    <th data-col="perday" class="ta-center">Trend</th><th data-col="days" class="ta-center">Fills in</th>
+    <th data-col="fill" class="ta-center">Fill date</th></tr></thead><tbody>${rows}</tbody></table></div>${emptyNote}${footer}`;
   // Wire sort after the thead exists (re-wires each render — safe).
   tableCtl.wireSortOnly('forecast-thead', 'forecast', _renderForecastTable);
 }

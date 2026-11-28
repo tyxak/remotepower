@@ -56,6 +56,83 @@ def modal_ids():
     return ids
 
 
+def blank_expressions(text):
+    """`text` with every `${...}` of a JavaScript template literal blanked, innermost first: the same length and the same newlines, so a `>` inside an
+    expression does not end a start tag early and a line number still counts."""
+    for _ in range(4):
+        text = re.sub(r'\$\{[^{}]*\}', lambda m: re.sub(r'[^\n]', 'X', m.group(0)), text)
+    return text
+
+
+def template_files():
+    """index.html and every app*.js: the files that hold the markup the product draws."""
+    return [_INDEX] + sorted((_INDEX.parent / 'static' / 'js').glob('app*.js'))
+
+
+def control_signatures():
+    """{(tag, type, classes): (how many tags, 'file:line' of the first)} for every <input>, <select> and <textarea> the templates can draw.
+
+    `classes` is the sorted tuple of the class names the tag names outright (a name made by an expression is left out), `type` is the input's type
+    (`text` when it has none, the tag name for a select and a textarea). A page walk reads the controls the demo seed draws; a control that
+    only a rare state draws, or that sits outside the page (the sidebar search, the filter of a drawer section) has a signature here."""
+    out = {}
+    for f in template_files():
+        text = f.read_text(encoding='utf-8')
+        if f.suffix == '.js':
+            text = blank_expressions(text)
+        for m in re.finditer(r'<(input|select|textarea)\b([^>]*)>', text):
+            tag, attrs = m.group(1), m.group(2)
+            tm = re.search(r'\btype="([^"]*)"', attrs)
+            typ = tm.group(1) if tm else ('text' if tag == 'input' else tag)
+            cm = re.search(r'\bclass="([^"]*)"', attrs)
+            classes = tuple(sorted(c for c in (cm.group(1).split() if cm else []) if re.fullmatch(r'[A-Za-z_][\w-]*', c) and not re.fullmatch(r'X+', c)))
+            sig = (tag, typ, classes)
+            n, where = out.get(sig, (0, '%s:%d' % (f.name, text[:m.start()].count('\n') + 1)))
+            out[sig] = (n + 1, where)
+    return out
+
+
+def _names(attrs):
+    cm = re.search(r'\bclass="([^"]*)"', attrs)
+    return tuple(c for c in (cm.group(1).split() if cm else []) if re.fullmatch(r'[A-Za-z_][\w-]*', c) and not re.fullmatch(r'X+', c))
+
+
+def button_cell_signatures():
+    """{(td classes, ((tag, classes), ...), (glue, ...)): (how many runs, 'file:line' of the first)} for every run of two or more buttons side by side in a <td>.
+
+    A `glue` is '' when nothing stands between two buttons and ' ' when only white space does (the template put a newline or a space there). A run ends at anything
+    else (text, a badge, a menu): the rule is about two buttons next to each other. A cell whose buttons come from a variable (`<td>${buttons}</td>`) has no buttons in
+    the template, and the rendered walk reads it when the demo draws it."""
+    out = {}
+    for f in template_files():
+        text = f.read_text(encoding='utf-8')
+        if f.suffix == '.js':
+            text = blank_expressions(text)
+        for m in re.finditer(r'<td\b([^>]*)>(.*?)</td>', text, flags=re.S):
+            body, tds = m.group(2), _names(m.group(1))
+            found = [b for b in re.finditer(r'<(button|a)\b([^>]*)>.*?</\1>', body, flags=re.S)
+                     if b.group(1) == 'button' or any(c.startswith('btn') for c in _names(b.group(2)))]
+            runs, run = [], []
+            for i, b in enumerate(found):
+                glue = None
+                if run:
+                    between = body[found[i - 1].end():b.start()]
+                    glue = '' if between == '' else (' ' if between.strip() == '' else None)
+                if run and glue is not None:
+                    run.append((b, glue))
+                else:
+                    if len(run) >= 2:
+                        runs.append(run)
+                    run = [(b, None)]
+            if len(run) >= 2:
+                runs.append(run)
+            for r in runs:
+                key = (tds, tuple((b.group(1), _names(b.group(2))) for b, _ in r), tuple(g for _, g in r[1:]))
+                n, where = out.get(key, (0, '%s:%d' % (f.name, text[:m.start()].count('\n') + 1)))
+                out[key] = (n + 1, where)
+    return out
+
+
 def signed_in(browser, base, width=1440, height=900, lang=None, theme=None):
     """(context, page) of alice on the seeded stack, the app drawn. `lang` is one of the six codes (the dictionary is loaded first);
     `theme` is `light` or `dark` (the id the theme toggle stores; the app applies it at start)."""

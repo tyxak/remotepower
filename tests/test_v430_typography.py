@@ -78,6 +78,9 @@ CANONICAL = {28, 19, 16, 13, 12, 11, 10, 9.5}
 # headline figure smaller than the label under it.
 EXCEPTIONS = {64: 1, 48: 1, 36: 1, 24: 2, 22: 2, 20: 1}
 
+# `font-size: 0` rules: the cell of buttons in styles.css (see test_no_offscale_fraction_or_relative_font_sizes).
+ZERO_SIZE_RULES = 1
+
 
 class TestTypographyScale(unittest.TestCase):
     def _sizes(self):
@@ -87,7 +90,12 @@ class TestTypographyScale(unittest.TestCase):
     def test_no_offscale_fraction_or_relative_font_sizes(self):
         # px only; halves allowed ONLY where the v6 design scale has a .5 stop
         # (checked against CANONICAL below) — no other fractions, no em/rem/%.
-        bad = [s for s in self._sizes() if not re.fullmatch(r'\d+(?:\.5)?px', s)]
+        # 8.0.2: `font-size: 0` is not a text size. A table cell that holds only buttons sets it so that the space the template puts between two inline buttons
+        # has no width (the td:has(...) rule of styles.css: the gap was 9.6px in 12 tables, 6px where the cell is a flex row). The buttons keep their own sizes
+        # and the rule covers only a cell with no other element and no text beside the buttons. One rule is allowed.
+        zero = [s for s in self._sizes() if s == '0']
+        self.assertLessEqual(len(zero), ZERO_SIZE_RULES, 'font-size: 0 is allowed once, for the cell of buttons: %d found' % len(zero))
+        bad = [s for s in self._sizes() if s != '0' and not re.fullmatch(r'\d+(?:\.5)?px', s)]
         self.assertEqual(bad, [],
                          f"font-size values must be whole or half px (no other "
                          f"fractions, no em/rem/%%): {bad}")

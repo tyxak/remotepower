@@ -149,6 +149,22 @@ _MANY_ROWS = MANY_ROWS
 _extend = rendered_walk.extend
 _extend_route = rendered_walk.extend_route
 
+# The panes a page keeps hidden until a tab is pressed: Settings has 14 (switchSettingsTab), and four pages switch panes with a tab-like button (Logs rules,
+# Problems views, IaC and Billing). The page walk reads what is visible, so without this it read the General tab of Settings and the first pane of each.
+# `pgTab` buttons are left out: the walk turns the page-section tabs off (every card is on the page).
+_SETTINGS_TABS_JS = "() => [...document.querySelectorAll('#page-settings .settings-tab[data-tab]')].map(b => b.getAttribute('data-tab'))"
+_PANE_ACTIONS_JS = (
+    "() => [...document.querySelectorAll('#app .page.active [data-action]')]"
+    ".filter(b => b.getClientRects().length && /(Tab|View)$/.test(b.getAttribute('data-action')) && !/^(gotoSettingsTab|pgTab|switchSettingsTab)$/.test(b.getAttribute('data-action')))"
+    ".map(b => [b.getAttribute('data-action'), b.getAttribute('data-arg') || ''])"
+)
+_PANE_CLICK_JS = (
+    "([a, g]) => { const b = [...document.querySelectorAll('#app .page.active [data-action]')]"
+    ".find(x => x.getAttribute('data-action') === a && (x.getAttribute('data-arg') || '') === g && x.getClientRects().length); if (b) b.click(); }"
+)
+_PANE_PAGES = ('logs', 'problems', 'iac', 'billing')
+
+
 # A list of CARDS is a page layout, not a list of rows: one card per supported framework, per day of a week, per
 # widget. Capping it would put the page inside a box. Keyed on the first class of the repeated child.
 CARD_ROWS = {
@@ -498,11 +514,12 @@ class TestNoBoxGrowsUnbounded(unittest.TestCase):
         finally:
             page.close(); ctx.close()
 
-    def _many_rows_page(self):
-        """A signed-in page of a browser whose /api/ GET answers carry 40-row lists."""
+    def _many_rows_page(self, extended=True):
+        """A signed-in page of a browser whose /api/ GET answers carry 40-row lists (`extended`), or the seed's own answers."""
         ctx = self.browser.new_context(viewport={'width': 1440, 'height': 900})
         ctx.add_init_script("try { localStorage.setItem('rp_pagetabs', 'stacked'); localStorage.setItem('rp_tour_done', '1'); } catch (e) {}")  # one long page: every card is in this walk
-        ctx.route('**/api/**', _extend_route)
+        if extended:
+            ctx.route('**/api/**', _extend_route)
         page = ctx.new_page()
         page.goto(self.base + '/index.html')
         page.fill('#login-user', 'alice')
@@ -512,12 +529,35 @@ class TestNoBoxGrowsUnbounded(unittest.TestCase):
         page.wait_for_timeout(6000)
         return ctx, page
 
+    @staticmethod
+    def _open_settings_tab(page, tab):
+        try:
+            page.click('#settings-tab-btn-' + tab, timeout=3000)
+        except Exception:
+            page.evaluate("t => { try { switchSettingsTab(t) } catch (e) {} }", tab)
+        page.evaluate(rendered_walk.SETTLE_JS, {'root': '#settings-pane-' + tab, 'quiet': 500, 'max': 5000})
+
+    def _natural_settings_boxes(self, tabs, opts):
+        """{'settings:<tab>': boxes} of the same panes with the answers as the seed gives them, without the 40-row extension."""
+        ctx, page = self._many_rows_page(extended=False)
+        out = {}
+        try:
+            page.evaluate("n => { try { showPage(n) } catch (e) {} }", 'settings')
+            page.evaluate(rendered_walk.SETTLE_JS, {'quiet': 500, 'max': 6000})
+            for tab in tabs:
+                self._open_settings_tab(page, tab)
+                res = page.evaluate(_MEASURE_MANY, dict(opts, root='#settings-pane-' + tab))
+                out['settings:' + tab] = res.get('boxes', [])
+        finally:
+            page.close(); ctx.close()
+        return out
+
     def test_every_page_caps_its_lists_when_they_grow_to_forty_rows(self):
         """A list of 40 rows, on every page, still scrolls inside a box: see the block above _MANY_ROWS."""
         pages = self._pages()
         self.assertGreaterEqual(len(pages), 80, 'page enumeration lost pages')
         ctx, page = self._many_rows_page()
-        findings, measured, widest = {}, 0, 0
+        findings, measured, widest, n_panes = {}, 0, 0, 0
         opts = {'cardRows': sorted(CARD_ROWS), 'exemptIds': sorted(MANY_ROWS_EXEMPT)}
         try:
             for name in pages:
@@ -531,8 +571,46 @@ class TestNoBoxGrowsUnbounded(unittest.TestCase):
                 widest = max(widest, res['widest'])
                 if res['boxes']:
                     findings[name] = res['boxes']
+                if name == 'settings':
+                    for tab in page.evaluate(_SETTINGS_TABS_JS):
+                        self._open_settings_tab(page, tab)
+                        pane_res = page.evaluate(_MEASURE_MANY, dict(opts, root='#settings-pane-' + tab))
+                        n_panes += 1
+                        if 'error' not in pane_res:
+                            measured += pane_res['measured']
+                            widest = max(widest, pane_res['widest'])
+                            if pane_res['boxes']:
+                                findings['settings:' + tab] = pane_res['boxes']
+                elif name in _PANE_PAGES:
+                    for act, arg in page.evaluate(_PANE_ACTIONS_JS)[:10]:
+                        page.evaluate(_PANE_CLICK_JS, [act, arg])
+                        page.evaluate(rendered_walk.SETTLE_JS, {'quiet': 400, 'max': 4000})
+                        pane_res = page.evaluate(_MEASURE_MANY, opts)
+                        n_panes += 1
+                        if 'error' not in pane_res:
+                            measured += pane_res['measured']
+                            widest = max(widest, pane_res['widest'])
+                            if pane_res['boxes']:
+                                findings['%s:%s:%s' % (name, act, arg)] = pane_res['boxes']
         finally:
             page.close(); ctx.close()
+        self.assertGreaterEqual(n_panes, 20, 'the walk opened %d tab panes (14 of Settings and the tabs of four pages): it measured the first pane of each' % n_panes)
+        # A Settings pane is mostly a form: its rows come from the product (46 alert parameters, 17 switches of the security card), not from the
+        # fleet, and a scroll box inside a card would hide fields. Such a box holds the same rows when the answers are NOT extended. A list holds 40
+        # with the extension and its own few without, so a box that was flagged in both walks with the same rows is a form; one that grew is a list.
+        flagged = sorted(k.split(':', 1)[1] for k in findings if k.startswith('settings:'))
+        forms = 0
+        if flagged:
+            natural = self._natural_settings_boxes(flagged, opts)
+            for k in ['settings:' + tab for tab in flagged]:
+                same = {(b['p'], b['rowSig'], b['rows']) for b in natural.get(k, [])}
+                left = [b for b in findings[k] if (b['p'], b['rowSig'], b['rows']) not in same]
+                forms += len(findings[k]) - len(left)
+                if left:
+                    findings[k] = left
+                else:
+                    del findings[k]
+        self.assertGreaterEqual(forms, 6, 'the walk without the extension recognised %d form boxes (11 at 8.0.2): it did not see the panes' % forms)
         # Control: the extension reached the renderers. On the seeded fleet the widest list is the 42-cell calendar
         # and the alert table; with the route working at least one box per ten pages holds the full 40.
         self.assertGreaterEqual(measured, 150, 'the walk found almost no list box: %d' % measured)

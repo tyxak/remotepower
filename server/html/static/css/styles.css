@@ -809,7 +809,7 @@ html { zoom: var(--rp-zoom, 1); }
     border: 1px solid var(--hair);
     color: var(--text);
     padding: 7px 10px;
-    border-radius: 8px;
+    border-radius: 7px;   /* 8.0.2: 7px like every input (it was 8px; the page walk does not read the sidebar, the control census does) */
     font-size: 12px;
     font-family: inherit;
     box-sizing: border-box;
@@ -1167,7 +1167,7 @@ html { zoom: var(--rp-zoom, 1); }
      taller than its controls and left the Data Explorer's condition row two
      pixels out of line (the select wrappers centre, the input and button sit on
      the bottom edge). In a row it is a plain control. */
-  :is(.toolbar, .toolbar-mb24, .row-8, .row-8-center, .row-6-center, .batch-bar,
+  :is(.toolbar, .toolbar-mb24, .row-8, .row-8-center, .row-6-center, .batch-bar, .isl-741,
       .form-row-wrap, .modal-actions, .sb-controls, .section-header)
     > input.select-filter,
   .field-bar > input.select-filter,
@@ -1665,7 +1665,7 @@ html { zoom: var(--rp-zoom, 1); }
     font-weight: 600;
     text-transform: uppercase;
     letter-spacing: 0.05em;
-    text-align: left;
+    text-align: start;   /* 8.0.2: with the cells (they follow the direction of the document); `left` kept the heads of this table on the left in Arabic */
     padding: 10px 12px;
     border-bottom: 1px solid var(--border);
     white-space: nowrap;
@@ -2152,7 +2152,7 @@ html { zoom: var(--rp-zoom, 1); }
   }
   table { width: 100%; border-collapse: collapse; }
   th {
-    text-align: left; padding: 10px 12px;
+    text-align: start; padding: 10px 12px;   /* 8.0.2: start, not left: the `[dir="rtl"] th` rule that flipped it also beat .ta-center (0,1,1 against 0,1,0), so a centred column had a right-aligned head in Arabic */
     font-size: 11px; color: var(--muted);
     text-transform: uppercase;
     /* 8.0.2: 600 and .05em, the values the head rule of a table card always set. A head outside a .table-card
@@ -3414,8 +3414,10 @@ body.density-compact .dash-card > .drift-prof-head:first-child {
 .isl-769 { display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 6px; }
 .isl-770 { width: 100%; }
 /* v3.4.0 RAG settings panel — utility classes (CSP: no inline style=) */
-.isl-771 { vertical-align: -3px; margin-right: 6px; }
-.isl-772 { vertical-align: -2px; margin-right: 6px; }
+/* 8.0.2: a card title that begins with an icon is a row with the 5px gap every icon has. The icon carried a 6px margin on its right, which in Arabic sat on the
+   wrong side, and the space after the icon came on top of it (9.6px in English). The two classes keep a rule for the markup that names them. */
+.section-title:has(> svg) { display: flex; align-items: center; gap: 5px; }
+.isl-771, .isl-772 { margin: 0; }
 .isl-773 { margin-top: 10px; }
 .isl-774 { margin-top: 6px; }
 .isl-775 { margin-top: 12px; display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
@@ -3968,7 +3970,7 @@ body.density-compact .dash-card > .drift-prof-head:first-child {
 
 /* v3.3.x: "Did you know?" tip card on the About page. */
 .dyk-card { display: flex; flex-direction: column; align-items: flex-start; gap: 10px; max-width: 600px; }
-.dyk-header { display: flex; align-items: center; gap: 8px; color: var(--accent-ink); font-weight: 620; font-size: 13px; }   /* 8.0.2: the weight of .section-title, which this is */
+.dyk-header { display: flex; align-items: center; gap: 5px; color: var(--accent-ink); font-weight: 620; font-size: 13px; }   /* 8.0.2: the weight of .section-title, which this is */
 .dyk-header svg { width: 16px; height: 16px; }
 .dyk-text { margin: 0; color: var(--text); font-size: 13px; line-height: 1.5; min-height: 2.6em; }
 
@@ -4414,6 +4416,12 @@ td .kev-badge { margin-left: 0; }
 .hc-grid-3 { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 12px; }
 .lxc-toggles { display: flex; flex-direction: column; gap: 6px; margin-top: 4px; padding: 10px 12px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface2); }
 @media (max-width: 560px) { .hc-grid-2, .hc-grid-3 { grid-template-columns: 1fr; } }
+/* 8.0.2: the cards of a two or three column grid stood 28px apart when the grid became one column (the grid's 12px gap on the card's 16px margin; Tuning, KMIP and
+   the Knowledge base at 390px). 16px like every card stack, and the grid carries the 16px after the last card. */
+@media (max-width: 560px) {
+  .hc-grid-2:has(> .dash-card), .hc-grid-3:has(> .dash-card) { row-gap: 16px; margin-bottom: 16px; }
+  .hc-grid-2 > .dash-card, .hc-grid-3 > .dash-card { margin-bottom: 0; }
+}
 
 /* v3.4.0 Tier-3 mobile pass: wide v3.4.0 tables/modals shouldn't overflow the
    viewport — let them scroll horizontally inside their container instead. */
@@ -4427,7 +4435,7 @@ td .kev-badge { margin-left: 0; }
 .audit-filter {
   width: 100%; padding: 6px 10px; margin-bottom: 10px;
   background: var(--surface2); border: 1px solid var(--border);
-  border-radius: 6px; font-size: 12px; color: var(--text);
+  border-radius: 7px; font-size: 12px; color: var(--text);   /* 8.0.2: 7px like every input (it was 6px) */
   font-family: var(--font-mono);
 }
 .audit-filter:focus { outline: none; border-color: var(--accent); }
@@ -5395,7 +5403,7 @@ td.row-6 > .btn-icon + .btn-icon { margin-left: 0; margin-inline-start: 0; }
 .isl-268 { display:flex; gap:10px; margin-bottom:12px; align-items:flex-end; flex-wrap:wrap }
 .isl-269 { flex:1; min-width:160px }
 .isl-270 { max-height:calc(50vh / var(--rp-zoom, 1)); overflow-y:auto }
-.isl-271 { width:100%; background:var(--surface2); border:1px solid var(--border); color:var(--text); padding:8px; border-radius:6px; font-size:13px; resize:vertical }
+.isl-271 { width:100%; background:var(--surface2); border:1px solid var(--border); color:var(--text); padding:8px; border-radius:7px; font-size:13px; resize:vertical }
 .isl-272 { width:28px; height:28px; border-radius:4px; background:#3b82f6; cursor:pointer; border:2px solid transparent }
 .isl-273 { width:28px; height:28px; border-radius:4px; background:#22c55e; cursor:pointer; border:2px solid transparent }
 .isl-274 { width:28px; height:28px; border-radius:4px; background:#f59e0b; cursor:pointer; border:2px solid transparent }
@@ -5541,7 +5549,7 @@ td.row-6 > .btn-icon + .btn-icon { margin-left: 0; margin-inline-start: 0; }
 .isl-315 { font-size: 10px; color: var(--muted); background: var(--surface2); padding: 1px 5px; border-radius: 4px }
 .isl-316 { font-size: 10px; padding: 1px 5px }
 .isl-317 { text-align: center; padding: 0 6px }
-.isl-319 { color: var(--text); text-decoration: none; font-weight: 500 }
+.isl-319 { color: var(--text); text-decoration: none; font-weight: 500; unicode-bidi: isolate }   /* 8.0.2: the host name and its icon are one unit. Without it, in Arabic the "unmon" tag after the link joined the name's left-to-right run and sat between the icon and the name (47px of gap) */
 .isl-320 { font-size: 10px; color: var(--muted); background: var(--surface2); padding: 1px 4px; border-radius: 3px }
 .isl-321 { width: 36px; text-align: center }
 .isl-322 { width: 190px }
@@ -5556,7 +5564,7 @@ td.row-6 > .btn-icon + .btn-icon { margin-left: 0; margin-inline-start: 0; }
 /* .isl-331 — dynamic colour, applied via data-color attribute */
 .isl-332 { padding: 8px 0 }
 .isl-333 { margin-top: 16px; max-height: 240px; overflow-y: auto }
-.isl-334 { text-align: left; padding: 8px }
+.isl-334 { text-align: start; padding: 8px }
 .isl-335 { text-align: center; padding: 8px; width: 70px }
 .isl-337 { font-size: 12px; color: var(--muted); margin-bottom: 4px }
 .isl-338 { display: flex; gap: 10px; flex-wrap: wrap }
@@ -5572,7 +5580,7 @@ td.row-6 > .btn-icon + .btn-icon { margin-left: 0; margin-inline-start: 0; }
 .isl-348 { font-family: var(--font-mono) }
 .isl-349 { font-family: var(--font-mono); font-size: 11px; margin-right: 10px }
 .isl-350 { color: var(--text); text-decoration: none }
-.isl-351 { font-size: 11px; padding: 4px 8px; margin-right: 4px }
+.isl-351 { font-size: 11px; padding: 4px 8px }   /* 8.0.2: no margin of its own: the cell rule puts 6px between two buttons, and this 4px made it 10px (and on the wrong side in Arabic) */
 .isl-352 { font-size: 11px; padding: 4px 8px }
 .isl-354 { display: grid; gap: 16px }
 .isl-355 { background: var(--surface2); border: 1px solid var(--border); border-radius: 10px; padding: 16px }
@@ -5604,7 +5612,7 @@ td.row-6 > .btn-icon + .btn-icon { margin-left: 0; margin-inline-start: 0; }
 .isl-370 { font-size: 11px; font-family: var(--font-mono); color: var(--muted); margin-top: 2px }
 .isl-371 { padding: 4px 6px; font-size: 11px }
 .isl-372 { display: inline-flex; align-items: center; margin-left: 6px; padding: 1px 5px; border-radius: 4px; font-size: 10px; font-weight: 600; color: var(--amber-on-tint); background: var(--amber-soft); border: 1px solid var(--amber-edge); white-space: nowrap; vertical-align: middle }
-.isl-373 { width: 10px; height: 10px; margin-right: 2px; flex-shrink: 0 }
+.isl-373 { width: 10px; height: 10px; margin-right: 0; margin-inline-end: 2px; flex-shrink: 0 }   /* 8.0.2: logical, so the 2px is on the text side in Arabic too (it was a physical margin-right) */
 .isl-374 { font-weight: 600 }
 .isl-375 { display: flex; gap: 4px; align-items: center }
 /* .isl-376 — dynamic colour, applied via data-color attribute */
@@ -5717,7 +5725,7 @@ td.row-6 > .btn-icon + .btn-icon { margin-left: 0; margin-inline-start: 0; }
 .isl-472 { font-size: 11px; margin-left: 8px; background: rgba(255,255,255,0.04); padding: 1px 5px; border-radius: 3px; color: var(--muted-on-tint) }
 .isl-473 { color: var(--muted); font-size: 11px; margin-top: 2px }
 .isl-474 { color: var(--accent-ink); font-size: 10px; margin-left: 6px; background: rgba(59,126,255,0.12); padding: 1px 5px; border-radius: 3px; text-transform: uppercase }
-.isl-475 { padding: 2px 6px; font-size: 11px; margin-right: 6px }
+.isl-475 { padding: 2px 6px; font-size: 11px }   /* 8.0.2: no margin of its own (it had 6px on its right, and the cell rule adds 6px: 12px between two buttons of a row of the TLS table) */
 .isl-476 { font-family: var(--font-mono); color: var(--muted) }
 .isl-477 { background: var(--surface); padding: 1px 5px; border-radius: 3px; font-size: 11px; margin-right: 4px }
 .isl-478 { color: var(--red-ink); margin-top: 4px }
@@ -5848,7 +5856,7 @@ td.row-6 > .btn-icon + .btn-icon { margin-left: 0; margin-inline-start: 0; }
 .isl-538 { flex: 1; overflow: auto; padding: 14px 18px; font-size: 13px }
 .isl-539 { font-size: 11px; color: var(--muted); margin-bottom: 12px }
 .isl-540 { width: 100%; font-size: 12px }
-.isl-541 { font-size: 10px; padding: 2px 6px; margin-right: 4px }
+.isl-541 { font-size: 10px; padding: 2px 6px }   /* 8.0.2: no margin of its own, like .isl-475: the cell rule gives 6px between two buttons */
 .isl-542 { font-size: 10px; color: var(--muted); margin-right: 4px }
 .isl-543 { border-bottom: 1px solid var(--border) }
 .isl-544 { padding: 6px 4px; font-family: var(--font-mono); font-size: 11px }
@@ -5865,7 +5873,7 @@ td.row-6 > .btn-icon + .btn-icon { margin-left: 0; margin-inline-start: 0; }
 .isl-555 { flex: 1; cursor: pointer }
 .isl-556 { font-size: 13px; padding: 2px 8px; color: var(--muted) }
 .isl-557 { display: flex; align-items: center; gap: 10px; padding: 5px 4px; border-bottom: 1px solid var(--border) }
-.isl-558 { flex: 1; font-size: 13px; display: flex; align-items: center; gap: 6px }
+.isl-558 { flex: 1; font-size: 13px; display: flex; align-items: center; gap: 5px }   /* 8.0.2: 5px, the icon gap (it was 6px) */
 .isl-559 { color: var(--text); text-decoration: none; font-weight: 600 }
 .isl-560 { width: 80px; text-align: right; font-size: 11px; color: var(--muted) }
 .isl-561 { max-width: 1100px; width: calc(96vw / var(--rp-zoom, 1)); max-height: calc(88vh / var(--rp-zoom, 1)); display: flex; flex-direction: column }
@@ -5894,7 +5902,7 @@ td.row-6 > .btn-icon + .btn-icon { margin-left: 0; margin-inline-start: 0; }
 .isl-587 { padding: 6px 4px; font-family: var(--font-mono) }
 .isl-588 { font-size: 10px; color: var(--muted) }
 .isl-589 { padding: 6px 4px; text-align: right; white-space: nowrap }
-.isl-590 { font-size: 10px; padding: 2px 6px; margin-right: 4px; color: var(--amber-ink); border-color: rgba(245,158,11,0.3) }
+.isl-590 { font-size: 10px; padding: 2px 6px; color: var(--amber-ink); border-color: rgba(245,158,11,0.3) }   /* 8.0.2: no margin of its own, like .isl-475 */
 .isl-591 { font-size: 10px; padding: 2px 6px; color: var(--red-ink); border-color: rgba(239,68,68,0.3) }
 .isl-592 { text-decoration: none; margin-left: 4px; color: var(--text) }
 .isl-593 { vertical-align: middle; opacity: 0.7 }
@@ -5906,7 +5914,7 @@ td.row-6 > .btn-icon + .btn-icon { margin-left: 0; margin-inline-start: 0; }
    0.65 took it to 2.86:1. The muted cell colour IS the de-emphasis. */
 .isl-598 { }
 .isl-599 { color: var(--muted); font-style: italic }
-.isl-600 { font-size: 11px; padding: 2px 8px; margin-right: 4px }
+.isl-600 { font-size: 11px; padding: 2px 8px }   /* 8.0.2: no margin of its own, like .isl-475 */
 .isl-601 { font-size: 11px; padding: 2px 8px; color: var(--red-ink); border-color: rgba(239,68,68,0.3) }
 .isl-602 { font-size: 10px; color: var(--muted) }
 .isl-603 { font-family: var(--font-mono); font-size: 11px; max-width: 260px; overflow: hidden; cursor: pointer }
@@ -5936,7 +5944,7 @@ td.row-6 > .btn-icon + .btn-icon { margin-left: 0; margin-inline-start: 0; }
 .isl-625 { padding: 12px 0 4px; display: flex; gap: 8px }
 .isl-626 { font-size: 12px; padding: 6px 16px }
 .isl-627 { font-size: 12px; width: 100%; border-collapse: collapse }
-.isl-628 { text-align: left; padding: 3px 6px }
+.isl-628 { text-align: start; padding: 3px 6px }
 .isl-629 { padding: 3px 6px }
 .isl-630 { text-align: center }
 .isl-631 { font-size: 11px; color: var(--muted); margin: 10px 0 4px }
@@ -5958,7 +5966,7 @@ td.row-6 > .btn-icon + .btn-icon { margin-left: 0; margin-inline-start: 0; }
 .isl-647 { font-size: 11px; padding: 2px 0; border-bottom: 1px solid var(--border) }
 /* .isl-648 — dynamic colour, applied via data-color attribute */
 .isl-649 { font-size: 12px; width: 100%; border-collapse: collapse }
-.isl-650 { text-align: left; padding: 4px 6px }
+.isl-650 { text-align: start; padding: 4px 6px }
 .isl-651 { padding: 4px 6px }
 .isl-652 { text-align: center }
 .isl-653 { text-align: center; color: var(--muted); font-size: 13px }
@@ -6065,14 +6073,14 @@ html { scrollbar-gutter: stable; }
 #catalog-grid > * { content-visibility: auto; contain-intrinsic-size: auto 150px; }
 
 /* v5.6.0: Provisioning blueprints folder tree */
-.bp-folder { display: flex; align-items: center; gap: 6px; font-size: 11px;
+.bp-folder { display: flex; align-items: center; gap: 5px; font-size: 11px;
   text-transform: uppercase; letter-spacing: .04em; color: var(--muted);
   margin: 12px 0 4px; }
 .bp-folder:first-child { margin-top: 0; }
 .bp-item { display: flex; align-items: center; gap: 10px; padding: 6px 8px 6px 22px;
   border-bottom: 1px solid var(--border); }
 .bp-item:last-child { border-bottom: 0; }
-.bp-item-name { display: flex; align-items: center; gap: 6px; font-size: 13px;
+.bp-item-name { display: flex; align-items: center; gap: 5px; font-size: 13px;
   font-weight: 500; flex: 1; min-width: 0; }
 .bp-item-name svg { flex: 0 0 auto; }
 .bp-kind { font-size: 11px; color: var(--muted); font-family: var(--font-mono);
@@ -6243,7 +6251,7 @@ tr.row-selected td:first-child { box-shadow: inset 3px 0 0 var(--accent); }
 .isl-735 { font-size: 13px; color: var(--muted); padding: 14px; background: var(--surface); border-radius: 8px; border: 1px dashed var(--border) }
 .isl-736 { background: var(--surface); border: 1px solid var(--border); border-radius: 8px; padding: 14px }
 .isl-737 { display: flex; gap: 10px; margin-bottom: 10px; align-items: center }
-.isl-738 { flex: 1; padding: 6px 10px; font-size: 13px }
+.isl-738 { flex: 1; padding: 4px 10px; font-size: 13px }   /* 8.0.2: the name box of a notification destination was 29px beside Test and Remove buttons of 24px; 25px now */
 .isl-739 { padding: 4px 10px; font-size: 11px }
 .isl-740 { padding: 4px 10px; color: var(--red-ink); font-size: 13px }
 .isl-741 { display: flex; gap: 10px; margin-bottom: 10px }
@@ -6537,7 +6545,7 @@ tr.is-selected > td { background: rgba(59,126,255,0.10); }
   .btn-icon {
     padding: 10px 14px;
     font-size: 13px;
-    min-height: 40px;
+    min-height: 44px;   /* 8.0.2: 44px like .btn-primary and .btn-secondary below (it was 40px, so a row of one of each had a 4px step); a button in a table row keeps its 40px */
   }
   /* Inside table cells the .btn-icon override at line 2374 shrinks
    * back to compact — explicitly preserve mobile size. */
@@ -6548,8 +6556,9 @@ tr.is-selected > td { background: rgba(59,126,255,0.10); }
   }
   .btn-icon svg { width: 16px; height: 16px; }
 
-  /* Primary/secondary buttons get a mobile-friendly tap height. */
-  .btn-primary, .btn-secondary {
+  /* Primary/secondary buttons get a mobile-friendly tap height. 8.0.2: .enroll-btn is the same button in the accent colour; "New satellite" and
+   * "New tenant", which sit in a Settings card and not in a toolbar row, were 36px beside the 44px "Guide me" next to them. */
+  .btn-primary, .btn-secondary, .enroll-btn {
     padding: 12px 18px;
     min-height: 44px;
     font-size: 13px;
@@ -6716,8 +6725,9 @@ tr.is-selected > td { background: rgba(59,126,255,0.10); }
 }
 .tl-devchip:hover { border-color: var(--accent); }
 /* 8.0.0: on a phone the host chip and the replay button share one row, and the button is 40px tall with its padding while the chip took the 36px of the generic tap target:
-   the rendered census of button rows found the pair unequal. The chip is a button too, so it takes the 40px the other controls of the page are held to. */
-@media (max-width: 720px) { .tl-head .tl-devchip { min-height: 40px; } }
+   the rendered census of button rows found the pair unequal. The chip is a button too, so it takes the height of the other controls of the page. 8.0.2: that is 44px now
+   (the icon button of the phone block went from 40px to 44px, and the chip stayed at 40px beside the replay button). */
+@media (max-width: 720px) { .tl-head .tl-devchip { min-height: 44px; } }
 
 /* v3.4.1: CVE↔patch cross-link badge on the Patches table */
 .patch-cve-badge {
@@ -7257,7 +7267,8 @@ tr.is-selected > td { background: rgba(59,126,255,0.10); }
    these rows but were never in the child list. Still an allowlist rather than
    `> :is(button, input, select)`: a blanket child selector would also capture
    controls in card bodies and modals that are taller. */
-:is(.toolbar, .toolbar-mb24, .isl-173, .isl-186, .isl-178, .row-8-center, .row-6-center,
+/* 8.0.2: .isl-741 is the destination row of Notifications (format dropdown, its type-to-filter box and the URL box): the dropdown was 38px beside a 34px filter box. */
+:is(.toolbar, .toolbar-mb24, .isl-173, .isl-186, .isl-178, .isl-741, .row-8-center, .row-6-center,
     .row-8, .batch-bar, .home-ai-ask, .sb-controls, .section-header, .form-row-wrap,
     .settings-row, .field-bar, .modal-actions)
   > :is(.btn, .btn-icon, .btn-secondary, .btn-primary, .enroll-btn, .btn-update,
@@ -7281,13 +7292,13 @@ tr.is-selected > td { background: rgba(59,126,255,0.10); }
    same way. The wrapper is the flex item now, so it takes the height too —
    otherwise a `display:block` wrapper stretches to the row's tallest control
    and the select sits at its top edge. */
-:is(.toolbar, .toolbar-mb24, .isl-173, .isl-186, .isl-178, .row-8-center, .row-6-center,
+:is(.toolbar, .toolbar-mb24, .isl-173, .isl-186, .isl-178, .isl-741, .row-8-center, .row-6-center,
     .row-8, .batch-bar, .home-ai-ask, .sb-controls, .section-header, .form-row-wrap,
     .settings-row, .field-bar, .modal-actions)
   > .rp-ddwrap {
   align-self: center;
 }
-:is(.toolbar, .toolbar-mb24, .isl-173, .isl-186, .isl-178, .row-8-center, .row-6-center,
+:is(.toolbar, .toolbar-mb24, .isl-173, .isl-186, .isl-178, .isl-741, .row-8-center, .row-6-center,
     .row-8, .batch-bar, .home-ai-ask, .sb-controls, .section-header, .form-row-wrap,
     .settings-row, .field-bar, .modal-actions)
   > .rp-ddwrap > :is(select.form-input, select.select-sm) {
@@ -7298,7 +7309,7 @@ tr.is-selected > td { background: rgba(59,126,255,0.10); }
   box-sizing: border-box;
 }
 /* non-flex buttons in those rows: centre icon + label within the fixed height */
-:is(.toolbar, .toolbar-mb24, .isl-173, .isl-186, .isl-178, .row-8-center, .row-6-center,
+:is(.toolbar, .toolbar-mb24, .isl-173, .isl-186, .isl-178, .isl-741, .row-8-center, .row-6-center,
     .row-8, .batch-bar, .home-ai-ask, .sb-controls, .section-header, .form-row-wrap,
     .settings-row, .field-bar, .modal-actions)
   > :is(.btn, .btn-secondary, .btn-primary) {
@@ -7337,6 +7348,31 @@ tr.is-selected > td { background: rgba(59,126,255,0.10); }
 }
 :is(.toolbar, .toolbar-mb24, .row-8-center, .isl-186, .isl-173, .section-header) > .dev-combo .dev-combo-input {
   height: 34px; min-height: 34px; padding-top: 0; padding-bottom: 0; box-sizing: border-box;
+}
+/* 8.0.2: at phone width the controls of a toolbar row are 44px, like every other control there. The 34px contract above has no media query and its
+   selectors outrank the phone block's `.btn-primary`, `.form-input` and `select`, so a toolbar, the button row of a dialog and a setting row stayed at 34px
+   beside buttons of 44px elsewhere. The lists repeat the contract's, so a row is still one height. */
+@media (max-width: 720px) {
+  :is(.toolbar, .toolbar-mb24, .isl-173, .isl-186, .isl-178, .isl-741, .row-8-center, .row-6-center,
+      .row-8, .batch-bar, .home-ai-ask, .sb-controls, .section-header, .form-row-wrap,
+      .settings-row, .field-bar, .modal-actions)
+    > :is(.btn, .btn-icon, .btn-secondary, .btn-primary, .enroll-btn, .btn-update,
+          .btn-upgrade, .btn-shutdown, .btn-reboot, input.form-input, select.form-input,
+          select.select-sm),
+  :is(.toolbar, .toolbar-mb24, .isl-173, .isl-186, .isl-178, .isl-741, .row-8-center, .row-6-center,
+      .row-8, .batch-bar, .home-ai-ask, .sb-controls, .section-header, .form-row-wrap,
+      .settings-row, .field-bar, .modal-actions)
+    > .rp-ddwrap > :is(select.form-input, select.select-sm),
+  :is(.toolbar, .toolbar-mb24, .row-8-center, .isl-186, .isl-173, .section-header) > .dev-combo .dev-combo-input {
+    height: 44px;
+    min-height: 44px;
+  }
+  :is(.toolbar, .toolbar-mb24, .row-8, .row-8-center, .row-6-center, .batch-bar, .isl-741,
+      .form-row-wrap, .modal-actions, .sb-controls, .section-header) > input.select-filter,
+  .field-bar > input.select-filter,
+  .settings-row:not(:has(> .form-label)) > input.select-filter {
+    height: 44px;
+  }
 }
 
 /* v3.12.0: table pager (Prev / x–y of N / Next) under paginated tables */
@@ -7874,7 +7910,7 @@ body.sidebar-collapsed[dir="rtl"] .app-content {
 }
 
 /* 3. Headings / table cells: left-aligned text → right. -------------------- */
-[dir="rtl"] th { text-align: right; }
+/* (the `th` rule is `start` since 8.0.2, which follows the direction of the document and leaves .ta-center and .ta-right in force) */
 
 /* 4. Device drawer slides in from the LEFT in RTL (mirror of the right slide). */
 [dir="rtl"] .device-drawer .drawer-panel {
@@ -8072,7 +8108,8 @@ option, optgroup{ background:var(--surface2); color:var(--text); }
 }
 .btn-chip:hover { border-color: var(--accent); }
 .form-group-btn { display: flex; align-items: flex-end; }
-.ts-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 12px; }
+.ts-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 12px; margin-bottom: 16px; }
+.ts-grid > .dash-card { margin-bottom: 0; }   /* 8.0.2: the day cards stood 28px apart from row to row (the grid's 12px gap on the card's 16px margin) and 12px side by side */
 .ts-day { padding: 10px 12px; }
 .ts-day-head { align-items: center; margin-bottom: 6px; }
 .ts-entry, .tk-hours-row {
@@ -8822,6 +8859,11 @@ td > .btn-icon + .btn-icon { margin-left: 0; margin-inline-start: 6px; }
 td.row-6, td.exposure-actions { flex-wrap: nowrap; }
 td .btn-icon, td .btn-xs, td .cell-sm, td .btn-sm { white-space: nowrap; }
 td:has(> .btn-icon + .btn-icon) { white-space: nowrap; }
+/* 8.0.2: two buttons in a table cell were 9.6px apart in 12 tables (Problems, Checks, CVE, Scripts, Alerts, ...) and 6px where the cell is a flex row (td.row-6): the
+   template puts a space between the buttons, and the space is as wide as a space in the font (3.6px) on top of the 6px margin. A cell that holds only buttons (and
+   the <template> of a row menu) sets no font size of its own, so the space has no width and the margin is the whole gap. The buttons keep their own sizes. A flex
+   cell was tried and left out: it sits inside an anonymous table cell and stops short of the row (its border ended up to 120px above the row's). */
+td:has(> :is(button, .btn-icon, .btn-sm, .btn-xs, .btn-secondary, .btn-primary, .enroll-btn) + :is(button, .btn-icon, .btn-sm, .btn-xs, .btn-secondary, .btn-primary, .enroll-btn)):not(:has(> :not(button, .btn-icon, .btn-sm, .btn-xs, .btn-secondary, .btn-primary, .enroll-btn, template))) { font-size: 0; }
 @media (max-width: 720px) {
   .section-header { flex-wrap: wrap; gap: 8px; }
   .section-header > .row-8, .section-header > .row-8-center { flex: 0 1 auto; max-width: 100%; flex-wrap: wrap; }
@@ -8873,14 +8915,26 @@ td:has(> .btn-icon + .btn-icon) { white-space: nowrap; }
   .btn-primary:not(.btn-sm):not(.btn-xs):not([class*="isl-"]):not(td *):not(.table-pager *),
   .btn-secondary:not(.btn-sm):not(.btn-xs):not([class*="isl-"]):not(td *):not(.table-pager *),
   .enroll-btn:not(.btn-sm):not(.btn-xs):not([class*="isl-"]):not(td *),
-  .btn-icon:not(.btn-sm):not(.btn-xs):not(.cell-sm):not(.dash-size):not([class*="isl-"]):not(td *):not(.table-pager *) { min-height: 34px; }
+  .btn-icon:not(.btn-sm):not(.btn-xs):not(.cell-sm):not(.dash-size):not([class*="isl-"]):not(td *):not(.table-pager *):not(.drawer-setting-row *) { min-height: 34px; }
   td .btn-icon:not(.btn-sm):not(.btn-xs):not(.cell-sm):not([class*="isl-"]) { padding: 4px 8px; font-size: 11px; }
   .table-pager .btn-icon { padding: 4px 8px; font-size: 11px; }
+  /* The host drawer's settings rows are a dense form: their inputs are 26px (5px 8px, 12px). The button of a row ("Poll over SSH") is 26px too; at 34px it stood
+     8px taller than the two inputs beside it. */
+  .drawer-setting-row .btn-icon { padding: 5px 10px; font-size: 12px; }
 }
+
+/* 8.0.2: a field label is one style. The forms carry `.form-label` (12px, muted, 6px above the field); 28 labels in six dialogs (Event, Task, Log rule,
+   Maintenance window, Rollout, One-time install) are a bare <label> in a .form-group and sat 2.5px above the field in 13px ink. A label that holds its own
+   checkbox or radio is a row, not a field label, and keeps what it has. */
+.form-group > label:not([class]):not(:has(> input[type="checkbox"], > input[type="radio"])) { font-size: 12px; color: var(--muted); font-weight: 500; margin-bottom: 6px; display: block; }
 
 /* An icon and its label inside one inline element were separated by the width of a space (2.8 to 3.6 px) where a button has 5 px:
    every section of the host drawer's Audit tab, the board labels, the drawer setting labels and the compliance fix links. */
 .audit-section summary > span, .board-tile-name, .meta-label, .drawer-setting-label, a.compliance-fix { display: inline-flex; align-items: center; gap: 5px; }
+/* 8.0.2: the same for the other inline elements that hold an icon and its text, found by reading the gap of every element with an icon beside its text: the reason of a
+   problem chip on the board, the "Watch for" label of the timesheet, and `.icon-text`, for a part of a summary line that begins with an icon (the SNMP count). */
+.board-prob-chip .reason, #ts-watch-bar .meta-sm-nm, .icon-text { display: inline-flex; align-items: center; gap: 5px; }
+.board-stat .meta-label { display: flex; }   /* a label of the board's stat tiles stands on its own line (the rule above made it inline) */
 .audit-section summary .audit-section-badge { margin-left: 0; }
 
 /* ═══ WIZARDS (8.0.0) ═══ the Add a host and Add a notification destination wizards (app-wizard.js) and the step-by-step mode of the long forms.
