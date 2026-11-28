@@ -35,6 +35,7 @@ from pathlib import Path
 _ROOT = Path(__file__).resolve().parent.parent
 _CGI = _ROOT / 'server' / 'cgi-bin'
 sys.path.insert(0, str(_CGI))
+sys.path.insert(0, str(_ROOT / 'tests'))     # `from srcpin import ...` inside a test: run alone, the tests folder is not on the path
 os.environ.setdefault('RP_DATA_DIR', tempfile.mkdtemp(prefix='rp-v703-posture-'))
 for _k, _v in (('REQUEST_METHOD', 'GET'), ('PATH_INFO', '/'),
                ('CONTENT_LENGTH', '0')):
