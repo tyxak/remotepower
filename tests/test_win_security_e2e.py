@@ -26,7 +26,7 @@ from pathlib import Path
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import browser_required  # noqa: E402
-from e2e_harness import SKIP_REASON, browser_available  # noqa: E402
+from e2e_harness import DEFAULT_ADMIN_PASSWORD, SKIP_REASON, browser_available  # noqa: E402
 
 _GATE = browser_available() or browser_required.required()
 
@@ -62,7 +62,10 @@ def seed_data_dir(data_dir, hosts, stores):
             'api.save(api.DEVICES_FILE, devs)\n'
             'for attr, value in spec["stores"].items():\n'
             '    api.save(getattr(api, attr), value)\n')
-    done = subprocess.run([sys.executable, '-c', code, str(_CGI), json.dumps(spec)], env=dict(os.environ, RP_DATA_DIR=str(data_dir)),
+    # 8.0.2: importing api in this process makes the account `admin` when the data directory has none, and a first start without RP_DEFAULT_ADMIN_PASSWORD gives it a random one-time
+    # password (the stack started afterwards would then refuse the password the page types): the variable that keeps the fixed password for tests is set here as start_stack sets it
+    done = subprocess.run([sys.executable, '-c', code, str(_CGI), json.dumps(spec)],
+                          env=dict(os.environ, RP_DATA_DIR=str(data_dir), RP_DEFAULT_ADMIN_PASSWORD=DEFAULT_ADMIN_PASSWORD),
                           capture_output=True, timeout=120)
     if done.returncode != 0:
         raise RuntimeError('seeding the data directory failed: ' + done.stderr.decode(errors='replace')[-600:])
