@@ -402,6 +402,17 @@ what it can see and reports the kernel it runs. The release page is [docs/v8.0.2
   question as the edit now: a key limited to part of the fleet removes only what stays inside that part, and gets 403 with `beyond_key_scope` for the rest. A key still removes what it made itself, and pausing or cancelling a
   rollout stays open to it, because that only stops it. This is in 8.0.0. **Held by** `tests/test_v802_authz_scope_delete.py`, which lists every handler that writes one of the four stores.
 
+- **A key limited to part of the fleet could still delete the accounts, keys and roles of other people, end every session and write what only the platform operator touches.** Making and editing an account, a key or a
+  role asks that it stays inside the key's scope, and the delete of each asked nothing. The final run of the authorization matrix, driven with an administrator key limited to one group, found the key served on 129 routes
+  that write. It deleted an administrator's account and changed that account's role, deleted the key that a monitor uses and a role that reaches every host, and `POST /api/sessions/revoke` ended every session of the
+  installation, the operator's included. The table of what only the platform operator may touch refused a tenant's user and not this key, so the key also replaced the server's certificate, rotated the audit key, wrote
+  the backup, cleared the command history and the delivery log, and changed the monitored targets and the shared libraries. It managed tenants, promoted a patch snapshot to a tag it chose (which holds back auto-patch on
+  every host with that tag), deleted a site (which takes it off every host that carries it) and rewrote saved scripts that a rule, a rollout or a person runs as root on hosts the key does not reach. Each of these asks the
+  same question as the edit now: a key limited to part of the fleet changes what stays inside that part and gets 403 with `beyond_key_scope` for the rest. A saved script carries the scope of the key that made it, as a
+  rule does, and every write of the platform table is closed to such a key except the roles and the trap rules, which decide by what they change. **Behaviour that changed for the operator:** if a script changes accounts,
+  keys, tenants, the certificate, backups, logs, targets or saved scripts with a key that has a scope, make a key without one for that. This is in 8.0.0. **Held by**
+  `tests/test_v802_authz_limited_key_instance_state.py` (15 of its 18 tests fail on the old code), which reads the platform table from the code.
+
 - **A viewer, an auditor, a finance account or an API key of the `mcp` role could read the text of every saved script.** A script body is code that runs as root, and it is where addresses,
   variables and credentials end up. The playbook list has hidden its YAML from roles that cannot run playbooks since 7.5.0. Three other readers had not been brought along: the script library, the monitoring scripts and the
   command library. One rule decides it now. An administrator reads the text, and so does a role that holds the permission to run it (`command` or `script` for a saved script, `command` for a snippet). The monitoring

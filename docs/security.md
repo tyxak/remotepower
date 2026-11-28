@@ -316,7 +316,10 @@ unless the function is listed with the reason. [security-review-8.0.2.md](securi
   its own, and a tenant that needs one of the operator's saves a copy. A scheduled command and a rollout ring check, when they fire, that whoever started them may use the script.
 - **A key or a role with a scope is not the operator** (8.0.2). A key limited to some hosts or to a group cannot change what belongs to the whole installation: where alerts and reports are sent, the Threat
   Intel and AI provider keys, the signing key, the proxy trust, maintenance mode, Terraform on the server. It answers 403 `beyond_key_scope`, with tenant isolation on or off. Make a key without a
-  scope for that work. It removes only the automation rules, auto-patch policies, maintenance windows and rollouts that stay inside its scope, as it changes only those.
+  scope for that work. It removes only the automation rules, auto-patch policies, maintenance windows and rollouts that stay inside its scope, as it changes only those. The same holds for the rest of what
+  the platform operator touches (the server's certificate, the audit key, backups, logs, tenants, monitored targets and shared libraries), for ending every session, for a patch snapshot's tag
+  (a tag its scope names is its own), for a site, and for what other people made: it deletes the accounts, keys and roles that stay inside its scope, does not demote an administrator, and changes or
+  deletes only a saved script that it made itself.
 - **The text of stored code goes to those who may run it** (8.0.2). The body of a saved script, the text of a monitoring script and a command snippet go to an administrator and to a role that holds
   the permission to run them, as the playbook list has done since 7.5.0. A viewer, an auditor, a finance account and an `mcp` key get the record without the text.
 - **A key made before 6.1.1 is tied to a tenant the first time it is used** (8.0.2). Its tenant used to be worked out from the account its label named at every request, so deleting that account, or

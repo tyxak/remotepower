@@ -38,9 +38,7 @@ GET /api/report/archive/{} handle_report_archive_entry
 GET /api/report/fleet handle_fleet_report
 GET /api/rollouts handle_rollouts_list
 GET /api/sbom handle_sbom_fleet
-DELETE /api/scripts/{} handle_scripts_delete
 GET /api/scripts/{} handle_scripts_get
-PUT /api/scripts/{} handle_scripts_update
 POST /api/scripts/{}/dry-run handle_scripts_dry_run
 GET /api/security/advisory handle_security_advisory
 POST /api/security/advisory/brief handle_security_advisory_brief

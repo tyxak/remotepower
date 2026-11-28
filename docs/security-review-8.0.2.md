@@ -24,10 +24,10 @@ passes made from the code itself (the scanners and the lists made by syntax tree
 | The first run and the second | 14 / 30 / 14 |
 | The last read and the second read | 0 / 12 / 33 |
 | The penetration test | 3 / 15 / 9 |
-| The access findings | 4 / 19 / 8 |
+| The access findings | 4 / 20 / 8 |
 | The scanners and the lists made from the code | 0 / 6 / 5 |
 | The guides and the data checked against the code | 0 / 1 / 10 |
-| All of them | 21 / 83 / 79 |
+| All of them | 21 / 84 / 79 |
 
 The last read counts what each reviewer reported, and four pairs of its findings name one problem twice. One finding of the last read is rated Low to Medium and is counted as Low here.
 
@@ -366,7 +366,7 @@ question, unless the function is listed with the reason.
 | Area | Findings (high / medium / low) | Closed |
 |---|---|---|
 | Saved scripts | 1 / 0 / 0 | the operator's scripts, read, run and overwritten by a tenant |
-| API keys | 2 / 1 / 0 | a key made before the tenant stamp; a key limited to part of the fleet changing the settings of the installation and deleting what reaches every host |
+| API keys | 2 / 2 / 0 | a key made before the tenant stamp; a key limited to part of the fleet changing the settings of the installation and deleting what reaches every host, and deleting accounts, keys and roles, ending every session and writing what only the platform operator touches |
 | Reports and figures | 0 / 2 / 0 | the report archive and the fleet history; the advisory, the compliance report and the metrics scrape |
 | Commands | 0 / 1 / 0 | quarantine, audit mode and maintenance mode, asked in one place |
 | Rules and configuration | 0 / 2 / 0 | the SNMP trap rules; the text of a host's configuration |
@@ -508,6 +508,19 @@ question, unless the function is listed with the reason.
   all four asks the same question as the edit now: a key limited to part of the fleet removes only what stays inside that part, and gets 403 with `beyond_key_scope` for the rest. A key still removes what it
   made itself, and pausing or cancelling a rollout stays open to it, because that only stops it. A test lists every handler that writes one of the four stores and fails unless it stamps the scope or asks
   it. In 8.0.0.
+- **A key limited to part of the fleet could still delete the accounts, keys and roles of other people, end every session and write what only the platform operator touches.** Making and editing an
+  account, a key or a role asks that it stays inside the key's scope, and the delete of each asked nothing. The final run of the authorization matrix, driven with an administrator key limited to one
+  group, found the key served on 129 routes that write. It deleted an administrator's account and changed that account's role, deleted the key that a monitor uses and a role that reaches every host, and
+  `POST /api/sessions/revoke` ended every session of the installation, the operator's included. The table of what only the platform operator may touch (`_PLATFORM_ROUTES`) refused a tenant's user and
+  not this key, so the key also replaced the server's certificate, rotated the audit key, wrote the backup, cleared the command history and the delivery log, and changed the monitored targets and the
+  shared libraries. It managed tenants. It promoted a patch snapshot to a tag it chose, which holds back auto-patch on every host that carries the tag, and deleted a promoted one, which lets them go. It
+  deleted a site, which takes the site off every host that carries it. It rewrote the saved scripts that a rule, a rollout or a person runs as root on hosts the key does not reach. Each of these asks the
+  same question as the edit now: a key limited to part of the fleet changes what stays inside that part (an account, a key or a role whose scope is inside its own, a tag or a site that its scope names,
+  a script that it made itself, which carries its scope as a rule does) and gets 403 with `beyond_key_scope` for the rest. It still moves an account that is not an administrator into a role inside its
+  scope, as before, and does not demote an administrator. Ending sessions asks the same of the account, and "all" is refused. Every write of
+  the platform table is closed to it, except the roles and the trap rules, which decide by what they change. **Behaviour that changed for the operator:** if a script changes accounts, keys, tenants,
+  the certificate, backups, logs, targets or saved scripts with a key that has a scope, make a key without one for that. A test drives each route as such a key and as a key with no limit, reads the table
+  from the code so that a row added to it is closed to such a key until it is listed, and fails on the code without the fix. In 8.0.0.
 - **Any signed-in account could guess the passphrase of the credential vault with no limit.** The passphrase is the one secret of the whole vault, and `POST /api/cmdb/vault/unlock` answered any signed-in
   account. A tenant's viewer made twenty wrong guesses in 1.2 seconds, each answered 403 with an audit line that nobody reads, and the right guess returned the key. The key opens nothing for a role that is not
   an administrator, so what the endpoint gave those roles was the answer to a guess. Only an administrator unlocks the vault now. A wrong passphrase, at the unlock and as the old passphrase of a change, counts

@@ -13544,6 +13544,11 @@ def _platform_route(pi, m):
 # the full backup and the export held every host, and an administrator key limited to one group downloaded both.
 _WHOLE_INSTALLATION_PREFIXES = ('/api/backup', '/api/export')
 
+# 8.0.2: the platform routes that an administrator key limited to part of the fleet may still write to, because the handler decides by what is changed: it makes and changes roles that stay
+# inside the key's scope, and a trap rule for a host of its own. Every other write of the table is the operator's alone, tenants or not (the certificate, the audit key, the backup, the
+# logs, the monitored targets, the shared libraries). A new row of `_PLATFORM_ROUTES` is closed to such a key unless it is listed here, with the reason.
+_PLATFORM_ROUTES_OPEN_TO_LIMITED_ADMINS = ('/api/roles', '/api/snmp/trap-rules')
+
 
 def _enforce_platform_routes(pi, m):
     """403 a tenant user on a _PLATFORM_ROUTES request. Runs once per request
@@ -13552,13 +13557,14 @@ def _enforce_platform_routes(pi, m):
     or a daemon's secret check, answers that).
 
     The two routes that hand out the whole installation (_WHOLE_INSTALLATION_PREFIXES) are also refused to an administrator key that is
-    limited to part of the fleet, whether tenant isolation is on or not."""
+    limited to part of the fleet, whether tenant isolation is on or not, and so is every write of the table (a key or a role that is limited to part of the fleet is not the
+    platform operator: `_PLATFORM_ROUTES_OPEN_TO_LIMITED_ADMINS` are the two that decide by what they change)."""
     if not pi.startswith('/api/'):
         return
     route = _platform_route(pi, m)
     if route is None:
         return
-    if route in _WHOLE_INSTALLATION_PREFIXES:
+    if route in _WHOLE_INSTALLATION_PREFIXES or (m in _WRITE_METHODS and route not in _PLATFORM_ROUTES_OPEN_TO_LIMITED_ADMINS):
         _u, _r = verify_token(get_token_from_request())
         if _u and _resolve_role(_r).get('admin') and _caller_scope() is not None:
             respond(403, {'error': 'Your key is limited to part of the fleet, and this reaches beyond that part.',
@@ -21129,9 +21135,13 @@ def handle_site_delete(site_id):
     actor = require_admin_auth()
     if method() != 'DELETE':
         respond(405, {'error': 'Method not allowed'})
+    mine = _caller_scope()                      # 8.0.2: read before the lock is taken: it checks the token
     with _LockedUpdate(SITES_FILE) as sites:
         if site_id not in sites:
             respond(404, {'error': 'site not found'})
+        # 8.0.2: the delete takes the site off every host that carries it, which is a change to hosts that a key limited to part of the fleet may not reach. It deletes a site that its
+        # own scope names, since every host with that site is inside the scope then.
+        _refuse_beyond_scope({'type': 'sites', 'values': [site_id]}, mine)
         sites.pop(site_id, None)
     # Unassign any devices that referenced it (soft delete of the link).
     with _LockedUpdate(DEVICES_FILE) as devices:
@@ -21652,6 +21662,7 @@ def handle_tenancy_readiness():
 def handle_tenant_create():
     """POST /api/tenants — create a tenant {name}. Superadmin only."""
     actor = require_superadmin_auth('create tenants')
+    _refuse_instance_wide_for_limited_caller()      # 8.0.2: a key limited to part of the fleet is not the platform operator
     if method() != 'POST':
         respond(405, {'error': 'Method not allowed'})
     _rm_body = get_json_obj()
@@ -21678,6 +21689,7 @@ def handle_tenant_create():
 def handle_tenant_update(tid):
     """PUT /api/tenants/{id} — rename / set status (active|suspended). Superadmin."""
     actor = require_superadmin_auth('modify tenants')
+    _refuse_instance_wide_for_limited_caller()      # 8.0.2
     if method() != 'PUT':
         respond(405, {'error': 'Method not allowed'})
     body = _read_valid(request_models.TenantUpdateRequest)
@@ -21700,6 +21712,7 @@ def handle_tenant_delete(tid):
     """DELETE /api/tenants/{id}. Refuses the default tenant and any tenant that
     still has users assigned (reassign them first). Superadmin only."""
     actor = require_superadmin_auth('delete tenants')
+    _refuse_instance_wide_for_limited_caller()      # 8.0.2
     if method() != 'DELETE':
         respond(405, {'error': 'Method not allowed'})
     if tid == DEFAULT_TENANT:
@@ -21719,6 +21732,7 @@ def handle_tenant_delete(tid):
 def handle_tenant_assign_user(tid):
     """POST /api/tenants/{id}/users {username} — assign a user to a tenant. Superadmin."""
     actor = require_superadmin_auth('assign users to tenants')
+    _refuse_instance_wide_for_limited_caller()      # 8.0.2
     if method() != 'POST':
         respond(405, {'error': 'Method not allowed'})
     if tid not in _load_tenants():
@@ -21765,6 +21779,7 @@ def handle_tenant_branding(tid):
                       'accent': t.get('brand_accent', '')})
     if method() != 'PUT':
         respond(405, {'error': 'Method not allowed'})
+    _refuse_instance_wide_for_limited_caller()      # 8.0.2: the name and colour of a tenant, or of the installation, are not the key's to set when it is limited to part of the fleet
     body = _read_valid(request_models.TenantBrandingRequest)
     with _LockedUpdate(TENANTS_FILE) as tenants:
         if tid not in tenants:
@@ -22960,6 +22975,17 @@ def _autopatch_load():
     if not isinstance(data, dict) or 'policies' not in data:
         return {'policies': []}
     return data
+
+
+def _refuse_pin_beyond_scope(mine, *tags):
+    """8.0.2: 403 `beyond_key_scope` when `mine` (the caller's scope) is a limit and one of `tags` is not a tag that the scope names.
+
+    A snapshot that is promoted to a tag holds back auto-patch on every host that carries the tag (`_pinned_patch_tags`), whichever host that is. Promoting, moving and removing a pin
+    (a delete of a promoted snapshot removes it) changes what happens to hosts that the key may not reach. A key limited to part of the fleet changes the pin of a tag that its own scope
+    names, since every host with that tag is inside the scope then, and is refused the rest. A caller with no limit passes, and so does a call that names no tag."""
+    for tag in tags:
+        if tag:
+            _refuse_beyond_scope({'type': 'tags', 'values': [tag]}, mine)
 
 
 def _pinned_patch_tags():
@@ -38962,12 +38988,16 @@ def handle_user_delete(username):
     if not re.match(r'^[a-zA-Z0-9_\-]{2,32}$', username):
         respond(404, {'error': 'User not found'})
     if username == requester: respond(400, {'error': 'Cannot delete yourself'})
+    mine = _caller_scope()                      # 8.0.2: read before the lock is taken: it checks the token
     with _LockedUpdate(USERS_FILE) as users:
         if username not in users: respond(404, {'error': 'User not found'})
         # v6.4.3 (SECURITY): 404, not 403 — a tenant admin must not be able to
         # probe for the existence of another tenant's accounts. Without this a
         # tenant admin could delete the PLATFORM SUPERADMIN.
         if not _user_tenant_visible(username): respond(404, {'error': 'User not found'})
+        # 8.0.2: an account is made, and given another role, only inside the scope of a key that is limited to part of the fleet. The delete asked nothing, so the same key
+        # removed an administrator's account. It removes the accounts whose role stays inside its scope.
+        _refuse_beyond_scope(_resolve_role(users[username].get('role', 'admin')).get('scope'), mine)
         # v6.4.3: the last-admin check and the delete must be ATOMIC. Read
         # unlocked, two concurrent deletes each saw two admins, each decided it
         # was not removing the last one, and the install was left with none.
@@ -39032,11 +39062,16 @@ def handle_user_update(username):
         respond(400, {'error': 'role must be admin, viewer, or a defined custom role'})
     if new_role == 'admin':
         require_step_up()   # v6.1.1 (#33): promoting a user to admin is the classic privilege-escalation step-up target
-    _refuse_beyond_caller_scope(_resolve_role(new_role).get('scope'))      # a key limited to part of the fleet moves accounts inside that part only
+    mine = _caller_scope()                      # 8.0.2: read before the lock is taken: it checks the token
+    _refuse_beyond_scope(_resolve_role(new_role).get('scope'), mine)      # a key limited to part of the fleet moves accounts inside that part only
     with _LockedUpdate(USERS_FILE) as users:
         if username not in users:
             respond(404, {'error': 'User not found'})
         cur_role = users[username].get('role', 'admin')
+        # 8.0.2: a key limited to part of the fleet moves an account into its part (the role it is given is asked above, and a viewer is moved into a team's role that way), and it
+        # does not demote an administrator: that takes a colleague of the operator out of the installation. The role that the account holds now decides.
+        if _resolve_role(cur_role).get('admin'):
+            _refuse_beyond_scope({'type': 'all'}, mine)
         # Self-protection: refuse to demote the last admin.
         if cur_role == 'admin' and new_role != 'admin':
             other_admins = [u for u, d in users.items()
@@ -39144,12 +39179,17 @@ def handle_role_update(name):
 def handle_role_delete(name):
     """DELETE /api/roles/<name> — remove a custom role (refused if assigned)."""
     actor = require_admin_auth()
+    mine = _caller_scope()                      # 8.0.2: read before the lock is taken: it checks the token
     users = load(USERS_FILE)
     assigned = [u for u, d in users.items() if d.get('role') == name]
     if assigned:
         respond(400, {'error': f'role is assigned to {plural(len(assigned), "user", "users")}; reassign them first'})
     with _LockedUpdate(ROLES_FILE) as store:
         roles = store.get('roles', [])
+        # 8.0.2: making and changing a role ask that it stays inside the key's scope, and the delete did not: a key limited to one group removes the roles that reach more
+        for r in roles:
+            if r.get('name') == name:
+                _refuse_beyond_scope(r.get('scope'), mine)
         remaining = [r for r in roles if r.get('name') != name]
         if len(remaining) == len(roles):
             respond(404, {'error': 'role not found'})
@@ -49686,6 +49726,9 @@ def handle_scripts_add():
         'created_by':  actor,
         'last_lint':   lint,
         'tenant_gate': _tenant_gate(),
+        # 8.0.2: the scope of the key that made it. A script runs as root on the hosts that a rule, a rollout or a person sends it to, whoever wrote it last, so a key limited to part of
+        # the fleet changes and deletes only a script that stays inside that part, as it does a rule or a policy (`_refuse_object_beyond_scope`). None: nothing confines the author.
+        'scope_gate':  _caller_scope_stamp(),
     }
     with _LockedUpdate(SCRIPTS_FILE) as data:
         scripts = data.get('scripts', [])
@@ -49714,12 +49757,14 @@ def handle_scripts_update(script_id):
         if _nb.strip():
             new_body, new_lint = _nb, _script_lint(_nb)     # runs bash -n: outside the lock
     updated = None
+    mine = _caller_scope()                      # 8.0.2: read before the lock is taken: it checks the token
     with _LockedUpdate(SCRIPTS_FILE) as data:
         scripts = data.get('scripts', [])
         if not _script_by_id(script_id, data):
             respond(404, {'error': 'Script not found'})
         for s in scripts:
             if s.get('id') == script_id:
+                _refuse_object_beyond_scope(s, mine)       # 8.0.2: a key limited to part of the fleet does not rewrite what a person with no limit made
                 if 'name' in body:
                     s['name'] = _sanitize_str(body['name'], MAX_SCRIPT_NAME, allow_empty=False) or s['name']
                 if 'description' in body:
@@ -49745,6 +49790,7 @@ def handle_scripts_delete(script_id):
     if not _validate_id(script_id):
         respond(404, {'error': 'Script not found'})
     deleted_name = None
+    mine = _caller_scope()                      # 8.0.2: read before the lock is taken: it checks the token
     with _LockedUpdate(SCRIPTS_FILE) as data:
         scripts = data.get('scripts', [])
         if not _script_by_id(script_id, data):
@@ -49752,6 +49798,7 @@ def handle_scripts_delete(script_id):
         before = len(scripts)
         for s in scripts:
             if s.get('id') == script_id:
+                _refuse_object_beyond_scope(s, mine)       # 8.0.2: as the edit
                 deleted_name = s.get('name')
                 break
         scripts = [s for s in scripts if s.get('id') != script_id]
@@ -63347,6 +63394,12 @@ def handle_revoke_sessions():
     if method() != 'POST': respond(405, {'error': 'Method not allowed'})
     body = _read_valid(request_models.RevokeSessionsRequest)
     target_user = _sanitize_str(body.get('username', ''), 32)
+    # 8.0.2: a session ends what an account was doing, so a key limited to part of the fleet ends the sessions of an account that stays inside that part (what it may make, change
+    # and delete) and not those of an administrator, and not all of them: "all" is every account of the installation.
+    if _caller_scope() is not None:
+        if not target_user:
+            _refuse_instance_wide_for_limited_caller()
+        _refuse_beyond_caller_scope(_resolve_role(((load(USERS_FILE) or {}).get(target_user) or {}).get('role', 'admin')).get('scope'))
     gate = _tenant_gate()
     _tenant_of = {}
 
@@ -64881,12 +64934,16 @@ def handle_apikeys_delete(kid):
     actor = require_admin_auth()
     if method() != 'DELETE': respond(405, {'error': 'Method not allowed'})
     if not _validate_id(kid): respond(404, {'error': 'API key not found'})
+    mine = _caller_scope()                      # 8.0.2: read before the lock is taken: it checks the token
     # v7.0.2: lock the read-modify-write. A bare load/mutate/save loses a
     # concurrent create, which for this store means a key the operator just
     # minted disappears — or a deleted one comes back.
     with _LockedUpdate(APIKEYS_FILE) as apikeys:
         if kid not in apikeys: respond(404, {'error': 'API key not found'})
         _apikey_tenant_block(apikeys[kid])
+        # 8.0.2: the edit and the rotation of a key ask this, and the delete did not. A key limited to part of the fleet removes the keys that stay inside that part (its own, for
+        # one) and not the key that an administrator with no limit made for a script or a monitor.
+        _refuse_beyond_scope(apikeys[kid].get('scope') if isinstance(apikeys[kid], dict) else None, mine)
         _gone = str((apikeys[kid] or {}).get('name', '')) if isinstance(apikeys[kid], dict) else ''
         del apikeys[kid]
     audit_log(actor, 'apikey_delete', detail=f'id={kid} name={_gone}')
@@ -67037,9 +67094,11 @@ def handle_patch_snapshot_delete(sid):
         respond(405, {'error': 'Method not allowed'})
     if not _validate_id(sid):
         respond(404, {'error': 'Snapshot not found'})
+    mine = _caller_scope()                      # 8.0.2: read before the lock is taken: it checks the token
     with _LockedUpdate(PATCH_SNAPSHOTS_FILE) as snaps:
         if sid not in snaps:
             respond(404, {'error': 'Snapshot not found'})
+        _refuse_pin_beyond_scope(mine, snaps[sid].get('promoted_tag'))
         name = snaps[sid].get('name', '')
         del snaps[sid]
     audit_log(actor, 'patch_snapshot_delete', detail=f'{sid} ({name})')
@@ -67059,10 +67118,12 @@ def handle_patch_snapshot_promote(sid):
         respond(404, {'error': 'Snapshot not found'})
     body = _read_valid(request_models.PatchSnapshotPromoteRequest)
     tag = _sanitize_str(body.get('tag', ''), 64).strip() or None
+    mine = _caller_scope()                      # 8.0.2: read before the lock is taken: it checks the token
     with _LockedUpdate(PATCH_SNAPSHOTS_FILE) as snaps:
         s = snaps.get(sid)
         if not s:
             respond(404, {'error': 'Snapshot not found'})
+        _refuse_pin_beyond_scope(mine, tag, s.get('promoted_tag'))
         # a tag promotes to exactly one snapshot -- clear it from any other
         if tag:
             for other_id, other in snaps.items():

@@ -131,7 +131,9 @@ permissions and the scope) and **Delete**. A role that an account still holds ca
 deleted: move the accounts first.
 
 An administrator whose API key has a host scope can only make roles and accounts that
-reach inside that scope.
+reach inside that scope. It deletes, or ends the sessions of, only the accounts, keys and
+roles that reach inside it, and it does not demote an administrator. It still moves any other
+account into a role inside its scope. Anything else answers 403 `beyond_key_scope`.
 
 ## Timesheet watchers
 

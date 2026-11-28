@@ -470,7 +470,9 @@ class TestTheStampTest(unittest.TestCase):
 
 # The functions that write a tenant on an object and no scope, each with the reason.
 _STAMPS_NO_SCOPE = {
-    'handle_scripts_add': 'the script library: a script is text that is run on a host by a route that asks for the host, or by a rule or a rollout, which carry the stamp',
+    # 8.0.2: `handle_scripts_add` is not here any more. A script is text that a rule, a rollout or a person runs on the hosts that THEY reach, so the stamp of the rule or the rollout does not
+    # confine what a key limited to one group writes into a script that a person's rule runs on every host. The script carries the scope of its author, and its edit and delete ask it
+    # (tests/test_v802_authz_limited_key_instance_state.py).
     'handle_custom_script_create': 'a check script runs on the hosts it is assigned to, which the route filters by the caller\'s tenant and scope (`_scope_filter_devices`); the stamp names the owner, for who may read, change and delete it',
 }
 

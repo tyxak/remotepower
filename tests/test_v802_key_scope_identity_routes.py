@@ -328,12 +328,11 @@ class TestTheComparison(unittest.TestCase):
 # ── the class ────────────────────────────────────────────────────────────────────────────────────────────────────────────────
 
 _COMPARES = {'_refuse_beyond_caller_scope', '_refuse_beyond_scope', '_bound_key_scope', '_scope_within'}
-_BOUND = ('handle_apikeys_create', 'handle_apikeys_update', 'handle_apikeys_rotate', 'handle_role_create', 'handle_role_update',
+_BOUND = ('handle_apikeys_create', 'handle_apikeys_update', 'handle_apikeys_rotate', 'handle_apikeys_delete', 'handle_role_create', 'handle_role_update', 'handle_role_delete',
           'handle_user_create', 'handle_user_update')
-# The writers that give nothing out, each with the reason.
+# The writers that give nothing out, each with the reason. (8.0.2: the delete of a key, a role and an account is not here any more. A delete gives nothing out, and it still takes
+# away what another person was given, so a key limited to part of the fleet removes only what stays inside that part: tests/test_v802_authz_limited_key_instance_state.py.)
 _GIVES_NOTHING_OUT = {
-    'handle_apikeys_delete': 'removes a key',
-    'handle_role_delete': 'removes a role (and refuses while an account holds it)',
     '_migrate_legacy_apikey': 'stores the hash of a key at its first use, which makes and changes no key',
     '_write_legacy_key_stamp': 'stores the tenant on a key that has none, at its first use (8.0.2): the key keeps its role and its scope, and a key whose owner cannot be told is switched off',
     'verify_token': 'checks a token; the migration above is nested in it',
