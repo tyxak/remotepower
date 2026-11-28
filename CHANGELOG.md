@@ -256,8 +256,8 @@ what it can see and reports the kernel it runs. The release page is [docs/v8.0.2
 - **Outbound clients opened local files.** Every client that opens a URL refuses `file:`, `ftp:` and `data:` now. The S3 client and the breached-password check did not, and the MCP client accepted a
   base URL that was not http or https. **Held by** `tests/test_v802_outbound_clients_refuse_local_schemes.py`.
 
-- **The passphrase change of the vault could write over other saves.** The change re-encrypts five stores: the logins of your hosts, the shared logins, the DNS provider tokens in the settings and
-  the keys of the KMIP server. It worked from copies it made at the start and wrote them back at the end, so a setting or a login that someone else saved while it ran was written over, without an
+- **The passphrase change of the vault could write over other saves.** The change re-encrypts three stores: the logins of your hosts, the shared logins and the DNS provider tokens in the settings
+  (the KMIP keys are under their own master key and the change leaves them as they are). It worked from copies it made at the start and wrote them back at the end, so a setting or a login that someone else saved while it ran was written over, without an
   error. Each store is rewritten under its own lock now. **Held by** `tests/test_v802_vault_rotation_under_the_locks.py`.
 
 - **One flow datagram could stop the flow receiver.** The receiver reads NetFlow, IPFIX and sFlow on a UDP port. It accepts a datagram when its source address is the address of an enrolled exporter,
