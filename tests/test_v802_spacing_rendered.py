@@ -521,6 +521,7 @@ class TestSpacingRendered(unittest.TestCase):
         self.assertGreater(len(sigs), 200, 'the scan found %d control signatures, 235 at 8.0.2: the pattern lost them' % len(sigs))
         self.assertGreater(len(todo), 170, 'only %d text-like signatures, 201 at 8.0.2' % len(todo))
         ctx = self.browser.new_context(viewport={'width': 1440, 'height': 900})
+        ctx.add_init_script("try { localStorage.setItem('rp_pagetabs', 'stacked'); } catch (e) {}")  # one long page, as every walker has it (this read is of the sign-in page)
         page = ctx.new_page()
         try:
             page.goto(self.base + '/index.html')
@@ -551,6 +552,7 @@ class TestSpacingRendered(unittest.TestCase):
         self.assertGreater(len(sigs), 15, 'the scan found %d runs of buttons in a cell, 24 at 8.0.2: the pattern lost them' % len(sigs))
         todo = sorted(sigs, key=str)
         ctx = self.browser.new_context(viewport={'width': 1440, 'height': 900})
+        ctx.add_init_script("try { localStorage.setItem('rp_pagetabs', 'stacked'); } catch (e) {}")  # one long page, as every walker has it (this read is of the sign-in page)
         page = ctx.new_page()
         try:
             page.goto(self.base + '/index.html')

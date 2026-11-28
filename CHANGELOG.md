@@ -1341,6 +1341,10 @@ what it can see and reports the kernel it runs. The release page is [docs/v8.0.2
   count and nothing to the card and its filter. The card and the Data Explorer read the flags stored with the row now. This is in code new in 8.0.2. Held by `tests/test_v802_explorer_rows.py`.
 - **The one-line install commands and `install-client.sh` hand the enrolment token or PIN to the agent in its environment.** They gave it as a command-line argument, which any account on the
   host could read in the process list for the seconds enrolment took, although the 7.5.0 review says installers read it from the environment. This is in 8.0.0. Held by `tests/test_v802_correct_install.py`.
+- **The Windows and macOS agents get a release signature.** A host that has a release key pinned refuses an update that has no valid signature, and **Sign current agent**, `deploy-server.sh` and
+  `tools/sign-agent-release.sh` signed the Linux agent only, so a Windows or macOS host that pinned the key could never update. All three sign every published agent now, and skip a file that is not published
+  (`tools/sign-agent-release.sh -a <file>` still signs one). The answer of the signing call and `GET /api/signing/status` carry `os_agents` with the state of each of the two (`valid`, `invalid`, `unsigned`, `unverifiable`
+  or `not published`), the Release Signing page draws a row for each file that is published, and the audit entry names the agents it signed. This is in 8.0.0. Held by `tests/test_v802_correct_release_signing_os_agents.py`, which runs the real gpg, and fails on the old code.
 
 ### Performance
 

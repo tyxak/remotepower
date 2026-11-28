@@ -30405,19 +30405,24 @@ async function loadSigning() {
     box.innerHTML = '<div class="settings-section"><p class="c-red">gpg is not installed on the server — server-side signing is unavailable. Install gpg, or sign off-server in CI.</p></div>';
     return;
   }
-  const sigPill = {
+  const sigPills = {
     valid: '<span class="sev-pill sev-success">signed &amp; valid</span>',
     invalid: '<span class="sev-pill sev-critical">signed but INVALID</span>',
     unsigned: '<span class="sev-pill sev-low">unsigned</span>',
     unverifiable: '<span class="sev-pill sev-medium">signed (unverifiable)</span>',
-  }[s.signature_status] || '';
+  };
+  const sigPill = sigPills[s.signature_status] || '';
   // Explain an INVALID result (almost always: binary re-baked after signing).
   const sigWhy = (s.signature_status === 'invalid' && s.signature_detail)
     ? `<div class="fs-12 c-red mb-12">${escHtml(s.signature_detail)}. Click <strong>Sign current agent</strong> to re-sign.</div>`
     : '';
+  // The Windows and macOS agents carry a signature of their own: one row each for the files that are published
+  const osSig = ['windows', 'macos'].filter(k => s.os_agents && s.os_agents[k] && s.os_agents[k] !== 'not published')
+    .map(k => `<div class="row-8-center mb-12"><strong>${k === 'windows' ? 'Windows agent' : 'macOS agent'}</strong> ${sigPills[s.os_agents[k]] || ''}</div>`).join('');
   box.innerHTML = `<div class="settings-section">
     <div class="row-8-center mb-12"><strong>Current release</strong> ${sigPill}</div>
     ${sigWhy}
+    ${osSig}
     <div class="fs-14 c-muted mb-12">${s.has_key
       ? `Server signing key: <code class="ff-mono">${escHtml(s.fingerprint)}</code>`
       : 'No server signing key yet.'}</div>

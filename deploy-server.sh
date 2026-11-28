@@ -433,6 +433,15 @@ if command -v gpg >/dev/null 2>&1 && [[ -d "$SIGNING_HOME" ]]; then
         info "Re-signing published agent with server key ${FPR:0:16}…"
         if GNUPGHOME="$SIGNING_HOME" gpg --batch --yes --armor --detach-sign \
                -u "$FPR" -o "${AGENT_PUB}.asc" "$AGENT_PUB" 2>/dev/null; then
+            # 8.0.2: the Windows and macOS agents get their own signatures with the same key. A host that pins the release key refuses an update without a
+            # valid one, and a deploy republished both files just above.
+            for _rp_os_agent in remotepower-agent-win.py remotepower-agent-mac.py; do
+                if [[ -f "/var/www/remotepower/agent/$_rp_os_agent" ]]; then
+                    GNUPGHOME="$SIGNING_HOME" gpg --batch --yes --armor --detach-sign -u "$FPR" \
+                        -o "/var/www/remotepower/agent/$_rp_os_agent.asc" "/var/www/remotepower/agent/$_rp_os_agent" 2>/dev/null \
+                        || echo "      → WARNING: re-sign of $_rp_os_agent failed; use Sign current agent in the Release Signing page" >&2
+                fi
+            done
             # Re-sync release_pubkey + fingerprint into config so the server
             # self-check verifies against the key we just signed with.
             PUB="$(GNUPGHOME="$SIGNING_HOME" gpg --batch --armor --export "$FPR" 2>/dev/null)" \

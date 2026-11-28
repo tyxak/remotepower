@@ -77,7 +77,7 @@ operator).
 
 - **Server-side signing (convenient):** **Generate signing key** (the server needs `gpg`)
   makes an Ed25519 key that stays on the server. **Sign current agent** signs the published
-  Linux agent and asks for your admin password first (an account with no local password, such
+  Linux, Windows and macOS agents (the ones that are published) and asks for your admin password first (an account with no local password, such
   as an SSO account, is not asked; the audit log records the signing either way).
   **Regenerate key** replaces the key, and agents pinned to the old public key then reject
   updates until you pin the new one. The private key lives on the server, so this protects
@@ -92,16 +92,20 @@ operator).
   still stores a flag that `GET /api/signing/status` reports as `enabled`. Nothing reads it.)
 - **"signed but INVALID":** the published binary changed after it was signed (every deploy
   republishes it). Click **Sign current agent** to sign again. `deploy-server.sh` signs the
-  Linux agent again by itself when a server key exists, so the signature stays valid across
+  three agents again by itself when a server key exists, so the signatures stay valid across
   deploys.
 - **Off-server signing (strongest):** sign in CI with `tools/sign-agent-release.sh`, which
-  writes the detached signature next to the file. Then give the server the public key and its
+  writes a detached signature next to each published agent (the Linux, the Windows and the
+  macOS file; `-a <file>` signs one). Then give the server the public key and its
   fingerprint (`release_pubkey` and `release_key_fingerprint` in `POST /api/config`).
 - **Windows and macOS agents** read `remotepower-agent-win.py.asc` and
-  `remotepower-agent-mac.py.asc` next to the published files. **Sign current agent** and
-  `deploy-server.sh` do not make them. Sign the two files with the same key
-  (`tools/sign-agent-release.sh -a <file>`) before you pin a key on a Windows or macOS host,
-  or that host cannot update.
+  `remotepower-agent-mac.py.asc` next to the published files. **Sign current agent**,
+  `deploy-server.sh` and `tools/sign-agent-release.sh` make them with the same key, and
+  `GET /api/signing/status` reports each one as `os_agents` (`valid`, `invalid`, `unsigned`,
+  `unverifiable` or `not published`). Before 8.0.2 only the Linux agent was signed, so a
+  Windows or macOS host that pinned a key could not update: sign again once after you update.
+  The agent scripts themselves carry no code signature of the operating system (no
+  Authenticode, no notarisation); the detached GPG signature is the check.
 
 When the server holds a signing key, it signs every command it sends with the same key; see
 [agent-commands.md](agent-commands.md#signed-commands). A signed release that is older than

@@ -39506,6 +39506,30 @@ def _release_signature_status(with_detail=False):
     return ret('invalid', hint)
 
 
+def _os_agent_signature_status():
+    """8.0.2: the same self-check for the Windows and macOS agents: {'windows': s, 'macos': s} with s 'valid' | 'invalid' | 'unsigned' | 'unverifiable' | 'not published'.
+
+    A Windows or macOS host with a pinned release key refuses an update that has no valid signature, and until 8.0.2 nothing made those signatures (Sign current agent signed
+    the Linux agent only), so a host that pinned the key could never update. The status says which of the two published files carries a signature that verifies."""
+    cfg = load(CONFIG_FILE) or {}
+    pubkey = cfg.get('release_pubkey') or ''
+    out = {}
+    for label, binpath, sigpath in (('windows', _AGENT_WIN_PATH, _AGENT_WIN_SIG_PATH), ('macos', _AGENT_MAC_PATH, _AGENT_MAC_SIG_PATH)):
+        if not binpath.exists():
+            out[label] = 'not published'
+        elif not sigpath.exists():
+            out[label] = 'unsigned'
+        elif not pubkey or not shutil.which('gpg'):
+            out[label] = 'unverifiable'
+        else:
+            try:
+                ok, _detail = _gpg_verify_detached(binpath.read_bytes(), sigpath.read_text(), pubkey, (cfg.get('release_key_fingerprint') or ''))
+            except OSError:
+                ok = False
+            out[label] = 'valid' if ok else 'invalid'
+    return out
+
+
 def _gpg_verify_detached(data_bytes, sig_text, pubkey_armored, expected_fpr=''):
     """Verify a detached signature over data_bytes using an ephemeral gpg
     keyring seeded only with the pinned public key. Returns (ok, detail).
@@ -39624,6 +39648,7 @@ def handle_signing_status():
         'agent_signed':     _AGENT_SIG_PATH.exists(),
         'signature_status': _sig_status,
         'signature_detail': _sig_detail,
+        'os_agents':        _os_agent_signature_status(),      # 8.0.2: the Windows and macOS agents' own signatures
     })
 
 
@@ -39683,12 +39708,20 @@ def handle_signing_sign():
     if not _AGENT_BINARY_PATH.exists():
         respond(400, {'error': 'no published agent binary to sign'})
     env = dict(os.environ, GNUPGHOME=str(_SIGNING_GNUPGHOME))
-    r = subprocess.run([gpg, '--batch', '--yes', '--armor', '--detach-sign',
-                        '-u', fpr, '-o', str(_AGENT_SIG_PATH), str(_AGENT_BINARY_PATH)],
-                       env=env, capture_output=True, timeout=60)
-    if r.returncode != 0:
-        respond(500, {'error': 'signing failed: '
-                               + r.stderr.decode('utf-8', 'replace')[:200]})
+    # 8.0.2: every published agent is signed, not the Linux agent alone. A Windows or macOS host with a pinned release key refuses an update without a valid signature
+    # (fail-closed), and nothing made theirs, so such a host could never update. A file that is not published is skipped.
+    signed = []
+    for label, binpath, sigpath in (('linux', _AGENT_BINARY_PATH, _AGENT_SIG_PATH), ('windows', _AGENT_WIN_PATH, _AGENT_WIN_SIG_PATH),
+                                    ('macos', _AGENT_MAC_PATH, _AGENT_MAC_SIG_PATH)):
+        if not binpath.exists():
+            continue
+        r = subprocess.run([gpg, '--batch', '--yes', '--armor', '--detach-sign',
+                            '-u', fpr, '-o', str(sigpath), str(binpath)],
+                           env=env, capture_output=True, timeout=60)
+        if r.returncode != 0:
+            respond(500, {'error': ('signing failed: ' if label == 'linux' else f'signing the {label} agent failed: ')
+                                   + r.stderr.decode('utf-8', 'replace')[:200]})
+        signed.append(label)
     # Re-sync the configured release public key + fingerprint to the key we just
     # signed with. The self-check (and the verify status) compares the signature
     # against cfg['release_pubkey']; if that ever drifted from the actual signing
@@ -39701,8 +39734,9 @@ def handle_signing_sign():
             cfg['release_pubkey'] = pub
             cfg['release_key_fingerprint'] = (fpr or '').upper()
     audit_log(actor, 'agent_release_signed',
-              f'fingerprint={fpr} sha={(_get_agent_sha256() or "")[:12]}')
-    respond(200, {'ok': True, 'signature_status': _release_signature_status()})
+              f'fingerprint={fpr} sha={(_get_agent_sha256() or "")[:12]} agents={",".join(signed)}')
+    respond(200, {'ok': True, 'signature_status': _release_signature_status(), 'signed': signed,
+                  'os_agents': _os_agent_signature_status()})
 
 
 def handle_signing_toggle():
