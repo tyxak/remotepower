@@ -24,10 +24,10 @@ passes made from the code itself (the scanners and the lists made by syntax tree
 | The first run and the second | 14 / 30 / 14 |
 | The last read and the second read | 0 / 12 / 33 |
 | The penetration test | 3 / 15 / 9 |
-| The access findings | 3 / 13 / 3 |
+| The access findings | 4 / 19 / 7 |
 | The scanners and the lists made from the code | 0 / 6 / 5 |
 | The guides and the data checked against the code | 0 / 1 / 10 |
-| All of them | 20 / 77 / 74 |
+| All of them | 21 / 83 / 78 |
 
 The last read counts what each reviewer reported, and four pairs of its findings name one problem twice. One finding of the last read is rated Low to Medium and is counted as Low here.
 
@@ -375,6 +375,11 @@ question, unless the function is listed with the reason.
 | The assistant | 0 / 2 / 0 | the privacy switches; the module switches |
 | Stored code and the vault | 0 / 2 / 0 | the text of saved scripts, monitoring scripts and snippets for every role; the vault passphrase with no limit on guesses |
 | The audit log, tickets and groups | 0 / 0 / 3 | the deletion of a host and the power commands; the files of a deleted ticket; the count of the operator's objects on the groups page |
+| Needs Attention | 1 / 0 / 0 | the items that named a host by its name, and the ignore that hid the items of other tenants |
+| The first start and the modules | 0 / 2 / 0 | the account `admin` with the password the documentation named; the routes and timers of a module that is switched off |
+| The SSH gateway | 0 / 2 / 0 | the host's switch that did not close an open tunnel; the permission that also planted keys |
+| Watched files and settings | 0 / 2 / 0 | the stored text of watched files for every role; the switch of the IP allowlist, switched off with no fresh sign-in |
+| Limits, transport and the audit log | 0 / 0 / 4 | the AI provider reads; the DMARC mailbox's password on a plain connection; the error reports with no sign-in; the downloads that left no audit entry |
 
 ### High
 
@@ -403,6 +408,12 @@ question, unless the function is listed with the reason.
   question and one refusal decide it now, in the helpers that the routes of the installation's settings already share, so a route added behind them is covered without a change. A key or a role
   limited to part of the fleet is not the platform operator, with tenant isolation on or off, and gets 403 with `beyond_key_scope`. A caller with no limit is not affected. **Behaviour that
   changed for the operator:** if a script changes settings with a key that has a scope, make a key without one for that. In 8.0.0.
+- **A tenant could read about, and hide, the items of another tenant's hosts.** Two tenants that each had a host called `web01` shared one Needs Attention item, and a tenant's administrator could hide
+  any item of the installation. The digest gave each item the id of the first host with that name. With two hosts of one name, a tenant read "offline" about the other tenant's host, and a monitor or a
+  certificate watch that carried a host's name was shown under that host. `POST /api/ignored` took any key from any administrator, and an ignore hides the item for everybody who reads the digest. Each item
+  gets the id of the host it is about when it is made. A key is accepted for an item in your own digest only, the ignore names that host, and it hides that host's item only. The ignore of an item that
+  names no host (a monitor, a certificate watch) belongs to the operator's organisation: a tenant does not see it and cannot lift it. `GET /api/attention` no longer returns the cache's own fields.
+  **Behaviour that changed for a tenant:** an ignore that a tenant made before 8.0.2 without a host id is not shown to it any more, and keeps hiding its key until it expires. In 8.0.0.
 
 ### Medium
 
@@ -501,6 +512,30 @@ question, unless the function is listed with the reason.
   an administrator, so what the endpoint gave those roles was the answer to a guess. Only an administrator unlocks the vault now. A wrong passphrase, at the unlock and as the old passphrase of a change, counts
   against the account that typed it with the ladder of the sign-in: ten wrong ones in five minutes lock the account for ten seconds, then for a minute, five minutes, thirty minutes and two hours, and a
   locked account is answered 429 before the key is derived, even for the right passphrase. Another account is not locked by it. In 8.0.0.
+- **A server that you started by hand could be signed in to with a password the documentation named.** A server that started with no accounts made the account `admin` with the password
+  `remotepower`. The account was held behind the forced password change, and every installer and the Docker image set their own password, so a server that you started by hand was open to whoever reached its
+  sign-in page first. The first start makes `admin` with a random one-time password and writes it to a file that only the service user and root can read. The log says where the file is and never prints the
+  password. Sign in with it and choose your own: the file is deleted when you change the password. If the file cannot be written, no account is made. `RP_DEFAULT_ADMIN_PASSWORD` keeps the old fixed password for
+  development and tests. In 8.0.0.
+- **A module that you switched off still took data from customers and from outside.** Switching a module off closed its own pages and left the doors under other addresses open. With Tickets off, a customer
+  could still open a ticket and reply through the customer portal. With Alerts off, an outside sender could still write to the alert inbox through the inbound webhook and the ITSM callback. With Pentest
+  off, the scan targets and schedules still answered and a schedule that came due started scans. Timers did the same: they paged for alerts that nobody could acknowledge, announced incidents on the status
+  page and sent open alerts to the AI provider. Each of those routes answers `404 module_disabled` now, and each timer does nothing while its module is off. What the module already holds stays, and so do the
+  operator's reads and clean-ups. A test reads the route tables and the periodic sweeps and fails for any route or sweep that reaches a module's data without asking its switch, unless it is listed with the
+  reason. In 8.0.0.
+- **The host's own switch for the SSH gateway did not close a tunnel that was open.** Creating `/etc/remotepower/sshgw-disabled` left an open tunnel open, and a tunnel that had been refused never came back.
+  The agent looked at the file only when it opened a tunnel, so every account that the gateway admits kept its path to the host's SSH daemon until the connection dropped, and once the agent had found the file
+  its tunnel thread ended until you restarted the agent. The agent checks the file, and audit mode, while the tunnel is open and closes it within a second or two. It looks again every five seconds, so removing
+  the file brings the tunnel back. Update the agent. In 8.0.0.
+- **Every signed-in role could read the stored text of watched files.** Fetching the text of a file that Drift watches needs the `command` permission, and reading it needed a sign-in and nothing more, so a
+  viewer could read what an operator had fetched from a host's configuration files, where addresses, variables and credentials end up. Administrators and roles that hold `command` read the text now. Everyone
+  else gets an answer that says it is hidden, and the drift page says why. The hashes that tell you a file changed stay visible. In 8.0.0.
+- **The permission for the SSH gateway also let a role plant keys on every host.** Ticking `ssh` so that a support role could connect also let it add its own key to any account on every host in its scope. The
+  permission did two jobs, reaching hosts through the gateway and managing accounts and keys, and the role editor named only the second. The new permission `sshgw` reaches hosts through the gateway and nothing
+  else. A role that holds `ssh` keeps its gateway access, so roles that exist work as before. **Behaviour that changed for the operator:** give a role that only connects `sshgw` and take `ssh` off it, because
+  nothing can tell from the permissions which roles meant only to connect. In 8.0.0.
+- **Switching the IP allowlist off did not ask you to sign in again.** A stolen administrator session, or an administrator key, could switch the allowlist off with one save. Emptying its entries asked you to
+  re-enter your password, and the switch that makes the list count did not. It asks now, like the other governance switches, and the audit log names it. Switching it on goes through. In 8.0.0.
 
 ### Low
 
@@ -516,6 +551,17 @@ question, unless the function is listed with the reason.
   five as before. In 8.0.0.
 - **Deleting a ticket left the files that its messages carried.** The ticket page says that a deleted ticket is gone for good. The attachment files of its e-mails and replies stayed in the attachment
   folder, counted against the folder's size limit and went into every backup. They are removed with the ticket now, and a ticket that the caller may not see is not deleted and keeps its files. In 8.0.0.
+- **Three routes made the server ask the AI provider for any signed-in role, with no limit.** The model list, the provider's status and the embedding of a knowledge search each made a call to the
+  provider, and none of them asked the daily cap that the chat has. A script run as a viewer could spend the provider's quota. Each account may make 30 of these calls a minute now, across the three, and a
+  search that hits the limit falls back to keyword results. The daily cap was not chosen, because the pages poll on every open and every keystroke and would use up the chat's day. In 8.0.0.
+- **The DMARC mailbox sent its password over a plain connection.** With SSL/TLS off the fetch logged in on a plain IMAP connection. It upgrades the connection with STARTTLS before it sends the password now, and
+  refuses a server that offers none unless Verify TLS certificate is unticked. Saving the mailbox with SSL/TLS off moves port 993 to 143. A mailbox that was stored with SSL/TLS off and port 993 keeps 993
+  until you save it again, and it never worked on that port. In 8.0.0.
+- **Browser error reports from visitors who were not signed in could push the errors of signed-in users out of the list on Server Status.** A report with no valid session is marked, capped at 40 and removed
+  first now. In 8.0.0.
+- **Downloads and exports of whole data sets left no audit entry.** The host configuration bundle, the SBOMs, the patch report, the fleet query, the billing worksheet, the log export, a stored network
+  configuration, the fleet and site reports, the SCAP report and the server's debug log were handed to the caller and left no line in the audit log. Each leaves one now, and a test lists every handler that
+  hands a file to a person and fails for one that neither writes an entry nor is on a list with its reason. In 8.0.0.
 
 ## What the scanners and the lists made from the code found
 

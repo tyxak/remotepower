@@ -512,6 +512,38 @@ what it can see and reports the kernel it runs. The release page is [docs/v8.0.2
   messages, and the attachment folder takes 2 GB: past that an attachment is left out and the message says so. A sender address in a mail can be forged by whoever can forge mail to your server; your mail server's own
   checks (SPF, DKIM, DMARC) are what stop that. This is in 8.0.0. **Held by** `tests/test_v802_pentest_ticket_mailbox.py`.
 
+- **A tenant could read about, and hide, the items of another tenant's hosts.** The Needs Attention digest gave each item the id of the first host with its name, so two tenants that each had `web01` shared an
+  item, and `POST /api/ignored` took any key from any administrator and hid the item for everybody. Each item carries the id of the host it is about from the moment it is made, a key is
+  accepted for an item in the caller's own digest only (404 otherwise), the ignore names that host and hides that host's item only, an ignore of an item that names no host (a monitor, a certificate watch) belongs to the
+  operator's organisation (a tenant neither sees nor lifts it), and `GET /api/attention` and the digest of `GET /api/home` leave out `fp` and `ts`. **Behaviour that changed for a tenant:** an ignore made before 8.0.2
+  without a host id is not shown to it any more and keeps hiding its key until it expires. This is in 8.0.0. **Held by** `tests/test_v802_authz_attention_hosts.py` (two hosts of one name in two tenants) and
+  `tests/test_v740_ignored_tenant.py`, whose old decision ("fleet-level entries stay" for a tenant) changed, with the reason written beside it.
+- **A server that you started by hand could be signed in to with a password the documentation named.** A server with no accounts made `admin` with the password `remotepower`, behind the forced password change. It
+  makes `admin` with a random one-time password (`secrets.token_urlsafe(18)`) in a file that only the service user and root can read (0600, written before the account is saved: if the file cannot be written, no account
+  is made), and the log names the file and never the password. The file goes when the password is changed, when `admin` is deleted, and by `remotepower-passwd`, which says when it exists.
+  `RP_DEFAULT_ADMIN_PASSWORD` keeps the fixed password for development and tests. This is in 8.0.0. **Held by** `tests/test_v802_authz_first_run_account.py` (40 tests, one of them a real first start with two workers).
+- **A module that you switched off still took data from customers and from outside.** The customer portal's ticket routes, the inbound alert webhook and the ITSM callback (which write the inbox directly), the scan
+  targets and schedules and the MCP acknowledge tool sat outside their module's prefixes, and six timers worked for a module that was off: scheduled scans, handing a queued scan to an agent, the on-call
+  escalation, the incident announcement on the status page, the AI triage of open alerts and the ticket recovery note. Those routes are in their module's prefixes now (`404 module_disabled`) and the timers ask the
+  module. What a module already holds stays, and so do the operator's reads and clean-ups. **Held by** `tests/test_v802_authz_module_gate.py`, which reads the route tables and the periodic sweeps by syntax tree and
+  fails for a route or a sweep that reaches a module's store without asking its switch, unless it is listed with the reason (1,061 routed operations, 81 sweeps, 54 sites listed). This is in 8.0.0.
+- **The host's own switch for the SSH gateway did not close a tunnel that was open.** The agent read `/etc/remotepower/sshgw-disabled` only when it opened a tunnel, so an open tunnel stayed open and a refused one
+  never came back until the agent was restarted. It closes the tunnel within a second or two of the file appearing (or of audit mode starting) and looks again every five seconds. The Windows and macOS agents have no
+  tunnel. This is in 8.0.0. **Held by** `tests/test_v802_authz_sshgw_killswitch.py`.
+- **The permission for the SSH gateway also let a role plant keys on every host.** `ssh` reached hosts through the gateway and managed accounts and keys. The new permission `sshgw` reaches hosts through the gateway
+  and nothing else (the role editor, the status page's `can_connect` and the host list's gateway flag accept `sshgw` or `ssh`; managing accounts and keys still needs `ssh`). A role that holds `ssh` keeps its
+  gateway access, so no role changes until you give a role that only connects `sshgw` and take `ssh` off it. This is in 8.0.0. **Held by** `tests/test_v802_authz_sshgw_permission.py`.
+- **Every signed-in role could read the stored text of watched files.** `GET /api/devices/<id>/drift/content` needed a sign-in; fetching the text needs `command`. It answers `{path, captures: [], redacted: true}` to
+  a role that is not an administrator and does not hold `command`, and the drift page shows a lock and the reason. The hashes stay. This is in 8.0.0. **Held by** `tests/test_v802_authz_drift_content.py`.
+- **Switching the IP allowlist off did not ask for a fresh sign-in.** `ip_allowlist_enabled` is a governance key now: a save that switches it from on to off asks for the password like a save that empties the
+  entries (an API key answers 403, as for the others), and the audit log names it. Switching it on goes through. This is in 8.0.0. **Held by**
+  `tests/test_v802_authz_allowlist_switch_asks_for_step_up.py` and the population table of `tests/test_v750_restore_step_up.py`.
+- **Four smaller ones.** The model list, the provider's status and the embedding of a knowledge search are limited to 30 calls a minute for each account (`tests/test_v802_authz_ai_provider_reads.py`); downloads and
+  exports of whole data sets leave an audit entry, and `tests/test_v802_authz_audit_coverage.py` lists every handler that hands a file to a person and fails for one that neither writes an entry nor is listed with
+  the reason; the DMARC mailbox upgrades a plain IMAP connection with STARTTLS before the password and refuses a server that offers none unless Verify TLS certificate is unticked, and the save moves port 993 to
+  143 when SSL/TLS is off (`tests/test_v802_authz_dmarc_imap_starttls.py`); and browser error reports with no valid session are marked, capped at 40 and removed first
+  (`tests/test_v802_authz_client_error_ring.py`). The script editor says why its box is empty for a role that may not read a script (`tests/test_v802_authz_script_editor_note.py`). This is in 8.0.0.
+
 ### Enrolment and sign-in
 
 - **One enrolment token can enrol many hosts.** Group policy, golden images and autoscaling groups run one install command on many hosts, and a token
