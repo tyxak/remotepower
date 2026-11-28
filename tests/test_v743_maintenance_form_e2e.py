@@ -179,6 +179,10 @@ class TestTheMaintenanceForm(unittest.TestCase):
 
     def test_every_kind_of_target_can_be_saved_from_the_form(self):
         """The server takes a group, a site, a tag or a smart group by name; the form has one text box for all."""
+        # 8.0.2: a window for a site names a site that exists (an unknown name is refused, and so is one that two sites share). The demo has no Berlin, so the test makes it.
+        made = self.page.evaluate("async () => await api('POST', '/sites', {name: 'berlin', note: '', lat: '', lng: ''})")
+        self.assertTrue((made or {}).get("ok"), made)
+        self.addCleanup(lambda: self.page.evaluate("async (id) => { await api('DELETE', '/sites/' + encodeURIComponent(id)); }", made["id"]))
         for scope, target in (("group", "prod"), ("site", "berlin"), ("tag", "backup"), ("smart", "sg-abc123")):
             with self.subTest(scope=scope):
                 self.create(scope=scope, target=target)
