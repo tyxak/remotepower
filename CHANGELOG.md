@@ -1323,6 +1323,8 @@ what it can see and reports the kernel it runs. The release page is [docs/v8.0.2
   wrote anything. The KMIP stores are not part of the change now. This is in 8.0.0. Held by `tests/test_v643_vault_rotation.py`.
 - **A padded manifest could hide a risky browser extension from a card.** The card worked the flags out again from the cut lists, so a manifest padded with unknown names showed `debugger` and `<all_urls>` to the
   count and nothing to the card and its filter. The card and the Data Explorer read the flags stored with the row now. This is in code new in 8.0.2. Held by `tests/test_v802_explorer_rows.py`.
+- **The one-line install commands and `install-client.sh` hand the enrolment token or PIN to the agent in its environment.** They gave it as a command-line argument, which any account on the
+  host could read in the process list for the seconds enrolment took, although the 7.5.0 review says installers read it from the environment. This is in 8.0.0. Held by `tests/test_v802_correct_install.py`.
 
 ### Performance
 
