@@ -2,19 +2,27 @@
 
 Per-host file integrity monitoring, on **Security → Drift**. The agent computes SHA-256
 hashes of a list of watched config files and reports them. The server compares them against a
-stored baseline and fires a `drift_detected` event when a hash diverges.
+stored baseline and fires a `drift_detected` event when a hash diverges. The event is a
+medium alert in the Alerts inbox, and a drifted file also shows as a warning in the host's
+checks and on **Needs Attention**.
 
-The Drift page lists every host with its number of **Files watched**, **Drift**, **Missing** files and
-**Last check**. Click **Detail** on a host for the per-file detail. The toolbar has **AI triage** (asks your AI
-provider whether a drift looks benign, a mistake or a compromise), **Collect all host configs** and
-**Export all host configs** (see [host-config.md](host-config.md)).
+The Drift page lists every host that has sent a drift report, with its **Group**, its number of
+**Files watched**, the **Drift** count (amber), the **Missing** count (red) and **Last check**. Hosts
+with drift sort first. Click **Detail** on a host for the per-file detail. The toolbar has **Refresh**,
+**AI triage** (asks your AI provider whether a drift looks benign, a mistake or a compromise),
+**Collect all host configs** and **Export all host configs** (see [host-config.md](host-config.md)),
+a filter box for the host name or group, and a summary line (*N hosts reporting · N files drifted ·
+N files missing*). To list the hosts that have drift in **Fleet → Query**, set **Config drift** to
+*has drift*.
 
 **Hash-only by design.** The contents of `/etc/sudoers`,
 `/etc/ssh/sshd_config`, etc. never cross the wire on routine
 polling. To see what actually changed, click **Show diff** on a drifted
-file, then **Fetch current content**. That queues a `cat` command through
+file (it is offered for a file that is present and not ignored), then
+**Fetch current content**. That queues a `cat` command through
 the existing exec mechanism (subject to the same audit and permission checks
-as any other command, so it needs the `command` permission), and the text
+as any other command, so it needs the `command` permission, and a quarantined
+host, an agent in audit mode and server maintenance mode refuse it), and the text
 arrives on the agent's next heartbeat. RemotePower keeps the last two
 captures of a file (up to 256 KB each) and the diff compares those two: the
 first fetch is your reference, and a fetch after the next change shows what
@@ -49,18 +57,28 @@ Each one is operationally significant. A change here is either a considered oper
 something that should make you look twice. Files that change all the time (`/etc/mtab`,
 runtime-generated configs) are *not* in the default list.
 
+The default list names Linux paths. A host that has none of them, such as a Windows host,
+shows all 13 as missing until you give it, or a group of hosts, its own list or a profile.
+
 ### Customising
 
 **Global default** — edit `cfg['drift']['default_watched_files']` in
-`config.json` to change the default list for new hosts.
+`config.json` to change the default list for every host that has no list of its own and
+no profile. The dashboard has no setting for it. Set `cfg['drift']['enabled']` to `false` to
+turn drift off for every host: each agent is then sent an empty list.
 
 **Per-host override** — open the host, go to **Actions & settings** and fill in **Drift watch
 files**, one entry per line. The agent picks up the new list on its next heartbeat. A list can hold
-up to 50 entries.
+up to 50 entries. An empty list is an override too, and it watches nothing. The box is empty for a
+host that follows the default or a profile, and saving the host's settings with it empty stores
+that empty list. To follow the default (or the host's profile) again, write `@defaults` on its
+own line. Applying a host profile that has a drift list sets that list on the host as its
+per-host override.
 
 **Drift profiles** — reusable, named sets of watched
 files, managed from the **Drift** page (the *Drift profiles* panel:
-create, edit, delete). Assign a profile to a **host**, **tag**, or
+**New profile**, **Assign**, **Edit**, **Delete**, and a chip on each assignment that removes
+it). Assign a profile to a **host**, **tag**, or
 **group** and every matching host monitors that set — no need to edit
 each host individually.
 
@@ -68,20 +86,26 @@ Resolution precedence for a host's watched list:
 
 1. an **explicit per-host** `watched_files` list (set in the host
    drawer) — always wins;
-2. an **assigned profile** — host assignment, then tag, then group;
+2. an **assigned profile** — host assignment, then tag (the first of the host's tags that has a
+   profile), then group;
 3. the **global default** above.
 
-You can create up to 100 profiles, and profile names are unique. Endpoints: `GET`/`POST /api/drift/profiles`,
+You can create up to 100 profiles. Names are unique, ignoring case, and up to 80 characters, and a
+profile holds up to 50 entries. Deleting a profile removes its assignments. Endpoints: `GET`/`POST /api/drift/profiles`,
 `PUT`/`DELETE /api/drift/profiles/<id>`, and `POST /api/drift/assign`
-(`{scope_type: device|tag|group, scope_value, profile_id}`; a null
+(`{scope_type: device|tag|group, scope_value, profile_id}`, where the value for a host is its id; a null
 `profile_id` clears the assignment). Profiles and assignments live
 under `cfg['drift']['profiles']` / `['assignments']`. Admin-only to
-mutate; changes take effect on each host's next heartbeat.
+mutate; changes take effect on each host's next heartbeat. To keep profiles and their
+assignments in Git instead, use **Settings → Integrations → GitOps (config from Git)** (see
+[settings.md](settings.md#integrations)). It manages only the profiles it created: a profile
+you made by hand is left alone, and so is an assignment you made by hand for the same scope.
 
 A host's **drift detail** view shows *how* its watched list was
-resolved — `device-override`, `profile:<device|tag|group>` (with the
-profile name), `default`, or `disabled` — so it's never a mystery
-which rule won.
+resolved: *per-host override*, *drift profile* (assigned to the host, to a tag or to its
+group, with the profile's name), *global default* or *drift disabled*. The API calls
+these `device-override`, `profile:<device|tag|group>`, `default` and `disabled`. It is never a
+mystery which rule won.
 
 ### What an entry can be
 
@@ -96,9 +120,10 @@ profile:
 | `/home/*/.ssh/authorized_keys` | a wildcard can stand in any part of the path |
 
 A wildcard matches one part of the path (`*`, `?` and `[abc]` work; `**`
-does not). Hidden files are included. Subfolders are not searched, and a
+is read as `*`, so it does not reach into subfolders). Hidden files are included. Subfolders are not searched, and a
 link to a file counts as that file. Patterns are case-sensitive, except on
-Windows. A pattern with `..` in it matches nothing.
+Windows. A pattern with `..` in it matches nothing. When you save a list, the server drops
+an entry that does not start with `/` or is longer than 512 characters.
 
 A folder or pattern is read for the first time when you add it, and what it
 lists then is its baseline. After that:
@@ -110,8 +135,9 @@ lists then is its baseline. After that:
   missing: after three reports without it, it goes dormant and fires the event
   once.
 
-If a folder holds more files than the agent will look at (200 in all), the
-agent says it stopped looking and nothing is read as removed.
+If a folder or pattern holds more than the agent will look at (200 files in all, 200
+folder listings per report and 4,000 candidate paths per pattern), the agent says it
+stopped looking and nothing is read as removed.
 
 ### Adding to the default instead of replacing it
 
@@ -136,7 +162,8 @@ in `sources.list.d`:
 
 It keeps following the default as the default grows, drops the file it does
 not have, and watches the folder. The global default list itself cannot use
-the markers: there is nothing for it to inherit.
+the markers: there is nothing for it to inherit, and the agent skips an entry that
+does not start with `/`.
 
 A file that was never on a host does not raise a *removed* alert when it goes
 dormant. Only a file that was there and left does.
@@ -146,47 +173,55 @@ dormant. Only a file that was there and left does.
 1. On every poll, the server hands the agent the current
    watched-files list in the heartbeat response.
 2. About once an hour (every 60 polls at the default interval), and at once when a watched
-   file's size or modification time has changed, the agent walks the list and computes:
+   file's size or modification time has changed or a file appears in or leaves a watched folder,
+   the Linux agent walks the list and computes:
    - SHA-256 of the file content
    - File size
    - mtime
    - existence flag (some watched files are conditional)
-   A file over 5 MB is not hashed. A folder or pattern entry is expanded first. Each file it finds is
+   A file over 5 MB is not hashed, and neither is one the agent cannot read. It is reported
+   without a hash, so a change in it is not seen. A folder or pattern entry is expanded first. Each file it finds is
    reported with `via`, the entry it came from, and the entries the agent
-   expanded are listed in `drift_patterns`.
+   expanded are listed in `drift_patterns`. The Windows and macOS agents report every 12 polls
+   (12 minutes at the default interval), hash files of any size and have no change trigger.
 3. Submits this report as the `drift` field in the next heartbeat.
 4. Server's `_ingest_drift_report`:
    - On first sighting → records as baseline, drift_count=0.
    - On unchanged hash → updates `last_check`, no event.
-   - On hash change → adds to history, increments `drift_count`,
-     fires `drift_detected` webhook **once** (not on every
+   - On hash change → adds to history. When the new hash is not the baseline, it also
+     increments `drift_count` and fires the `drift_detected` webhook **once** (not on every
      subsequent poll that reports the same new hash — debounced
-     via `prior_hash`).
+     via `prior_hash`). A change back to the baseline hash fires nothing.
 5. Operator sees the drift on the Drift page, can drill into the
-   host-detail modal to see when each file changed.
+   host-detail modal to see when each file changed. Each file reads *Baseline*, *Drifted*, *Added*,
+   *Missing* or *Ignored*, with its last check, its drift count and, for a drifted file, its
+   newest 10 changes. **Explain drift** asks your AI provider about the files that changed.
 
 ## Ignoring a file
 
 A watched file can be missing on purpose on one host, such as
 `/etc/pam.d/common-auth` on a host that does not use that PAM stack. Click
 **Ignore** on its row in the host's drift detail and, if you like, give a
-reason. An ignored file no longer counts in the **Drift** and **Missing**
-columns and no longer turns the host red. It stays in the list, greyed out,
+reason (up to 500 characters). An ignored file no longer counts in the **Drift** and **Missing**
+columns, and it drops out of the host's checks, Needs Attention, Fleet Query and smart
+groups. It stays in the list, greyed out,
 with the state it is really in and your reason. **Un-ignore** puts it back.
-Ignoring takes an administrator.
+Ignoring takes an administrator. It is not written to the audit log.
 
-A file the agent cannot find for three reports in a row goes **Dormant** by
-itself, which also takes it out of the counts. Ignoring is your decision;
-dormancy is automatic and clears when the file comes back.
+A file the agent cannot find for three reports in a row goes dormant by
+itself. If the file was ever on the host, `drift_detected` fires once with the
+reason `file_absent`, and it stays quiet after that. The detail view still
+shows the file as **Missing**, and the **Missing** column still counts it, so
+ignore a file that is missing on purpose. Dormancy clears when the file comes back.
 
 ## "Drift" vs "drift count"
 
-A file is **drifted** if `current_hash != baseline_hash`.
+A file is **drifted** if `current_hash != baseline_hash`, the file is present, and it is
+neither ignored nor dormant.
 
-`drift_count` is the number of *distinct* changes that have
-crossed the baseline boundary. It only increments when a change
-crosses *from* baseline to non-baseline — repeated reports of the
-same new hash don't bump it. This means a one-time legitimate
+`drift_count` is the number of times the file reported a new hash that is
+not the baseline hash. Repeated reports of the same new hash don't bump it,
+and a change back to the baseline hash doesn't either. This means a one-time legitimate
 config change shows `drift_count=1` even after weeks of polls;
 true noise (an attacker who keeps editing a file) shows a high
 count.
@@ -199,8 +234,9 @@ hash becomes the new baseline, `drift_count` resets to 0, and
 future changes are measured from the new baseline.
 
 **Accept all current as new baseline** on the host modal does
-this for every drifted file on that host in one click — useful
-after a planned config change rollout.
+this for every file on that host whose hash differs from its baseline (ignored and
+missing files included) in one click — useful
+after a planned config change rollout. Accepting a baseline takes the `mitigate` permission.
 
 ## Enforcement policy
 
@@ -211,7 +247,9 @@ host config. Pick **Tag** or **Group**, type its name, choose **Correct on
 drift** or **Apply every poll**, and click **Add policy**. Only hosts that
 already have a desired host config are affected. A host's own **Enforce on
 host** and **Correct on drift** boxes add to the policy, and the stronger
-setting applies. Changing the list takes an administrator. See
+setting applies (**Apply every poll** is stronger than **Correct on drift**). A policy
+cannot be switched off for one host. Changing the list takes an administrator (up to 100
+policies). See
 [Enforcement](host-config.md#enforcement) for what each setting does.
 
 ## Webhook payload
@@ -231,8 +269,10 @@ setting applies. Changing the list takes an administrator. See
 ```
 
 `reason` is only there when there is one: `file_added` for a new file in a
-watched folder, `file_absent` for a file that went missing. `baseline_hash` is
-`null` for an added file.
+watched folder, `file_absent` for a file that went missing after it had been seen.
+`baseline_hash` is `null` for an added file, and `current_hash` is `null` with
+`exists: false` for a file that went missing. The event is **Watched config file
+diverged from baseline** among the per-event toggles in **Settings → Notifications**.
 
 Route these to a Slack / Discord / ntfy channel you actually
 check. Configuration changes during business hours are usually
@@ -256,11 +296,12 @@ legitimate; the same alert at 3am is the one you want to see.
 
 ## Compliance angle
 
-Configuration drift detection is an expected control for SOC 2
-(CC6.1, CC6.6), ISO 27001 (A.12.4.3, A.14.2.4), HIPAA (164.312(c)),
-PCI DSS (11.5), and FedRAMP. The audit-log entries the server
-writes when baselines are reset (`drift_baseline` events with
-actor and timestamp) are designed to be readable as evidence.
+Configuration drift detection is an expected control in most security
+frameworks, such as SOC 2, ISO 27001, HIPAA, PCI DSS and FedRAMP.
+RemotePower's own compliance mapping files it under secure configuration:
+SOC 2 CC7.1 and ISO 27001:2022 A.8.9 (see [compliance.md](compliance.md)). The
+audit-log entries the server writes when a baseline is accepted (`drift_baseline`,
+with the actor and the time) are designed to be readable as evidence.
 
 ## Endpoints
 
@@ -282,11 +323,16 @@ PUT    /api/drift-policies                 — replace the policy list
 ```
 
 All require authentication. Accepting a baseline and wiping a host's drift
-state need the `mitigate` permission, fetching text needs `command`, and
+state need the `mitigate` permission, fetching text needs `command` (reading a
+capture that was already fetched needs only a signed-in session, so any role that
+can see the host can read it), and
 ignoring a file or changing profiles, assignments and policies needs an
 administrator. With tenant isolation on, only the platform operator can
-change profiles, assignments and policies. Baseline acceptance is
-audit-logged (`drift_baseline`).
+change profiles, assignments and policies. Accepting a baseline, wiping the state,
+fetching text and changing profiles, assignments and policies are audit-logged
+(`drift_baseline`, `drift_reset`, `drift_fetch_content`, `drift_profile_create`,
+`drift_profile_edit`, `drift_profile_delete`, `drift_profile_assign` and
+`drift_policies_set`). Ignoring a file is not.
 
 ## Watching Compose files
 
@@ -297,7 +343,8 @@ the list you chose and never replaces it.
 ## What is stored
 
 For each file the server keeps its current and baseline hash, size and modification time, when the
-baseline was set and by whom, the drift count, and the last 20 changes. For a file found through a
+baseline was set and by whom, the drift count, and the last 20 changes (the detail view lists the
+newest 10). For a file found through a
 folder or pattern it also keeps the entry it came from, and an added file stays marked *Added* until
 you accept it as the baseline. It keeps whether the file has ever been present on the host, so a file
 that was never there raises no *removed* alert.
@@ -308,7 +355,8 @@ Folders and patterns need **agent 7.4.1 or later** (Linux, Windows and macOS). A
 older agent would read `/etc/apt/sources.list.d/*` as the name of one file, so
 it is sent the plain entries of the list only and ignores the rest.
 
-An agent that does not report drift at all shows "no data" on the Drift page until you update
-it. To find old agents, filter **Fleet → Query** by **Agent version contains**. Update one from
+A host whose agent has sent no drift report is not listed on the Drift page. That is the case
+for an agent older than 2.2.0 and for a host with an empty watch list. To find old agents,
+filter **Fleet → Query** by **Agent version contains**. Update one from
 the host's drawer (**Update agent**, or **Force-upgrade** to push the bundled agent whatever version
 it reports).

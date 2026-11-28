@@ -100,7 +100,10 @@ A custom role gives an account some actions on some hosts. **Add role** opens th
 dialog:
 
 - **Name** is 2 to 32 characters: lowercase letters, digits, `_` and `-`. The names
-  `admin`, `viewer` and `mcp` are taken. You cannot rename a role later.
+  of the built-in roles are taken: `admin`, `auditor`, `finance`, `viewer` and `mcp`. **Known issue.**
+  The server still accepts `auditor` and `finance` as a custom role name, and such a role never takes
+  effect, because the built-in role of that name answers first. Pick another name. You cannot rename a
+  role later.
 - **Permissions** are the actions the role may take. Hover a tick box for the detail.
 
   | Permission | What it covers |
@@ -119,7 +122,8 @@ dialog:
   | `scan` | Run and schedule authorised security scans (the Pentest page) |
 
 - **Scope** limits the role to **All hosts**, **Only these groups**, **Only these tags**
-  or **Only these sites**. Type the names, separated by commas (up to 100). A scoped
+  or **Only these sites**. Type the group or tag names, or the site ids (see
+  [Typing a site](sites.md#typing-a-site)), separated by commas (up to 100). A scoped
   role sees and acts on those hosts only, and a host outside the scope answers as if it
   did not exist.
 

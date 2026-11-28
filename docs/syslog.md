@@ -41,8 +41,9 @@ carries no host id. The body can be:
 
 You can send up to 200 lines per POST. Each line's RFC 3164 / RFC 5424 `<PRI>`
 prefix is parsed for severity (emerg to debug), and a line with no valid `<PRI>`
-is kept whole at severity *info*. A wrong or disabled token gets 401, and a
-token that is not pinned to a host gets 400.
+is kept whole at severity *info*. A wrong or disabled token gets 401, a token of
+another kind or one that is not pinned to a host gets 400, and a token whose host
+is gone gets 404.
 
 This path suits anything that can make an authenticated HTTPS request: rsyslog
 `omhttp`, fluent-bit, Vector, or a one-off shipper.
@@ -61,8 +62,9 @@ For a source to be accepted it needs **both**:
 - an enrolled host whose **`ip`** equals the datagram's source address, and
 - an enabled inbound-webhook token of **kind `syslog`** pinned to that host.
 
-Unknown sources are dropped and logged at most once per 10 minutes each, so a
-misconfigured sender can't flood the journal. Lines are batched per source and
+The daemon re-reads the host and token lists every 30 seconds, so a new host or
+token starts working within that time. Unknown sources are dropped and logged at
+most once per 10 minutes each, so a misconfigured sender can't flood the journal. Lines are batched per source and
 flushed every couple of seconds (or at 200 lines), so a burst is one POST, not
 one request per datagram.
 
@@ -97,8 +99,8 @@ the host and token lists through the same storage layer as the server. If your w
 user has another name (`nginx` on Fedora, `http` on Arch), change `User=` and
 `Group=` in the unit to match it before you start the service, or the daemon cannot
 read the data directory and drops every packet. The installer does this for you.
-*(The AUR `remotepower-server` package ships the same unit under `/usr/share/doc/`.
-Copy it into `/etc/systemd/system/` the same way.)*
+*(The AUR `remotepower-server` package does not ship the receiver. Take both files
+from the release tarball or a source checkout.)*
 
 #### Before logs will be accepted — the two prerequisites
 
@@ -284,6 +286,9 @@ journalctl -u remotepower-syslogd -f
 - `dropping syslog from <ip>: the host IS enrolled but has no enabled syslog
   ingest token` → create one under *Settings → Integrations → Inbound webhooks &
   syslog* (kind `syslog`), scoped to that host.
+- `dropping syslog from unknown source <ip> (unknown-source table full …)` → more
+  than 1,024 different unknown addresses sent within ten minutes. A UDP source
+  address can be forged, so this may be a flood and not a misconfigured sender.
 - Nothing at all in the journal → the datagrams aren't arriving. Check the
   server's firewall (`sudo ss -lun | grep 5514` should show the listener) and
   that the client is really using UDP.

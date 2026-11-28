@@ -8,7 +8,7 @@ in front of RemotePower when you already have a certificate. If you do not, star
 
 | Your situation | Use | Guide |
 | --- | --- | --- |
-| New install, you want it done for you | The `install.sh` wizard (self-signed CA, or Let's Encrypt for a public domain) | [install.md](install.md) |
+| New install, you want it done for you | The `install.sh` wizard (`--tls`: a self-signed CA, which is the default; Let's Encrypt for a public domain; `byo`, where you put your certificate and key at `/etc/remotepower/tls/server.crt` and `server.key`; or `none`, behind your own TLS proxy) | [install.md](install.md) |
 | Docker | `docker compose up -d` serves self-signed HTTPS on first boot | [install.md](install.md#docker-one-liner-alternative) |
 | Public hostname, port 80 reachable | `certbot --nginx` | [install.md](install.md) |
 | Public hostname, no inbound 80 or 443 | Let's Encrypt DNS-01 with acme.sh | [acme.md](acme.md) |

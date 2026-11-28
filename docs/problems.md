@@ -22,20 +22,21 @@ event raises (the one a mute of that event silences), a metric alert (CPU, memor
 metric, and a check to the kind it measures: the Systemd units check joins failed units, Reachability joins
 offline, CVE joins CVE findings, and so on. Something none of these reach still gets a row of its own, so a
 missing link hides nothing. A problem on no host (a certificate, an integration) joins its Needs Attention item
-only when exactly one alert has that kind; with several there is nothing to tell which is which.
+only when exactly one such problem of that kind has alerts; with several there is nothing to tell which is which.
 
 ## The state
 
 | State | What it means |
 | --- | --- |
-| **Failing** | An alert is open and the host still reports the problem, or the host reports it and no alert exists, or a recovery event closed the alert and the host still reports the problem. |
+| **Failing** | An alert is open and the host still reports the problem, or the host reports it and no alert exists, or a recovery event or the system closed the alert and the host still reports the problem. |
 | **Resolved, still failing** | You resolved the alert, and the host's last report still shows the problem. |
 | **Resolved, waiting for the host** | You resolved the alert, and the host has not reported since. Resolving an alert asks the host to report on its next poll, so this state is short. A host that was asked less than two minutes ago is not asked again, and a host without an agent is never asked; those hosts stay here until they report on their own. |
 | **Alert open, no longer listed** | An alert is open, but Needs Attention and Checks no longer list the problem. The host may have recovered, or you may have ignored or snoozed the item or switched the check off. It closes when its recovery event arrives, or you can resolve it. |
-| **Resolved** | Resolved, and the host does not report it. |
-| **Recovered** | A recovery event closed it. |
+| **Resolved** | A person or the system closed it (a mute or the removal of the host does that), and the host does not report it. |
+| **Recovered** | A recovery event closed it, and the host does not report it. |
 
-An alert counts as resolved when a person closes it. A recovery event, a mute and the removal of a host do not count.
+An alert counts as resolved by a person when someone closes it, or when your ticket system reports its ticket as closed.
+A recovery event, a mute and the removal of a host do not count.
 
 An open alert of a kind that neither Needs Attention nor Checks can show stays **Failing**: nobody can tell "the
 host stopped reporting it" from "nothing looks", so the page does not claim the first.
@@ -49,12 +50,15 @@ seven days and show under **All states**.
   how many active problems it holds. Alerts, Needs Attention and Checks are three filters of the one list: a
   problem that has an alert and a Needs Attention item is in both views, and one row in All.
 - Four tiles count the states that need you. Click a tile to filter by it, and click it again to undo.
-- Filter by state and by text. A view and a state filter work together.
-- The **Where** buttons open the page a source lives on, for the actions that page has.
-- **Updated** is the last thing that happened to one of the problem's alerts: raised, acknowledged or resolved. A
-  problem that only Needs Attention or Checks list has no alert, so it shows when its host last reported it, and a
-  dash when the host has not said when. Sorting by the column uses the same time.
-- Checks you have switched off on a host, and hosts you do not monitor, are left out, as on the Checks page.
+- Filter by state and by text. A view and a state filter work together. The text box matches the host, the
+  problem, its kind and the Needs Attention wording. The page asks for up to 500 problems, and a line above the
+  table says when more match than it lists.
+- The **Where** buttons open the page a source lives on: **Alert**, **Needs Attention** or **Check**.
+- **Updated** is the last time one of the problem's alerts fired again or was resolved. An acknowledgement does not
+  move it. A problem that only Needs Attention or Checks list has no alert, so it shows when its host last reported
+  it, and a dash when the host has not said when. Sorting by the column uses the same time.
+- A check you have switched off on a host and the checks of a host you do not monitor are left out, as on the
+  Checks page.
 
 ## What you can do to a problem
 
@@ -64,8 +68,8 @@ them in one place, so hiding a button for a role is a courtesy and the server as
 | Action | Who | What it does |
 | --- | --- | --- |
 | **Resolve** | Administrators | Closes every open alert of the problem at once. The Needs Attention item stays until the host's own report clears it, so a problem you resolved while the host still reports it reads **Resolved, still failing**. That is by design: a problem the host still reports should not read as fixed. |
-| **History** | Everyone | Opens everything that happened to the problem: each alert raised (and how many times it came again), acknowledged and resolved, by whom and how, with the note. A resolved alert shows who closed it. |
-| **Mute** | Administrators | Silences the events the problem stands for on its host, for the hours you enter or until you lift it under Monitoring → Tuning. Open alerts of those events are cleared. |
+| **History** | Everyone | Opens everything that happened to the problem in the last 90 days: each alert raised (and how many times it came again), acknowledged and resolved, by whom and how, with the note. A resolved alert shows who closed it, or **recovered** or **closed** when no person did. |
+| **Mute** | Administrators | Silences the events the problem stands for on its host, for the hours you enter (0.25 to 8,760) or until you lift it under Monitoring → Tuning. Open alerts of those events are cleared. A problem on no host is muted by its alert instead. |
 | **Snooze 24 h** | Administrators | Hides the problem's Needs Attention items for a day. They come back by themselves. |
 | **Ignore** | Administrators | Hides the problem's Needs Attention items until you lift it, under Settings → Ignored items. |
 | **Disable check** | Administrators | Switches off the failing checks of the problem on that host. They stay on the Checks page, switched off. |
@@ -94,7 +98,8 @@ Resolve an alert on any of the four pages and the other three say so after their
 
 ## API
 
-`GET /api/problems` returns the same list. `state` is `active` (default), `all` or one state; `source` is `alert`,
+`GET /api/problems` returns the same list. `state` is `active` (default, the first four states), `all` or one state
+(`failing`, `host_clear`, `resolved_but_failing`, `waiting_for_report`, `resolved` or `recovered`); `source` is `alert`,
 `attention` or `check`; `device_id`, `q`, `days` (how far back a resolved alert counts, 7 by default, 30 at most),
 `limit` (200 by default, 1,000 at most) and `offset` narrow it. `counts` covers everything the caller may see, before the filters, and carries
 `active_sources`, the number of active problems each view holds. The list is filtered to the hosts the caller may
@@ -106,6 +111,7 @@ switch-off needs, and the playbook a fix would open.
 
 `GET /api/problems/history` returns the history of one problem, newest first. Pass the row's `device_id` and
 `family`, and `detail` for a problem that has no host. `days` sets how far back it reads (90 by default, 365 at most).
+It lists the newest 200 alerts of the problem in that window, with up to 600 events between them.
 
 The other pages carry the state too. `GET /api/alerts` adds `problem_state` (`host_clear`, `resolved_but_failing` or
 `waiting_for_report`) to the alerts it applies to. `GET /api/attention?problems=1` and `GET /api/checks?problems=1`

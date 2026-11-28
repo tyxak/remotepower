@@ -23,10 +23,10 @@ _HTML = (_ROOT / "server/html/index.html").read_text()
 # Pane slug -> the phrase the card is allowed to use for it. A slug is not a
 # label ("notifs" is "Notifications"), so the map is explicit rather than fuzzy.
 _PANE_LABEL = {
-    "install": "getting started",
+    "install": "install",       # the tab says Install (the pane was Getting started in the 6.x line)
     "general": "general",
     "notifs": "notifications",
-    "dashboard": "dashboard",
+    "dashboard": "alerting",    # the tab says Alerting since 6.1.1; its slug stayed dashboard
     "alertparams": "alert parameters",
     "mailbox": "mailbox",
     "ignored": "ignored items",

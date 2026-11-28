@@ -18,7 +18,9 @@ host in a problem strip above them, whatever the size of the fleet.
 
 - **Group / Site / Tag** switch at the top right picks how the tiles are cut.
   A host with several tags counts under each tag. Hosts with none are counted
-  under `(untagged)`, `(no group)` or `(no site)`.
+  under `(untagged)`, `(no group)` or `(no site)`. **Known issue.** The Site view
+  titles each tile with the site's id, not its name. The tile still opens the Hosts
+  page filtered to that site.
 - **Vitals row.** Hosts, Online, Offline, Alerting and Unmonitored. *Online*
   includes hosts that are online with an open alert. *Alerting* is an online host
   with an open high or critical alert. *Unmonitored* is a host you switched
@@ -35,14 +37,15 @@ host in a problem strip above them, whatever the size of the fleet.
 
 The board is cut down to the hosts your role and tenant may see, and any signed-in
 user can open it. It refreshes itself every 60 seconds and pauses while its browser
-tab is hidden.
+tab is hidden or a dialog is open.
 
 ### Putting it on a display
 
 Open the board in kiosk mode: `https://YOUR-SERVER/?kiosk=1#board`. Kiosk mode
 hides the sidebar and fills the screen. To rotate through several pages every 30
 seconds, use `https://YOUR-SERVER/?kiosk=1&cycle=30&pages=board,home,alerts`
-instead. Press **Esc** to leave.
+instead. The shortest cycle is 5 seconds, and a page that does not exist or whose
+module is switched off is left out of the list. Press **Esc** to leave.
 
 The dashboard can rotate through its [layouts](dashboard.md#layouts) too: add `&sets=all` to a link
 with `pages=home`, for example `https://YOUR-SERVER/?kiosk=1&cycle=30&pages=home&sets=all`, and it
@@ -69,17 +72,20 @@ GET /api/status?token=YOUR-TOKEN
 ```
 
 `health` is `critical` if anything needs attention at critical level, `warning` for
-warning level, and `ok` otherwise. Hosts you do not monitor and agentless hosts
-are not counted. The token works only for this summary and the two endpoints
+warning level, and `ok` otherwise. Hosts you do not monitor, agentless hosts and
+hosts that have never checked in are not counted. The token works only for this summary and the two endpoints
 below. It does not open `/api/self/status`, which needs a session or an API key
 (see [self-monitoring.md](self-monitoring.md)).
 
 - **Generate status token** creates it. **Rotate token** replaces it, and the old
   one stops working at once. **Disable endpoint** removes it, and every URL that
   used it answers an error.
-- The endpoint answers 403 when no token is set, and 401 for a wrong token.
+- The endpoint answers 403 when no token is set, and 401 for a wrong token. The public
+  status data (below) answers 401 for a wrong token and also when none is set.
 - Treat the URL like a password. Anyone who has it can read the summary. Only the
-  platform operator can create or change the token when multi-tenancy is on.
+  platform operator can create or change the token when multi-tenancy is on. Creating
+  or rotating it is audit-logged as `status_token_rotate` and disabling it as
+  `status_token_disable`, and the entry never holds the token.
 
 ### Home Assistant
 
@@ -112,30 +118,35 @@ Settings:
   used if you leave it blank).
 - **Show incident history** and the **Incident window (days)**, from 1 to 90
   (default 30).
-- **Components.** Click **+ Add component**, name it, optionally give it a group
-  heading, and add hosts and monitors to it (up to 20 components, with up to 50
-  hosts and 50 monitors each). A component is *operational* when all its members
-  are up, *degraded* when some are down, and a *major outage* when all are. Hosts
-  inside an active maintenance window show the component as *under maintenance*
-  instead.
+- **Components.** Click **+ Add component**, name it (up to 64 characters), optionally give it a group
+  heading (up to 48), and add hosts and monitors to it (up to 20 components, with up to 50
+  hosts and 50 monitors each), then click **Save status page**. A component is *operational* when all its members
+  are up, *degraded* when some are down, and a *major outage* when all are. A member that is
+  offline inside an active maintenance window does not count as down: when nothing else is down,
+  the component reads *under maintenance*. Hosts you do not monitor are not counted.
 
-The page shows an overall banner (All systems operational, Degraded performance,
-Major outage or Under maintenance), the components grouped by heading with their
-uptime over the window, the recent outage history of those components, any
-incidents you posted, announced maintenance, and the monitors' up and down counts.
-The uptime figure counts how long alerts on a component's hosts stayed open.
+The page shows an overall banner (All systems operational, Degraded performance or
+Major outage), then the incidents you posted, announced maintenance, and the
+components grouped by heading, each with its uptime over the window. Below them is the
+recent outage history of those components (up to 30 entries), built from the alerts on
+their hosts. The uptime figure counts how long those alerts stayed open. With no component
+set up, the page shows summary cards instead: the health score, hosts online and monitors up,
+the availability of RemotePower itself (over 30 days, or 7 until it has tracked that long),
+and the monitors listed as *Monitor 1*, *Monitor 2* and so on with their state.
+**Known issue.** The banner never reads *Under maintenance*: a component under
+maintenance does not change it.
 
 ### Incidents
 
 Under the same settings, **Incidents** lets you post a note that appears above the
 components with its own running update log:
 
-1. Enter a **title**, pick an **impact** (Minor, Major or Maintenance) and a
+1. Enter a **title** (up to 160 characters), pick an **impact** (Minor, Major or Maintenance) and a
    **status** (Investigating, Identified, Monitoring or Resolved), write a message
-   and click **Post incident**.
+   (up to 4,000 characters) and click **Post incident**.
 2. Change the status or **Post an update** on a listed incident as things move.
-   Setting it to Resolved closes it. Resolved incidents leave the page after the
-   incident window.
+   Setting it to Resolved closes it. A resolved incident leaves the page once its last
+   update is older than the incident window. The page lists at most 50 incidents.
 3. Enter **Subscriber emails** and click **Save subscribers** to email them when an
    incident opens and when it resolves. This needs SMTP set up under **Settings →
    Notifications**.
@@ -148,8 +159,9 @@ post, update or delete incidents, and RemotePower keeps up to 500.
 ### Planned maintenance
 
 A [maintenance window](maintenance.md) changes a component to *under maintenance*
-while it is active. The page also announces the window when it is created through
-the API with `public` set and a `public_title`. Only that title and the times are
+while it is active and a member is offline inside it, whether or not the window is
+published. The page also announces the window when it is created through
+the API with `public` set and a `public_title` (up to 80 characters). Only that title and the times are
 published, never the reason or the host names. To leave planned maintenance off the
 page altogether, set `status_page.show_maintenance` to `false` through the API (the
 default is `true`); the components then show as up or down and the windows are not

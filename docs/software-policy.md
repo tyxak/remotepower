@@ -7,7 +7,8 @@ who breaks the rules.
 ## Rule types
 
 Add a rule at the bottom of the **Policy rules** card: pick a type, enter the package
-name, and click **Add rule**.
+name (and a minimum version for **min_version**, and tags if the rule should be scoped), and
+click **Add rule**.
 
 - **banned** is a package that **must not** be installed (for example `telnet` or
   `teamviewer`). A match is a violation.
@@ -43,9 +44,11 @@ A Windows or macOS host reports the applications it has, under the titles a pers
   violation with *not known* in the Found column and not a pass, and a **required** rule that finds nothing is a violation
   that says the list is cut. A whole list at the next send clears them. See
   [A list that is cut](patches.md#a-list-that-is-cut).
-- The **Fix** button on a violation is not offered for them: install and uninstall are commands for
-  Linux hosts, and a Windows or macOS host would answer with an error. Remove or update the
-  application on the host itself.
+- The **Fix** button on a violation is not offered for them. It installs or removes the package by the
+  name in the rule, and the name of a Windows or macOS application is a title, not a package id. A macOS host
+  has no install or uninstall command at all, so remove or update the application on the host itself. On a
+  Windows host you can install or remove software by its winget or Chocolatey id (see
+  [Install & uninstall software](fleet-management.md#install--uninstall-software)).
 
 Each rule can be **scoped to host tags** (comma-separated). A rule with tags applies
 only to hosts that carry at least one of them, for example to require a package only on
@@ -54,33 +57,51 @@ only to hosts that carry at least one of them, for example to require a package 
 ## How it works
 
 - Rules are checked against the package list that agents already report, so no extra
-  scan runs. A host is checked each time it sends a fresh package list, which happens
-  every few hundred heartbeats and whenever you click **Scan packages** for it. A Windows
+  scan runs. A host is checked when it sends its list. The agent looks every 360 polls (about
+  six hours at the default one-minute poll) and sends the list when it has changed, and it
+  sends it whenever you click **Scan packages** for the host, changed or not. A Windows
   or macOS host sends the list of its applications the same way.
 - When you save the rules, every host with a known package list is checked again
   straight away, so the **Current violations** table reflects the new rules at once.
-- **Current violations** shows Host, Rule, Package, Expected and Found, and you can
-  filter by host or package.
-- You can keep up to 500 rules.
+- **Current violations** shows Host, Rule (the type), Package, Expected and Found, and you can
+  filter by host or package. A violation of a Linux host has a **Fix** button, shown to
+  administrators and to roles that hold an action permission. It queues an uninstall for a
+  **banned** rule and an install for a **required** or **min_version** rule, which needs the
+  `packages` permission, and a quarantined host is skipped. It queues the attempt and does not
+  promise the outcome: if your repository has nothing new enough, the violation stays. Follow the
+  job under Rollouts → Recent jobs.
+- The **Software center** card below the violations lists every package installed across the fleet,
+  with the versions in use and how many hosts run each. Use its filter box to find the name to put in a
+  rule.
+- The page adds a rule and removes a rule, and every change saves the whole list. To change a rule,
+  remove it and add it again.
+- You can keep up to 500 rules. A package name is cut at 128 characters, a version at 32, a note at 200,
+  and a rule carries up to 20 tags of 48 characters. A **min_version** rule with no version never flags
+  anything.
 
 ## Alerts
 
 When a host starts breaking a rule, RemotePower raises `software_policy_violation`
 (medium severity) once for that rule on that host. When the host stops breaking it,
-`policy_compliant` closes the alert, so a fix clears itself. Turn either one off under
-**Settings → Notifications → Per-event toggles**.
+`policy_compliant` closes the alert, so a fix clears itself, except when many rules change at once
+(see below). Turn either one off under **Settings → Notifications → Per-event toggles**.
 
 A host that changes many rules at once is told in a few events. When a list change breaks or
 clears more than five rules, five of each are sent one by one, in the order of the rule ids, and
-one event stands for the rest: one open alert for the host (`(more rules)`) that closes when the
-host breaks no rule any more. A host can cause 40 policy events an hour. After that, one alert
-(`(held back)`) says the rest are held back, and nothing more is sent for that host until the hour
-has passed. The **Current violations** table always shows everything the host breaks now.
+one event stands for the rest of the broken ones: one open alert for the host (`(more rules)`).
+A summary event closes all of the host's policy alerts, and it is sent only when one list change
+clears more than five rules and leaves the host breaking none. If a host recovers in smaller steps,
+the `(more rules)` alert and the alert of any rule cleared past the first five stay open. Resolve
+them by hand; the **Current violations** table is the truth. A host can cause 40 policy events an
+hour. After that, one alert (`(held back)`) says the rest are held back, and nothing more is sent
+for that host until the hour has passed. The **Current violations** table always shows everything
+the host breaks now.
 
 ## Permissions
 
 Everyone who is signed in can read the rules and see the violations on hosts they may
-see. Creating, editing and removing rules is admin-only and is written to the audit log.
+see. Saving the rules (the page adds and removes them, the API replaces the whole list) is
+admin-only and is written to the audit log as `software_policy_save`, with the number of rules.
 
 ## API
 

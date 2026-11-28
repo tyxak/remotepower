@@ -15,11 +15,11 @@ Untick it to stop. The agents stop sampling, the tab disappears and the Traffic 
 ## What you see
 
 - **Summary.** How many hosts are sampling, the total sent and received per second, the number of connections and the sampling interval.
-- **Overview.** Four small bar charts of what the hosts moved between their last two samples: the busiest addresses, the busiest programs, where the traffic goes (a country, the local network or unknown) and which way it flows. Each bar is split into what was sent and what was received.
-- **Remote addresses.** The busiest addresses across the hosts you can see: which hosts talk to each one, on which ports, how many connections, and how much went each way. A public address shows its country and organisation when you have set up the GeoLite2 files (**Settings → Security**). Marks next to an address: **Local network**, **New**, **Watch list** and a Threat Intel **Score** when Threat Intel has a verdict for it. The **Show** menu narrows the table to public addresses, the local network, new addresses or watch list matches.
+- **Overview.** Four small bar charts of what the hosts moved between their last two samples: the busiest addresses, the busiest programs, where the traffic goes (a country, the local network or unknown) and which way it flows. Each shows its six busiest, and each bar is split into what was sent and what was received.
+- **Remote addresses.** The busiest addresses across the hosts you can see: which hosts talk to each one, on which ports, how many connections, and how much went each way. A public address shows its country and organisation when you have set up the GeoLite2 files (**Settings → Security**). Marks next to an address: **Local network**, **New**, **Watch list** and a Threat Intel **Score** when Threat Intel has a verdict for it. The **Show** menu narrows the table to public addresses, the local network, new addresses or watch list matches. Only an address or network entry of the watch list marks an address here; a port or program entry shows its connections in the **Watch list** card.
 - **Programs.** Which programs moved the most. A connection the kernel holds itself, such as a network mount, has no program and shows as **Unknown**.
 - **Ports and services.** Each port by direction, with the service name when it is a well-known one.
-- **Hosts.** One line per host with its state and current rate. Select a host to open its own page.
+- **Hosts.** One line per host with its state and current rate, up to 500 hosts. Select a host to open its own page.
 - **Watch list.** See below.
 
 A host's own page has a **Traffic** section with the same rows for that host and a chart of the last 24 hours, one for what it sent and one for what it received.
@@ -43,7 +43,7 @@ The **Traffic** widget shows how many of your Linux hosts are reporting, what th
 
 ## New addresses
 
-The first hour after a host starts sampling is its baseline, and nothing in it counts as new. After that, a public address the host has not used before is marked **New** for 24 hours. Use it to spot a host that suddenly talks to somewhere it never did.
+The first hour after a host starts sampling is its baseline, and nothing in it counts as new. After that, a public address the host has not used before is marked **New** for 24 hours. Use it to spot a host that suddenly talks to somewhere it never did. A host remembers up to 300 public addresses and forgets the oldest first, so an address it has not used for a long time can be marked **New** again.
 
 ## Watch list
 
@@ -56,7 +56,7 @@ Add the addresses, networks, ports and program names you want to notice:
 | Port | a service port | `23` |
 | Program | a program name | `nc` |
 
-A connection that matches an entry is marked, listed under **Watch list** and raises a **Watched connection** alert: the first time a host matches an entry, and again after six hours if the connection is still there. At most ten alerts go out for one report; the rest follow with the next ones. Give an entry a note to remember why it is there.
+A connection that matches an entry is marked, listed under **Watch list** and raises a **Watched connection** alert: the first time a host matches an entry, and again after six hours if the connection is still there. At most ten alerts go out for one report; the rest follow with the next ones. Give an entry a note (up to 60 characters) to remember why it is there. The list holds up to 100 entries, and one entry that is not valid refuses the whole save and says which one.
 
 The watch list and the sampling interval belong to the whole installation, so the platform operator edits them, in the **Watch list** card (add entries, then **Save**; the interval is next to the button). On an installation with several organisations, everyone sees the matches on their own hosts, and the entries, their notes and the alert text that names them stay with the operator.
 
@@ -70,7 +70,7 @@ A host that cannot be sampled says why instead of showing an empty table:
 
 ## Ask about it elsewhere
 
-- **Data Explorer.** The `traffic` entity has one row for each host, direction, remote address, port and program of each host's last sample: `device_name`, `direction`, `address`, `scope`, `port`, `service`, `program`, `connections`, `sent`, `received`, `new`, `watched`, `state` and `sampled_at`. `watched` says whether any entry matches, never which one.
+- **Data Explorer.** The `traffic` entity has one row for each host, direction, remote address, port and program of each host's last sample: `device_id`, `device_name`, `direction`, `address`, `scope`, `port`, `service`, `program`, `connections`, `sent`, `received`, `new`, `watched`, `state` and `sampled_at`. `watched` says whether any entry matches, never which one.
 - **Fleet Query.** **Talks to** matches the hosts that have a connection to an address that contains your text, to that port or service name, or by a program that contains it, for example `https`, `10.0.2.` or `nginx`.
 
 Both show the hosts you can see, like everything else, and neither answers while the module is off.
@@ -86,9 +86,10 @@ Limits:
 - A connection that opens and closes between two samples is not seen.
 - Program names need the agent to run as root, which the standard install does.
 - Each host keeps its 100 busiest rows. The rest are added up as one line.
+- One run of `ss` reads at most 20,000 sockets, and takes at most 15 seconds. A gap longer than an hour between two readings (a suspended host) is not counted as one window: the sample starts over.
 - Loopback connections and a host's connections to itself are left out.
 - A sample lost to a network error is not sent again. The next one covers the next interval.
-- A host that polls less often than it samples sends a sample with each report, and is called **Out of date** only after three of its own intervals.
+- A host that polls less often than it samples sends a sample with each report, and is called **Out of date** only after three of its own intervals (and never in less than five minutes).
 - If your installation keeps its data in JSON files, each report rewrites the whole Traffic file: about 80 milliseconds with 50 hosts and 340 with 200. SQLite and PostgreSQL write one row, in under a millisecond. With more than 100 hosts on JSON files, switch to one of them or raise the interval in the **Watch list** card.
 
 ## Who sees what

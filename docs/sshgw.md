@@ -40,6 +40,7 @@ them up causes most of the problems people hit:
 Every connection is checked when it is opened, against:
 
 - **Your key.** It must be registered on your RemotePower account.
+- **Your account.** It must not be disabled.
 - **Your role.** It needs the `sshgw` permission, which admins always have.
   For a custom role, tick **sshgw** under Users → Roles. The `ssh` permission
   also works, but it does more: it lets the role add, lock and delete accounts
@@ -51,8 +52,9 @@ Every connection is checked when it is opened, against:
 
 Since the check runs on every connection, changes apply to the next
 connection without restarting anything. That covers removing a key, changing a
-role and opting a server out. When a server is opted out, its tunnel also
-closes within a few minutes.
+role and opting a server out. A session that is already open keeps running when
+you remove a key or a permission. Opting a server out ends its sessions, because
+its tunnel closes within a few minutes.
 
 ## Set it up
 
@@ -89,10 +91,11 @@ From an unpacked 7.1.0 release run:
 sudo packaging/install-sshgw.sh
 ```
 
-It installs the daemon and its service, creates the shared secret once, gives
-it to both sides and starts the gateway. It is safe to run again, for example
-after an upgrade. `--port 22` and `--public-host gw.example.com` set the port
-and the name people connect to. A port below 1024 also needs a change to the
+It installs `asyncssh` and `websockets` when they are missing, installs the
+daemon and its service, creates the shared secret once, gives it to both sides
+and starts the gateway. It is safe to run again, for example after an upgrade. `--port 22` sets the port the gateway listens on, and `--public-host gw.example.com` the name its
+usage message shows to anyone who connects to it directly. The name and port in the
+config block the SSH Gateway page shows are the **Gateway address** you set in step 3. A port below 1024 also needs a change to the
 service (see [Good to know](#good-to-know)). Your RemotePower server must
 already be 7.1.0 or newer.
 
@@ -179,7 +182,8 @@ that row reads unreachable even when all is well.
 ### 4. Allow your servers
 
 On the **SSH Gateway** page, open the **Servers and sessions** tab and tick **Allow SSH** for
-each server you want to reach in the **Servers** list. Only admins can do this.
+each server you want to reach in the **Servers** list. Only admins can do this, and the box is
+greyed out for a Windows or macOS host.
 
 A server also needs:
 
@@ -192,14 +196,16 @@ A server also needs:
   is allowed but the package is missing.
 
 The agent opens its tunnel on its next heartbeat. The **Tunnel** column shows
-when it last did. "Never" means it hasn't.
+when it last did. "never" means it hasn't.
 
 ### 5. Add your key and connect
 
 On the **SSH Gateway** page, in **Your keys** on the **Connect** tab, paste your public key (the contents of
-`~/.ssh/id_ed25519.pub`) and confirm with your password. The key types
+`~/.ssh/id_ed25519.pub`) and confirm with your password, or with a six-digit
+code from your authenticator app. The key types
 accepted are ed25519, ECDSA, hardware-backed `sk-` keys, and RSA of 2048 bits
-or more. Each key can belong to only one account.
+or more. Each key can belong to only one account, an account holds at most 20 keys,
+and only a person who is signed in can add one (an API key cannot).
 
 The page shows a ready-made block for `~/.ssh/config`:
 
@@ -256,7 +262,7 @@ Answer `yes` only when the fingerprint matches.
 
 ## Quick SSH from the Hosts page
 
-The small SSH icon next to a host's name builds `ssh user@ip` and copies it. A server that allows the gateway shows a second icon in the accent colour. It builds `ssh user@name.rp` instead, using the default username under **Settings → Security → SSH preferences**, and copies that command too. It works from anywhere, because the gateway carries the connection.
+The small SSH icon next to a host's name builds `ssh user@ip` (the host name when the host has no address) and copies it. A server that allows the gateway shows a second icon in the accent colour. It builds `ssh user@name.rp` instead, using the default username under **My Account → Profile → SSH preferences**, and copies that command too. It works from anywhere, because the gateway carries the connection. A Windows host gets neither icon.
 
 The second icon appears when the gateway module is on, the server is allowed, and your role has the `sshgw` (or `ssh`) permission. It uses the server's name when no other server you can reach answers to the same name, and the host id when one does. It needs the `Host *.rp` block above in your `~/.ssh/config`.
 
@@ -265,15 +271,20 @@ The second icon appears when the gateway module is on, the server is allowed, an
 Each connection writes one record: your account, the key's fingerprint, your
 source address, the server, the start time, the duration, and the bytes sent
 each way. Records show under **Sessions** on the **Servers and sessions** tab of the SSH
-Gateway page for admins and auditors, and in the audit log next to logins, refusals and key changes.
+Gateway page for admins and auditors, newest first. The page lists the newest 500, and the
+server keeps the newest 2,000. The audit log gets a line for each session that opens, for each
+one the gateway refuses because the account may not reach that server, and for each key added
+or removed, server allowed or not allowed, and clearing of the list. A key that is refused at
+login (a wrong account name, or a key that is not registered) is in the gateway's journal and
+not in the audit log.
 
 The session is encrypted end to end, so the gateway cannot record keystrokes
 or output. If you need a recorded session, use the web terminal.
 
 **Clear sessions.** Admins see a **Clear sessions** button above the list of sessions. It empties the list, after you confirm. It does not touch the
-audit log, which keeps its own line for every connection and refusal, so the
-record of who connected stays. Clearing also resets the "sessions in the last
-24 hours" figure. An admin who can see only part of the fleet, or a tenant
+audit log, which keeps its own line for every session that opens, so the
+record of who connected stays. Clearing also resets the
+`remotepower_sshgw_sessions_24h` metric. An admin who can see only part of the fleet, or a tenant
 admin, clears only the sessions they could see.
 
 ## Turning it off
@@ -282,7 +293,7 @@ admin, clears only the sessions they could see.
 |---|---|
 | Everything | **Settings → Advanced → Optional modules**: untick **SSH Gateway**. The gateway refuses every login. |
 | One server | Untick **Allow SSH** for it. Its tunnel closes within minutes. |
-| One person | Remove their key (admins can remove anyone's), or take `sshgw` and `ssh` off their role. |
+| One person | Remove their key (admins can remove anyone's), take `sshgw` and `ssh` off their role, or disable their account. |
 | From the server itself | `touch /etc/remotepower/sshgw-disabled`. The agent closes a tunnel that is open (within a second or two) and opens none, whatever RemotePower says. Remove the file and the tunnel comes back within a few seconds. |
 
 The agent also closes the tunnel when audit (read-only) mode starts, and opens none while it is on. It opens none when it
@@ -296,18 +307,23 @@ runs in a container, because a container's loopback isn't the host's sshd.
   other machines on that network.
 - **The journal is safe to parse.** Every gateway log line that includes something
   a client typed (the user name, the server name) puts the real client address
-  first and the client's text last, in quotes, with line breaks escaped. A filter
+  first and quotes the client's text, with line breaks escaped. A filter
   for fail2ban or CrowdSec should match the address right after `from `, anchor
   the pattern at the start of the line, and never match a later `from`. RemotePower
   doesn't ship a filter yet. Test one with `fail2ban-regex` against a failed login
   before you rely on it. Failed logins read `refused key from <address>: key
   <fingerprint> user '<name>' reason '…'`.
-- **Failed logins are throttled.** After 20 failed logins in 10 minutes from
-  one address, the gateway refuses that address for 10 minutes.
+- **Failed logins are throttled.** After 20 connections from one address end
+  without a login within 10 minutes, the gateway refuses that address for 10
+  minutes. A connection counts once, however many keys it offered, and an address
+  that keeps connecting while it is refused stays refused.
 - **Login attempts are capped, like OpenSSH's `MaxAuthTries` and
   `MaxStartups`.** One connection can offer at most 10 keys before it is
   closed, and one address can have at most 10 connections still logging in at
-  the same time.
+  the same time. A connection that has not logged in within 30 seconds is closed.
+- **Session limits.** One connection carries at most 16 channels at once, and
+  one server's tunnel at most 64 sessions. A connection that asks for 20 servers
+  its account may not reach is closed.
 - **Port 22.** The service runs as an unprivileged user with no capabilities, so
   a port below 1024 needs two more lines in it (`systemctl edit
   remotepower-sshgw`): `AmbientCapabilities=CAP_NET_BIND_SERVICE` and
@@ -318,8 +334,8 @@ runs in a container, because a container's loopback isn't the host's sshd.
   to start on anything older. The installers (`install-server.sh --with-sshgw`,
   `install-sshgw.sh` and the Docker image) fetch 2.24.0 or newer, the first
   release without the 2026 advisories, one of which lets any signed-in user freeze
-  the gateway. 2.14.2 is what a host with Python 3.9 can still get: the installer
-  keeps it and warns you. 2.24.0 needs Python 3.10 or newer.
+  the gateway. 2.24.0 needs Python 3.10 or newer. On a host with Python 3.9 the
+  installers keep the newest release pip can install and warn you.
 
 ## Troubleshooting
 
@@ -334,15 +350,18 @@ its own messages.
 | `Permission denied (publickey)` for everyone, right after install | The gateway and RemotePower don't share the secret, or the module is off. Re-run `packaging/install-sshgw.sh`, which repairs the secret, and check that the module is on. |
 | The connection hangs or is refused | Port 2222 isn't open to you on the RemotePower server's firewall. |
 | Refused for 10 minutes | The failed-login throttle. Wait, or fix the cause first and then retry. |
+| `This is the RemotePower SSH gateway. It does not run a shell.` | You connected to the gateway itself, not through it. Connect to `<name>.rp` so the `Host *.rp` block jumps through the gateway. |
 
 ### Stage 2: reaching the server
 
 | You see | Meaning |
 |---|---|
-| `channel open failed: no host named "x"` | No server you're allowed to reach has that name. Most often **Allow SSH** isn't ticked for it. Also: it's quarantined or decommissioned, your role's scope or tenant doesn't include it, or you used an IP address. |
-| `… is not connected to the gateway` | The server is allowed, but its agent hasn't opened a tunnel. See the next two rows. |
-| A server stays at "never" in the **Tunnel** column | On that server run `journalctl -u remotepower-agent \| grep sshgw`. The agent says when it is allowed but the `websockets` package is missing. Other usual causes: the agent is older than 7.1.0, `/etc/remotepower/sshgw-disabled` exists, or your web server has no `/api/sshgw/tunnel` route or blocks the server's address (step 2). |
+| `open failed: administratively prohibited: no host named "x"` | No server you're allowed to reach has that name. Most often **Allow SSH** isn't ticked for it. Also: it's quarantined or decommissioned, your role's scope or tenant doesn't include it, or you used an IP address. |
+| `open failed: connect failed: … is not connected to the gateway` | The server is allowed, but its agent hasn't opened a tunnel. See the next two rows. |
+| A server stays at "never" in the **Tunnel** column | On that server run `journalctl -u remotepower-agent \| grep sshgw`. The agent says when it is allowed but the `websockets` package is missing. Other usual causes: the agent is older than 7.1.0, `/etc/remotepower/sshgw-disabled` exists, the agent runs in audit mode or in a container (it logs why it did not start a tunnel), or your web server has no `/api/sshgw/tunnel` route or blocks the server's address (step 2). |
 | `sshd is not reachable on local port 22` | The tunnel works, but nothing listens on that port on the server. Start sshd, or set `RP_SSHGW_PORT`. |
+| `the agent did not answer in time` | The server's agent did not open the stream within 10 seconds. Check that the agent is running and its tunnel is still up. |
+| `too many open sessions to this host`, `too many streams on this host` or `too many channels on this connection` | A limit in [Good to know](#good-to-know) was reached. Close a session and try again. |
 | `the SSH gateway is turned off in RemotePower` | The module is off. |
 | `Permission denied` after the server's own prompt | The gateway let you through, and the server's sshd refused you. Check your login on the server and its keys. |
 | `Host key verification failed` | ssh has no stored host key for that server yet. Connect once without `BatchMode`, compare the fingerprint, and answer `yes`. |

@@ -5,7 +5,10 @@ utilisation, memory use, temperature, power draw and fan speed. The hottest GPUs
 then the busiest. A line above the cards gives the totals: GPUs and hosts, how many are NVIDIA
 and AMD, the combined power draw, and how many are hot.
 
-Use the box on the page to filter by host or GPU name, and **Refresh** to reload.
+Each card also names its host, with **offline** after it when the host is down and **unmonitored**
+when you do not monitor it. A temperature is green below the amber line, amber from the hot line
+of the Thermal page and red from the GPU hot line (see Alerts). Use the box on the page to filter
+by host or GPU name, and **Refresh** to reload.
 
 ## How hosts report
 
@@ -14,8 +17,9 @@ Use the box on the page to filter by host or GPU name, and **Refresh** to reload
 - The Windows agent reads NVIDIA cards with `nvidia-smi`.
 - A host without these tools, or without a GPU, does not appear on the page. RemotePower keeps
   up to 16 GPUs per host.
-- GPU data travels with the hardware report, about every five minutes. A freshly started agent
-  reports within a minute.
+- GPU data travels with the hardware report: the first check-in after the agent starts, then every
+  fifth one, which is about every five minutes at the default one-minute poll interval. A freshly
+  started agent reports within a minute.
 
 ## Trends
 
@@ -30,7 +34,10 @@ set up:
 
 - A GPU at or above the temperature threshold raises **High Temperature** (`temp_high`). It
   clears with `temp_normal` when the GPU cools down. The threshold is **Settings → Alert
-  parameters → Hardware & power → Temperature (°C)**, 85 °C by default.
+  parameters → Hardware & power → Temperature (°C)**, 85 °C by default. It is one alert per host:
+  it opens when the first sensor or GPU of the host crosses the line and closes when none is
+  over it, so a second hot GPU on the same host raises nothing more, and the alert names the
+  hottest one (as `GPU: <name>`).
 - **Settings → Alert parameters → Thermal & GPU → GPU hot ≥ (°C)** (85 °C by default) only sets where the
   page marks a GPU as hot. It colours the temperature and feeds the "hot" count. It does not send
   an alert.

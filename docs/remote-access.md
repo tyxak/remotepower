@@ -73,8 +73,11 @@ There are two ways to reach a host's files.
 
 It browses, views, edits, deletes, uploads and downloads files on a host, and **New
 folder** creates a directory. There is no switch to turn it on. It works on Linux
-hosts: for a Windows or macOS host the server refuses file writes and the folder
-download, and says that the agent does not implement them.
+hosts only. For a Windows or macOS host the server refuses every change (write, new
+folder, delete and upload) and the folder download, and says that the agent does not
+implement them. A list or view request is still sent to the agent and fails there: a
+Windows agent allows only Windows folders and the page can send only paths that start
+with `/`, and a macOS agent answers that it does not know the command.
 
 - Access is confined to an **allowlist of root paths**: `/etc`, `/var/log`,
   `/var/lib`, `/home`, `/opt`, `/srv`, `/tmp` and `/usr/local` by default, and

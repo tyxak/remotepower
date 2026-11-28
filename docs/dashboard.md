@@ -8,18 +8,24 @@ everything that needs your attention. Each widget links to the page behind it.
 These are on by default:
 
 - Four tiles: **Hosts online**, **Pending updates**, **Drift events** and **Critical CVEs**
-  (plus a mailbox tile once you show a mailbox monitor on the dashboard). A tile is tinted when
-  something needs action, and a click opens the page behind it.
+  (plus an **Unread mail** tile once you show a mailbox monitor on the dashboard). They count
+  monitored hosts only. A tile is green when all is well, amber when something needs a look and
+  red for a critical CVE. A click opens the page behind it, except on the mail tile.
 - **Upcoming**: the next three things within 45 days, from the shared [calendar](calendar.md),
-  the [scheduled commands](schedule.md) and the [maintenance windows](maintenance.md).
+  the [scheduled commands](schedule.md) and the [maintenance windows](maintenance.md). Anything
+  that is running now comes first.
 - **Alerts**: open alerts, and the ones you recently acknowledged.
-- **Fleet health**: the 0–100 score explained in [health-score.md](health-score.md). The coloured
-  bar splits critical, warning and info counts.
+- **Fleet health**: the 0–100 score explained in [health-score.md](health-score.md). The bar
+  fills to the score, with a tick where "good" and "fair" begin. Under it are the critical,
+  warning and info counts, a trend line of the last days and the six hosts with the lowest scores
+  (a host at 100 is left out). Open a host to see what pulls its score down, and follow its link
+  to the host's timeline.
 - **Fleet heat map**: one cell per host, from green (healthy) to red (needs attention). Two choices in
   the card header change it. **Group by** cuts the grid into labelled blocks by group, site, OS, host
   type, agent version or status. **Colour by** colours the cells by the health score (the default),
-  the worst open finding, the pending updates or the time since the last check-in, and adds a legend.
-  Both are remembered in the browser you use.
+  the worst open finding, the pending updates or the time since the last check-in. Every choice
+  except the health score adds a legend. Both are remembered in the browser you use. A cell opens
+  the host's timeline. The card stays hidden until two hosts have a score.
 - **Needs attention** and **Recent activity**, side by side (see below).
 - **Fleet roster**: up to 15 hosts with a 7-day status stripe, the worst first (offline hosts, then
   hosts with the most down days).
@@ -36,16 +42,20 @@ on-call, a post-it note and many more) start hidden.
 - Use the **S / M / L** buttons to set a widget's width.
 - Use the arrows to move a widget up or down, and the remove button to hide it.
 - Choose a widget from **Add a widget** to show it.
-- **Align** gives every widget the same width. **Reset** restores the default layout.
+- **Align** makes every widget on the dashboard medium wide. **Reset** asks, then restores the
+  default layout.
 - **Share** copies a layout code and **Import** applies one from a teammate.
 
 The layout belongs to your account, so it follows you to another browser. Every change can be
 undone with the arrows in the top bar. Two widgets (the checks roll-up and the disk-fill ETA)
-are heavy, so the server only computes them while they are on your dashboard.
+are heavy, so the server only computes them while they are on your dashboard. A few widgets
+depend on who you are: **VPN clients** shows for administrators and auditors, and **Security
+news** shows for the platform operator only. Both say so on the card when you cannot read them.
 
 The **Threat Intel** widget is small. It counts the addresses Threat Intel saw in the last 24
-hours, how many of them were reported in that time, the blocks in force and the hosts that have
-a log source in trouble, for the hosts you can see, and links to the page. It is off until you
+hours, how many of them were reported in that time, the blocks in force and the sources in
+trouble (the hosts that have a log source in trouble and, for the platform operator, the edge
+feeds that are), for the hosts you can see, and links to the page. It is off until you
 add it, and the **Security** layout includes it. When nothing of Threat Intel is switched on it
 says so.
 
@@ -61,8 +71,10 @@ appears next to **Customize**, and your choice is remembered.
   arrows in the top bar work in the layout that was changed.
 - **Rename** and **Delete** are there for the layouts you made, and deleting one can be undone.
   **My layout** can be neither renamed nor deleted.
-- You can keep up to 8 layouts, and all of them together have to fit in a few kilobytes of your
-  account's settings. The page tells you when one does not fit instead of losing it.
+- You can keep up to 8 layouts. A name is up to 40 characters and cannot repeat another layout's
+  name (capitals do not count). All the layouts together have to fit in a few kilobytes (3,000
+  characters) of your account's settings. The page tells you when one does not fit instead of
+  losing it.
 - **Reset** in a named layout gives it the default widgets.
 - **Copy wall display link** (shown once you have a named layout) copies a link that opens the
   dashboard as a wall display and shows each layout in turn, 30 seconds each:
@@ -71,13 +83,16 @@ appears next to **Customize**, and your choice is remembered.
 
 ## Reading it
 
-- **Needs attention** shows offline monitored hosts, critical CVE findings, the patch backlog,
-  drift and mailbox alerts, each once. The full list of what can appear is in
-  [attention.md](attention.md). Click the **×** on an item to ignore it. You can bring ignored
+- **Needs attention** shows the first ten of what the fleet raises right now: offline monitored
+  hosts, critical CVE findings, the patch backlog, drift, mailbox alerts and many more kinds.
+  The full list of what can appear is in [attention.md](attention.md), and **See all** opens the
+  whole list on the Needs Attention page. The bell button on an item snoozes it for 24 hours, and
+  it comes back by itself. Click the **×** on an item to ignore it for good. You can bring ignored
   items back under **Settings → Ignored items**.
 - **Recent activity** is the fleet-event stream (host offline, drift detected, CVE found and so
-  on). Every entry links to the page that raised it. **Clear** hides everything up to now for
-  your account; newer events still appear.
+  on). It shows the eight latest distinct events: a repeat of the same event for the same host
+  and subject collapses into its newest entry. An entry opens the page or the host it belongs to.
+  **Clear** hides everything up to now for your account; newer events still appear.
 - **Fleet-wide note**: text you set under **Settings → General → Server identity** shows on the
   dashboard for everyone, for example a maintenance window.
 
@@ -86,8 +101,10 @@ score. They still appear on the Hosts page.
 
 If you choose the **Pilot** look (My Account → Appearance, see [my-account.md](my-account.md)), a
 panel above the tiles shows the number of hosts online as a dot-matrix readout, next to one dot per
-host, grouped by host group and coloured like the fleet health card. It draws from the same figures
-as the tiles and changes nothing else.
+host (up to 1,500), grouped by host group. A dot is green for a healthy host, amber for a warning,
+red for an offline host or a critical finding and an empty ring for an unmonitored host, and a
+legend counts each. The readout takes the place of the **Hosts online** tile. It draws from the same figures as
+the tiles and changes nothing else.
 
 ## Common tasks
 

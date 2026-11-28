@@ -42,7 +42,7 @@ By the numbers:
 
 | Thing | Count |
 |---|---|
-| Server Python (`server/cgi-bin/`) | ~183,000 lines |
+| Server Python (`server/cgi-bin/`) | ~186,000 lines |
 | The main API module (`api.py`) | ~85,000 lines |
 | Focused sibling modules | ~175 |
 | HTTP routes (exact + templated) | ~544 exact, ~470 pattern |
@@ -51,7 +51,7 @@ By the numbers:
 | Homelab integration connectors | 53 (+ a generic HTTP probe) |
 | Background maintenance sweeps | 81 |
 | Frontend JS files (no bundler) | ~75 |
-| Test methods across ~1,475 files | ~28,000 |
+| Test methods across ~1,535 files | ~29,400 |
 
 ---
 

@@ -33,9 +33,11 @@ Other ways to get agentless records:
 
 - **Network discovery.** Run a LAN scan from an enrolled host's **Health & hardware**
   card. The **Network** page then lists the unmanaged addresses it found, and **Add as
-  host** turns one into an agentless host.
-- **Cloud import.** **Settings → Integrations → Cloud import** pulls running instances
-  from AWS EC2, Hetzner Cloud or DigitalOcean in as agentless hosts. It is read-only,
+  host** turns one into an agentless host. **Scheduled LAN discovery** on the same page
+  repeats a scan of one subnet from a host you pick, every 15 to 10,080 minutes.
+- **Cloud import.** **Settings → Integrations → Cloud import** pulls the instances
+  of AWS EC2, Hetzner Cloud or DigitalOcean in as agentless hosts, whatever state they are in
+  (a stopped instance comes in too). It is read-only,
   and running it again updates the records in place. Tick **Auto re-sync on a schedule**
   to repeat the import on its own (the interval is in seconds, 3,600 to 604,800).
   Instances that vanish from the cloud account are marked decommissioned, never
@@ -102,8 +104,10 @@ the host drawer under **Actions & settings → Reachability**.
   and link state per port; it is off by default because a full interface walk is heavy
   on a big switch. With it on, a port that is enabled on the switch but goes down fires
   **`snmp_if_down`** (a port shut on purpose is not an incident), and a port at 90% of its
-  speed or more in two samples in a row fires **`snmp_if_saturated`**. If polling keeps
-  failing for six hours, **`snmp_dead`** follows **`snmp_unreachable`**.
+  speed or more in two samples in a row fires **`snmp_if_saturated`**. The history keeps 24
+  hours at 5-minute steps for up to 128 ports on a host. If polling keeps failing for 72 polls in a
+  row (six hours at the five-minute pace; **Settings → Alert parameters → SNMP dead after**),
+  **`snmp_dead`** follows **`snmp_unreachable`**.
 - **Memory without the cache.** net-snmp counts the page cache and the buffers as used
   in the "Physical memory" row and lists them again as the rows "Cached memory" and
   "Memory buffers", so a firewall or a NAS can read 90% when most of it is cache.

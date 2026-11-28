@@ -62,11 +62,14 @@ The calls that agents and inbound sources make are in the spec too:
 
 ## Authentication
 
-The spec defines three header-based schemes:
+The spec defines four header-based schemes:
 
 - **SessionToken** and **ApiKey**: both are sent as `X-Token`. A session token comes
   from `POST /api/login`. An API key comes from **Admin → API Keys**. The server tells
   them apart by lookup.
+- **DeviceToken**: also sent as `X-Token`. It is a host's own token, which an agent
+  sends with `/api/heartbeat` and its other calls. You do not use it from a script or
+  from this page.
 - **VaultKey**: `X-RP-Vault-Key`, the hex key derived from the CMDB vault passphrase.
   Credential write and reveal calls need it.
 

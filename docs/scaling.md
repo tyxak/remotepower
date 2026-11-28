@@ -67,15 +67,15 @@ Each heartbeat is a short read-modify-write. The work is small; the limit is
 ## How do I know what's actually serving? (verify, don't guess)
 
 Open **Server Status** in the app (the sidebar item that watches RemotePower
-itself) → the **“Serving & runtime”** panel at the top. It shows, live from the
-process handling your request:
+itself) → the **Health** tab → the **“Serving & runtime”** card, under the control-plane
+readiness card. It shows, live from the process handling your request:
 
 | Row | What it tells you |
 |-----|-------------------|
 | **Storage backend** | `PostgreSQL` / `SQLite` / `JSON files` — the active `RP_STORAGE_BACKEND`. |
-| **Request tier** | `WSGI · gunicorn` (the only server) — how requests are executed. |
+| **Request tier** | `WSGI · gunicorn + Flask` (the only server) — how requests are executed. |
 | **Out-of-band scheduler** | `Running` (with a live heartbeat age), `Configured — no heartbeat` (flag set but the process is dead — fix it), or `Off`. |
-| **Per-request maintenance** | Whether the maintenance sweeps (about 77) run *inside each request* or are *offloaded to the scheduler*. |
+| **Per-request maintenance** | Whether the maintenance sweeps (81) run *inside each request* (`Runs in each request`) or are *offloaded to the scheduler* (`Offloaded to scheduler`). |
 
 A green check means the lever below is engaged. This is the fastest way to
 confirm a change actually took effect after you edit `api.env` and restart.
@@ -132,15 +132,22 @@ dead end for Step 4.
 ## Step 2 — Raise the agent poll interval
 
 The single cheapest lever. The server pushes `poll_interval` to agents in the
-heartbeat response, so you change it centrally and the fleet adopts it:
+heartbeat response, so you change it centrally and the agent adopts it on its next
+report (10 to 3,600 seconds):
 
-- Set a fleet default under **Settings** (`default_poll_interval`), or per
-  host / per group.
+- **Settings → General → Default poll interval** (`default_poll_interval`) is the
+  interval a host gets **when it enrols**. Hosts that already exist keep theirs.
+- For a fleet that already exists, select the hosts on the Hosts page and use
+  **Bulk actions → Edit attributes** (poll interval), apply a **host profile**
+  (up to 500 hosts at a time, see [sites.md](sites.md)), or change one host in its
+  drawer.
 - For 1000+ agents, **120–300 s** is usually the sweet spot — it cuts heartbeat
-  req/s by 2–5× with no loss of useful signal (offline detection still works;
-  `online_ttl` is derived from the interval).
-- Bump `online_ttl` (`DEFAULT_ONLINE_TTL`) to match if you raise the interval a
-  lot, so a host isn't flagged offline between polls.
+  req/s by 2–5× with no loss of useful signal.
+- A host is shown offline after **5 missed polls** (**Settings → Alert parameters →
+  Reachability → Offline after N missed polls**), or after the **Online TTL**
+  (**Settings → General**, 300 seconds by default) if that is longer, plus 10 seconds.
+  A longer interval therefore lengthens the offline threshold by itself, and you
+  only need to raise the Online TTL if you want a higher floor.
 
 Sysinfo, package lists, drift, and logs are already sent on *slower* multiples
 of the poll (every N polls), so raising the base interval thins everything
@@ -175,7 +182,7 @@ bursts. See [wsgi.md](wsgi.md) for the full worker-model writeup.
 
 ### The out-of-band maintenance scheduler (default on)
 
-RemotePower runs about 81 maintenance sweeps (the `run_*_if_due` family and its
+RemotePower runs 81 maintenance sweeps (the `run_*_if_due` family and its
 siblings). Left in-process they'd
 **piggy-back on request traffic** — convenient on a single node, but it means
 (a) no traffic ⇒ no maintenance, (b) every request makes dozens of "is it due?" DB
@@ -191,7 +198,8 @@ systemctl restart remotepower-wsgi
 
 A host file-lock plus (on Postgres) a `pg_advisory_lock` make it **leader-elected**:
 run one scheduler per node and exactly one — the elected leader — executes the
-sweeps, so it is HA-safe across the load-balanced topology in Step 4. Measured
+sweeps, so it is HA-safe across the load-balanced topology in Step 4 (the Postgres lock is a
+session-level lock: see the PgBouncer note in Step 5b). Measured
 **roughly an order of magnitude lower request latency** on a networked Postgres backend (a single staging observation, not a benchmark — see wsgi.md; the request path
 no longer makes the per-request due-checks). Roll back by disabling the unit,
 removing `RP_EXTERNAL_SCHEDULER` from `api.env`, and restarting the worker — the
@@ -268,8 +276,9 @@ agents / UI ──> Load Balancer (TLS) ──> app node 1 ─┐
 >   blueprints you run on the server (a run on one node and a destroy on another
 >   would not find the state)
 >
-> …plus the **served agent binary** at `/var/www/remotepower/agent/`
-> (`remotepower-agent`, its `.asc` signature, and any beta binary).
+> …plus the **served agent files** at `/var/www/remotepower/agent/`
+> (`remotepower-agent`, the Windows and macOS agent scripts, their `.asc` signatures,
+> and any beta binary).
 >
 > For a multi-node deployment:
 > 1. **Put `DATA_DIR` on shared storage** (NFS / EFS / a clustered FS) mounted
@@ -340,10 +349,17 @@ connections map onto a small, stable set of real Postgres sessions.
 - **`packaging/pgbouncer-setup.sh`** installs + configures it (per app node on
   `127.0.0.1:6432`, or a central pooler). Then point RemotePower's DSN at
   PgBouncer instead of Postgres directly.
-- **Transaction pooling is safe here.** RemotePower's Postgres driver disables
-  server-side prepared statements (`prepare_threshold=None`) and uses only
-  transaction-scoped advisory locks (`pg_advisory_xact_lock`), both of which
-  are compatible with PgBouncer's transaction-pooling mode.
+- **Transaction pooling suits the web workers, with one exception.** RemotePower's
+  Postgres driver disables server-side prepared statements
+  (`prepare_threshold=None`), and the locks that guard a write are
+  transaction-scoped (`pg_advisory_xact_lock`). Both are compatible with
+  PgBouncer's transaction-pooling mode. Two things take a **session-level** advisory
+  lock instead, and a transaction pooler does not keep a session on one server
+  connection: the schema check each process runs once when it starts, and the
+  scheduler's leader election, which holds its lock for as long as its connection
+  stays open. The setup script defaults to `POOL_MODE=transaction`. If you pool the
+  scheduler, set `POOL_MODE=session`, or give the scheduler a DSN that connects to
+  Postgres directly (`RP_PG_DSN` in its unit).
 - For HA, set PgBouncer's upstream `host=pg-primary,pg-standby` so the pooler
   follows a failover (or keep RemotePower's own multi-host DSN and point it at a
   per-node PgBouncer — either layering works).
@@ -364,7 +380,7 @@ or multi-host deployment:
 | LB → app node | **No** (the examples forward to nginx `:80`) | run the app nodes' nginx with TLS and point the LB at `:443`, **or** keep this hop on a trusted private network/VPC |
 | app node → PostgreSQL | **No** unless you ask | add `?sslmode=require` (or `verify-full` with a CA) to the DSN; set Postgres `ssl=on` |
 | app node → PgBouncer | local socket / loopback by default | keep PgBouncer on `127.0.0.1` (no network exposure), or require TLS if central |
-| PgBouncer → PostgreSQL | **No** unless you ask | set `sslmode` in the pgbouncer `[databases]` line (the setup script takes `PG_SSLMODE`) |
+| PgBouncer → PostgreSQL | `prefer` in the setup script: encrypted only if the server offers it | set `sslmode` in the pgbouncer `[databases]` line to `require` or `verify-full` (the setup script takes `PG_SSLMODE`) |
 | primary ↔ standby replication | **No** unless you ask | `sslmode=require` in the standby's `primary_conninfo` + Postgres `ssl=on` |
 
 Rule of thumb: terminate client TLS at the edge, and either **put every internal
@@ -387,7 +403,9 @@ At 1000+ agents the time-series and logs are what grow. Keep them bounded:
   [data-retention.md](data-retention.md).
 - **`POST /api/db-maintenance`** (Settings → Advanced → **Run maintenance now**)
   purges records older than your retention limits and, on SQLite, runs `VACUUM`, a WAL
-  checkpoint and an integrity check. The same sweep runs once a day on its own.
+  checkpoint and an integrity check. Only administrators can run it. The purge also runs once a
+  day on its own. On SQLite the log file is also checkpointed every hour, and a `VACUUM` with an
+  integrity check runs every week.
 - Agent log rotation is on by the agent side; server-side rolling buffers are
   capped.
 
@@ -421,7 +439,7 @@ When enforcement is on, a host belonging to another tenant is invisible: it
 is filtered out of every fleet list and aggregate, and addressing it by id
 returns **404**, never 403 (a 403 would confirm the id exists).
 
-Limit: **200 tenants** per instance.
+Limit: **200 tenants** per instance, and the built-in `default` tenant counts as one of them.
 
 ### Which tenant a new account lands in
 
@@ -441,7 +459,7 @@ You still need an explicit assignment to place an account in a tenant that is
 ```bash
 # 1. create the operator (Admin → Users, or the API). Created by a
 #    superadmin, this account lands in `default` — i.e. it IS a superadmin
-#    until step 2 runs.
+#    until step 2 runs. Creating an administrator asks for a fresh step-up.
 curl -sS -X POST https://rp.example.com/api/users \
   -H "X-Token: $SUPERADMIN_TOKEN" -H 'Content-Type: application/json' \
   -d '{"username":"acme-admin","password":"…","role":"admin"}'
@@ -485,8 +503,11 @@ curl -sS -X POST https://rp.example.com/api/tenants/tn_8kQ2v1Ab/users \
   -d '{"username":"acme-admin"}'
 ```
 
-This is the **only** way a `tenant_id` is ever set on an account. Re-running it
-with a different tenant moves the user.
+A new account takes its creator's tenant, so this is how you place an account in a
+different tenant, and how you move one. Re-running it with another tenant moves the user.
+Both this and creating an administrator account ask for a fresh **step-up**: confirm your
+password or a code with `POST /api/auth/step-up` first, and the confirmation counts for 10
+minutes. An API key cannot step up and gets 403, so script this with a signed-in session.
 
 **3. Assign the tenant's hosts.** A host's tenant is set through the normal
 host-save endpoint; the `tenant` field is accepted **only from a superadmin**,
@@ -510,7 +531,7 @@ platform-operator concern.
 
 In the page, a platform superadmin clicks **Branding** on the tenant's row in
 **Settings → Security → Tenants**. A tenant's own admin finds **Your tenant's
-branding** under the installation's Branding in **Settings → General**. Both open
+branding** under the installation's Branding in **Settings → Advanced**. Both open
 one dialog with the name and the accent. For a script, the same thing over the API:
 
 ```bash

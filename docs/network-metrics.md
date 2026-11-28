@@ -21,7 +21,8 @@ Rates are shown in bytes per second (B/s, KB/s, MB/s, GB/s).
 
 Unmonitored and decommissioned hosts are *shown*, because telemetry shouldn't hide a
 machine that is still pushing traffic. They carry an `unmon` or `decomm` badge.
-Only alerting leaves them out.
+What they report raises no alerts, and Needs Attention and the health score leave
+them out too.
 
 ## Scope
 

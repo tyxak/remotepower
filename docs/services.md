@@ -10,14 +10,16 @@ alert, and it clears when the unit is back.
 Four cards at the top count **Services Up**, **Services Down**, **Hosts
 Reporting** and **Units Watched**. A badge appears when a maintenance window is
 active, because those suppress alerts. The table lists one row per host with its
-group, how many units it watches, how many are up and down, and when it last
-reported. Hosts with units down sort first.
+group, the units it watches (a green, amber or red dot each), how many are up and
+down, and when it last reported. Hosts with units down sort first. The filter box
+above the table matches host names, groups and unit names.
 
-- **Click a row** to see each unit's state, since when it has been in that
-  state, its last 10 state changes and the last 20 log lines. Logs arrive about
-  every 5 minutes and need `journalctl` access, so the agent has to run as root.
-- **Configure** on a row edits that host's watch list.
-- A unit that is not running also gets an **AI diagnose** button.
+- **Click a row** to see each unit's state, when it last became active, its last
+  10 state changes and the last 20 log lines. Logs arrive about every 5 minutes and
+  need `journalctl` access, so the agent has to run as root.
+- **Configure** on a row edits that host's watch list (the same dialog opens from
+  **Edit watched units** in the row's detail).
+- A unit that is not running (and not just starting) also gets an **AI diagnose** button.
 
 ## Choosing what to watch
 
@@ -26,10 +28,12 @@ reported. Hosts with units down sort first.
   `services` permission or an admin.
 - **Fleet baselines.** The **Service baselines** card on the same page sets a
   default list of units for every host its scope covers. A scope is the whole
-  fleet, some groups, some tags or some sites. Baselines are merged with each
+  fleet, some groups, some tags or some sites (type the site ids, see
+  [Typing a site](sites.md#typing-a-site)). Baselines are merged with each
   host's own list, so you can watch `sshd.service` everywhere without editing
   every host. Only an admin can change baselines (with multi-tenancy on, only the
-  platform operator), and you can keep up to 50.
+  platform operator), and you can keep up to 50 baselines of up to 200 units each.
+  A host reports at most 50 units in all, its own and the baselines together.
 
 The agent reports a unit the first time it sees it without alerting. After that, a
 unit going from `active` to anything else (failed, stopped, or removed from the
@@ -59,7 +63,9 @@ Per-event toggles are under **Settings → Notifications**.
 
 - **No logs captured yet.** The agent submits logs every few minutes, and needs
   `journalctl` access.
-- **A unit shows `unknown`.** The host has no `systemctl`, or the check timed out.
+- **A unit shows `unknown`.** The agent's one `systemctl show` call for the host's
+  units failed or took longer than 15 seconds. A host without `systemctl` reports no
+  units at all, so its row stays at "(none configured)" and "never".
 - **No alert for a unit that was never running.** The first report only sets the
   baseline. Start it once, and a later stop is then an alert.
 

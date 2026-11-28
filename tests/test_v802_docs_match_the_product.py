@@ -409,6 +409,19 @@ class TestNumbersTheDocsQuote(unittest.TestCase):
         groups = TestDocsNameSidebarPagesThatExist._groups_of_the_sidebar()
         self.assertEqual(_quoted('docs/navigation.md', r'grouped into (\w+) domains'), (len(groups),))
 
+    def test_the_points_and_caps_of_the_risk_score(self):
+        """docs/risk.md lists every risk factor with its default points and its cap. The rows are read back and compared with the
+        registry, so a weight that changes in the code, a factor that is added and a row that is left out each fail here."""
+        rows = re.findall(r'^\| [^|]+ \| `(\w+)` \| (\d+) \| [^|]+ \| (\d+|—) \|$', _text(_ROOT / 'docs' / 'risk.md'), re.M)
+        self.assertGreater(len(rows), 30, 'the table was not found: the comparison below means nothing')
+        listed = [k for k, _p, _c in rows]
+        self.assertEqual(sorted(set(listed)), sorted(listed), 'a factor is listed twice in docs/risk.md')
+        got = {k: (int(p), None if c == '—' else int(c)) for k, p, c in rows}
+        want = {k: (v, self.api._RISK_CAPS.get(k)) for k, v in self.api._RISK_WEIGHTS.items()}
+        self.assertEqual(sorted(set(want) - set(got)), [], 'docs/risk.md has no row for a factor the score adds')
+        self.assertEqual(sorted(set(got) - set(want)), [], 'docs/risk.md lists a factor the score does not have')
+        self.assertEqual({k: v for k, v in got.items() if v != want.get(k)}, {}, 'docs/risk.md: the points or the cap differ from the code')
+
 
 if __name__ == '__main__':
     unittest.main()

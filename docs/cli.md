@@ -35,8 +35,9 @@ and `-v` or `--version` (version).
 > **Run `status`/`doctor` as root for the full picture.** The data directory is
 > `0700` (owned by the web user) and the nginx config/certs are root-only, so a
 > non-root `rp doctor` can't read them — it will say so and skip those checks
-> (`sudo rp doctor` gives the complete result). `install`/`deploy`/`repair`
-> auto-escalate with `sudo` themselves.
+> (`sudo rp doctor` gives the complete result). `install`, `deploy` and `repair` run the setup
+> scripts with `sudo` themselves. The in-place repair that `repair` falls back to when it finds
+> no source checkout does not, so run `sudo rp repair` there.
 
 A **component** is a stack unit named without the `remotepower-` prefix —
 `wsgi` (the gunicorn app server), `scheduler`, `scanner`, `push`, `webterm`,
@@ -46,11 +47,15 @@ order, stopped in reverse). `nginx` and `postgresql` are shown as host services
 but are **not** touched by `rp stop`/`start` — they're shared with the rest of the
 box.
 
+The SSH gateway service (`remotepower-sshgw`) is not in the list. `rp status`, `rp doctor` and
+the dashboard do not show it, and a stack-wide `rp restart` leaves it alone. `sudo rp restart
+sshgw` and `rp logs sshgw` work by name.
+
 ## Examples
 
 ```bash
 rp status                 # the dashboard: what's running, on which port, enabled at boot
-sudo rp restart           # bounce the whole stack (workers cycle with zero dropped requests)
+sudo rp restart           # bounce the whole stack (the app server is out of reach for a moment)
 sudo rp restart push      # just the push daemon
 sudo rp stop scanner      # take one component down
 rp logs wsgi              # follow the app server's journal
@@ -164,12 +169,13 @@ rp doctor — RemotePower 7.5.0, backend=postgres
 `rp` can drive the setup scripts directly, so you don't have to `cd` into the
 source checkout. The installers record the checkout path in
 `/etc/remotepower/rp.env` (`RP_SRC=…`); `rp` reads it (or the `RP_SRC` env var, or
-a couple of common locations). All three escalate with `sudo` automatically.
+a couple of common locations). `install` and `deploy`, and `repair` when it has a checkout, run
+the script with `sudo` automatically.
 
 | Command | What it runs | Use it when |
 |---|---|---|
 | `rp install [args…]` | `install-server.sh` | first-time setup, or to add a component later (`rp install --with-sshgw`, or `--with-scanner` after an earlier `--no-scanner`) |
-| `rp deploy [args…]` | `deploy-server.sh` | ship new code — updates cgi-bin, static, the agent copy, `rp`, the push daemon, and restarts the app + scheduler + push |
+| `rp deploy [args…]` | `deploy-server.sh` | ship new code — updates cgi-bin, static, the agent copy, `rp` and the push daemon, and restarts every component of the stack that is running, the SSH gateway included |
 | `rp repair` | `deploy-server.sh` if the source is present, else restart-stack + reload-nginx | something's wedged and you want it made current again in one shot |
 
 If `rp` can't find the checkout it tells you to set `RP_SRC=/path/to/checkout`. Without
@@ -185,7 +191,8 @@ is in the TUI's **?** panel.)
 |---|---|---|
 | **not running as root** (banner) | You ran it unprivileged, so the backend + nginx checks were skipped and the header may show `backend=unknown`. | `sudo rp doctor` |
 | **code present** FAIL | `api.py` isn't under the code dir (bad/partial deploy). | `rp deploy`, or check `RP_CODE_DIR` |
-| **data dir … mode** WARN | The data dir isn't `0700` (too open, or missing). | `chown -R <webuser> /var/lib/remotepower && chmod 700 /var/lib/remotepower` |
+| **data dir … mode** WARN | The data dir isn't `0700` (too open). | `chown -R <webuser> /var/lib/remotepower && chmod 700 /var/lib/remotepower` |
+| **data dir … missing** FAIL | The directory does not exist, so the install is incomplete. | `rp install` |
 | **`remotepower-wsgi` installed but NOT running** FAIL | The app server is down — the whole UI/API is offline. | `rp logs wsgi` to see why, then `sudo rp restart wsgi`; if it's a missing dep, `rp install` |
 | optional unit **stopped** WARN | scheduler / scanner / push / webterm is installed but not running. | `sudo rp restart <name>` (or leave it if you don't use it) |
 | **active but nothing on:PORT** WARN | The unit is up but not listening (crashed after start, or wrong bind). | `rp logs <name>` |

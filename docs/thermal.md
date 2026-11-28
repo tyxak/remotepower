@@ -2,21 +2,52 @@
 
 **Hardware → Thermal** lists the hottest hosts across the fleet from the
 CPU, chipset, disk and GPU temperatures agents already report. Each row shows
-that host's single hottest sensor, and the list sorts hottest-first. A row is flagged **hot**
-at or above **Sensor hot ≥ (°C)** (75 °C by default) and **critical** at or above **Sensor
-critical ≥ (°C)** (85 °C by default). Both are under **Settings → Alert parameters → Thermal &
-GPU**. A drive sensor is held to the drive's own lines instead (see
-[A drive's own sensors](#a-drives-own-sensors-and-limits-that-are-not-limits)).
+that host's single hottest sensor, and the list sorts hottest-first. The page has no tabs.
 
-- Sensor sources: hwmon/lm-sensors, NVMe/SMART temperatures, GPU sensors.
+A host is **hot** when any sensor that counts reaches **Sensor hot ≥ (°C)** (75 °C by
+default) and **critical** when any sensor reaches **Sensor critical ≥ (°C)** (85 °C by
+default). It does not have to be the sensor the row shows. Both settings are under
+**Settings → Alert parameters → Thermal & GPU**. The **GPU hot ≥ (°C)** setting beside
+them belongs to the GPUs page: here a GPU is held to the same two lines as every other
+sensor. A hot host's **Max temp** is amber and a
+critical host's is red, and the line above the table reads `N hosts · N hot`. A drive
+sensor is held to the drive's own lines instead (see
+[A drive's own sensors](#a-drives-own-sensors-and-limits-that-are-not-limits)).
+Temperatures show in °C or °F as you choose under **My Account → Profile → Display
+units**. Thresholds are stored and alerted on in Celsius either way.
+
+The columns are **Host**, **Max temp**, **Hottest sensor**, **Type** (`sensor`, `disk` or
+`gpu`), **Threshold**, **Headroom**, **Trend** and **Sensors**.
+
+- **Threshold** is the critical limit of the hottest sensor: its own limit from the
+  hardware (or its maximum, when it reports no critical limit), or the drive's critical
+  line for a drive. It shows a dash when the sensor has none, as a GPU has none.
+- **Headroom** is the threshold minus the reading. It is red at 5 °C or less, amber at
+  15 °C or less and green above.
+- **Sensors** counts the sensors the host reports and holds a caret that expands the row.
+- Each row has a **Thresholds** button. It opens that host's Metric thresholds. Only the
+  **Drive temperature** rows there change this page. The **Temperature °C** row under
+  SNMP thresholds applies to the temperatures an agentless MikroTik host reports over
+  SNMP, which this page does not show, and opening the dialog needs an administrator.
+- Click a column header to sort. The filter box matches host and sensor names. **Refresh**
+  reloads the page. Up to 200 hosts are listed, with a note that says how many are left.
+- Sensor sources: Linux agents read board sensors with `sensors` (lm-sensors, which has
+  to be installed), drive temperatures with `smartctl` and GPU temperatures from
+  `nvidia-smi`, `rocm-smi` or the amdgpu driver. Windows agents report drive
+  temperatures and NVIDIA GPU temperatures, and no board sensors. The macOS agent reports
+  no temperatures, so a macOS host does not appear.
 - Expand a host and press **Chart** on any row of its sensor table to see that sensor's
   history instead of the hottest reading. See [Charting one sensor](#charting-one-sensor).
-- The **Trend (~24h)** sparkline in each row comes from the live sample ring —
-  one reading per hardware cycle, roughly the last day.
+- The **Trend** sparkline in each row draws the host's hottest reading from its last 48
+  readings, about four hours at the default heartbeat interval. The server keeps a
+  reading for every hardware report (a report comes every fifth heartbeat, so about
+  every five minutes) for the last day, and the timeline below reads the roll-up.
 - The **High Temperature** alert (`temp_high`) fires once when a sensor, or a GPU, reaches
   **Temperature (°C)** under **Settings → Alert parameters → Hardware & power** (85 °C by default).
   It is one fleet-wide line, and it clears with `temp_normal` when no sensor is at or above it.
-- Hosts you do not monitor are listed and flagged **unmonitored**, but they do not alert.
+  A drive's SMART temperature never raises it. The drive lines judge that reading instead.
+- A host you do not monitor is listed too, but it raises no alert. A host that stopped
+  reporting keeps its last readings on the page.
 
 ## Dead and unconnected sensors
 
@@ -28,30 +59,32 @@ an absurd one. A common real example is `nct6798-isa-0290/AUXTIN2` reading
 115-127 °C on a machine whose CPU cores are at 35 °C.
 
 Left alone, one dead pin becomes the host's *hottest sensor*, and from there
-sets the headline temperature, fires `temp_high`, and feeds the overheating risk
-factor. RemotePower handles this in two ways, of different strength:
+sets the headline temperature, fires `temp_high`, and feeds the overheating
+factor of the risk score and the reliability grade. RemotePower handles this in
+two ways, of different strength:
 
-**Impossible readings are discarded.** A reading of exactly 127.0 °C or
--128.0 °C — the signed-byte rails an open circuit produces — or one below -40 °C or
-above 150 °C, never enters the store. Nothing is lost: these are
-not measurements.
+**Impossible readings are discarded.** A board sensor that reports exactly
+127.0 °C or -128.0 °C — the signed-byte rails an open circuit produces — or a value
+below -40 °C or above 150 °C is not stored. Nothing is lost: these are
+not measurements. The history charts skip the same readings from a drive or a GPU.
 
-**Doubtful readings are flagged, never dropped.** A sensor reading at or above
-its *own* critical limit while the host is up and heartbeating is almost
-certainly a dead pin — hardware cuts power at crit, so a machine that is
-there is not past it. Expand the host and that sensor is
+**Doubtful readings are flagged, never dropped.** A board sensor that reports a
+critical limit and reads at or above that *own* limit while the host is up and
+heartbeating is almost certainly a dead pin — hardware cuts power at crit, so a
+machine that is there is not past it. Expand the host and that sensor is
 marked **Implausible**. RemotePower will not silently discard it, because
 "almost certainly" is the wrong confidence level at which to stop alerting on a
 machine that might really be overheating.
 
-**You decide.** Next to each sensor is **Ignore**. An ignored sensor:
+**You decide.** Next to each row of type `sensor` is **Ignore**. Only administrators
+see it, and the `disk` and `gpu` rows have none. An ignored sensor:
 
-- no longer counts as the host's hottest sensor,
-- no longer fires `temp_high` (and if it was the reason a `temp_high` was open,
-  that alert resolves on the next heartbeat),
-- no longer contributes to the overheating check or risk factor,
-- no longer appears in the temperature roll-up's max — so the chart stops
-  showing a spike that was never real.
+- does not count as the host's hottest sensor,
+- does not fire `temp_high` (and if it was the reason a `temp_high` was open,
+  that alert resolves with the host's next hardware report, about five minutes later),
+- does not feed the overheating factor of the risk score and the reliability grade,
+- is left out of the temperature roll-up's max from the next report on, so the
+  chart stops showing a spike that was never real. Points already stored stay.
 
 It stays in the per-sensor table, greyed, with **Restore** to count it again.
 The list is per host and is stored alongside that host's metric thresholds,
@@ -66,25 +99,29 @@ reading and as hardware sensors (`nvme-pci-0100/Composite`, `nvme-pci-0100/Senso
 - **The drive lines apply to those sensors too.** An `nvme-*` sensor is held to the NVMe lines.
   A `drivetemp-*` sensor is held to the lines of the disk it reads, so a host with hard disks
   and SATA SSDs on the same controllers gives each sensor its own disk's pair. They are the
-  lines of [Drive temperature](alert-parameters.md#drive-temperature): the disk's own line
-  (kept against its serial number) first, then the host's and the fleet's for its type, then the
-  lines for any other drive. The page shows the critical line as the sensor's threshold, with
-  the headroom under it, and the host's drawer colours its temperature list by the same
-  verdict. The `temp_high` alert and the reliability grade still judge the sensors by the
-  fleet's temperature settings.
+  lines of [Drive temperature](alert-parameters.md#drive-temperature). For the warning line
+  and for the critical line, the first of these that is set wins: the disk's own line (kept
+  against its serial number, and reaching only a sensor whose disk is known), the host's line
+  for its type, the host's line for any drive, the fleet's line for its type and the fleet's
+  line for any drive. A warning line on its own never makes a sensor critical. A disk with no
+  line at any level is held to **Sensor hot ≥** and **Sensor critical ≥**, like every other
+  sensor. The page shows the critical line as the sensor's threshold, with the headroom under
+  it, and the host's drawer colours its temperature list by the same verdict. The `temp_high`
+  alert uses **Temperature (°C)** and the reliability grade uses **Sensor critical ≥ (°C)** for
+  these sensors, as for any other.
 - **How a `drivetemp` sensor finds its disk.** The Linux agent reads sysfs. The sensor's chip
   name (`drivetemp-scsi-0-0`) is built from the disk's SCSI address, and the agent matches it
   to the disk behind that address, which it then names in the sensor's row (`sda · SSD`). The
   disk's type and serial number come from the SMART entry of the same report. When the agent
-  cannot tell which disk a sensor reads, the row says *disk not identified* and the lines for
-  any other drive apply. That happens with an agent from before this feature, with a disk that
-  has no SMART entry in the report, and with two sensors whose chip names are the same.
+  cannot tell which disk a sensor reads, the lines for any other drive apply, and the row says
+  *disk not identified* once a drive line is set at any level. That happens with an older agent
+  that does not name the disk, with a disk that has no SMART entry in the report, and with two
+  sensors whose chip names are the same.
 - **A limit that is not a temperature is ignored.** An NVMe drive that sets no threshold for
   a sensor reports 65535 K, which is 65261.85 °C, and a drivetemp sensor with no limit reports 0.
-  Both were shown as the sensor's critical value, so a host's row could read a threshold of
-  65261.8 °C and a headroom of 65215.9. A limit outside 1 to 150 °C is dropped now: the agent
-  does not send it, the server drops it on the way in, and the page ignores one an older agent
-  stored. The sensor then has no threshold of its own, like any sensor that reports none.
+  Neither is a temperature. A limit outside 1 to 150 °C is dropped: the agent does not send it,
+  the server drops it on the way in, and the page ignores one an older agent stored. The sensor
+  then has no threshold of its own, like any sensor that reports none.
 
 ## The temperature timeline
 
@@ -92,6 +129,13 @@ Expand a row (the caret in the **Sensors** column) and you get two things: the
 per-sensor table, and above it a full temperature timeline for that host —
 **Min / Avg / Max** per point, so you see the envelope rather than an average
 that hides the peaks.
+
+The table lists the host's 16 hottest sensors, hottest first, even when the **Sensors**
+count is higher. Its columns are **Sensor**, **Temp**, **Type**, **Critical**, **State** and
+**Action**. A sensor with a critical limit of its own turns amber within 10 °C of it and red
+at or above it. A sensor held to drive lines turns amber at the warning line and red at
+the critical line. A row with neither is not coloured. **State** reads **Implausible** or
+**Ignored**, or stays empty.
 
 Pick the window with the four buttons above the chart:
 
@@ -108,8 +152,9 @@ years. That is the same layout the per-host metrics history uses, so a
 temperature question and a CPU question are answered over the same spans.
 
 The line the row's sparkline draws and the line the timeline draws come from
-different stores. The sparkline reads the raw sample ring, which only goes back
-about a day; the timeline reads the roll-up, which is **folded once an hour**.
+different stores. The sparkline reads the raw sample ring, which holds about a
+day (288 readings) and draws the newest 48; the timeline reads the roll-up, which is
+**folded once an hour**.
 So on a freshly installed server the sparkline appears within minutes and the
 timeline stays empty until the first fold — it says so rather than looking
 broken — and the 30-day and 2-year views only become interesting once the
@@ -118,13 +163,13 @@ additive, and the roll-up simply starts from the day the host began reporting.
 
 Two things the caption under the chart tells you:
 
-- **Where the history actually starts**, when the host has noticeably less
-  history than the range you picked. A 2-year view of a host enrolled three
+- **Where the history actually starts**, when the host has less than 60% of the
+  history of the range you picked. A 2-year view of a host enrolled three
   months ago is three months of data, and the caption says so instead of letting
   the line imply it is the whole story.
 - **Whether points were averaged for display.** A full 8-day 5-minute window is
-  a few thousand points; the chart folds them so it stays readable. The averaging
-  applies to the Avg line only — the Min and Max lines still carry the true
+  a few thousand points; the chart folds them to at most 300 so it stays readable. The
+  averaging applies to the Avg line only — the Min and Max lines still carry the true
   extremes of every bucket that went into a point.
 
 ## Charting one sensor
@@ -186,16 +231,25 @@ re-fetches a finer tier rather than stretching the points already on screen.
 ## API
 
 - `GET /api/devices/<id>/thermal/rollup?tier=fivemin|hourly|daily` — aggregated
-  hottest-sensor series for one host, `{ts, temp:{min,avg,max}}` per point. The
-  metrics equivalent is `GET /api/devices/<id>/metrics/rollup`, in the same
-  shape.
+  hottest-sensor series for one host, `{ts, temp:{min,avg,max}}` per point. Any
+  other tier, or none, answers `daily`. A role limited to part of the fleet gets a
+  403 for a host outside it. The metrics equivalent is
+  `GET /api/devices/<id>/metrics/rollup`, in the same shape.
 - `GET /api/devices/<id>/thermal/rollup?sensor=<type>|<label>&tier=raw|hourly` — one sensor's series in
   the same shape. `type` is `sensor`, `disk` or `gpu` and `label` is the row's label (for example
   `sensor|coretemp Core 0`). `raw` is the last day as reported and `hourly` is 30 days; any other tier
   answers `hourly`. A sensor with no history answers an empty list, and a `sensor` that is not
   `<type>|<label>` answers 400.
-- `GET /api/fleet/thermal` — the fleet table, including the raw ~24h sparkline
-  samples. Each per-sensor row carries `ignored` / `suspect` flags.
+- `GET /api/fleet/thermal` — the fleet table, filtered by role and tenant. Each host row
+  carries `device_id`, `device`, `monitored`, `max_temp`, `sensor_label`, `sensor_type`,
+  `sensors`, `crit_c`, `warn_c`, `headroom`, `hot`, `critical`, `reported_at`, `gpu` (fan,
+  utilisation and power, when a GPU is the hottest sensor), `trend` (the newest 48 readings
+  of the hottest sensor) and `detail` (up to 16 sensors, hottest first). A `detail` row has
+  `label`, `temp`, `type` and `crit`, plus `ignored` or `suspect` when they apply, and, for
+  a sensor held to drive lines, `warn`, `level` and, once the disk is known, `disk` and
+  `media`. The answer also holds `count`, `hot` and `hw_bands` (the cut-offs the page
+  colours by).
 - `GET|PATCH /api/devices/<id>/metric-thresholds` — `sensor_ignores` is a list
-  of sensor labels to leave out of this host's temperature. PATCH replaces the
-  list; an empty list clears it.
+  of sensor labels to leave out of this host's temperature (up to 64 labels of 64
+  characters). PATCH replaces the list; an empty list clears it, and a change is
+  written to the audit log. Both verbs need an administrator.

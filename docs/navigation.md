@@ -12,7 +12,7 @@ The list is built from the sidebar itself, so it is never out of date, and a pag
 
 ## The sidebar
 
-Dashboard, Hosts, Alerts and Tickets sit at the top. Below them are twelve domains: Fleet, Monitoring, Hardware, Security, Compliance, Patching, Automation, Scheduling, Access, Backups, Business and Admin. Inside a domain the pages are listed alphabetically, except that Needs Attention is always first in Monitoring.
+Dashboard, Hosts, Alerts and Tickets sit at the top. Below them are twelve domains: Fleet, Monitoring, Hardware, Security, Compliance, Patching, Automation, Scheduling, Access, Backups, Business and Admin. Inside a domain the pages are listed alphabetically by name.
 
 **More than one domain can be open at once.** Clicking a domain header toggles it, and the set is remembered. *Expand every sidebar group* (in the All pages dialog) opens all twelve, and closes them again into a tidy rail if they are already open.
 
@@ -39,7 +39,7 @@ Searches page titles *and the concepts they contain*: typing `SLA`, `cron` or `m
 
 ## Not finding a page at all?
 
-Some pages belong to optional modules. They are switched on or off under **Settings → Advanced → Optional modules**. A module that is off hides its nav entry *and* answers its whole API with a not-found, so the page is absent rather than merely hidden. These nine are optional:
+Some pages belong to optional modules. They are switched on or off under **Settings → Advanced → Optional modules**. A module that is off hides its nav entry *and* answers its whole API with a not-found, so the page is absent rather than merely hidden. Traffic and Detections are tabs of the Threat Intel page, so they hide the tab. The AI executor and the MCP endpoint have no page of their own. These twelve are optional:
 
 | Module | On by default |
 |---|---|
@@ -52,6 +52,9 @@ Some pages belong to optional modules. They are switched on or off under **Setti
 | Knowledge base | no |
 | AI executor | no |
 | SSH Gateway | no |
+| MCP endpoint | no |
+| Traffic | no |
+| Detections | no |
 
 If the page you want belongs to a module that is off, turn it on there. If you are signed in with a restricted role, pages outside your permissions do not appear either.
 

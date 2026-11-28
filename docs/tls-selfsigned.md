@@ -12,6 +12,7 @@ the server and trusted by the agents.
 | Public hostname, port 80 reachable | **Let's Encrypt HTTP-01** — `certbot --nginx` | [install.md](install.md) |
 | Public hostname, no inbound 80/443 | **Let's Encrypt DNS-01** — acme.sh | [acme.md](acme.md) |
 | Internal-only / airgapped / no public DNS | **Self-signed CA** (this page) | below |
+| You already hold a certificate and its key in a `.p12` or `.pfx` file | **Import it**: **Settings → Security → Import a certificate**. It writes the certificate, its chain and the key to `server.crt` and `server.key` in the data directory's `tls/` folder (a file up to 1 MB, administrators only), and you point nginx at them | this page, step 2 |
 
 **Prefer a real cert.** A public cert is trusted by every browser and every
 agent's system store out of the box, auto-renews, and needs no key distribution.
@@ -30,8 +31,9 @@ the **CA**, so you can renew the server cert later without touching any client.
 **Settings → Security → Self-signed certificate** does the same thing without a
 shell: enter the hostnames and IPs, click **Generate certificate**, and it writes
 the CA + server cert into the data directory's `tls/` folder and shows the CA
-fingerprint + the agent-enrolment command. It's admin-only and audited, runs in
-Python (no root, no `openssl` needed), and re-generating reuses the CA. You still
+fingerprint + the agent-enrolment command. It's admin-only and audited, takes up to 16
+names, runs in Python with the `cryptography` library (no root, no `openssl` needed; the answer
+says so when the library is missing), and re-generating reuses the CA. You still
 point nginx at the cert and reload it yourself (that needs root). The CLI below is
 the equivalent.
 

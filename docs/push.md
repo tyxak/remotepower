@@ -84,9 +84,8 @@ sudo systemctl daemon-reload && sudo systemctl enable --now remotepower-push
 sudo nginx -t && sudo systemctl reload nginx
 ```
 
-`install -m 0755` (not `cp`) matters: the source isn't executable in git, so a
-plain `cp` yields a non-executable copy and systemd fails the unit with
-`status=203/EXEC`.
+`install -m 0755` sets the executable bit on the copy whatever mode the source has. A copy
+without it makes systemd fail the unit with `status=203/EXEC`.
 
 ## Verifying it's actually working
 
@@ -101,7 +100,8 @@ steps:
 2. Enable the toggle (above) and save. Click **Test daemon connection**
    right next to it — this is a TCP-reachability check from the server to
    the daemon's own port (8766 by default; if you moved the daemon, set
-   `RP_PUSH_PORT` to its port in the server's environment). It confirms the daemon is
+   `RP_PUSH_PORT` to its port in the server's environment). It waits two seconds for
+   an answer, and only an administrator can press it. It confirms the daemon is
    running and its port is up; it does **not** prove nginx is proxying
    `/api/push/connect` correctly or that a real host can authenticate.
 3. An agent only picks up `push_enabled: true` on its *next* heartbeat (up
@@ -137,7 +137,9 @@ import api.py directly). `device_id` travels in the connect URL's query
 string (not sensitive — it's not secret anywhere else in the product
 either); the token travels in a custom `X-RP-Push-Token` header rather than
 the query string specifically so it doesn't land in nginx's default
-access-log line the way a query-string secret would.
+access-log line the way a query-string secret would. The daemon refuses a host
+that is still waiting for approval, as the API does, and it closes the earlier
+connection of a host that connects again, so each host holds one connection.
 
 ## Through a relay satellite
 
@@ -187,8 +189,8 @@ an *installed* server (not the repo test tree), so verify them on the box:
    the app's storage layer. It locates `server/cgi-bin/storage*.py` automatically
    (repo layout, `/var/www/remotepower/cgi-bin`, …; override with `RP_CGI_BIN`)
    and, on Postgres, pulls the DSN from the storage marker
-   (`/var/lib/remotepower/storage_backend.json`) just like the app — so no extra
-   env is normally needed. Confirm the startup line reads `backend=postgres`
+   (`/var/lib/remotepower/storage_backend.json`) just like the app (`RP_PG_DSN`
+   wins when it is set) — so no extra env is normally needed. Confirm the startup line reads `backend=postgres`
    (not `backend=json`) with no `storage backend detection failed` warning.
 3. **Deploy an agent fix to BOTH copies.** The agent self-updates by comparing
    its sha256 to the one the server advertises from
@@ -213,6 +215,10 @@ an *installed* server (not the repo test tree), so verify them on the box:
   once every 30 seconds per host (new work always nudges on the next 2-second
   check, whatever that cooldown) — bounds how often a connected agent gets
   woken while one command sits queued for a while.
+- The agent keeps the connection alive with a ping every 20 seconds and gives up on
+  a silent one after 20 more. After a lost connection it tries again after 5 seconds,
+  then 10, 20 and 40, and every minute after that. A relay satellite closes a tunnel
+  that has been silent for 90 seconds.
 - Disabling `push_enabled` after an agent's listener thread has already
   started does not stop that thread until the agent restarts — an
   accepted limitation for what's purely a latency optimization; worst case

@@ -10,10 +10,10 @@ a new tab. Ctrl-click and middle-click work too.
 | Field | Notes |
 |---|---|
 | **Title** | Up to 128 characters. |
-| **URL** | `http://` or `https://` only, up to 1,024 characters, no spaces or quotes. Any other scheme, such as `javascript:` or `ftp:`, is refused. |
-| **Category** | Up to 64 characters. Pick an existing one or type a new one. Empty means "Uncategorised", which is always listed last. |
-| **Scope** | **External** (public internet) or **Internal** (LAN or VPN only). |
-| **Description** | Optional, up to 512 characters. Shown under the title and as the tooltip. |
+| **URL** | `http://` or `https://` in lower case, up to 1,024 characters, with no spaces, control characters, quotes or angle brackets. Any other scheme, such as `javascript:` or `ftp:`, is refused. |
+| **Category** | Up to 64 characters. Pick an existing one or type a new one. Empty means "Uncategorised", which is always listed last. The other categories are in alphabetical order, ignoring case, each with a count of its links. |
+| **Scope** | **External** (public internet) or **Internal** (LAN or VPN only). New links are external. |
+| **Description** | Optional, up to 512 characters. Shown under the title and as the tooltip (the tooltip is the full address when there is no description). |
 
 An install holds up to 500 links.
 
@@ -33,7 +33,10 @@ Every signed-in user can see the links. Adding, editing and deleting is
 - **+ Add link** opens the dialog.
 - **Edit mode** adds **Edit** and **Delete** buttons to every card, and stops a
   click from opening the link while you edit. Press **Done editing** when you
-  are finished.
+  are finished. A deleted link can be brought back for a few seconds: nothing
+  reaches the server until that time has passed.
+- A card shows the title, the host and path of the address (not the whole address), the scope
+  badge and the description.
 
 ## API
 
@@ -46,7 +49,7 @@ Every signed-in user can see the links. Adding, editing and deleting is
 
 ## With multi-tenancy
 
-The links belong to the organisation that runs the installation. With tenant isolation on, only users of the default tenant can open or change them. Users of every other tenant are refused, and the dashboard leaves them out of its summaries.
+The links belong to the organisation that runs the installation. With tenant isolation on, only users of the default tenant can open or change them. Users of every other tenant are refused, and the dashboard shows them no Quick links card.
 
 ## See also
 

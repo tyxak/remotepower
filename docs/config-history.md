@@ -18,7 +18,8 @@ keeping the history.
   a restore is always reversible — you can roll a rollback back. If the revision
   would change one of the switches that ask for a step-up (change approval, the
   roles that need MFA, SSO-only, the IP allowlist, the audit sink, retention or
-  forwarding, tenancy, the litigation hold), the restore asks you to confirm your
+  forwarding, tenancy, the litigation hold, which command kinds need approval, SCIM,
+  and the settings that name an identity provider or a directory), the restore asks you to confirm your
   password or a one-time code first, and the audit log names those switches. A
   revision that differs only in ordinary settings restores without a prompt.
 

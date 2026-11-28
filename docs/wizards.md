@@ -151,8 +151,9 @@ it. Getting one working takes three things that the guides ([syslog.md](syslog.m
 pinned to it, and the sender's own settings. The wizard does the first two and shows the third.
 
 1. **Sender.** Pick a host that is already here and has an address, or make a new one from a name and an IPv4 address (it is added without an agent, as a firewall, router or
-   other host according to what you say it is). Say what the sender is: OPNsense, pfSense, MikroTik RouterOS, rsyslog, syslog-ng, VMware ESXi or Cisco IOS have settings the wizard
-   writes out; anything else gets the guide. The receivers speak IPv4 over UDP only, so an address that is not IPv4 is refused.
+   other host according to what you say it is). Say what the sender is. For logs the choices are OPNsense, pfSense, MikroTik RouterOS, rsyslog, syslog-ng, VMware ESXi or something else; for flows
+   they are OPNsense, pfSense, MikroTik RouterOS, Cisco IOS or something else. The wizard writes out the settings for MikroTik, rsyslog, syslog-ng, ESXi and
+   Cisco. OPNsense and pfSense are set up in a page, so they get the guide, and so does anything else. The receivers speak IPv4 over UDP only, so an address that is not IPv4 is refused.
 2. **Receiver.** Whether the receiver is running on this server (it reads the same state as Server Status), and the address of this server as the sender reaches it, which is
    filled in from the address you opened this page on. If the receiver is not detected here, the step gives the installer line (`sudo ./install-server.sh --with-syslogd` or
    `--with-flowd`) and says to carry on if it runs on another host. Leaving the step finds the token of that kind that is already pinned to the host, or makes one: going back and

@@ -19,22 +19,24 @@ fields a recertification needs:
 | Field | What it answers |
 |---|---|
 | `username`, `role`, `team` | Who, and what they can do. |
-| `mfa` — `passkey` / `totp` / `none` | Whether the account is defensible if the password leaks. |
+| `mfa` — `passkey` / `totp` / `none` | Whether the account is defensible if the password leaks. An account with both a passkey and an authenticator app shows `passkey`. |
 | `source` — `local` / `oidc` / `saml` / `scim` | Whether your IdP owns the lifecycle, or you do. |
 | `last_login` | **The signal that matters.** `0` means no sign-in is recorded. An account that last signed in before RemotePower began recording this also shows `0`. |
 | `disabled` | Already deactivated — confirm it should stay that way. |
 | `created` | How long the account has existed. |
 
 The endpoint is tenant-filtered, so on a multi-tenant install each tenant admin
-reviews their own roster and sees nobody else's.
+reviews their own roster and sees nobody else's. Any signed-in role can read the
+roster of its own tenant, so an auditor can pull it without an administrator.
 
 Do the same for machine identities — the **API keys** page — which are the ones
-reviews usually forget. Each key carries its host **scope**, source-IP
+reviews usually forget. Only an administrator can list them. Each key carries its host **scope**, source-IP
 allowlist, expiry, rate limit and rotation lineage (`rotated_from` /
 `rotated_to`), and is tenant-scoped like the user roster. Note there is **no
 last-used timestamp on a key** — `created` and `expires_at` are what you have, so
 an unused key is not distinguishable from a busy one. Expiry is what closes that
-gap: set one.
+gap: set one, or set **Default API-key expiry in days** under Settings → Security
+so that every new key gets one when its creator names none.
 
 ## 2. Ask four questions per account
 
@@ -63,15 +65,21 @@ obvious:
 - **`governance_config_change` entries** — changes to four-eyes approval (and its
   rule that the requester cannot approve their own change), MFA-required roles,
   SSO-only sign-in, the IP allowlist, the WORM sink, audit retention or
-  forwarding, tenancy, SCIM being switched on or given a token, or single sign-on or LDAP being turned on or pointed at another provider or directory. These need a fresh password or code (step-up) and are
+  forwarding, tenancy, the command kinds that four-eyes approval covers (when a kind would
+  stop being covered), SCIM being switched on or given a token, or single sign-on or LDAP being turned on or pointed at another provider or directory. These need a fresh password or code (step-up) and are
   logged by name (restoring an older configuration revision that changes one of
   them is logged the same way), and they are the changes an access review should notice even
-  when the account is legitimate. A litigation hold is logged on its own, as
+  when the account is legitimate. Switching SCIM, single sign-on or LDAP off takes power back, so it
+  asks for nothing and leaves only the ordinary `config_changed` entry, which names every key a
+  settings save changed (never the values). A litigation hold is logged on its own, as
   `litigation_hold`.
 
 ## 4. Act, then record
 
-- Deactivate rather than delete where you can. Deleting a user does **not**
+- Deactivate rather than delete where you can. Your identity provider does it over
+  SCIM: the account stays, marked **disabled**, and cannot sign in. RemotePower has no
+  switch that disables a local account, so for one of those you delete it (its sessions go
+  with it) or drop its role to a read-only one. Deleting a user does **not**
   rewrite the audit entries naming them — that is on purpose, and is what keeps
   the log usable as evidence — but deactivation keeps the history readable.
 - Revoke unused API keys, and set an expiry on the ones you keep.
@@ -80,18 +88,21 @@ obvious:
   and expiry. **Revoke user** ends them. Revocation is **per user**, not per
   session: the server offers `POST /api/sessions/revoke {username}`, which signs
   that account out everywhere at once. With no username it signs out everyone
-  except you. (The per-session revoke on the Account page only ever applies to
+  except you (everyone in your tenant, on a multi-tenant install). The list is the
+  administrator's, and loading it is audit-logged as `sessions_list`. (The per-session revoke on the Account page only ever applies to
   your own sessions.) Use it during offboarding rather than waiting for the idle
   timeout, and when checking an incident against who was actually logged in.
 
 Then record the review itself. Two artifacts are worth keeping, and it is worth
 being precise about what each one proves:
 
-- The **compliance evidence pack** (Reports → **Evidence pack**, or
+- The **compliance evidence pack** (Reports → **Evidence pack**, which always asks for 90 days, or
   `GET /api/report/evidence?days=N`, 1 to 366 days, 90 by default) is
   HMAC-signed and bundles the current fleet posture, the compliance-baseline
   trend, the reports that were emailed during the period and an audit-log
-  excerpt (the newest 2,000 entries of the period). It does **not** contain the
+  excerpt (the newest 2,000 entries of the period). An administrator or an auditor
+  can generate it. A tenant's administrator, or a role limited to some hosts, gets the
+  pack of the hosts it may see, without the report archive and the compliance trend. It does **not** contain the
   user roster, so it is context for the review, not the review itself.
 - The roster you actually certified: save the `GET /api/users` response alongside
   it. Generating the evidence pack is itself audit-logged, which dates the

@@ -235,7 +235,7 @@ Parity with the Linux agent for the core management surface:
 | Remote command | `exec:` (shell) | `exec:` (PowerShell); explicit **`ps:`** / **`cmd:`** verbs |
 | **Service** enumerate + control | systemd | `Get-Service` + Start/Stop/Restart-Service |
 | **Process** list + kill | `/proc` + signals | psutil + `taskkill` |
-| **File manager** (`files:`) | yes | yes, Windows-rooted allowlist |
+| **File manager** (`files:`) | yes | no: the agent has one with an allowlist of Windows folders, but the server can send it only paths that start with `/`, so it refuses every change and a list or view fails |
 | Patch detect | apt/dnf/… | Windows Update COM API; Defender definition updates are counted apart, and each search says whether it worked (see [Windows Update](#windows-update)) |
 | Patch apply | package manager | PSWindowsUpdate → COM fallback (never auto-reboots) |
 | **Third-party patch** (winget) | flatpak/snap/pip/npm (detect) | `winget:` detect **and remediate** |

@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <!-- The translation dictionary, loaded on demand by app.js (_ensureI18n). Its URL
      lives here so the cache-bust tools stamp it like every other asset. -->
-<meta name="rp-i18n" content="static/js/i18n.js?v=8.0.2-108">
+<meta name="rp-i18n" content="static/js/i18n.js?v=8.0.2-109">
 <!-- v2.0: real favicon. v2.4.4: favicon.ico restored — browsers
      auto-request /favicon.ico, so it must exist as a real file. -->
 <link rel="icon" type="image/x-icon" href="favicon.ico">
@@ -28,7 +28,7 @@
 <!-- (v6.0.0: the self-hosted Inter/JetBrains/IBM Plex/Space Grotesk sheets are
      no longer loaded — the design uses the system font stacks. The vendored
      files stay on disk until the final industrial cleanup.) -->
-<link rel="stylesheet" href="static/css/styles.css?v=8.0.2-108">
+<link rel="stylesheet" href="static/css/styles.css?v=8.0.2-109">
 
 </head>
 <body>
@@ -5292,7 +5292,7 @@
           <details class="doc-card" data-keywords="webhook notification ntfy discord slack alert">
             <summary><strong>Webhooks</strong> — get notified when things happen</summary>
             <div class="doc-body">
-              <p>Settings → Notifications. RemotePower auto-detects the format from your URL: Discord webhook URLs get embed-style messages; ntfy URLs get priority + emoji tags; everything else gets generic JSON.</p>
+              <p>Settings → Notifications. Each destination has a format, one of 19 (Discord, Slack, Teams, ntfy, Pushover, Telegram, Matrix, Gotify, PagerDuty, Opsgenie, Jira, ServiceNow, Zendesk, Apprise and more, or generic JSON). The single legacy URL has its format guessed from its address.</p>
               <p>Events you can subscribe to: <code>device_offline</code> / <code>device_online</code>, <code>monitor_down</code> / <code>monitor_up</code>, <code>service_down</code> / <code>service_up</code>, <code>patch_alert</code>, <code>cve_found</code>, <code>log_alert</code>, <code>container_stopped</code> / <code>container_restarting</code>, <code>metric_warning</code> / <code>metric_critical</code> / <code>metric_recovered</code>, <code>command_queued</code> / <code>command_executed</code>.</p>
               <p>Each event can be toggled independently. The "Send test event" button fires a sample payload so you can verify your endpoint works before relying on it.</p>
             </div>
@@ -5301,7 +5301,7 @@
           <details class="doc-card" data-keywords="monitor ping tcp http external probe">
             <summary><strong>External monitors</strong> — ping/TCP/HTTP probes</summary>
             <div class="doc-body">
-              <p>Monitor page → "Add target". The server runs these probes itself, not the agents — useful for checking your ISP gateway is up, a web service is responding, or an SSH port is open.</p>
+              <p>Monitor page → "Add target". The server runs these probes itself by default, not the agents (a monitor can also run from a host or a satellite) — useful for checking your ISP gateway is up, a web service is responding, or an SSH port is open.</p>
               <p>Probes run on a schedule (<code>monitor_interval</code>, default 300s, minimum 60s). By default a dedicated <code>remotepower-scheduler</code> service runs them out-of-band; if you disable it the schedule falls back to piggybacking on incoming API requests, so as long as any agent is heartbeating or anyone's browsing, monitors still run on time. State transitions fire <code>monitor_down</code> / <code>monitor_up</code> webhooks.</p>
             </div>
           </details>
@@ -5337,7 +5337,7 @@
           <details class="doc-card" data-keywords="ssh username login devices quick connect terminal">
             <summary><strong>Quick SSH from the Hosts page</strong></summary>
             <div class="doc-body">
-              <p>Set a default SSH username under <strong>Settings → Security → SSH preferences</strong>. It's stored per-user.</p>
+              <p>Set a default SSH username under <strong>My Account → Profile → SSH preferences</strong>. It's stored per-user.</p>
               <p>On the <strong>Hosts</strong> page, a small SSH icon appears next to each host's hostname. Clicking it builds an <code>ssh://</code> link to that host — using the host's IP if known, otherwise its hostname — with your default username, and also copies the plain <code>ssh user@host</code> command to your clipboard.</p>
               <p>Whether the <code>ssh://</code> link opens a terminal depends on your own machine having an <code>ssh://</code> handler registered (the OS, PuTTY, a terminal emulator). If it doesn't, the copied command is the reliable path — paste it into any terminal.</p>
               <p>A host that allows the <a href="docs/sshgw.md" class="c-accent">SSH gateway</a> has a second, accent-coloured icon that builds <code>ssh user@name.rp</code>, through the gateway. It needs the <strong>sshgw</strong> permission (or <strong>ssh</strong>, which also manages the accounts and keys of a host) and the <code>Host *.rp</code> block of <code>~/.ssh/config</code>.</p>
@@ -5372,7 +5372,7 @@
           <details class="doc-card" data-keywords="2fa totp authenticator security">
             <summary><strong>Two-factor authentication (TOTP)</strong></summary>
             <div class="doc-body">
-              <p>Settings → Security → "Enable two-factor". Scan the QR with any authenticator app (1Password, Authy, Google Authenticator, etc.). After enabling, every login asks for a 6-digit code in addition to your password.</p>
+              <p>My Account → Security → Two-factor authentication → "Enable 2FA". Scan the QR with any authenticator app (1Password, Authy, Google Authenticator, etc.). After enabling, every login asks for a 6-digit code in addition to your password.</p>
               <p>To disable, you need to authenticate with a current TOTP code first — prevents someone with stolen session cookies from removing your second factor.</p>
             </div>
           </details>
@@ -5389,10 +5389,11 @@
           <details class="doc-card" data-keywords="backup restore disaster recovery data files">
             <summary><strong>Backup &amp; restore</strong></summary>
             <div class="doc-body">
-              <p>All state lives in the data directory <code>/var/lib/remotepower/</code> — <strong>PostgreSQL by default</strong> (flat JSON files with <code>--no-postgres</code>, or a single SQLite database). To back up:</p>
+              <p>The default install keeps its state in <strong>PostgreSQL</strong>. With <code>--no-postgres</code> it is flat JSON files, or a single SQLite database, in <code>/var/lib/remotepower/</code>. The simplest backup on every backend is <strong>Settings → Backups → Scheduled backup</strong> (on by default) or <strong>Run backup now</strong> on the Server Status page; see <code>docs/backups.md</code>. A plain copy of the data directory holds everything on the JSON backend:</p>
               <pre><code>sudo tar czf rp-backup-$(date +%F).tar.gz /var/lib/remotepower/</code></pre>
-              <p>To restore: stop nginx briefly so no writes interleave, untar, restart.</p>
-              <p>RemotePower keeps a rolling <code>.bak</code> next to each file. If a file ever ends up corrupted, <code>load()</code> automatically falls back to the .bak with a warning to the nginx error log. The dashboard keeps working with last-known-good data.</p>
+              <p>On SQLite, stop <code>remotepower-wsgi</code> first: a copy taken while it runs can miss the write-ahead-log files. On PostgreSQL use the built-in backup or <code>pg_dump</code>.</p>
+              <p>To restore a plain copy: stop the stack (<code>sudo rp stop</code>) so no writes interleave, untar, then <code>sudo rp start</code>.</p>
+              <p>On the JSON backend RemotePower keeps a rolling <code>.bak</code> next to each file. If a file ever ends up corrupted, <code>load()</code> automatically falls back to the .bak with a warning in the app server's log. The dashboard keeps working with last-known-good data.</p>
             </div>
           </details>
 
@@ -5410,7 +5411,7 @@
             <summary><strong>API access</strong> — automation and integrations</summary>
             <div class="doc-body">
               <p>Every dashboard action has an underlying API endpoint. Browse the full schema at <a href="/swagger.html" target="_blank" rel="noopener noreferrer" class="c-accent">/swagger.html</a> (also linked from the sidebar as "API Reference").</p>
-              <p><strong>Auth:</strong> two methods. Session tokens (login flow, time-limited) for short-lived scripts. Named API keys (Admin → API Keys → "New key") for CI / cron / Ansible — these don't expire. Pass via <code>X-Token: &lt;token&gt;</code> header.</p>
+              <p><strong>Auth:</strong> two methods. Session tokens (login flow, time-limited) for short-lived scripts. Named API keys (Admin → API Keys → "New key") for CI / cron / Ansible — these don't expire unless you set an expiry. Pass via <code>X-Token: &lt;token&gt;</code> header.</p>
               <p><strong>Common patterns:</strong></p>
               <pre><code># List devices
 curl -H "X-Token: $T" https://remote.example.com/api/devices | jq
@@ -5460,7 +5461,7 @@ curl -X PATCH -H "X-Token: $T" -H "Content-Type: application/json" \
           <details class="doc-card" data-keywords="containers docker podman kubernetes pod image">
             <summary><strong>Containers page</strong> — what's running where</summary>
             <div class="doc-body">
-              <p>All containers across your fleet, in one table. Auto-detected from each agent: Docker (via socket), Podman (rootless or root), Kubernetes pods (via kubelet, where applicable). Read-only — RemotePower doesn't manipulate containers, just observes them.</p>
+              <p>All containers across your fleet, in one table. Auto-detected from each agent: Docker (via socket), Podman (rootless or root), Kubernetes pods (via kubelet, where applicable). For Docker and Podman you can start, stop and restart a container and pull its logs, and the page has tabs for compose stacks and automatic image updates. Actions queue to the agent and run on its next heartbeat; see <code>docs/containers.md</code>.</p>
               <p>Per-row info: host, container name, image, status, restart count, ports, namespace (k8s). Filter by name, image, host, or namespace.</p>
               <p><strong>Alerts:</strong> three webhook events fire automatically — <code>container_stopped</code> (unexpected stop), <code>container_restarting</code> (restart count climbed), <code>containers_stale</code> (host hasn't reported container info recently — usually means the agent's container detection isn't working).</p>
             </div>
@@ -5509,7 +5510,7 @@ curl -X PATCH -H "X-Token: $T" -H "Content-Type: application/json" \
             <div class="doc-body">
               <p>The <strong>Files</strong> host action browses, views, and edits files on a host straight through the agent — no SSH session, no SFTP, no inbound ports. Open a path, read a file (size-capped), edit it in the browser, create folders, or delete a file.</p>
               <p>Every operation is confined to an <strong>allowlisted set of browse roots</strong> (symlink-resolved, with <code>/proc</code>, <code>/sys</code> and <code>/dev</code> always off-limits), gated on the same <code>command</code> permission as remote exec, and fully audited. Reads stay available on quarantined / audit-mode hosts (useful for incident response); writes, folder creation, and delete do not.</p>
-              <p>The whole feature is <strong>opt-in per server</strong> under <strong>Settings → Advanced</strong> (off by default), since it is a powerful capability.</p>
+              <p>There is <strong>no switch to turn it on</strong>: any account with the command permission can use it, and it works on Linux hosts only. Replace the list of roots with <code>file_manager.roots</code> in the settings; see <code>docs/remote-access.md</code>.</p>
             </div>
           </details>
 
@@ -5531,17 +5532,16 @@ curl -X PATCH -H "X-Token: $T" -H "Content-Type: application/json" \
           </details>
 
           <details class="doc-card" data-keywords="monitor monitoring probe ping tcp http external check uptime metrics ports scripts services subcategory deep-link">
-            <summary><strong>Monitoring page</strong> — probes, metrics, ports, scripts, services, logs</summary>
+            <summary><strong>Monitoring page</strong> — probes, metrics, ports, scripts</summary>
             <div class="doc-body">
-              <p>The <strong>Monitoring</strong> sidebar group has six items that each deep-link to a section of this page and smooth-scroll to it on arrival:</p>
+              <p>Monitoring → <strong>Live Monitor</strong> has three tabs, <strong>Checks</strong>, <strong>Hosts</strong> and <strong>Setup</strong>, with these sections:</p>
               <ul>
-                <li><strong>Targets</strong> — ICMP ping, TCP port, HTTP HEAD probes the server runs against external targets. State transitions fire <code>monitor_down</code> / <code>monitor_up</code> webhooks.</li>
-                <li><strong>Host Metrics</strong> — fleet-wide memory / swap / CPU / disk view, color-coded by alert level. Filter by name, group, mount path.</li>
-                <li><strong>Listening ports</strong> — all open ports across monitored hosts, grouped by port number with process name and host list. Live filter by port, process, or host.</li>
-                <li><strong>Custom Scripts</strong> — fleet-wide results table for your bash health-check scripts. Filter by name or status.</li>
-                <li><strong>Services</strong> — systemd unit health matrix for watched services.</li>
-                <li><strong>Logs</strong> — fleet log tail with regex pattern-alert rules.</li>
+                <li><strong>Remote checks</strong> (Checks) — ping, TCP port and HTTP probes, plus the handshake checks (SMTP, IMAP, SSH banner, NTP), run against targets, with SLA / SLO objects beside them. State transitions fire <code>monitor_down</code> / <code>monitor_up</code> webhooks.</li>
+                <li><strong>Host metrics</strong> (Hosts) — fleet-wide memory / swap / CPU / disk view, color-coded by alert level. Filter by name, group, mount path.</li>
+                <li><strong>Listening ports</strong> (Hosts) — all open ports across monitored hosts, grouped by port number with process name and host list. Live filter by port, process, or host.</li>
+                <li><strong>Custom scripts</strong> (Setup) — fleet-wide results table for your health-check scripts. Filter by name or status.</li>
               </ul>
+              <p>Systemd unit health (<strong>Services</strong>) and the fleet log tail with its pattern-alert rules (<strong>Logs</strong>) have pages of their own in the same sidebar group.</p>
               <p><strong>Trend button:</strong> next to each host in Host Metrics, opens the time-series chart modal for that host.</p>
             </div>
           </details>
@@ -5549,10 +5549,10 @@ curl -X PATCH -H "X-Token: $T" -H "Content-Type: application/json" \
           <details class="doc-card" data-keywords="tls dns expiry certificate watch list expiration">
             <summary><strong>TLS / DNS page</strong> — certificate &amp; record watchlist</summary>
             <div class="doc-body">
-              <p>Server-side probes that warn before things expire. Add a hostname (or hostname:port for non-443) and the type — TLS for cert expiry, DNS for record-set health. Probes run on schedule alongside the monitor probes.</p>
-              <p><strong>TLS:</strong> connects, fetches the leaf cert, reports expiry days remaining + issuer + SAN list. Alerts at &lt;30 days, critical at &lt;7. Self-signed and otherwise-invalid certs flagged with reason.</p>
-              <p><strong>DNS:</strong> resolves A/AAAA/MX/TXT (whichever exist), reports the TTL of the soonest-expiring record. Useful for catching domain registrar issues before the domain itself lapses.</p>
-              <p>Both fire alerts via the existing webhook system — no separate config needed.</p>
+              <p>Server-side probes that warn before things expire. Click <strong>+ Add target</strong> and enter a hostname, with a port if it is not 443. Each target is probed about every six hours by the server.</p>
+              <p><strong>TLS:</strong> connects, fetches the leaf cert, reports expiry days remaining + issuer + SAN list. A target is amber at 14 days left and red at 3 by default; both are set per target. Self-signed and otherwise-invalid certs flagged with reason.</p>
+              <p><strong>DNS:</strong> the probe also records the hostname's A/AAAA records, and an error when the name does not resolve. An optional DANE check compares the TLSA record with the certificate.</p>
+              <p>Expiry fires <code>tls_expiry</code> through the existing webhook system — no separate config needed.</p>
             </div>
           </details>
 
@@ -5561,7 +5561,7 @@ curl -X PATCH -H "X-Token: $T" -H "Content-Type: application/json" \
             <div class="doc-body">
               <p>Aggregates pending-update counts from every agent. Linux agents run <code>apt list --upgradable</code> / <code>dnf check-update</code> / <code>pacman -Qu</code> / <code>apk list --upgradable</code> on a schedule (default every 3 hours) and report the count + package list back.</p>
               <p>Per-host row: total upgradable, security-only count (where the package manager exposes that), oldest pending update age. Click into a host for the full list.</p>
-              <p><strong>Patch alert webhook:</strong> Settings → Notifications → Patch alert. Configurable threshold; fires <code>patch_alert</code> when a host has more than N pending updates.</p>
+              <p><strong>Patch alert webhook:</strong> Settings → Alert parameters → Patching &amp; capacity → Pending updates. Off until you enter a number; fires <code>patch_alert</code> when a host's pending updates reach N.</p>
               <p><strong>Run upgrade:</strong> per-host dropdown → "Upgrade packages" runs the appropriate package manager non-interactively and returns the output as Update history. Batch select to upgrade many at once.</p>
               <p><strong>Upgrade mode (apt hosts):</strong> Standard runs <code>apt-get upgrade</code>, which keeps back an update that needs a package that is not installed yet, such as a new kernel image. Extended runs <code>apt-get upgrade --with-new-pkgs</code>, which installs those packages too and removes nothing. Tick it per host under <em>Upgrade mode</em> in the host's drawer (<em>Host settings</em>, below the action buttons, next to the host's other checks); the host's Patch Report has the same setting, and Bulk actions sets many hosts. It applies to the patch button, auto-patch, scheduled upgrades and rollouts.</p>
             </div>
@@ -5570,10 +5570,10 @@ curl -X PATCH -H "X-Token: $T" -H "Content-Type: application/json" \
           <details class="doc-card" data-keywords="custom scripts monitoring bash check mrpe exit code ok fail device health 2.5">
             <summary><strong>Custom Scripts</strong> — your own bash health checks on hosts</summary>
             <div class="doc-body">
-              <p>Define arbitrary bash scripts server-side and assign them to any set of enrolled hosts. The agent runs each assigned script every 5 minutes with a 30-second timeout. Exit code 0 = <strong>OK</strong>; anything else = <strong>FAIL</strong>.</p>
-              <p><strong>Create a script:</strong> Custom Scripts → <em>New script</em>. Paste a body directly, or type a description and click AI Generate to have the AI draft one. Assign the script to one or more hosts using the host picker. Save.</p>
-              <p><strong>Results:</strong> The Custom Scripts page shows a fleet-wide table — script name, host, status badge, last output snippet, when it last ran, and how long it took. Click any output snippet to see the full stdout/stderr.</p>
-              <p><strong>Alerts:</strong> Status changes fire webhooks — <code>custom_script_fail</code> when a script flips from OK to FAIL (includes the first line of output), <code>custom_script_recover</code> when it returns to OK. Both are edge-triggered: they fire once on the transition, not on every failing run.</p>
+              <p>Define arbitrary bash scripts server-side and assign them to any set of enrolled hosts. The agent runs each assigned script on every fifth check-in (every 5 minutes at the default poll interval) with a 30-second timeout. Exit code 0 = <strong>OK</strong>; anything else = <strong>FAIL</strong>. A script can also be read as a Nagios plugin: 0 OK, 1 warning, 2 critical, 3 unknown.</p>
+              <p><strong>Create a script:</strong> Live Monitor → Custom scripts → <em>New script</em>. Paste a body directly, or type a description and click AI Generate to have the AI draft one. Assign the script to one or more hosts using the host picker. Save.</p>
+              <p><strong>Results:</strong> The Custom scripts card on Live Monitor shows a fleet-wide table — script name, host, status badge, last output snippet, when it last ran, and how long it took. Click any output snippet to see the full stdout/stderr.</p>
+              <p><strong>Alerts:</strong> Status changes fire webhooks — <code>custom_script_fail</code> when a script flips from OK to FAIL (the message carries the first 120 characters of its output), <code>custom_script_recover</code> when it returns to OK. Both are edge-triggered: they fire once on the transition, not on every failing run.</p>
               <p><strong>Script execution:</strong> Scripts run as the agent user (root on most setups), with stdout and stderr merged, capped at 4 KB. The script body is written to a private temp file (chmod 700), executed by <code>/bin/bash</code>, then deleted. Scripts are pushed from the server — no SSH needed.</p>
               <p><strong>Examples:</strong> check a web endpoint returns 200, verify a backup file was recently modified, test a database port is accepting connections, confirm a cron job's sentinel file exists.</p>
             </div>
@@ -5583,7 +5583,7 @@ curl -X PATCH -H "X-Token: $T" -H "Content-Type: application/json" \
             <summary><strong>Host Configuration</strong> — declare and enforce host state from the server</summary>
             <div class="doc-body">
               <p>Define the desired state of each Linux host server-side. By default the config is a baseline: the server compares it with the state the agent reports and shows drift. With <em>Enforce on host</em> ticked, the agent also applies it on its next heartbeat (about a minute).</p>
-              <p><strong>Open the editor:</strong> Hosts page → host dropdown → <em>Host Config</em>. A modal opens with one tab per section.</p>
+              <p><strong>Open the editor:</strong> host drawer → Actions &amp; settings → <em>Host config</em>. A modal opens with one tab per section.</p>
               <p><strong>Sections managed:</strong></p>
               <ul class="isl-104">
                 <li><strong>Repos</strong> — full content of <code>/etc/apt/sources.list</code> and <code>sources.list.d/</code> (classic <code>.list</code> + deb822 <code>.sources</code>), or <code>/etc/yum.repos.d/*.repo</code></li>
@@ -5596,6 +5596,8 @@ curl -X PATCH -H "X-Token: $T" -H "Content-Type: application/json" \
                 <li><strong>Groups</strong> — ensure local groups exist</li>
                 <li><strong>Sudoers</strong> — written to <code>/etc/sudoers.d/remotepower</code>, validated with <code>visudo -c</code> before applying</li>
                 <li><strong>MOTD</strong> — login banner written to <code>/etc/motd</code></li>
+                <li><strong>Logrotate</strong> — written to <code>/etc/logrotate.d/remotepower</code></li>
+                <li><strong>Cron (root)</strong> — the whole root crontab, loaded with <code>crontab -u root</code></li>
               </ul>
               <p><strong>Fetch current:</strong> Each tab has a "Fetch current" button that loads the live state last reported by the agent. Use it to pre-fill a section before editing, or to inspect what's actually running.</p>
               <p><strong>Drift detection:</strong> The agent sends its current state when you ask for it (<em>Collect all current</em>). The server compares it against the desired config. If any section diverges, an amber banner appears on the modal and a <code>config_drift</code> webhook fires — once on first detection, not on every report. Unless you tick <em>Enforce on host</em> or <em>Correct on drift</em> (or a fleet policy does), drift is audit-only and nothing is written to the host.</p>
@@ -5616,7 +5618,7 @@ curl -X PATCH -H "X-Token: $T" -H "Content-Type: application/json" \
           <details class="doc-card" data-keywords="services systemd unit status running monitoring">
             <summary><strong>Services page</strong> — systemd unit health matrix</summary>
             <div class="doc-body">
-              <p>Per-host watched-services view. Define which units to watch in Settings → Alerting (or via API), and the agent reports their state on every heartbeat: active, inactive, failed, activating, etc.</p>
+              <p>Per-host watched-services view. Define which units to watch in the host drawer (Actions &amp; settings → Watched services) or fleet-wide under Service baselines on this page (or via API), and the agent reports their state on every heartbeat: active, inactive, failed, activating, etc.</p>
               <p>Matrix view: rows are hosts, columns are services; cell color reflects state. Filter by service name, host, or group; sort by failure count.</p>
               <p><strong>Webhooks:</strong> <code>service_down</code> when a watched unit transitions to inactive/failed; <code>service_up</code> on recovery. Maintenance windows suppress these without losing the audit trail.</p>
             </div>
@@ -5627,7 +5629,7 @@ curl -X PATCH -H "X-Token: $T" -H "Content-Type: application/json" \
             <div class="doc-body">
               <p>Per-host journalctl output for watched units. Agents submit log lines on every heartbeat; the server keeps a rolling buffer, 6 hours by default and tunable under Settings → Advanced → Data retention.</p>
               <p><strong>Search:</strong> regex over the buffered logs. Filter by host, unit, time range. Useful for "did this error happen anywhere in the last hour?"</p>
-              <p><strong>Pattern alerts:</strong> Settings → Alerting. Define regex patterns; matches fire <code>log_alert</code> webhook with the matched line, host, and unit. Useful for kernel oops, OOM kills, fail2ban bans, anything you want a notification on.</p>
+              <p><strong>Pattern alerts:</strong> Logs page → <em>+ Add rule</em>. Define regex patterns; matches fire <code>log_alert</code> webhook with the matched line, host, and unit. Useful for kernel oops, OOM kills, fail2ban bans, anything you want a notification on.</p>
               <p><strong>Per-host or fleet-global rules:</strong> rules can be scoped to a host (only matches there fire) or fleet-global (matches on any host fire).</p>
             </div>
           </details>
@@ -5641,7 +5643,7 @@ curl -X PATCH -H "X-Token: $T" -H "Content-Type: application/json" \
               <p><strong>Run a script:</strong> select "Run script…" in the command picker to choose any saved script from the Scripts library. The body is resolved at fire time so editing the script updates all pending recurring jobs.</p>
               <p>Per-host, per-group, or fleet-global. Two optional checkboxes on create:</p>
               <ul>
-                <li><strong>Maintenance window:</strong> auto-checked for disruptive commands (reboot, upgrade); suppresses all suppressible alerts for 1 hour around the scheduled time.</li>
+                <li><strong>Maintenance window:</strong> auto-checked for disruptive commands (reboot, upgrade); creates a maintenance window for the host that opens at the run time and lasts one hour, so the command does not page anyone.</li>
                 <li><strong>Add to calendar:</strong> creates a calendar entry at the next computed occurrence. For recurring schedules (daily, weekly, monthly), the calendar event inherits the same recurrence so all future runs appear in the calendar automatically.</li>
               </ul>
             </div>
@@ -5660,17 +5662,17 @@ curl -X PATCH -H "X-Token: $T" -H "Content-Type: application/json" \
           <details class="doc-card" data-keywords="tasks todo planned actions">
             <summary><strong>Tasks page</strong> — operational checklist</summary>
             <div class="doc-body">
-              <p>Free-form per-fleet task list. Write down what you need to do, check items off, leave notes. Doesn't drive any automation — just a place to keep track of "rebuild X next maintenance window" or "investigate why Y is restarting".</p>
-              <p>Tasks have title, description, optional due date, status (open / in-progress / done). Filter by status; sort by due date.</p>
+              <p>A shared kanban board for your team. Write down what you need to do and drag the card between columns. It doesn't drive any automation — just a place to keep track of "rebuild X next maintenance window" or "investigate why Y is restarting".</p>
+              <p>A task has a title, a description and a state: Upcoming, Ongoing, Pending or Closed. Link it to a host with <em>Linked host</em>, and filter the board by host. The board keeps up to 500 tasks.</p>
             </div>
           </details>
 
           <details class="doc-card" data-keywords="maintenance window suppress alerts mute downtime">
             <summary><strong>Maintenance page</strong> — alert-suppression windows</summary>
             <div class="doc-body">
-              <p>Schedule windows during which webhook alerts are suppressed for specific hosts, groups, or the whole fleet. Useful for planned downtime where you don't want to be paged for an expected outage.</p>
-              <p>Two modes: one-shot (start time + end time) or recurring (cron pattern + duration). Scope: host, group, or all.</p>
-              <p>Suppressed alerts are still logged — you can see exactly what would have fired during the window via the audit log. So if something <em>unexpected</em> happens during maintenance, you can find it after the fact.</p>
+              <p>Schedule windows during which notifications (webhooks, email and browser push) are held back for specific hosts, groups, sites, tags, smart groups or the whole fleet. Useful for planned downtime where you don't want to be paged for an expected outage. By default the alerts are still recorded in the inbox; a window can be set to raise no alerts at all.</p>
+              <p>Three schedules: one-shot (start time + end time), recurring (cron pattern + duration), or following a named time period. Scope: host, group, site, tag, smart group, or the entire fleet.</p>
+              <p>Held notices are still logged — you can see exactly what would have fired during the window in the Suppression log on this page. So if something <em>unexpected</em> happens during maintenance, you can find it after the fact.</p>
             </div>
           </details>
 
@@ -5688,8 +5690,8 @@ curl -X PATCH -H "X-Token: $T" -H "Content-Type: application/json" \
             <div class="doc-body">
               <p>Fourteen panes, in four groups:</p>
               <ul>
-                <li><strong>Setup</strong> — <em>Getting started</em> (the install checklist and agent one-liner) and <em>General</em> (poll interval, timezone, data retention, session length).</li>
-                <li><strong>Monitoring</strong> — <em>Notifications</em> (webhook destinations, SMTP, per-event routing, additional email routes), <em>Dashboard</em> (widgets, needs-attention tuning), <em>Alert parameters</em> (~70 numeric thresholds and the score weights), <em>Mailbox monitor</em>, and <em>Ignored items</em> (mutes, cleared log lines, suppressions).</li>
+                <li><strong>Setup</strong> — <em>Install</em> (the install checklist and agent one-liner) and <em>General</em> (poll interval, timezone, data retention, session length).</li>
+                <li><strong>Monitoring</strong> — <em>Notifications</em> (webhook destinations, SMTP, per-event routing, additional email routes), <em>Alerting</em> (channel routing, on-call and escalation, quiet hours, brute-force detection, backup file monitoring), <em>Alert parameters</em> (well over a hundred numeric thresholds and the score weights), <em>Mailbox monitor</em>, and <em>Ignored items</em> (mutes, cleared log lines, suppressions).</li>
                 <li><strong>Connections</strong> — <em>Integrations</em> (homelab connectors, Prometheus, inbound webhooks), <em>Virtualization</em> (Proxmox, vSphere, Cloud Director, OpenShift), and <em>AI assistant</em> (provider, model, RAG sources).</li>
                 <li><strong>System</strong> — <em>Security</em> (2FA, SSO/LDAP, IP allowlist, session policy), <em>Tickets</em>, <em>Backups</em>, and <em>Advanced</em> (module switches, storage backend, GitOps, danger zone).</li>
               </ul>
@@ -5701,7 +5703,7 @@ curl -X PATCH -H "X-Token: $T" -H "Content-Type: application/json" \
             <summary><strong>Users page</strong> (Admin) — local accounts</summary>
             <div class="doc-body">
               <p>Manage local user accounts. Each user has a username, a bcrypt password, a role and an optional TOTP secret. A newly created account, and any account whose password an admin resets, must choose a new password at next sign-in.</p>
-              <p><strong>Roles:</strong> admin can do everything. Viewer is read-only — can browse all pages but every write endpoint returns 403.</p>
+              <p><strong>Roles:</strong> admin can do everything. Viewer is read-only — can browse all pages but every write endpoint returns 403. <em>Add role</em> defines a custom role that grants specific actions on chosen groups, tags or sites.</p>
               <p><strong>LDAP users</strong> auto-create on first successful bind; their role defaults to viewer until an admin promotes them.</p>
             </div>
           </details>
@@ -5709,8 +5711,8 @@ curl -X PATCH -H "X-Token: $T" -H "Content-Type: application/json" \
           <details class="doc-card" data-keywords="api keys tokens automation programmatic ci">
             <summary><strong>API Keys page</strong> (Admin) — non-expiring tokens for automation</summary>
             <div class="doc-body">
-              <p>Named API keys that don't expire (unlike session tokens). Use for CI scripts, cron jobs, Ansible, Grafana scraping <code>/api/metrics</code>.</p>
-              <p>Keys are bound to a user account — when you create a key, it inherits your role. To make a "ci-bot" key with limited access, create a viewer-role user first and create the key while logged in as that user.</p>
+              <p>Named API keys that don't expire unless you set an expiry (unlike session tokens). Use for CI scripts, cron jobs, Ansible, Grafana scraping <code>/api/metrics</code>.</p>
+              <p>Each key has its own role (Admin, Viewer or MCP), chosen when you create it. It can also carry an expiry, a rate limit, a host scope (groups, tags or sites) and a source IP allowlist. For a "ci-bot" key with limited access, choose Viewer, or give it a host scope.</p>
               <p>Pass via <code>X-Token: &lt;key&gt;</code> header (same as session tokens). Keys can be revoked instantly from this page; revoked keys 401 immediately.</p>
             </div>
           </details>
@@ -5728,7 +5730,7 @@ curl -X PATCH -H "X-Token: $T" -H "Content-Type: application/json" \
             <div class="doc-body">
               <p>Every administrative action: user created/modified/deleted, password changed, settings changed, API key minted/revoked, enrollment token created, vault unlocked, credentials revealed.</p>
               <p>Each entry: timestamp, actor (user), action, detail string, source IP. Filter by actor, action, or substring; sort by any column.</p>
-              <p>For command execution, see the History page (separate). The Audit log is for "who changed what configuration" rather than "who ran what command". Now in the Security sidebar group alongside TLS/DNS, Patches, CVEs, and Drift.</p>
+              <p>For command execution, see the History page (separate). The Audit log is for "who changed what configuration" rather than "who ran what command". It is in the Compliance sidebar group.</p>
             </div>
           </details>
 
@@ -5739,7 +5741,7 @@ curl -X PATCH -H "X-Token: $T" -H "Content-Type: application/json" \
               <p><strong>Scope:</strong> mark a link as <em>Internal</em> (LAN-only, behind VPN, etc.) or <em>External</em>. Internal links get an amber dashed border; external links get an accent (blue) solid border — so it's visually obvious at a glance which links require VPN.</p>
               <p><strong>Dashboard widget:</strong> once at least one link is saved, a "Quick links" card automatically appears on the Home dashboard showing all links as a compact grid. Click "Manage →" to jump to the full Links page.</p>
               <p>Display-only — RemotePower doesn't proxy or health-check these URLs.</p>
-              <p><strong>Navigation:</strong> Links is a standalone top-level item in the sidebar, directly below Home — accessible to all users regardless of role.</p>
+              <p><strong>Navigation:</strong> Links is in the Fleet group of the sidebar. Every role of your own organisation can open it; a tenant's users cannot.</p>
             </div>
           </details>
 
@@ -5794,7 +5796,7 @@ curl -X PATCH -H "X-Token: $T" -H "Content-Type: application/json" \
               <p><strong>What it is:</strong> the agent computes SHA-256 hashes of a list of watched config files every few heartbeats and ships them in the heartbeat payload. The server stores baselines (first-seen hash per file per host) and fires a <code>drift_detected</code> webhook when a current hash diverges from the baseline.</p>
               <p><strong>Hash-only by design.</strong> The contents of <code>/etc/sudoers</code>, <code>/etc/ssh/sshd_config</code>, etc. <em>never</em> cross the wire on routine polling. To see what actually changed, an operator action queues a <code>cat</code> command through the existing exec mechanism (subject to the usual audit + permission checks).</p>
               <p><strong>Where to find it:</strong> sidebar → Security → <em>Drift</em>. Fleet-wide table shows hosts sorted with drifted ones at the top; click <em>Detail</em> for per-file status, drift count, history of the last 20 changes, and the <em>Accept as baseline</em> button.</p>
-              <p><strong>Default watched list:</strong> <code>/etc/ssh/sshd_config</code>, <code>/etc/sudoers</code>, <code>/etc/fstab</code>, <code>/etc/crontab</code>, <code>/etc/hosts</code>, <code>/etc/resolv.conf</code>, <code>/etc/nsswitch.conf</code>, <code>/etc/pam.d/sshd</code>. Customisable globally (<code>cfg['drift']['default_watched_files']</code>) and per-host (<code>device.watched_files</code>).</p>
+              <p><strong>Default watched list:</strong> <code>/etc/ssh/sshd_config</code>, <code>/etc/sudoers</code>, <code>/etc/passwd</code>, <code>/etc/group</code>, <code>/etc/login.defs</code>, <code>/etc/pam.d/sshd</code>, <code>/etc/pam.d/common-auth</code>, <code>/etc/fstab</code>, <code>/etc/crontab</code>, <code>/etc/hosts</code>, <code>/etc/resolv.conf</code>, <code>/etc/nsswitch.conf</code>, <code>/etc/apt/sources.list</code> (13 files). Customisable globally (<code>cfg['drift']['default_watched_files']</code>) and per-host (<code>device.watched_files</code>).</p>
               <p><strong>Entries:</strong> a file, a folder ending in <code>/</code>, or a pattern such as <code>/etc/apt/sources.list.d/*</code> (agent 7.4.1 and newer). A new file in a watched folder is drift, shown as <em>Added</em>. A host's or a profile's list can start with <code>@defaults</code> to add to the list it would otherwise get, and <code>-/path</code> removes an entry.</p>
               <p><strong>Webhook</strong>: <code>drift_detected</code> fires once per change (debounced — not on every poll that reports the same new hash). Route it to a channel you check, especially for after-hours alerts.</p>
               <p><strong>Compliance:</strong> covers configuration management controls in SOC 2 (CC6.1, CC6.6), ISO 27001 (A.12.4.3, A.14.2.4), HIPAA (164.312(c)), PCI DSS (11.5), FedRAMP. Baseline-acceptance audit-log entries are designed to be readable as evidence.</p>
@@ -5810,7 +5812,7 @@ curl -X PATCH -H "X-Token: $T" -H "Content-Type: application/json" \
               <p><strong>22 tools: 17 read + 5 guarded write.</strong> Read: <code>list_alerts</code>, <code>get_attention</code>, <code>list_devices</code>, <code>get_device</code>, <code>get_journal</code>, <code>get_services</code>, <code>get_containers</code>, <code>get_cves</code>, <code>get_drift</code>, <code>get_recent_commands</code>, <code>get_runbook</code>, <code>get_patches</code>, <code>get_tls</code>, <code>get_snmp_data</code>, <code>search_devices</code>, <code>search_fleet</code>, <code>query_fleet</code>. Write — each gated behind a server-side allow-list, per-MCP-token role, and an explicit confirmation flag: <code>acknowledge_alert</code>, <code>reboot_device</code>, <code>run_saved_script</code> (saved, vetted scripts only — no free-form commands), <code>force_package_scan</code>, <code>force_acme_rescan</code>. Every write is audit-logged with the AI host and the prompt that triggered it.</p>
               <p><strong>Setup</strong> (Claude Desktop):</p>
               <ol>
-                <li>Admin → API Keys → Generate a viewer token; copy the <code>rpk_...</code> value.</li>
+                <li>Admin → API Keys → New key, with the role Viewer; copy the <code>rpk_...</code> value.</li>
                 <li>Copy <code>remotepower-mcp.py</code> to your laptop (<code>scp</code> works).</li>
                 <li>Edit <code>~/Library/Application Support/Claude/claude_desktop_config.json</code> (macOS) or <code>%APPDATA%\Claude\claude_desktop_config.json</code> (Windows) — add an <code>mcpServers.remotepower</code> entry with the command, args, and env (URL + token).</li>
                 <li>Restart Claude Desktop. The tool indicator should show <strong>remotepower</strong>.</li>
@@ -5824,7 +5826,7 @@ curl -X PATCH -H "X-Token: $T" -H "Content-Type: application/json" \
           <details class="doc-card" data-keywords="notification setup alert configure discord slack ntfy webhook">
             <summary><strong>Notification setup</strong> — getting alerts to land where you'll see them</summary>
             <div class="doc-body">
-              <p>RemotePower has webhook (Discord / Slack / ntfy / generic JSON) and SMTP email channels. Pick whichever you actually check.</p>
+              <p>RemotePower has webhook (Discord, Slack, Teams, ntfy, Telegram, PagerDuty and more: 19 formats) and SMTP email channels. Pick whichever you actually check.</p>
               <p><strong>Recommended baseline</strong> (most operators want):</p>
               <ol>
                 <li>One webhook for <em>page-me-now</em> events: <code>device_offline</code>, <code>service_down</code>, <code>monitor_down</code>, <code>metric_critical</code>, <code>cve_found</code>. Point at ntfy / Pushover / your phone.</li>
@@ -5848,26 +5850,27 @@ curl -X PATCH -H "X-Token: $T" -H "Content-Type: application/json" \
                 Below the grid: inline settings form (group, tags, monitored toggle, poll interval,
                 watched services, log rules, drift files, command allowlist) with a Save button.
               </p>
-              <p><strong>Audit tab</strong> — 11 collapsible sections, all lazy-loaded on first open:
-                System info (uptime, IPs, mounts, AI "Find the problem") ·
-                Listening ports (searchable) · Packages · Logs (unit selector) ·
-                Command history (last 5, expand per entry) · Fleet events ·
-                Drift state · CVE summary · Containers · Metrics · Host config.
+              <p><strong>Audit tab</strong> — up to 19 collapsible sections in six bands (Health, Security, Software, Activity, System, Integrations), all lazy-loaded on first open:
+                System info (uptime, IPs, mounts, AI "Find the problem") · Metrics · Health &amp; hardware ·
+                Listening ports (searchable) · Firewall · CVE summary · Drift state · Attacks &amp; remote access ·
+                Packages · Containers · Helm releases ·
+                Command history (last 5, expand per entry) · Logs (unit selector) · Fleet events ·
+                Backups · SNMP · Host config · What this agent can see · Integrations on this host.
+                A section that does not apply to the host is left out.
               </p>
               <p>The <strong>⋮ button</strong> on the Hosts page also opens the drawer directly on the Actions &amp; settings tab.</p>
             </div>
           </details>
 
-          <details class="doc-card" data-keywords="dashboard settings alerting attention activity brute force backup">
-            <summary><strong>Settings → Alerting</strong> — brute force, backup files, processes and what the dashboard shows</summary>
+          <details class="doc-card" data-keywords="dashboard settings attention activity brute force backup">
+            <summary><strong>Settings → Alerting</strong> — what raises alerts and where they go</summary>
             <div class="doc-body">
-              <p>The Alerting tab of Settings holds the rules that apply to every host, and what the home dashboard shows for all users:</p>
+              <p>The Settings → Alerting tab holds the alert rules and the routing for the whole installation:</p>
               <p><strong>Brute-force detection</strong> — enable/disable, set threshold (default 20 failed attempts from same IP in a 5-minute window), and window length.</p>
               <p><strong>Backup file monitoring</strong> — add file paths and max-age thresholds. The agent checks mtime every heartbeat; <code>backup_stale</code> webhook fires edge-triggered and a Needs Attention item appears.</p>
               <p><strong>Process thresholds</strong> — watch a process by name and fire <code>process_alert</code> (edge-triggered, with a <code>process_recovered</code> follow-up) when its CPU or memory percentage crosses the limit. Evaluated server-side against each heartbeat's top processes.</p>
               <p><strong>Log ignore patterns</strong> — regex patterns (case-insensitive) that silently drop matching log lines before storage and alerting. Useful for noisy kernel notes like <code>Note: After setting.*old kernels</code>.</p>
-              <p><strong>Needs Attention kinds</strong> — one toggle per alert type. Toggling a kind off hides it from both the Needs Attention panel and the Recent Activity feed simultaneously.</p>
-              <p><strong>Recent Activity events</strong> — toggle the remaining informational events (host online, command queued/executed) independently.</p>
+              <p><strong>Channel routing</strong> — one row per alert kind, with a column each for Needs Attention, Recent Activity, Alerts and Webhook. Unchecking a column silences that kind on that surface only.</p>
             </div>
           </details>
 
@@ -5910,7 +5913,7 @@ curl -X PATCH -H "X-Token: $T" -H "Content-Type: application/json" \
               <p><strong>Re-run AI / JSON download:</strong> After a successful generation, the <em>Re-run AI</em> button re-prompts the LLM using the already-collected data (no second agent wait). The <em>{ } JSON</em> button downloads the masked state as a JSON file.</p>
               <p><strong>Extra instructions:</strong> A textarea below the format dropdown lets you append custom guidance ("use Terraform 1.5+ syntax", "wrap in a reusable module"). Persisted in localStorage.</p>
               <p><strong>Reasoning-model safety net:</strong> The prompt instructs the LLM to wrap output between <code>&lt;&lt;&lt;BEGIN_IAC&gt;&gt;&gt;</code> and <code>&lt;&lt;&lt;END_IAC&gt;&gt;&gt;</code> markers. The stripper extracts only what's between them — so DeepSeek-R1-style reasoning prose gets discarded automatically.</p>
-              <p><strong>Security:</strong> Before the payload leaves your server for the LLM, env vars whose name matches <code>PASSWORD|SECRET|TOKEN|KEY|PASS|AUTH|CRED|PRIVATE</code> are masked with <code>&lt;REDACTED_BY_REMOTEPOWER&gt;</code>. TLS certificate <em>paths</em> are sent but never the certificate contents. SSH authorized_keys are sent raw — the LLM is instructed to convert them to variables.</p>
+              <p><strong>Security:</strong> The agent masks what it collects on the host before it sends anything, and the server masks again before the AI provider sees it. Values of names that look like passwords, secrets, tokens or keys, passwords in URLs, well-known token shapes and the body of each SSH public key (its type and comment stay) become <code>&lt;REDACTED_BY_REMOTEPOWER&gt;</code>. TLS certificate <em>paths</em> are sent but never the certificate contents. The masking is pattern-based, so a secret in an unusual shape can pass: press <strong>Gather RAW JSON</strong> to read what would be sent. See <code>docs/iac-generator.md</code>.</p>
               <p><strong>Endpoints:</strong> <code>POST /api/iac/request</code> · <code>GET /api/iac/status/&lt;id&gt;</code> · <code>POST /api/iac/generate</code> · <code>GET /api/iac/payload/&lt;id&gt;</code></p>
             </div>
           </details>
@@ -5921,7 +5924,7 @@ curl -X PATCH -H "X-Token: $T" -H "Content-Type: application/json" \
             <summary><strong>Per-item ignore lists</strong> — × button on Needs Attention and stale containers</summary>
             <div class="doc-body">
               <p>Each Needs Attention card and each stale Containers row now has a <strong>×</strong> button that hides that specific entry from view. Ignores are per-item (one specific CVE on one specific host, not the whole category).</p>
-              <p><strong>Restore:</strong> Settings → AI Assistant → Ignored items lists every hidden entry with a Restore button. Categories tracked separately: Needs Attention, Stale containers, Hosts, ignored CVEs, and cleared log lines.</p>
+              <p><strong>Restore:</strong> Settings → Ignored items lists every hidden entry with a Restore button. Categories tracked separately: Needs Attention, Stale containers, Hosts, ignored CVEs, and cleared log lines.</p>
               <p><strong>Stability:</strong> Needs Attention items are keyed by a stable SHA1 of <code>kind+device+summary</code>, so the same alert firing in a later poll stays hidden until you restore it. New variants (e.g. the same CVE but a new package version) get a fresh key and re-appear.</p>
               <p><strong>Storage:</strong> <code>/var/lib/remotepower/ignored_items.json</code></p>
               <p><strong>Endpoints:</strong> <code>GET /api/ignored</code> · <code>POST /api/ignored</code> · <code>POST /api/ignored/remove</code></p>
@@ -5999,8 +6002,8 @@ curl -X PATCH -H "X-Token: $T" -H "Content-Type: application/json" \
             <summary><strong>Custom monitoring scripts</strong></summary>
             <div class="doc-body">
               <p>Custom scripts let you ship arbitrary monitoring logic to selected hosts, run on a schedule, and surface output in the UI.</p>
-              <p><strong>Library:</strong> Scripts page → New script. Each script has a name, description, runtime (bash or python3), assignment selector (hosts/tags/groups), schedule (interval in minutes), and timeout. Server pushes the body and metadata in the heartbeat response; agent stores them locally and runs them on schedule.</p>
-              <p><strong>Output:</strong> per-host → Scripts page → Click a host row, or via the Host Drawer → <em>Custom scripts</em> chip. Each run records <code>rc</code>, <code>output</code> (capped at 8 KB), and <code>ts</code>.</p>
+              <p><strong>Where:</strong> Live Monitor → Custom scripts → New script. Each script has a name, a description, a body (bash, or PowerShell or cmd on a Windows host), how its result is read (pass or fail, or Nagios plugin) and the hosts it is assigned to. The timeout is fixed at 30 seconds and the script runs on every fifth check-in. The server pushes the body in the heartbeat response and the agent runs it on schedule.</p>
+              <p><strong>Output:</strong> the Custom scripts card on Live Monitor shows the latest result for each host and script; click the output for the full text. Each run records the exit code (<code>rc</code>), the output (capped at 4 KB), when it ran and how long it took.</p>
               <p><strong>Security:</strong> Scripts are pushed by the server, signed implicitly via the host token, and run as the agent user (root by default). Treat the script library as you would a CI/CD pipeline.</p>
             </div>
           </details>
@@ -6008,15 +6011,15 @@ curl -X PATCH -H "X-Token: $T" -H "Content-Type: application/json" \
           <details class="doc-card" data-keywords="host config desired state apt yum kernel package modules sysctl systemd enforce drift logrotate cron crontab">
             <summary><strong>Host configuration management</strong></summary>
             <div class="doc-body">
-              <p>Per-host Host Configuration captures a <em>desired state</em> for a small set of system attributes; the agent reconciles on every poll.</p>
-              <p><strong>Where:</strong> Host Drawer → Host config.</p>
+              <p>Per-host Host Configuration captures a <em>desired state</em> for a small set of system attributes. By default it is a drift baseline; the agent applies it only when <strong>Enforce on host</strong> is ticked.</p>
+              <p><strong>Where:</strong> Host drawer → Actions &amp; settings → Host config.</p>
               <p><strong>Tabs:</strong></p>
               <ul>
-                <li><strong>Packages / Sysctl / Units / Modules</strong> — structured fields. Each reconciled by the agent on every poll.</li>
+                <li><strong>Repos, Netplan, nmcli, resolv.conf, /etc/hosts, Services, Users, Groups, Sudoers, MOTD</strong> — the sections listed in the Host Configuration card above.</li>
                 <li><strong>Logrotate</strong> — free-text content for <code>/etc/logrotate.d/remotepower</code>. The agent writes this file exactly as entered; useful for adding custom log rotation without SSH.</li>
-                <li><strong>Cron (root)</strong> — free-text content for root's crontab (<code>crontab -u root</code>). The agent applies via a temp file on each poll; useful for host-specific jobs you want managed centrally.</li>
+                <li><strong>Cron (root)</strong> — free-text content for root's crontab (<code>crontab -u root</code>). The agent loads it with <code>crontab -u root</code>, so the text replaces root's whole crontab; useful for host-specific jobs you want managed centrally.</li>
               </ul>
-              <p><strong>Reconciliation:</strong> agent reports the <em>current</em> state alongside the desired state. A diff is visible in the UI. Drift events are surfaced under the host's Drift tab.</p>
+              <p><strong>Reconciliation:</strong> the agent reports the <em>current</em> state when you ask for it (<em>Collect all current</em>). A diff is visible in the editor, and the first divergence fires a <code>config_drift</code> webhook.</p>
               <p><strong>Files:</strong> server keeps <code>host_config_current/&lt;dev_id&gt;.json</code> for each host's reported state.</p>
             </div>
           </details>
@@ -6045,10 +6048,10 @@ curl -X PATCH -H "X-Token: $T" -H "Content-Type: application/json" \
             <div class="doc-body">
               <p>Several security improvements accumulated through the 2.x and 3.0 line:</p>
               <ul>
-                <li><strong>Password storage:</strong> PBKDF2-HMAC-SHA256 at 600 000 iterations with per-user salt. The previous bare-SHA-256 fallback was removed.</li>
+                <li><strong>Password storage:</strong> bcrypt (cost 12); where the bcrypt package is missing, salted PBKDF2-HMAC-SHA256 at 600 000 iterations. The previous bare-SHA-256 fallback was removed.</li>
                 <li><strong>Default admin:</strong> the first <code>admin/admin</code> account has <code>must_change_password</code> set. A persistent banner in the UI nags until the password is changed.</li>
                 <li><strong>Backup export:</strong> the <code>/api/backup</code> export now redacts Proxmox tokens, SMTP passwords, LDAP bind passwords, and similar secrets. The backup is otherwise full-fidelity.</li>
-                <li><strong>IaC payload masking:</strong> env vars whose name matches <code>PASSWORD|SECRET|TOKEN|KEY|PASS|AUTH|CRED|PRIVATE</code> are masked before being sent to the LLM. TLS cert <em>paths</em> are sent, never the contents.</li>
+                <li><strong>IaC payload masking:</strong> the agent masks secret-looking values, passwords in URLs, token shapes and SSH public key bodies on the host, and the server masks again before the data goes to the LLM. TLS cert <em>paths</em> are sent, never the contents.</li>
                 <li><strong>Recursion depth guard</strong> on the IaC mask walker so a pathological JSON payload can't trigger a RecursionError.</li>
               </ul>
             </div>
@@ -6069,10 +6072,10 @@ curl -X PATCH -H "X-Token: $T" -H "Content-Type: application/json" \
           <details class="doc-card" data-keywords="mitigate mitigation investigate ai diagnose fix runner alert">
             <summary><strong>Mitigation runners</strong> — investigate alerts with diagnostic + AI suggestion + confirmed fix</summary>
             <div class="doc-body">
-              <p>Every <strong>Needs Attention</strong> card with a supported alert kind (<code>patches</code>, <code>disk</code>, <code>drift</code>, <code>service_down</code>, <code>reboot</code>, <code>brute_force</code>) shows an <strong>Investigate</strong> button. Three-tab modal:</p>
+              <p>Every <strong>Needs Attention</strong> card with a supported alert kind (<code>patches</code>, <code>disk</code>, <code>drift</code>, <code>service_down</code>, <code>reboot</code>, <code>brute_force</code> and more; see <code>docs/mitigation.md</code>) shows an <strong>Investigate</strong> button. Three-tab modal:</p>
               <ol>
-                <li><strong>Diagnostic</strong> — server queues a hardcoded read-only command on the agent (e.g. for disk: <code>df -h</code> + top dirs + files &gt;500MB + journal disk usage). Live-polls every 2s, up to 3 min.</li>
-                <li><strong>AI Analysis</strong> — when diagnostic completes, the AI runs automatically with a playbook-specific system prompt (5 new keys in Settings → AI Assistant: <code>mitigate_cpu</code>, <code>_memory</code>, <code>_disk</code>, <code>_service</code>, <code>_patches</code>). It outputs a root cause + one specific fix command between <code>BEGIN_FIX</code> / <code>END_FIX</code> markers.</li>
+                <li><strong>Diagnostic</strong> — server queues a hardcoded read-only command on the agent (e.g. for disk: <code>df -h</code> + top dirs + files &gt;500MB + journal disk usage). Live-polls every 2s, up to 6 min.</li>
+                <li><strong>AI Analysis</strong> — when diagnostic completes, the AI runs automatically with a playbook-specific system prompt (one prompt key per playbook in Settings → AI Assistant → Prompt customization: <code>mitigate_cpu</code>, <code>mitigate_memory</code>, <code>mitigate_disk</code>, <code>mitigate_service</code>, <code>mitigate_patches</code> and more). It outputs a root cause + one specific fix command between <code>BEGIN_FIX</code> / <code>END_FIX</code> markers.</li>
                 <li><strong>Apply Fix</strong> — choose pre-approved playbook fix, AI-suggested fix, or paste your own. Safety classifier shows red banner for denylisted commands (<code>rm -rf /</code>, <code>dd of=/dev/sd*</code>, fork bombs, etc. — refused outright) or amber for sensitive ones (<code>reboot</code>, <code>kill -9</code>, <code>systemctl stop</code>, <code>apt purge</code>, <code>curl | bash</code> — requires typing <strong>RUN</strong>).</li>
               </ol>
               <p>All investigations and fixes go to the audit log. Output captured per-action in <code>/var/lib/remotepower/mitigate_logs/</code>.</p>
@@ -6098,7 +6101,7 @@ curl -X PATCH -H "X-Token: $T" -H "Content-Type: application/json" \
           <details class="doc-card" data-keywords="logwatch log watch file path regex unit systemd">
             <summary><strong>Log watching</strong> — systemd units AND arbitrary file paths</summary>
             <div class="doc-body">
-              <p>Per-host and fleet-wide log rules live in <strong>Settings → AI Assistant → Log alerts</strong>. Each rule:</p>
+              <p>Per-host and fleet-wide log rules live on the <strong>Logs</strong> page: pick the Per-host or Fleet-wide tab and click <em>+ Add rule</em>. Each rule:</p>
               <ul>
                 <li><strong>Source type:</strong> systemd unit (via <code>journalctl</code>) <em>or</em> arbitrary file path (agent tails the file directly).</li>
                 <li><strong>Pattern:</strong> Python regex against each new line.</li>
@@ -6125,7 +6128,7 @@ curl -X PATCH -H "X-Token: $T" -H "Content-Type: application/json" \
               <table class="isl-104 isl-770">
                 <tr><th>Group</th><th>In this group</th></tr>
                 <tr><td><strong>Fleet</strong></td><td>CMDB, Contacts, Containers, History, Library, Links, Network, Query, Sites, Tags &amp; Groups, Virtualization</td></tr>
-                <tr><td><strong>Monitoring</strong></td><td>Needs Attention, Checks, Forecast, Integrations, Live Monitor, Logs, Network Metrics, Services, Status Board, Timeline, Trends, Tuning</td></tr>
+                <tr><td><strong>Monitoring</strong></td><td>Needs Attention, Business Services, Checks, Forecast, Integrations, Live Monitor, Logs, Network Metrics, Problems, Services, Status Board, Timeline, Trends, Tuning</td></tr>
                 <tr><td><strong>Hardware</strong></td><td>GPUs, Power, Predictive Health, Storage, Thermal</td></tr>
                 <tr><td><strong>Security</strong></td><td>Advisory, CVEs, Drift, Exposure, Firewall, KMIP, Pentest, Protect, Risk, Software Policy, SSH Keys, Threat Intel, TLS / DNS</td></tr>
                 <tr><td><strong>Compliance</strong></td><td>Audit, Compliance, Reputation/DMARC</td></tr>
@@ -6138,7 +6141,7 @@ curl -X PATCH -H "X-Token: $T" -H "Content-Type: application/json" \
                 <tr><td><strong>Admin</strong></td><td>AI Assistant, API Keys, Release Signing, Server Status, Settings, Users, Documentation, About</td></tr>
               </table>
               <p><strong>Always visible:</strong> Dashboard, Hosts, Alerts and Tickets sit above the groups. <strong>All pages</strong> opens the whole map on one screen, and the search box finds a page by its name or by what it contains.</p>
-              <p><strong>Optional modules:</strong> Billing, Knowledge base and the AI command runner are off until you switch them on under Settings → Advanced. A module that is off has no menu entry and its API answers 404.</p>
+              <p><strong>Optional modules:</strong> Billing, Knowledge base, the AI executor, SSH Gateway, the MCP endpoint, Traffic and Detections are off until you switch them on under Settings → Advanced → Optional modules. A module that is off has no menu entry (or tab) and its API answers 404.</p>
               <p><strong>Favorites:</strong> hover any entry and click the star to pin it under Main. Pins are saved to your account, so they follow you to another browser.</p>
               <p><strong>Narrow mode:</strong> Collapse at the top of the sidebar shrinks it to an icon strip, and the choice is remembered in this browser. On a phone the sidebar slides in over the page instead.</p>
             </div>
@@ -6164,7 +6167,7 @@ curl -X PATCH -H "X-Token: $T" -H "Content-Type: application/json" \
           <details class="doc-card" data-keywords="webhook pushover discord slack teams ntfy multi destinations format">
             <summary><strong>Multi-webhook destinations</strong> — fire every alert to multiple endpoints</summary>
             <div class="doc-body">
-              <p>Up to 20 webhook destinations, each with its own format adapter (Discord, Slack, Pushover, Teams, ntfy, generic JSON). Per-destination filters: limit by event name or minimum priority. Configure in <strong>Settings → Notifications → Webhook destinations</strong>.</p>
+              <p>Up to 20 webhook destinations, each with its own format adapter (19 in all: Discord, Slack, Teams, Pushover, ntfy, Telegram, Matrix, Gotify, PagerDuty, Opsgenie, Jira, ServiceNow, Zendesk, Apprise, generic JSON and more). Per-destination filters: limit by event name or minimum priority. Configure in <strong>Settings → Notifications → Webhook destinations</strong>.</p>
               <p><strong>Pushover</strong> uses form-encoded POST with <code>token</code> + <code>user</code> + <code>message</code> + <code>priority</code>. Internal critical (priority=2) maps to Pushover priority=1 (high), not 2 (emergency tier) — that requires retry+expire and forced acknowledgment, must be operator-explicit. Credentials are write-once-and-redacted (UI shows <code>••••• (set)</code>) and redacted from the backup export.</p>
               <p>The legacy single <code>webhook_url</code> field still works for backward compatibility. New setups should use the multi-webhook editor.</p>
               <p>Full doc at <a href="docs/webhooks.md" class="c-accent">docs/webhooks.md</a>.</p>
@@ -6198,7 +6201,7 @@ curl -X PATCH -H "X-Token: $T" -H "Content-Type: application/json" \
           <details class="doc-card" data-keywords="bulk batch fleet wide upgrade reboot shutdown scan rescan">
             <summary><strong>Bulk operations</strong> — fleet-wide operations on filtered hosts</summary>
             <div class="doc-body">
-              <p>From the command palette (<code>/</code> → "Bulk actions") or <strong>Settings → Advanced → Bulk actions</strong>. Filter by all monitored / by group / by tag, then pick an action: upgrade packages, reboot, shutdown, force package scan, force ACME rescan.</p>
+              <p>From the <strong>Bulk actions</strong> button on the Hosts page, or the command palette (<code>/</code> → "Bulk actions"). Filter by all monitored / by group / by tag, then pick an action: upgrade packages, reboot, shutdown, force package scan, force ACME rescan.</p>
               <p>Destructive actions (reboot, shutdown) require typing <code>RUN</code> to confirm. Every queued command is audit-logged. No undo once a command is queued — operator must reach the agent another way (SSH) to cancel before the next heartbeat picks it up.</p>
               <p>Full doc at <a href="docs/bulk-operations.md" class="c-accent">docs/bulk-operations.md</a>.</p>
             </div>
@@ -13860,39 +13863,39 @@ nextcloud mem=95 sustain=6</pre>
      /api/me reports one, and when the Settings language picker is opened.
      Every RPi18n call site in app.js is already `window.RPi18n && ...`-guarded,
      so its absence degrades to English rather than breaking. -->
-<script defer src="static/js/app.js?v=8.0.2-108"></script>
+<script defer src="static/js/app.js?v=8.0.2-109"></script>
 <!-- v3.4.0: feature modules split out of app.js (plain classic scripts, shared
      global scope, loaded after app.js; page init is DOMContentLoaded-deferred). -->
-<script defer src="static/js/app-calendar.js?v=8.0.2-108"></script>
-<script defer src="static/js/app-cmdb.js?v=8.0.2-108"></script>
-<script defer src="static/js/app-containers.js?v=8.0.2-108"></script>
-<script defer src="static/js/app-network.js?v=8.0.2-108"></script>
+<script defer src="static/js/app-calendar.js?v=8.0.2-109"></script>
+<script defer src="static/js/app-cmdb.js?v=8.0.2-109"></script>
+<script defer src="static/js/app-containers.js?v=8.0.2-109"></script>
+<script defer src="static/js/app-network.js?v=8.0.2-109"></script>
 <!-- v3.13.0: further app.js split (classic scripts, shared global scope, after app.js) -->
-<script defer src="static/js/app-hostconfig.js?v=8.0.2-108"></script>
-<script defer src="static/js/app-compliance.js?v=8.0.2-108"></script>
+<script defer src="static/js/app-hostconfig.js?v=8.0.2-109"></script>
+<script defer src="static/js/app-compliance.js?v=8.0.2-109"></script>
 <!-- v5.1.0: page modules split out of app.js (classic scripts, shared global
      scope, loaded after app.js; renderers are called at runtime via showPage /
      the data-action dispatcher, so declaration order among these is irrelevant). -->
-<script defer src="static/js/app-ai.js?v=8.0.2-108"></script>
-<script defer src="static/js/app-dns.js?v=8.0.2-108"></script>
-<script defer src="static/js/app-drift.js?v=8.0.2-108"></script>
-<script defer src="static/js/app-cve.js?v=8.0.2-108"></script>
-<script defer src="static/js/app-firewall.js?v=8.0.2-108"></script>
-<script defer src="static/js/app-backups.js?v=8.0.2-108"></script>
-<script defer src="static/js/app-iac.js?v=8.0.2-108"></script>
-<script defer src="static/js/app-proxmox.js?v=8.0.2-108"></script>
-<script defer src="static/js/app-virt.js?v=8.0.2-108"></script>
+<script defer src="static/js/app-ai.js?v=8.0.2-109"></script>
+<script defer src="static/js/app-dns.js?v=8.0.2-109"></script>
+<script defer src="static/js/app-drift.js?v=8.0.2-109"></script>
+<script defer src="static/js/app-cve.js?v=8.0.2-109"></script>
+<script defer src="static/js/app-firewall.js?v=8.0.2-109"></script>
+<script defer src="static/js/app-backups.js?v=8.0.2-109"></script>
+<script defer src="static/js/app-iac.js?v=8.0.2-109"></script>
+<script defer src="static/js/app-proxmox.js?v=8.0.2-109"></script>
+<script defer src="static/js/app-virt.js?v=8.0.2-109"></script>
 <!-- v5.6.0: further page modules split out of app.js (same pattern) -->
-<script defer src="static/js/app-logs.js?v=8.0.2-108"></script>
-<script defer src="static/js/app-remote.js?v=8.0.2-108"></script>
-<script defer src="static/js/app-tickets.js?v=8.0.2-108"></script>
+<script defer src="static/js/app-logs.js?v=8.0.2-109"></script>
+<script defer src="static/js/app-remote.js?v=8.0.2-109"></script>
+<script defer src="static/js/app-tickets.js?v=8.0.2-109"></script>
 <!-- v6.4.1: app.js split. app-self.js is EAGER on purpose — app-backups.js
      calls loadSelfStatus()/_selfFmtBytes() from the Backups page, so it cannot
      be keyed on navigating to `self`. The other extracted modules are lazy. -->
-<script defer src="static/js/app-self.js?v=8.0.2-108"></script>
+<script defer src="static/js/app-self.js?v=8.0.2-109"></script>
 <!-- v7.4.0: the shared tooltip. Eager because it listens at the document from the
      first hover; it has no page and no entry in the lazy map. -->
-<script defer src="static/js/app-tooltip.js?v=8.0.2-108"></script>
+<script defer src="static/js/app-tooltip.js?v=8.0.2-109"></script>
 <!-- v6.2.2: LAZY page modules — not loaded at boot. app.js's
      _LAZY_PAGE_MODULES map injects each on first navigation to its page (the
      data-action dispatcher has a load-and-replay fallback for stray cross-page
@@ -13902,6 +13905,6 @@ nextcloud mem=95 sustain=6</pre>
      with this comment; a module BOTH here and there loads twice. -->
 
 
-<script defer src="static/js/sw-register.js?v=8.0.2-108"></script>
+<script defer src="static/js/sw-register.js?v=8.0.2-109"></script>
 </body>
 </html>

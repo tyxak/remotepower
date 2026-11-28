@@ -44,7 +44,7 @@ file when you want the host watched by a container and the host OS left alone.
 | `RP_SERVER` | first boot | — | Server URL, e.g. `https://remote.example.com` |
 | `RP_ENROLL_TOKEN` | first boot | — | Enrollment token, good for 24 hours by default and for one host unless it was made for more (also accepts `REMOTEPOWER_ENROLL_TOKEN`) |
 | `RP_DEVICE_NAME` | no | host's hostname | Host display name |
-| `RP_CA_FINGERPRINT` | no | — | Pin a self-signed server's CA (SHA-256). The agent fetches `/ca.crt` over plain HTTP and refuses it unless the fingerprint matches. Add it when your server uses its own CA. |
+| `RP_CA_FINGERPRINT` | no | — | Pin a self-signed server's CA (SHA-256). The agent fetches `/ca.crt` over plain HTTP and refuses it unless the fingerprint matches. Add it when your server uses its own CA. **Known issue.** The fetch goes to the host and the port you wrote in `RP_SERVER`, so a server on a custom HTTPS port is asked for plain HTTP on that port and the fetch fails. For such a server leave the pin out and put the CA file at `/etc/remotepower/ca.crt` in the `rp-agent-creds` volume before the first start. |
 | `RP_INTERVAL` | no | `60` | Heartbeat interval (seconds) |
 | `HOST_ROOT` | no | `/host` | Where the host rootfs is mounted |
 
@@ -61,7 +61,7 @@ host` and a read-only host rootfs. This covers the large majority of telemetry:
 - Resource usage (CPU, memory, disk, load, uptime)
 - Listening ports, network connections, interfaces, routes, gateway reachability
 - Host processes / top talkers
-- **Host package inventory + CVE scanning** on Debian, Ubuntu and Arch hosts (read directly from the host's package DB; see the RHEL and Fedora note below)
+- **Host package inventory + CVE scanning** on Debian, Ubuntu, Arch and Alpine hosts (read directly from the host's package DB; see the RHEL and Fedora note below)
 - Disk usage, RAID/ZFS/Btrfs health, mounts
 - Local accounts, SSH authorized_keys
 - Firewall rules, config/drift inventory (fstab, sysctl, cron, repos, netplan, …)

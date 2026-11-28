@@ -12,21 +12,27 @@ it is off the whole `/api/kb` API answers not found.
 
 Each article has a **title** (up to 200 characters), a **category** (a
 path-like folder such as `network/vpn`, up to eight levels deep), optional
-**tags** (up to 24), a **Pin to the top of the list** flag, and a Markdown
+**tags** (up to 24, each up to 40 characters), a **Pin to the top of the list** flag, and a Markdown
 **body** of up to 100,000 characters. An install holds up to 5,000 articles.
 
-The list on the left groups articles by category. Pinned articles float to a
-**Pinned** group, marked with a star, at the top. The search box above it filters the list by title,
-category and tags. Click an article to read it on the right. The article view
-renders headings, bold and italic text, lists, tables, code blocks and quotes.
+The list on the left groups articles by category: each folder path, such as `network/vpn`, is
+one heading, and an article with no category sits under **Uncategorised**. Pinned articles
+float to a **Pinned** group, marked with a star, at the top. Inside a group the articles are in
+alphabetical order. The search box above the list filters it by title, category and tags (not by
+the text of the body; the API's `q` does that). Click an article to read it on the right, with its
+folder, its author, when it was updated and its tags above it. The article view
+renders headings (one to three `#`), bold and italic text, lists, tables, code blocks and quotes,
+and a single line break in a paragraph stays a line break.
 It shows a Markdown link as plain text, so write out an address in full where a
 reader needs to copy it. For clickable bookmarks, use [Links](links.md).
 
 While you write, the editor keeps a draft in your browser. If you close the
-dialog before saving, opening the editor again offers **Restore draft**.
+dialog before saving, opening the editor again offers **Restore draft** for a few seconds. A save
+clears the draft. Deleting an article can be undone for a few seconds: nothing reaches the server
+until that time has passed.
 
-Creating, editing and deleting articles is **admin-only** and audited. **All
-signed-in roles can read** the knowledge base.
+Creating, editing and deleting articles is **admin-only** and audited (`kb_create`, `kb_update`
+and `kb_delete`). **All signed-in roles can read** the knowledge base.
 
 ## Fed to the AI assistant (RAG)
 
@@ -36,7 +42,10 @@ answers in *your own* documentation. Ask "how do we rotate the VPN keys?" and
 it can answer from the runbook you wrote, with a citation. Switch the source on
 or off under **Settings → AI assistant → Knowledge index (RAG)**. The command
 palette searches the same index, so `Ctrl-K` finds an article by what it says
-(see [Keyboard shortcuts](keyboard-shortcuts.md#the-command-palette)).
+(see [Keyboard shortcuts](keyboard-shortcuts.md#the-command-palette)). It needs three
+characters, the knowledge index switched on (it is by default, and it works with the assistant
+itself off) and a role that is not limited to some hosts. A tenant gets no knowledge search, because the index
+is not cut down per role or tenant.
 
 ## Runbook links on alerts
 
@@ -51,13 +60,15 @@ and you can also map a specific custom check by setting `check:<check id>` in
 `alert_runbooks` through `POST /api/config`. The mapping is stored in the
 config (`alert_runbooks`) and resolved when the inbox is read. Nothing is
 copied onto the alert, so editing an article always shows the current version.
-Links only appear while the KB is enabled, and only admins see the card.
+Links only appear while the KB is enabled. Everyone who can read the page sees the card, and only an
+administrator can add or remove a link. A link is a setting, saved with `POST /api/config`, so with tenant
+isolation on only the platform operator can change one.
 
 ## API
 
 | Method & path | Purpose |
 | --- | --- |
-| `GET /api/kb[?q=&category=]` | List and search articles (metadata only). `q` also searches the body. The answer includes the list of categories. |
+| `GET /api/kb[?q=&category=]` | List and search articles (metadata only), pinned first and then by title. `q` also searches the body. `category` is one folder path, matched exactly (a parent folder does not list its sub-folders). The answer includes the list of categories. |
 | `POST /api/kb` | Create an article (admin) |
 | `GET /api/kb/{id}` | Read one article (full body) |
 | `PATCH /api/kb/{id}` | Update an article (admin) |

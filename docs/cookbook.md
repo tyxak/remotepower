@@ -58,11 +58,16 @@ The rule: **3** copies, on **2** different media/targets, **1** off-site.
 1. **Tell RemotePower which paths to watch.** **Settings → Alerting → Backup file
    monitoring** → add each backup destination path + a max-age threshold. The agent
    reports each path's freshness every heartbeat.
-2. **Enable integrity verification** per monitor so a *present* backup
-   is also proven *restorable*, not just fresh.
-3. **Add an off-site leg** — a monitor whose target is a remote/PBS/S3/rsync
-   destination. RemotePower infers the "off-site" leg from the target.
-4. **Read the score.** Host drawer → **Backups**: the **3-2-1 rule** chip row
+2. **Turn on the checks** per monitor: **Verify integrity** runs the tool's own check, and
+   **Restore drill** restores a sample file, so a *present* backup is also proven sound and
+   *restorable*, not just fresh. Both run on Linux hosts only.
+3. **Add an off-site leg.** Watch the path where the off-site copy lands on the host (an NFS
+   or SMB mount of the remote store, for example) and put a word such as `offsite`, `s3`, `pbs`
+   or `rsync` in the monitor's **Label**. RemotePower reads the off-site leg from those words in
+   the label or the tool: a monitor has no target field. Do not give a monitor a remote
+   address as its path, because freshness reads local files only and would report the path as
+   missing.
+4. **Read the score.** Host drawer → **Audit** → **System → Backups**: the **3-2-1 rule** chip row
    shows which legs pass. It's informational — the `backup_stale` /
    `backup_verify_failed` events are what page you.
 
@@ -76,16 +81,17 @@ Noise is the #1 reason people stop reading alerts. Tune it:
    (host, event) pair. Lift it later under **Monitoring → Tuning**, which also
    ranks your noisiest alerts.
 2. **Route by kind.** **Settings → Alerting → Channel routing**: each event *kind* has
-   per-channel toggles (inbox / activity feed / webhook / needs-attention). Turn
-   webhook/push off for chatty kinds (new ports, GitHub issues) and keep them for
-   outages.
+   per-channel toggles (inbox / activity feed / webhook / needs-attention). Turn the
+   **Webhook** column off for chatty kinds (new ports, GitHub issues) and keep it for
+   outages. Browser push has no column here: it sends only high and critical alerts.
 3. **Set up escalation.** **Settings → Alerting → On-call & escalation** — pick the
    severities and the tiers in minutes (for example 15, 60, 240). An alert nobody
    acknowledged is sent again through its channels at each tier.
-4. **Suppress during known work.** Create a **maintenance window** (below) so
-   expected churn doesn't alert at all. A window can cover a host, a group, a
-   **site**, a **tag**, a smart group, or the whole fleet — so "all of this
-   customer's hosts on Saturday" is one window, not one per host.
+4. **Quiet the notifications during known work.** Create a **maintenance window** (below) so
+   expected churn does not page anyone. By default the alerts are still recorded in the
+   inbox; set the window to **Raise no alerts at all** to keep them out of it too. A window
+   can cover a host, a group, a **site**, a **tag**, a smart group, or the whole fleet — so
+   "all of this customer's hosts on Saturday" is one window, not one per host.
 
 Reference: [alert-tuning.md](alert-tuning.md), [automations.md](automations.md),
 [oncall.md](oncall.md).
@@ -139,8 +145,8 @@ Reference: [satellites.md](satellites.md).
 3. **Repositories** = `owner/repo, owner/repo` (up to 10). Add a token for private
    repos / to lift the rate limit.
 4. A newly opened issue raises `github_new_issue` in the Alerts inbox (PRs
-   ignored; the first poll only baselines). To also get paged, enable the
-   **GitHub new issues** kind's webhook/push routing under Notifications.
+   ignored; the first poll only baselines). To also get paged, turn on the **Webhook**
+   column of the **GitHub new issues** row under **Settings → Alerting → Channel routing**.
 
 Reference: [integrations.md](integrations.md).
 
@@ -150,7 +156,9 @@ Reference: [integrations.md](integrations.md).
    warn/critical days). DANE and STARTTLS are supported.
 2. The server **re-probes every ~6 hours on its own** — no cron needed — and
    raises `tls_expiry` as a target crosses its warn/critical threshold.
-3. For certs RemotePower *issues* (ACME), the **ACME** page handles renewal.
+3. For certs RemotePower *issues* (ACME), the ACME table on the same page shows each one's next
+   renewal. The renewing itself is `acme.sh`'s cron job on the host; **Force renew** is there
+   for when you cannot wait.
 
 Reference: [tls-monitor.md](tls-monitor.md), [acme.md](acme.md).
 
@@ -159,17 +167,21 @@ Reference: [tls-monitor.md](tls-monitor.md), [acme.md](acme.md).
 Whether it's a script, a package upgrade or a config push, don't fan it to the
 whole fleet at once:
 
-1. **Use a health-gated rollout** (Provisioning / rollouts): define rings
-   (canary → wave 2 → rest). Each ring dispatches, then RemotePower watches the
-   dispatched hosts' health; if any drops below the floor, the rollout **halts**
-   and fires `rollout_halted`.
-2. **Gate reboots to a window.** Create a maintenance window with *exec gating* so
-   the reboot leg waits until the window opens; the window also **suppresses** the
-   predictable alert churn (metrics, drift, reboot-required, container restarts).
-3. **Require a second admin** for destructive actions — enable change-approval so
-   reboot/upgrade/uninstall park for a second admin's approval (no self-approve).
+1. **Use a health-gated rollout** (**Patching → Rollouts**): define rings
+   (canary → pilot → broad) and tick **Auto-halt if a dispatched host's health drops
+   below**. Each ring dispatches, then RemotePower watches the dispatched hosts' health; if
+   any drops below the floor, the rollout **halts** and fires `rollout_halted`.
+2. **Gate reboots to a window.** Create a maintenance window (**Scheduling → Maintenance**)
+   and tick **Gate command/upgrade execution to this window**, so a reboot waits in the queue
+   until the window opens. While the window is open, the notifications for its hosts are
+   held back, so the predictable churn does not page anyone.
+3. **Require a second admin** for risky actions — under **Settings → Security → Change
+   approval (maker-checker)** tick **Require approval for risky actions**, so reboot, shutdown,
+   upgrade, uninstall and container actions wait for a second admin on the **Confirmations**
+   page. **Requester cannot approve their own change** is ticked by default.
 
-Reference: [provisioning.md](provisioning.md), [fleet-management.md](fleet-management.md).
+Reference: [rollouts.md](rollouts.md), [maintenance.md](maintenance.md),
+[approvals.md](approvals.md), [fleet-management.md](fleet-management.md).
 
 ## Let RemotePower fix things by itself
 
@@ -177,9 +189,9 @@ The loop only acts where your fleet has already fixed the same thing before, so
 the first weeks are about giving it something to learn from — not about turning
 it on.
 
-1. **Leave it off and let it watch.** Set the mode to **shadow** on one tenant
-   (Autonomy page → safety envelope). It records what it *would* have done and
-   changes nothing.
+1. **Leave it off and let it watch.** Set the mode to **Shadow** (Autonomy page → **Rules**
+   tab → **Safety envelope**; each tenant has its own). It records what it *would* have done
+   and changes nothing.
 2. **Fix things the normal way.** Press **Fix** on alerts, let automation rules
    run their remediations. Each fix that clears its alert is recorded as
    precedent — no AI provider needed. Two for the same signature is the

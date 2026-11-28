@@ -235,7 +235,8 @@ Fields: Sensor hot ≥ (°C) [75], Sensor critical ≥ (°C) [85], GPU hot ≥ (
 
 Predictive disk-health limits: SSD and NVMe wear, the bad-sector count treated as
 critical, how close a medium-risk disk's predicted failure must be before it alerts,
-and the smallest ECC error increase that fires `ecc_errors`.
+and the increase in ECC errors that has to be exceeded before `ecc_errors` fires (with
+**ECC min delta** at 0, any increase fires; at 5, an increase of 6 or more does).
 
 Fields: Wear warn % [80], Wear high % [90], Realloc/pending critical (sectors) [100],
 Medium-risk ETA window (days) [180], ECC min delta (0=any) [0].

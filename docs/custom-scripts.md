@@ -3,8 +3,9 @@
 *(v2.5.0)*
 
 Define arbitrary bash scripts server-side, assign them to any enrolled
-hosts, and get fleet-wide pass/fail status every five minutes — no
-SSH, no Ansible, no separate monitoring stack.
+hosts, and get fleet-wide pass/fail status — each script runs on every
+fifth check-in, which is every five minutes at the default 60-second poll
+interval — with no SSH, no Ansible, no separate monitoring stack.
 
 ---
 
@@ -14,9 +15,11 @@ SSH, no Ansible, no separate monitoring stack.
    Monitor**.
 2. The server pushes the script body to assigned hosts via their
  regular heartbeat response.
-3. The agent runs each assigned script every **5 minutes** using
- `/bin/bash`, captures stdout + stderr (merged), and reports results
- in the next heartbeat.
+3. The agent runs each assigned script on every **fifth check-in** (every
+ 5 minutes at the default 60-second poll interval; a host polled every
+ 30 seconds runs them every 2.5 minutes, and a host polled every 5
+ minutes every 25) using `/bin/bash`, captures stdout + stderr (merged),
+ and reports results in the next heartbeat.
 4. The server stores the latest result per host per script and shows
  it on the Custom Scripts page.
 5. Status changes fire **edge-triggered webhooks** — once on
@@ -96,13 +99,16 @@ DISK WARNING - free space: / 4012 MB (18%) | /=17988MB;19000;20000;0;22000 inode
 ### Paste a script
 
 1. On **Monitoring → Live Monitor**, in the **Custom scripts** card, click **New script**
-2. Fill in **Name** (required) and **Description** (optional).
-3. Paste the bash body into the **Script body** field.
-4. Pick hosts using the **host picker**.
-5. **Save**.
+2. Fill in **Script name** (required) and **Description** (optional).
+3. Under **How the result is read**, keep **Pass or fail** or pick **Nagios plugin**.
+4. Paste the bash body into the **Script body** field.
+5. Pick hosts under **Assign to hosts**.
+6. **Save**.
 
 The script is delivered to assigned agents on their next heartbeat
-(within 60 seconds) and runs at the next 5-minute mark.
+(within 60 seconds at the default poll interval) and runs on the host's next fifth
+check-in, so the first result can take up to five minutes. Until then its row reads
+*No results yet — waiting for next run cycle*.
 
 ### Generate with AI
 
@@ -188,20 +194,24 @@ fleet, create one script per platform and assign each to the right hosts.
 ## Viewing results
 
 The **Custom scripts** card on **Monitoring → Live Monitor** holds the fleet-wide result
-table. **Refresh** loads the current results:
+table. **Refresh** loads the current results. The filter box and the status filter (All,
+Failing, Warning, OK) narrow the table. Four counters sit above it: **Scripts**, **Running on**
+(the number of script and host pairs that have a result), **Failing** and **All OK**.
 
 | Column | Meaning |
 |--------|---------|
-| Script | Script name (click the definition card to edit) |
+| Script | Script name |
 | Host | Enrolled host that ran it |
 | Group | Host group for filtering |
-| Status | ● OK or ● FAIL with time of last status change |
-| Last output | First 80 chars of stdout/stderr — click for full output |
+| Status | ● OK, ● WARN, ● UNKNOWN, ● CRIT (a plugin) or ● FAIL (pass or fail), with *changed* and the time of the last change under it |
+| Last output | First 80 characters of the output (a plugin shows its status line) and, for a plugin, up to three performance values under it. Click for the full output |
 | Last run | When the script last executed |
 | Duration | Wall-clock time for the script to complete |
+| Buttons | **Edit** and **Delete** the script |
 
-The **definitions panel** below the table shows one card per script
-with aggregate pass/fail counts across all assigned hosts.
+A script that has no result yet is a row of its own, *No results yet — waiting for next run
+cycle*, with the same two buttons. The **Monitoring profiles** card above the table bundles scripts
+so you can apply them to many hosts at once; see [monitors.md](monitors.md).
 
 ---
 
@@ -221,8 +231,9 @@ failing run):
  "script_id": "cs_a1b2c3d4", "script_name": "Check nginx" }
 ```
 
-Configure delivery under **Settings → Notifications**. Both events are
-enabled by default. They go to any destination you set up there; see
+A script that is read as a plugin also sends `state` (`warning`, `critical` or `unknown`),
+and its `output` is then the status line. Configure delivery under **Settings → Notifications**.
+Both events are enabled by default. They go to any destination you set up there; see
 [webhooks.md](webhooks.md) for the supported kinds.
 
 **Edge-triggered:** the `custom_script_fail` event fires exactly once
@@ -241,11 +252,18 @@ when you assign a new script to many hosts at once.
 | Limit | Value |
 |-------|-------|
 | Scripts fleet-wide | 50 |
-| Scripts per host | 10 |
+| Scripts per host | 10 delivered |
+| Hosts per script | 100 saved |
 | Script body | 32 KB |
 | Output captured | 4 KB |
-| Run cadence | Every 5 minutes |
+| Run cadence | Every fifth check-in (5 minutes at the default poll interval) |
 | Timeout | 30 seconds |
+
+**Known issue.** Neither of the two host limits is checked when you save. You can assign an
+eleventh script to a host and the save succeeds, but a host is sent only 10 of its scripts, and
+the ones left out are picked by script id, not by age, so an older script can be the one that
+never runs. The same goes for a host list over 100: it is cut to the first 100 without a
+message. Keep to the limits.
 
 ---
 
@@ -329,8 +347,12 @@ echo "OK: $MOUNT is ${PCT}% full"
  creation as a privileged admin operation — only admins can create,
  edit, or delete scripts.
 - The script body is transmitted over the same HTTPS channel as all
- other RemotePower data. It is stored in `custom_scripts.json` on the
- server (mode 0600, owned by the app-server user).
+ other RemotePower data. It is stored with the rest of the server data
+ (on the JSON backend the file `custom_scripts.json`, mode 0600 and owned
+ by the app-server user).
+- Anyone who is signed in, a viewer included, can read a script's body, as long as
+ they can see every host the script runs on. Only admins can change one. Keep passwords
+ and tokens out of the body: have the script read them from a file on the host.
 - Scripts are written to a private temp file (mode 0700) before
  execution and deleted immediately after. They do not persist on the
  agent host between runs.
@@ -338,8 +360,8 @@ echo "OK: $MOUNT is ${PCT}% full"
  channel. If you trust an operator to run arbitrary shell commands
  via RemotePower, they can already run arbitrary shell as root. Script
  creation does not expand that boundary.
-- Output is captured and capped at 4 KB. Scripts cannot exfiltrate
- large files through the output channel.
+- The output RemotePower keeps is capped at 4 KB. That is a size limit, not a
+ sandbox: a script runs as root and can send data to anywhere the host can reach.
 
 ---
 
@@ -363,9 +385,13 @@ GET /api/custom-scripts/results Fleet-wide current results (all hosts × all scr
  "name": "Check nginx",
  "description": "Verifies nginx is responding on localhost",
  "body": "#!/bin/bash\ncurl -sf http://localhost/ > /dev/null && echo OK",
- "assigned_devices": ["dev_abc123", "dev_def456"]
+ "assigned_devices": ["dev_abc123", "dev_def456"],
+ "mode": "exit"
 }
 ```
+
+`mode` is `exit` (pass or fail, the default) or `nagios`. The reply is **201** with the
+stored script, its `id` included.
 
 ### GET /api/custom-scripts/results — response shape
 
@@ -381,7 +407,11 @@ GET /api/custom-scripts/results Fleet-wide current results (all hosts × all scr
  "script_name": "Check nginx",
  "description": "Verifies nginx is responding on localhost",
  "ok": true,
+ "state": "ok",
+ "mode": "exit",
  "output": "OK",
+ "status_text": "",
+ "perf": [],
  "rc": 0,
  "ran_at": 1716124800,
  "duration_ms": 43,
@@ -389,10 +419,14 @@ GET /api/custom-scripts/results Fleet-wide current results (all hosts × all scr
  }
  ],
  "scripts": [
- { "id": "cs_a1b2c3d4", "name": "Check nginx", "description": "..." }
+ { "id": "cs_a1b2c3d4", "name": "Check nginx", "description": "...",
+ "assigned_devices": ["dev_abc123"], "mode": "exit" }
  ]
 }
 ```
+
+`state` is `ok`, `warning`, `critical` or `unknown`. `status_text` and `perf` are filled for a
+script that is read as a plugin.
 
 ---
 

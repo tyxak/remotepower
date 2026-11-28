@@ -170,7 +170,7 @@ no session, streams nothing and sends nothing on its own, so `GET /api/mcp` and 
 `2025-06-18`, `2025-03-26` and `2024-11-05`. A request that comes from another web page (it carries an `Origin` that is not this server's) is refused
 by the same check that guards every other POST.
 
-**What it was checked with.** The official Python client (the `mcp` package, 1.23.3) against the demo data: it negotiates `2025-06-18`, lists the tools (sixteen then, seventeen now) and
+**What it was checked with.** The official Python client (the `mcp` package, 1.23.3) against the demo data: it negotiates `2025-06-18`, lists the seventeen tools and
 reads hosts, with the whole fleet and with a key confined to a group. No other AI host was connected. While the module is off the address answers 404, and that client
 reports it as `Session terminated`.
 

@@ -139,7 +139,8 @@ product send its own payload: RemotePower looks for `ticket_ref`, Jira's
 - A call with no status at all counts as closed, for webhooks that only fire
   when a ticket reaches its done state.
 - An unknown or disabled token answers `401`, and a token of another kind on
-  this URL answers `400`. The audit log records each callback as `itsm_callback`.
+  this URL answers `400`, as does a call that names no ticket. The audit log records
+  each call with a closing status as `itsm_callback`, whether or not it found an alert.
 
 ## Managing tokens
 
@@ -147,8 +148,8 @@ product send its own payload: RemotePower looks for `ticket_ref`, Jira's
   a new one. The UDP receivers pick the new token up within half a minute.
 - **Disable** turns a token off without deleting it. A disabled token is
   dropped by the receivers.
-- Deleting the host leaves the token behind with nothing to receive for; the
-  table flags it. Revoke it.
+- Deleting the host leaves the token behind, switched off, with nothing to receive
+  for; the table flags it. Revoke it.
 
 ## See also
 

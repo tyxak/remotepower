@@ -95,8 +95,10 @@ Rehearse this until it's boring — it is the whole point of the setup:
    (`pg_rewind` or re-basebackup), and fail back in a maintenance window —
    or simply leave B active; the nodes are identical by design.
 
-Agents need nothing: they retry failed heartbeats, spool metrics while the
-server is unreachable, and follow the same URL.
+Agents need nothing: they retry failed heartbeats and follow the same URL. The
+Linux agent also spools its metrics while the server is unreachable and ships
+them afterwards; the Windows and macOS agents do not, so their charts keep a gap
+for the time of a failover.
 
 ## Backups are not HA (do both)
 

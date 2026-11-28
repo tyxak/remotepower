@@ -104,7 +104,7 @@ Every route is also reachable under the permanent `/api/v1/...` alias.
 ### Monitor
 | Method | Endpoint | Auth | Description |
 |--------|----------|------|-------------|
-| `GET` | `/api/monitor` | | Run ping/TCP/HTTP/DNS/ICMP/DB checks |
+| `GET` | `/api/monitor` | | Run the checks: ping, icmp, tcp, http, http_flow, dns, db, smtp, imap, ssh, ntp and path (see [monitors.md](monitors.md)) |
 | `GET` | `/api/monitor/history?label=X` | | Check history for a target |
 
 ### Checks (CheckMK-style per-host health)

@@ -52,18 +52,18 @@ there when the agent found something, and each app has one row:
 
 | The row says | What it means |
 |---|---|
-| **Monitor** | Nothing looks at its port yet. The button makes a TCP monitor named "*app* on *host*" that the host's own agent runs against its loopback every minute. It needs a Linux agent that runs probes and is not in audit mode, and an administrator of the install. The port is the one the host reports now, never one from the request. |
+| **Monitor** | Nothing looks at its port yet. The button makes a TCP monitor named "*app* on *host*" that the host's own agent runs against its loopback on the monitor interval (**Settings → General → Monitor check interval**, 5 minutes by default, 1 minute at the shortest). It needs a Linux agent that runs probes and is not in audit mode, and an administrator of the install (the platform operator when tenant isolation is on). It is refused when 500 monitors exist already. The port is the one the host reports now, never one from the request. |
 | **Monitored** | A monitor already looks at that port, one the host's agent runs or one the server runs against the host's address or name. |
 | **Connect** | A connector reads this app and no integration does yet. The button opens **Add an integration** on its Connection step with the address filled in (the host's address and the app's port) and the instance bound to the host, so it shows on the host's card as **Runs on host**. You still type the key. |
 | **Connected** | An integration of that connector is bound to this host or points at its address and port. |
 | *listens on this host only, so the server cannot read it* | The app is bound to the loopback. A monitor from the host's agent still works; a connector, which the server runs, cannot reach it. |
-| **Hide** | Takes the app out of the list. **Hidden apps** shows them with **Show** to bring one back. The choice is kept in the settings, for everybody, and is made by an administrator. |
+| **Hide** | Takes the app out of the list. **Hidden apps** shows them with **Show** to bring one back. The choice is kept in the settings, for everybody, and is made by an administrator of the install. |
 
 ## On the Integrations page: Found on your hosts
 
 A card on **Integrations** lists the apps that a connector could read and nothing reads
 yet, across the hosts you may see, with a **Connect** and a **Hide** on each. It is not
-there when there is nothing to offer. With **Show homelab software** switched off
+there when there is nothing to offer. With **Show Homelab software on this instance** switched off
 (Settings → Integrations) no connector is offered anywhere; the **Monitor** buttons stay,
 because a monitor is not an integration.
 
