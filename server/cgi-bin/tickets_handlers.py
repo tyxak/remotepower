@@ -30,6 +30,8 @@ import sys
 import time
 import urllib
 
+import textfmt
+
 # The api namespace, bound by api.py at import time (see bind()). A dict-backed
 # proxy rather than the module object: under the runpy CGI shim the executing
 # api namespace is NOT reliably in sys.modules, and the test suite exec's api
@@ -1425,7 +1427,7 @@ def _fetch_ticket_replies():
             budget['skipped'] = 0
             atts = A._email_attachments(msg, budget)   # v5.4.1: store inbound attachments (8.0.2: inside what the folder may still take)
             if budget['skipped']:
-                text = (text + '\n\n[%d attachment(s) not stored: the attachment folder is full]' % budget['skipped']).strip()
+                text = (text + '\n\n[%s not stored: the attachment folder is full]' % textfmt.plural(budget['skipped'], 'attachment')).strip()
             if tk0 and not joins:
                 text = ('[This message named #RP%06d in its subject, from an address that is not on that ticket]\n\n' % number + text).strip()
             if not text and not atts:
