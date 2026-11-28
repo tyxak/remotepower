@@ -46,8 +46,8 @@ class TestSingleDeviceReadsAvoidFullLoad(unittest.TestCase):
         self._orig = {n: getattr(api, n) for n in
                       ('require_auth', 'verify_token', 'get_token_from_request',
                        'respond', 'method', '_caller_scope')}
-        api.require_auth = lambda require_admin=False: 'jakob'
-        api.verify_token = lambda t: ('jakob', 'admin')
+        api.require_auth = lambda require_admin=False: 'alice'
+        api.verify_token = lambda t: ('alice', 'admin')
         api.get_token_from_request = lambda: 't'
         api._caller_scope = lambda: None
         api.method = lambda: 'GET'

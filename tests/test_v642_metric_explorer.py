@@ -470,7 +470,7 @@ class _RollupBase(unittest.TestCase):
             raise api.HTTPError(s, b)
         orig = (api.respond, api.require_auth, api._caller_scope)
         api.respond, api.require_auth, api._caller_scope = (
-            _resp, (lambda: "jakob"), (lambda: None))
+            _resp, (lambda: "alice"), (lambda: None))
         os.environ["QUERY_STRING"] = qs
         try:
             handler(dev_id)

@@ -93,9 +93,9 @@ class _HandlerBase(unittest.TestCase):
                       ('require_auth', 'require_admin_auth', 'verify_token',
                        'get_token_from_request', 'audit_log', 'respond',
                        'method', 'get_json_body', '_resolve_role')}
-        api.require_auth = lambda require_admin=False: 'jakob'
-        api.require_admin_auth = lambda: 'jakob'
-        api.verify_token = lambda t: ('jakob', 'admin')
+        api.require_auth = lambda require_admin=False: 'dana'
+        api.require_admin_auth = lambda: 'dana'
+        api.verify_token = lambda t: ('dana', 'admin')
         api.get_token_from_request = lambda: 't'
         api.audit_log = lambda *a, **k: None
         # v6.1.1 (adversarial self-review): a test that exercises the REAL
@@ -125,7 +125,7 @@ class _HandlerBase(unittest.TestCase):
         """The session the handler is called with carries a fresh step-up stamp, as it does after POST /api/auth/step-up. Making, promoting or rotating an
         administrator key asks for it (8.0.2); the gate reads the stamp from the session store, so the test seeds a real session and not a stub of the gate."""
         now = int(time.time())
-        api.save(api.TOKENS_FILE, {api._token_hash('t'): {'user': 'jakob', 'created': now, 'ttl': 86400, 'last_seen': now, 'step_up_at': now}})
+        api.save(api.TOKENS_FILE, {api._token_hash('t'): {'user': 'dana', 'created': now, 'ttl': 86400, 'last_seen': now, 'step_up_at': now}})
 
     def call(self, fn, *a):
         try:
@@ -151,37 +151,37 @@ class TestFavorites(_HandlerBase):
         self.assertEqual(len(api._clean_favorites(raw)), api.MAX_FAVORITES)
 
     def test_me_returns_favorites(self):
-        api.save(api.USERS_FILE, {'jakob': {'role': 'admin', 'created': 1,
+        api.save(api.USERS_FILE, {'dana': {'role': 'admin', 'created': 1,
                                             'favorites': ['p:devices', 'p:logs']}})
         api.method = lambda: 'GET'
         me = self.call(api.handle_me)
         self.assertEqual(me['favorites'], ['p:devices', 'p:logs'])
 
     def test_me_favorites_defaults_empty(self):
-        api.save(api.USERS_FILE, {'jakob': {'role': 'admin', 'created': 1}})
+        api.save(api.USERS_FILE, {'dana': {'role': 'admin', 'created': 1}})
         api.method = lambda: 'GET'
         me = self.call(api.handle_me)
         self.assertEqual(me['favorites'], [])
 
     def test_favorites_set_persists_clean_list(self):
-        api.save(api.USERS_FILE, {'jakob': {'role': 'admin', 'created': 1}})
+        api.save(api.USERS_FILE, {'dana': {'role': 'admin', 'created': 1}})
         api.method = lambda: 'POST'
         api.get_json_body = lambda: {'favorites': ['p:devices', 'bad!', 'p:logs', 'p:devices']}
         r = self.call(api.handle_favorites_set)
         self.assertTrue(r['ok'])
         self.assertEqual(r['favorites'], ['p:devices', 'p:logs'])
-        saved = (api.load(api.USERS_FILE) or {}).get('jakob', {}).get('favorites')
+        saved = (api.load(api.USERS_FILE) or {}).get('dana', {}).get('favorites')
         self.assertEqual(saved, ['p:devices', 'p:logs'])
 
     def test_favorites_set_accepts_bare_list(self):
-        api.save(api.USERS_FILE, {'jakob': {'role': 'admin', 'created': 1}})
+        api.save(api.USERS_FILE, {'dana': {'role': 'admin', 'created': 1}})
         api.method = lambda: 'POST'
         api.get_json_body = lambda: ['p:cve']
         r = self.call(api.handle_favorites_set)
         self.assertEqual(r['favorites'], ['p:cve'])
 
     def test_favorites_set_rejects_non_post(self):
-        api.save(api.USERS_FILE, {'jakob': {'role': 'admin'}})
+        api.save(api.USERS_FILE, {'dana': {'role': 'admin'}})
         api.method = lambda: 'GET'
         api.get_json_body = lambda: []
         self.call(api.handle_favorites_set)
@@ -525,11 +525,11 @@ class TestReportBuilder(_HandlerBase):
 
 class TestSessions(_HandlerBase):
     def _seed(self):
-        api.save(api.USERS_FILE, {'jakob': {'role': 'admin'}, 'bob': {'role': 'admin'}})
+        api.save(api.USERS_FILE, {'dana': {'role': 'admin'}, 'bob': {'role': 'admin'}})
         now = 1_000_000
         api.save(api.TOKENS_FILE, {
-            't':     {'user': 'jakob', 'created': now, 'ttl': 10 ** 12, 'ip': '10.0.0.1', 'ua': 'Firefox', 'last_seen': now},
-            'other': {'user': 'jakob', 'created': now, 'ttl': 10 ** 12, 'ip': '10.0.0.2', 'ua': 'curl', 'last_seen': now},
+            't':     {'user': 'dana', 'created': now, 'ttl': 10 ** 12, 'ip': '10.0.0.1', 'ua': 'Firefox', 'last_seen': now},
+            'other': {'user': 'dana', 'created': now, 'ttl': 10 ** 12, 'ip': '10.0.0.2', 'ua': 'curl', 'last_seen': now},
             'bobs':  {'user': 'bob',   'created': now, 'ttl': 10 ** 9},
         })
 
@@ -537,7 +537,7 @@ class TestSessions(_HandlerBase):
         self._seed()
         api.method = lambda: 'GET'
         r = self.call(api.handle_me_sessions)
-        self.assertEqual(r['count'], 2)                       # jakob's two, not bob's
+        self.assertEqual(r['count'], 2)                       # dana's two, not bob's
         ids = {s['id'] for s in r['sessions']}
         self.assertIn(api._session_id('t'), ids)
         self.assertNotIn(api._session_id('bobs'), ids)
@@ -1278,7 +1278,7 @@ class TestApprovalGates(_HandlerBase):
     def setUp(self):
         super().setUp()
         self._orig_perm = api.require_perm
-        api.require_perm = lambda perm, ids=None: 'jakob'
+        api.require_perm = lambda perm, ids=None: 'dana'
         api.save(api.DEVICES_FILE, {'dev1': {'name': 'web'}})
 
     def tearDown(self):
@@ -1434,7 +1434,7 @@ class TestI18nWiring(unittest.TestCase):
 class TestI18nLangEndpoint(_HandlerBase):
     def setUp(self):
         super().setUp()
-        api.save(api.USERS_FILE, {'jakob': {'role': 'admin', 'created': 1}})
+        api.save(api.USERS_FILE, {'dana': {'role': 'admin', 'created': 1}})
 
     def test_me_lang_defaults_english(self):
         api.method = lambda: 'GET'
@@ -1447,7 +1447,7 @@ class TestI18nLangEndpoint(_HandlerBase):
         r = self.call(api.handle_me_lang)
         self.assertTrue(r['ok'])
         self.assertEqual(r['lang'], 'ar')
-        self.assertEqual((api.load(api.USERS_FILE) or {})['jakob']['lang'], 'ar')
+        self.assertEqual((api.load(api.USERS_FILE) or {})['dana']['lang'], 'ar')
         api.method = lambda: 'GET'
         self.assertEqual(self.call(api.handle_me)['lang'], 'ar')
 
@@ -1456,7 +1456,7 @@ class TestI18nLangEndpoint(_HandlerBase):
         api.get_json_body = lambda: {'lang': 'tlh'}   # Klingon — not supported
         self.call(api.handle_me_lang)
         self.assertEqual(self.cap['s'], 400)
-        self.assertNotIn('lang', (api.load(api.USERS_FILE) or {})['jakob'])
+        self.assertNotIn('lang', (api.load(api.USERS_FILE) or {})['dana'])
 
     def test_set_lang_rejects_get(self):
         api.method = lambda: 'GET'
@@ -1587,7 +1587,7 @@ class TestBranding(_HandlerBase):
     """v3.14.0 #45 — in-app white-label branding (name + default accent)."""
 
     def test_me_returns_brand(self):
-        api.save(api.USERS_FILE, {'jakob': {'role': 'admin', 'created': 1}})
+        api.save(api.USERS_FILE, {'dana': {'role': 'admin', 'created': 1}})
         api.save(api.CONFIG_FILE, {'brand_name': 'Acme Cloud', 'brand_accent': 'emerald'})
         api.method = lambda: 'GET'
         me = self.call(api.handle_me)
@@ -2537,10 +2537,10 @@ class TestWebPushServer(_HandlerBase):
         api.method = lambda: 'POST'
         api.get_json_body = lambda: self._sub_body()
         self.call(api.handle_push_subscribe)
-        self.assertEqual(len((api.load(api.PUSH_SUBS_FILE))['jakob']), 1)
+        self.assertEqual(len((api.load(api.PUSH_SUBS_FILE))['dana']), 1)
         api.get_json_body = lambda: {'endpoint': 'https://push.example/abc'}
         self.call(api.handle_push_unsubscribe)
-        self.assertNotIn('jakob', api.load(api.PUSH_SUBS_FILE) or {})
+        self.assertNotIn('dana', api.load(api.PUSH_SUBS_FILE) or {})
 
     def test_subscribe_rejects_bad(self):
         api.method = lambda: 'POST'
@@ -3013,20 +3013,20 @@ class TestSsoGroupRolesTenantGate(_HandlerBase):
         # Changing the map asks for a step-up (tests/test_v802_sso_trust_asks_for_step_up.py holds that). These tests are about the tenant
         # gate behind it, and without the stub the step-up answers first and a tenant administrator's 403 would be the wrong 403.
         _rs = api.require_step_up
-        api.require_step_up = lambda: 'jakob'
+        api.require_step_up = lambda: 'dana'
         try:
             return self.call(api.handle_config_save)
         finally:
             api.require_step_up = _rs
 
     def test_tenant_admin_cannot_change_instance_wide_map(self):
-        api.save(api.USERS_FILE, {'jakob': {'role': 'admin', 'tenant_id': 'acme'}})
+        api.save(api.USERS_FILE, {'dana': {'role': 'admin', 'tenant_id': 'acme'}})
         self._save({'engineers': 'admin'})
         self.assertEqual(self.cap['s'], 403)
         self.assertNotIn('sso_group_roles', api.load(api.CONFIG_FILE) or {})
 
     def test_superadmin_can_change_it(self):
-        api.save(api.USERS_FILE, {'jakob': {'role': 'admin', 'tenant_id': 'default'}})
+        api.save(api.USERS_FILE, {'dana': {'role': 'admin', 'tenant_id': 'default'}})
         r = self._save({'engineers': 'admin'})
         self.assertTrue(r['ok'])
         self.assertEqual(api.load(api.CONFIG_FILE)['sso_group_roles'], {'engineers': 'admin'})
@@ -3034,12 +3034,12 @@ class TestSsoGroupRolesTenantGate(_HandlerBase):
     def test_single_tenant_deployment_unaffected(self):
         # the common case: no USERS_FILE tenant_id at all -> falls back to
         # DEFAULT_TENANT for everyone, so the gate is a transparent no-op.
-        api.save(api.USERS_FILE, {'jakob': {'role': 'admin'}})
+        api.save(api.USERS_FILE, {'dana': {'role': 'admin'}})
         r = self._save({'engineers': 'admin'})
         self.assertTrue(r['ok'])
 
     def test_other_config_fields_unaffected_by_tenant_admin(self):
-        api.save(api.USERS_FILE, {'jakob': {'role': 'admin', 'tenant_id': 'acme'}})
+        api.save(api.USERS_FILE, {'dana': {'role': 'admin', 'tenant_id': 'acme'}})
         api.method = lambda: 'POST'
         api.get_json_body = lambda: {'otlp_enabled': True}   # no sso_group_roles key
         r = self.call(api.handle_config_save)
@@ -3783,17 +3783,17 @@ class TestTenancyP1(_HandlerBase):
         self.assertEqual(self.cap['s'], 409)
 
     def test_assign_user_and_me_reflects_it(self):
-        api.save(api.USERS_FILE, {'jakob': {'role': 'admin', 'created': 1}})
+        api.save(api.USERS_FILE, {'dana': {'role': 'admin', 'created': 1}})
         api.method = lambda: 'POST'
         api.get_json_body = lambda: {'name': 'TeamA'}
         tid = self.call(api.handle_tenant_create)['id']
-        api.get_json_body = lambda: {'username': 'jakob'}
+        api.get_json_body = lambda: {'username': 'dana'}
         _su = api.require_step_up       # 8.0.2: moving an account asks for the step-up; that gate has its own test (test_v802_pentest_step_up_assign_rotate)
         api.require_step_up = lambda: 'admin'
         self.addCleanup(lambda: setattr(api, 'require_step_up', _su))
         self.call(api.handle_tenant_assign_user, tid)
-        self.assertEqual(api.load(api.USERS_FILE)['jakob']['tenant_id'], tid)
-        self.assertEqual(api._user_tenant('jakob'), tid)
+        self.assertEqual(api.load(api.USERS_FILE)['dana']['tenant_id'], tid)
+        self.assertEqual(api._user_tenant('dana'), tid)
         api.method = lambda: 'GET'
         me = self.call(api.handle_me)
         self.assertEqual(me['tenant'], tid)
@@ -4433,7 +4433,7 @@ class TestQueryEngineHandlers(_HandlerBase):
         api.save(api.QUERY_TEMPLATES_FILE, {'legacy1': {
             'id': 'legacy1', 'name': 'Old shared query', 'entity': 'devices',
             'where': None, 'sort': None, 'sort_desc': False,
-            'owner': 'jakob', 'created': 1},
+            'owner': 'dana', 'created': 1},
         })
         self._as_other_user()
         api.method = lambda: 'GET'
@@ -4449,14 +4449,14 @@ class TestQueryEngineHandlers(_HandlerBase):
         api.save(api.TENANTS_FILE, {'default': {'name': 'Default', 'builtin': True},
                                     'acme': {'name': 'Acme', 'status': 'active'}})
         api.save(api.USERS_FILE, {
-            'jakob':     {'role': 'admin', 'tenant_id': 'default'},   # platform superadmin
+            'dana':     {'role': 'admin', 'tenant_id': 'default'},   # platform superadmin
             'acmeadmin': {'role': 'admin', 'tenant_id': 'acme'},      # tenant-scoped admin
         })
         api.save(api.CONFIG_FILE, {'tenancy_enforced': True})
 
-    def _as_jakob_superadmin(self):
-        api.require_auth = lambda require_admin=False: 'jakob'
-        api.verify_token = lambda t: ('jakob', 'admin')
+    def _as_dana_superadmin(self):
+        api.require_auth = lambda require_admin=False: 'dana'
+        api.verify_token = lambda t: ('dana', 'admin')
         api._resolve_role = lambda role: {'admin': True}
 
     def _as_acme_admin(self):
@@ -4468,7 +4468,7 @@ class TestQueryEngineHandlers(_HandlerBase):
         self._enable_tenancy_two_tenants()
         api.method = lambda: 'POST'
         api.get_json_body = lambda: {'name': 'Default-tenant secret', 'entity': 'devices'}
-        self.call(api.handle_query_template_create)   # jakob (default tenant)
+        self.call(api.handle_query_template_create)   # dana (default tenant)
 
         self._as_acme_admin()   # a DIFFERENT tenant's own admin
         api.method = lambda: 'GET'
@@ -4494,14 +4494,14 @@ class TestQueryEngineHandlers(_HandlerBase):
         self._enable_tenancy_two_tenants()
         api.method = lambda: 'POST'
         api.get_json_body = lambda: {'name': 'Default-tenant secret', 'entity': 'devices'}
-        self.call(api.handle_query_template_create)   # jakob, default tenant
+        self.call(api.handle_query_template_create)   # dana, default tenant
 
         self._as_acme_admin()
         api.method = lambda: 'POST'
         api.get_json_body = lambda: {'name': 'Acme secret', 'entity': 'devices'}
         self.call(api.handle_query_template_create)
 
-        self._as_jakob_superadmin()
+        self._as_dana_superadmin()
         api.method = lambda: 'GET'
         listed = self.call(api.handle_query_templates)
         self.assertEqual({t['name'] for t in listed['templates']},
@@ -4525,7 +4525,7 @@ class TestQueryEngineHandlers(_HandlerBase):
         api.save(api.QUERY_TEMPLATES_FILE, {'legacy1': {
             'id': 'legacy1', 'name': 'Old shared query', 'entity': 'devices',
             'where': None, 'sort': None, 'sort_desc': False,
-            'visibility': 'shared', 'owner': 'jakob', 'created': 1},
+            'visibility': 'shared', 'owner': 'dana', 'created': 1},
         })
         self._as_acme_admin()
         api.method = lambda: 'GET'
@@ -4533,7 +4533,7 @@ class TestQueryEngineHandlers(_HandlerBase):
         self.assertEqual(listed['templates'], [],
                          'a tenant-less legacy template must resolve to the default tenant, not leak to acme')
 
-        self._as_jakob_superadmin()
+        self._as_dana_superadmin()
         api.method = lambda: 'GET'
         listed2 = self.call(api.handle_query_templates)
         self.assertEqual([t['name'] for t in listed2['templates']], ['Old shared query'])
@@ -5271,7 +5271,7 @@ class TestNetscanSchedules(_HandlerBase):
         api.save(api.NETSCAN_SCHEDULES_FILE, {'s1': {
             'id': 's1', 'device_id': 'dev1', 'subnet': '10.0.0.0/24',
             'interval_minutes': 15, 'enabled': True, 'last_run': now - 3600,
-            'created_by': 'jakob', 'created': now - 7200}})
+            'created_by': 'dana', 'created': now - 7200}})
         try:
             (api.DATA_DIR / '.netscan_sched_check').unlink()   # bypass the 60s gate
         except OSError:
@@ -5286,7 +5286,7 @@ class TestNetscanSchedules(_HandlerBase):
         api.save(api.NETSCAN_SCHEDULES_FILE, {'s1': {
             'id': 's1', 'device_id': 'dev1', 'subnet': '10.0.0.0/24',
             'interval_minutes': 60, 'enabled': True, 'last_run': now,
-            'created_by': 'jakob', 'created': now}})
+            'created_by': 'dana', 'created': now}})
         try:
             (api.DATA_DIR / '.netscan_sched_check').unlink()
         except OSError:
@@ -5299,7 +5299,7 @@ class TestNetscanSchedules(_HandlerBase):
         api.save(api.NETSCAN_SCHEDULES_FILE, {'s1': {
             'id': 's1', 'device_id': 'dev1', 'subnet': '10.0.0.0/24',
             'interval_minutes': 15, 'enabled': False, 'last_run': now - 3600,
-            'created_by': 'jakob', 'created': now - 7200}})
+            'created_by': 'dana', 'created': now - 7200}})
         try:
             (api.DATA_DIR / '.netscan_sched_check').unlink()
         except OSError:

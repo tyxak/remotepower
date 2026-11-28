@@ -35,7 +35,7 @@ class TestWgAccessPure(unittest.TestCase):
         self.assertTrue(W.valid_iface('rp-wg12'))
         self.assertFalse(W.valid_iface('eth0'))
         self.assertFalse(W.valid_iface('rp-wg0; rm -rf'))
-        self.assertTrue(W.valid_name('jakob-pixel'))
+        self.assertTrue(W.valid_name('alice-pixel'))
         self.assertFalse(W.valid_name('bad/name'))   # slash not allowed
         self.assertFalse(W.valid_name(''))
         self.assertTrue(W.valid_port(51820))

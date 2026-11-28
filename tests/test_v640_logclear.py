@@ -19,7 +19,7 @@ from pathlib import Path
 CGI = Path(__file__).resolve().parent.parent / 'server' / 'cgi-bin'
 sys.path.insert(0, str(CGI))
 
-LONG = ('2026-07-23T03:01:40+02:00 tviapp01.tvipper.com dockerd[1368]: '
+LONG = ('2026-07-23T03:01:40+02:00 app01.example.com dockerd[1368]: '
         'time="2026-07-23T03:01:40.526366842+02:00" level=warning '
         'msg="ShouldRestart failed, container will not be restarted, giving up" '
         'container=9f8e7d6c5b4a3210fedcba98765432100fedcba987654321 daemon=true')
@@ -92,7 +92,7 @@ class TestBlocklistDomainCollapse(unittest.TestCase):
         self.logsig = logsig
 
     def _postfix(self, dnsbl):
-        return ('2026-07-23T08:55:59+02:00 pmg01.tvipper.com postfix/dnsblog[5868]: '
+        return ('2026-07-23T08:55:59+02:00 pmg01.example.com postfix/dnsblog[5868]: '
                 'warning: dnsblog_query: lookup error for DNS query 165.182.12.130.' + dnsbl)
 
     def test_all_blocklists_share_one_signature(self):
@@ -123,7 +123,7 @@ class TestEscAttrMangledLineClears(unittest.TestCase):
     def test_mangled_quotes_clear_the_real_line(self):
         api = self.api
         dev = 'tviapp01'
-        real = ('2026-07-23T03:01:40+02:00 tviapp01.tvipper.com dockerd[1368]: '
+        real = ('2026-07-23T03:01:40+02:00 app01.example.com dockerd[1368]: '
                 'time="2026-07-23T03:01:40.526366842+02:00" level=warning '
                 'msg="ShouldRestart failed, container will not be restarted" '
                 'container=9f8e7d6c5b4a3210 daemon=true')

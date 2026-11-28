@@ -52,14 +52,14 @@ class _HandlerBase(unittest.TestCase):
                        'get_json_body', '_check_alert_mutation_perm',
                        '_caller_scope', '_dispatch_one_webhook',
                        '_scope_filter_devices')}
-        api.require_auth = lambda require_admin=False: 'jakob'
-        api.require_admin_auth = lambda: 'jakob'
-        api.verify_token = lambda t: ('jakob', 'admin')
+        api.require_auth = lambda require_admin=False: 'alice'
+        api.require_admin_auth = lambda: 'alice'
+        api.verify_token = lambda t: ('alice', 'admin')
         api.get_token_from_request = lambda: 't'
         api.audit_log = lambda *a, **k: None
         api._caller_scope = lambda: None
         api._scope_filter_devices = lambda d: d
-        api._check_alert_mutation_perm = lambda: 'jakob'
+        api._check_alert_mutation_perm = lambda: 'alice'
 
         def _resp(s, b=None):
             self.cap['s'] = s
@@ -175,9 +175,9 @@ class TestBulkAck(_HandlerBase):
         self.assertEqual(r['acked'], 2)   # a1, a2 only (a3 already acked, a4 resolved)
         store = api.load(api.ALERTS_FILE)
         by = {a['id']: a for a in store['alerts']}
-        self.assertEqual(by['a1']['acknowledged_by'], 'jakob')
+        self.assertEqual(by['a1']['acknowledged_by'], 'alice')
         self.assertEqual(by['a1']['ack_note'], 'sweep')
-        self.assertEqual(by['a2']['acknowledged_by'], 'jakob')
+        self.assertEqual(by['a2']['acknowledged_by'], 'alice')
         self.assertEqual(by['a3']['acknowledged_by'], 'x')   # untouched
 
     def test_bulk_ack_fires_webhook_per_alert(self):
@@ -1735,7 +1735,7 @@ class TestDashboardCards(_HandlerBase):
             {'id': 'a2', 'event': 'metric_critical', 'severity': 'critical',
              'title': 'cpu', 'ts': now - 5},
             {'id': 'a3', 'event': 'x', 'severity': 'low', 'title': 'old',
-             'ts': now - 100, 'acknowledged_at': now - 50, 'acknowledged_by': 'jakob'},
+             'ts': now - 100, 'acknowledged_at': now - 50, 'acknowledged_by': 'alice'},
             {'id': 'a4', 'event': 'y', 'severity': 'medium', 'title': 'done',
              'ts': now - 200, 'acknowledged_at': now - 20, 'acknowledged_by': 'sam',
              'resolved_at': now - 10, 'resolved_by': 'sam'},
@@ -1746,7 +1746,7 @@ class TestDashboardCards(_HandlerBase):
         self.assertEqual([a['id'] for a in t['acked']], ['a4', 'a3'])  # newest ack first
         self.assertTrue(t['acked'][0]['resolved'])
         self.assertFalse(t['acked'][1]['resolved'])
-        self.assertEqual(t['acked'][1]['acknowledged_by'], 'jakob')
+        self.assertEqual(t['acked'][1]['acknowledged_by'], 'alice')
 
     def test_upcoming_merges_and_orders(self):
         import datetime as dt

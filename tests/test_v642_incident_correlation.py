@@ -150,7 +150,7 @@ class TestDeclareIncidentFromAlerts(unittest.TestCase):
                        ("require_admin_auth", "method",
                         "_notify_incident_subscribers", "audit_log",
                         "_filter_alerts_for_caller", "get_json_body")}
-        api.require_admin_auth = lambda *a, **k: "jakob"
+        api.require_admin_auth = lambda *a, **k: "alice"
         api.method = lambda: "POST"
         api._notify_incident_subscribers = lambda *a, **k: None
         api.audit_log = lambda *a, **k: None

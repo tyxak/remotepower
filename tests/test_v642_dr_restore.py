@@ -228,23 +228,23 @@ class TestChangeApprovalRecordsWhoAndWhy(unittest.TestCase):
 
     def test_a_reason_and_ticket_are_stored(self):
         cid = api._create_confirmation(
-            "queue_command", "capp1", {"command": "reboot"}, "jakob", None, None,
+            "queue_command", "capp1", {"command": "reboot"}, "alice", None, None,
             reason="post-patch reboot window", ticket_ref="CHG-1042")
         e = self._entry(cid)
         self.assertEqual(e["reason"], "post-patch reboot window")
         self.assertEqual(e["ticket_ref"], "CHG-1042")
-        self.assertEqual(e["requested_by"], "jakob")
+        self.assertEqual(e["requested_by"], "alice")
 
     def test_it_stays_additive(self):
         """Every existing call site passes neither."""
-        cid = api._create_confirmation("queue_command", "capp1", {}, "jakob",
+        cid = api._create_confirmation("queue_command", "capp1", {}, "alice",
                                        None, None)
         e = self._entry(cid)
         self.assertIsNone(e["reason"])
         self.assertIsNone(e["ticket_ref"])
 
     def test_the_reason_is_sanitised_and_bounded(self):
-        cid = api._create_confirmation("queue_command", "capp1", {}, "jakob",
+        cid = api._create_confirmation("queue_command", "capp1", {}, "alice",
                                        None, None, reason="x" * 900,
                                        ticket_ref="y" * 200)
         e = self._entry(cid)
@@ -252,7 +252,7 @@ class TestChangeApprovalRecordsWhoAndWhy(unittest.TestCase):
         self.assertLessEqual(len(e["ticket_ref"]), 64)
 
     def test_the_list_handler_returns_them(self):
-        cid = api._create_confirmation("queue_command", "capp1", {}, "jakob",
+        cid = api._create_confirmation("queue_command", "capp1", {}, "alice",
                                        None, None, reason="why",
                                        ticket_ref="CHG-1")
         api.require_admin_auth = lambda *a, **k: "admin"

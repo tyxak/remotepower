@@ -332,7 +332,7 @@ class _Base(unittest.TestCase):
             raise api.HTTPError(status, body)
 
         saved = (api.respond, api.require_auth, api._caller_scope)
-        api.respond, api.require_auth, api._caller_scope = _resp, (lambda: "jakob"), (lambda: None)
+        api.respond, api.require_auth, api._caller_scope = _resp, (lambda: "alice"), (lambda: None)
         os.environ["QUERY_STRING"] = qs
         try:
             api.handle_device_thermal_rollup(dev_id)

@@ -107,8 +107,8 @@ class _HandlerBase(_Base):
         self._orig = {n: getattr(api, n) for n in
                       ('require_admin_auth', 'require_auth', 'method',
                        'get_json_body', 'audit_log', 'respond', '_caller_scope')}
-        api.require_admin_auth = lambda: 'jakob'
-        api.require_auth = lambda require_admin=False: 'jakob'
+        api.require_admin_auth = lambda: 'alice'
+        api.require_auth = lambda require_admin=False: 'alice'
         api.audit_log = lambda *a, **k: None
         api._caller_scope = lambda: None
         self.cap = {}

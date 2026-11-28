@@ -270,10 +270,10 @@ class TestAcmeCmdRoundTrip(unittest.TestCase):
         import re as _re
         rx = r'^(?:exec:)?#acme:([a-zA-Z0-9_-]+)#(.*)$'
         # Real-world case: agent sends back with exec: prefix
-        m = _re.match(rx, 'exec:#acme:5646fce92976#/root/.acme.sh/acme.sh --renew --force -d bymanden.dk', _re.DOTALL)
+        m = _re.match(rx, 'exec:#acme:5646fce92976#/root/.acme.sh/acme.sh --renew --force -d example.dk', _re.DOTALL)
         self.assertIsNotNone(m, 'regex must accept exec: prefix from round-tripped cmd')
         self.assertEqual(m.group(1), '5646fce92976')
-        self.assertIn('bymanden.dk', m.group(2))
+        self.assertIn('example.dk', m.group(2))
 
     def test_regex_still_matches_bare_tag(self):
         import re as _re
@@ -329,7 +329,7 @@ class TestAttentionAudit(unittest.TestCase):
         return dev_id, name
 
     def test_service_down_appears_in_attention(self):
-        # This is THE bug Jakob reported: stopped palworld.service ended up
+        # This is THE bug that was reported: stopped palworld.service ended up
         # in fleet_events but not Needs Attention. After the fix, an
         # inactive service in SERVICES_FILE must produce an NA item.
         did, name = self._seed_device()

@@ -31,8 +31,8 @@ class _HandlerBase(unittest.TestCase):
                       ('require_auth', 'require_admin_auth', 'verify_token',
                        'get_token_from_request', 'audit_log', 'fire_webhook',
                        'respond', 'method', 'get_json_body', 'get_json_obj')}
-        api.require_auth = lambda require_admin=False: 'jakob'
-        api.require_admin_auth = lambda: 'jakob'
+        api.require_auth = lambda require_admin=False: 'alice'
+        api.require_admin_auth = lambda: 'alice'
         api.audit_log = lambda *a, **k: None
         api.fire_webhook = lambda *a, **k: None
 
@@ -161,7 +161,7 @@ class TestCloudSync(_HandlerBase):
             {'hetzner-2': {'name': 'new', 'source': 'cloud:hetzner',
                            'cloud': {'provider': 'hetzner'}, 'agentless': True}}, None)
         try:
-            res = api._cloud_import_run([{'provider': 'hetzner'}], 'jakob', mark_gone=True)
+            res = api._cloud_import_run([{'provider': 'hetzner'}], 'alice', mark_gone=True)
         finally:
             api._cloud_fetch_instances = saved
         self.assertEqual(res['imported'], 1)
@@ -178,7 +178,7 @@ class TestCloudSync(_HandlerBase):
         saved = api._cloud_fetch_instances
         api._cloud_fetch_instances = lambda a: ({}, 'API error')
         try:
-            res = api._cloud_import_run([{'provider': 'hetzner'}], 'jakob', mark_gone=True)
+            res = api._cloud_import_run([{'provider': 'hetzner'}], 'alice', mark_gone=True)
         finally:
             api._cloud_fetch_instances = saved
         self.assertEqual(res['decommissioned'], 0)   # never reconcile on error
@@ -372,7 +372,7 @@ class TestWarrantyLookup(_HandlerBase):
     def test_config_get_withholds_client_id(self):
         api.save(api.CONFIG_FILE, {'warranty_lenovo_client_id': 'secret-cid'})
         api._invalidate_load_cache(api.CONFIG_FILE)
-        api.verify_token = lambda t: ('jakob', 'admin')
+        api.verify_token = lambda t: ('alice', 'admin')
         api.get_token_from_request = lambda: 't'
         out = self.call(api.handle_config_get)
         self.assertNotIn('warranty_lenovo_client_id', out)

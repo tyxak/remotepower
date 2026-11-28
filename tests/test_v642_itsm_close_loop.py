@@ -107,8 +107,8 @@ class TestTheCloseBuilders(unittest.TestCase):
     def test_the_message_says_what_an_engineer_needs(self):
         msg = notify.itsm_close_message(
             {"title": "Disk failing", "device_name": "db1",
-             "alertid": "alertid_000007"}, "jakob")
-        for part in ("Disk failing", "db1", "jakob", "alertid_000007"):
+             "alertid": "alertid_000007"}, "alice")
+        for part in ("Disk failing", "db1", "alice", "alertid_000007"):
             with self.subTest(part=part):
                 self.assertIn(part, msg)
 
@@ -153,7 +153,7 @@ class _Base(unittest.TestCase):
         api.audit_log = lambda *a, **k: None
         api._log_inbound = lambda *a, **k: None
         api._log_webhook = lambda *a, **k: None
-        api._check_alert_mutation_perm = lambda: "jakob"
+        api._check_alert_mutation_perm = lambda: "alice"
         api._alert_mutable_by_caller = lambda a: True
         api._itsm_close_ticket = lambda a: (self.closed.append(a), "closed")[1]
         api.method = lambda: "POST"
@@ -181,7 +181,7 @@ class _Base(unittest.TestCase):
                  "severity": "high", "title": "Patches pending",
                  "device_id": "d1", "device_name": "web1",
                  "ts": int(time.time()), "payload": {"device_id": "d1"},
-                 "acknowledged_at": int(time.time()), "acknowledged_by": "jakob",
+                 "acknowledged_at": int(time.time()), "acknowledged_by": "alice",
                  "resolved_at": None, "resolved_by": None}
         alert.update(kw)
         api.save(api.ALERTS_FILE, {"alerts": [alert]})
@@ -206,7 +206,7 @@ class TestOutboundClose(_Base):
         self.seed(ticket_ref="OPS-12", ticket_dest="d1")
         api.get_json_body = lambda: {}
         self.call(api.handle_alert_resolve, "a-1")
-        self.assertEqual(self.closed[0]["resolved_by"], "jakob")
+        self.assertEqual(self.closed[0]["resolved_by"], "alice")
 
     def test_an_alert_with_no_ticket_makes_no_call(self):
         self.seed()
@@ -276,7 +276,7 @@ class TestNoDuplicateTickets(_Base):
         sent = []
         api._dispatch_one_webhook = lambda ev, d, *a: sent.append(d) or None
         api._fire_ack_webhooks({"id": "a-1", "ticket_ref": "OPS-12",
-                                "payload": {}}, "jakob")
+                                "payload": {}}, "alice")
         self.assertEqual(sent, [])
 
     def test_a_non_itsm_destination_still_fires_on_a_re_ack(self):
@@ -288,14 +288,14 @@ class TestNoDuplicateTickets(_Base):
         sent = []
         api._dispatch_one_webhook = lambda ev, d, *a: sent.append(d.get("id")) or None
         api._fire_ack_webhooks({"id": "a-1", "ticket_ref": "OPS-12",
-                                "payload": {}}, "jakob")
+                                "payload": {}}, "alice")
         self.assertEqual(sent, ["d2"])
 
     def test_a_first_ack_still_opens_one(self):
         self._dests()
         sent = []
         api._dispatch_one_webhook = lambda ev, d, *a: sent.append(d.get("id")) or None
-        api._fire_ack_webhooks({"id": "a-1", "payload": {}}, "jakob")
+        api._fire_ack_webhooks({"id": "a-1", "payload": {}}, "alice")
         self.assertEqual(sent, ["d1"])
 
 
@@ -357,9 +357,9 @@ class TestInboundCallback(_Base):
         self.assertIn("ticket_ref", self.cap["b"]["error"])
 
     def test_an_already_resolved_alert_is_not_touched_twice(self):
-        self.seed(ticket_ref="OPS-12", resolved_at=1, resolved_by="jakob")
+        self.seed(ticket_ref="OPS-12", resolved_at=1, resolved_by="alice")
         self.assertEqual(self.post({"ticket_ref": "OPS-12"})["resolved"], 0)
-        self.assertEqual(self.alerts()[0]["resolved_by"], "jakob")
+        self.assertEqual(self.alerts()[0]["resolved_by"], "alice")
 
     def test_a_different_ticket_does_not_resolve_this_alert(self):
         self.seed(ticket_ref="OPS-12", ticket_dest="d1")

@@ -43,7 +43,7 @@ sys.modules.setdefault("api", api)
 _SPEC.loader.exec_module(api)
 
 _BLOB = base64.b64encode(b"fake-key-material-for-tests-aaaa").decode()
-_LINE = f"ssh-rsa {_BLOB} jakob work laptop"
+_LINE = f"ssh-rsa {_BLOB} alice work laptop"
 
 
 class _ServerBase(unittest.TestCase):

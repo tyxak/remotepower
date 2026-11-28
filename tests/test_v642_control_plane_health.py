@@ -382,7 +382,7 @@ class TestOperatorFixesAreVerified(unittest.TestCase):
         mp = lp.with_suffix(".meta.json")
         mp.write_text(self._json.dumps({
             "kind": "service_down", "phase": phase,
-            "queued_at": self.now - age, "actor": "jakob",
+            "queued_at": self.now - age, "actor": "alice",
             "alert_id": alert_id, "device_id": "mh1"}))
         return mp
 

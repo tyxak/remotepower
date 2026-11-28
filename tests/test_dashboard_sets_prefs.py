@@ -215,7 +215,7 @@ class TestEndpoints(unittest.TestCase):
         api.USERS_FILE = self.d / Path(self._old_users).name
         self._stubs = {n: getattr(api, n) for n in ("require_auth", "method", "get_json_body", "respond")}
         self.cap, self.body = {}, {}
-        api.require_auth = lambda require_admin=False: "jakob"
+        api.require_auth = lambda require_admin=False: "alice"
         api.method = lambda: "POST"
         api.get_json_body = lambda: self.body
         api._begin_request()
@@ -225,7 +225,7 @@ class TestEndpoints(unittest.TestCase):
             raise api.HTTPError(status, body)
 
         api.respond = _resp
-        api.save(api.USERS_FILE, {"jakob": {"role": "admin", "created": 1}})
+        api.save(api.USERS_FILE, {"alice": {"role": "admin", "created": 1}})
 
     def tearDown(self):
         for n, v in self._stubs.items():

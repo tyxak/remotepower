@@ -57,7 +57,7 @@ class _Base(unittest.TestCase):
                        "get_json_body", "require_admin_auth", "_get_client_ip")}
         self.fired = []
         api.fire_webhook = lambda ev, p=None, **k: self.fired.append((ev, p or {}))
-        api.require_admin_auth = lambda: "jakob"
+        api.require_admin_auth = lambda: "alice"
         api._get_client_ip = lambda: "10.0.0.1"
         self.cap = {}
 
@@ -82,7 +82,7 @@ class _Base(unittest.TestCase):
         return api.load(api.AUDIT_FORWARD_SPOOL_FILE) or {}
 
     def entry(self, n=1):
-        return {"ts": int(time.time()), "actor": "jakob",
+        return {"ts": int(time.time()), "actor": "alice",
                 "action": f"thing_{n}", "detail": "", "source_ip": "10.0.0.1"}
 
 

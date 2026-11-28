@@ -52,7 +52,7 @@ class TestBoardKeepsTheWorstNotTheOldest(unittest.TestCase):
         self.now = int(time.time())
         self._saved = {k: getattr(api, k) for k in
                        ("require_auth", "_caller_scope", "_tenant_gate", "_env")}
-        api.require_auth = lambda *a, **k: "jakob"
+        api.require_auth = lambda *a, **k: "alice"
         api._caller_scope = lambda *a, **k: None
         api._tenant_gate = lambda *a, **k: None
         api._env = lambda k, d="": d
@@ -176,7 +176,7 @@ class TestCommandHistoryIsTunableAndArchived(unittest.TestCase):
         """The audit log and the fleet-event feed both gzip their overflow; this
         one dropped it, so one bulk action made older rows unrecoverable."""
         for i in range(api.MAX_HISTORY + 10):
-            api.log_command("jakob", f"hd{i}", f"host{i}", "reboot")
+            api.log_command("alice", f"hd{i}", f"host{i}", "reboot")
         self.assertEqual(len(self._rows()), api.MAX_HISTORY)
         arch = self._archived()
         self.assertEqual(len(arch), 10, "the evicted tail was discarded")
@@ -185,14 +185,14 @@ class TestCommandHistoryIsTunableAndArchived(unittest.TestCase):
 
     def test_the_archive_keeps_the_full_record(self):
         for i in range(api.MAX_HISTORY + 1):
-            api.log_command("jakob", f"ha{i}", f"host{i}", "systemctl restart x")
+            api.log_command("alice", f"ha{i}", f"host{i}", "systemctl restart x")
         row = self._archived()[0]
         for k in ("ts", "actor", "device_id", "device_name", "command"):
             self.assertIn(k, row)
 
     def test_nothing_is_archived_below_the_cap(self):
         for i in range(5):
-            api.log_command("jakob", f"hn{i}", f"host{i}", "x")
+            api.log_command("alice", f"hn{i}", f"host{i}", "x")
         self.assertEqual(self._archived(), [])
 
     def test_the_config_key_round_trips_through_the_real_save(self):
@@ -240,7 +240,7 @@ class TestDevicePickersAreSlim(unittest.TestCase):
         must survive `?slim=1`, or this trades a perf win for a broken picker."""
         saved = {k: getattr(api, k) for k in
                  ("require_auth", "_caller_scope", "_tenant_gate", "_env")}
-        api.require_auth = lambda *a, **k: "jakob"
+        api.require_auth = lambda *a, **k: "alice"
         api._caller_scope = lambda *a, **k: None
         api._tenant_gate = lambda *a, **k: None
         api._env = lambda k, d="": "slim=1" if k == "QUERY_STRING" else d
@@ -496,7 +496,7 @@ class TestUnifiedSuppressionView(unittest.TestCase):
         self._saved = {k: getattr(api, k) for k in
                        ("require_auth", "_caller_scope", "_tenant_gate", "_env",
                         "_scope_filter_devices")}
-        api.require_auth = lambda *a, **k: "jakob"
+        api.require_auth = lambda *a, **k: "alice"
         api._caller_scope = lambda *a, **k: None
         api._tenant_gate = lambda *a, **k: None
         api._env = lambda k, d="": d

@@ -435,7 +435,7 @@ class TestTheFirstReportIsTheBaselineAndLaterFilesAreDrift(_Base):
     def test_accepting_the_baseline_clears_added(self):
         self.report({self.A: self.f(self.A, "sha256:a")}, self.pat(1))
         self.report({self.A: self.f(self.A, "sha256:a"), self.B: self.f(self.B, "sha256:b")}, self.pat(2))
-        api.require_perm = lambda *a, **k: "jakob"
+        api.require_perm = lambda *a, **k: "dana"
         self.call_baseline()
         api._invalidate_load_cache(api.DRIFT_STATE_FILE)
         rec = api.load(api.DRIFT_STATE_FILE)[self.DEV]["files"][self.B]
@@ -444,7 +444,7 @@ class TestTheFirstReportIsTheBaselineAndLaterFilesAreDrift(_Base):
 
     def call_baseline(self):
         saved = api.require_perm
-        api.require_perm = lambda *a, **k: "jakob"
+        api.require_perm = lambda *a, **k: "dana"
         try:
             self.cap.clear()
             api.method = lambda: "POST"
@@ -621,7 +621,7 @@ class TestWhatTheOperatorMayFetch(_Base):
         api.save(api.CMDS_FILE, {})
         for f in (api.DEVICES_FILE, api.CMDS_FILE):
             api._invalidate_load_cache(f)
-        api.require_perm = lambda *a, **k: "jakob"
+        api.require_perm = lambda *a, **k: "dana"
         self.cap.clear()
         api.method = lambda: "POST"
         api.get_json_obj = lambda: {"paths": paths}

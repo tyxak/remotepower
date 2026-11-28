@@ -64,9 +64,9 @@ class _HandlerBase(unittest.TestCase):
                       ('require_auth', 'require_admin_auth', 'verify_token',
                        'get_token_from_request', 'audit_log', 'fire_webhook',
                        'respond', 'method', 'get_json_body')}
-        api.require_auth = lambda require_admin=False: 'jakob'
-        api.require_admin_auth = lambda: 'jakob'
-        api.verify_token = lambda t: ('jakob', 'admin')
+        api.require_auth = lambda require_admin=False: 'alice'
+        api.require_admin_auth = lambda: 'alice'
+        api.verify_token = lambda t: ('alice', 'admin')
         api.get_token_from_request = lambda: 't'
         api.audit_log = lambda *a, **k: None
         api.fire_webhook = lambda *a, **k: None
@@ -1634,7 +1634,7 @@ class TestPerUserNotifications(_HandlerBase):
         super().setUp()
         self._unf = api.USER_NOTIFY_FILE
         api.USER_NOTIFY_FILE = self.d / 'user_notify.json'
-        api.save(api.USERS_FILE, {'jakob': {'role': 'admin'},
+        api.save(api.USERS_FILE, {'alice': {'role': 'admin'},
                                   'scoped': {'role': 'ops'}})
         # a scoped role limited to group 'prod'
         self._real_resolve = api._resolve_role
@@ -1661,7 +1661,7 @@ class TestPerUserNotifications(_HandlerBase):
         return sent
 
     def test_get_post_roundtrip_webhook_masked(self):
-        api.require_auth = lambda require_admin=False: 'jakob'
+        api.require_auth = lambda require_admin=False: 'alice'
         api.method = lambda: 'POST'
         api.get_json_body = lambda: {'enabled': True, 'webhook_url': 'https://hooks.test/x',
                                      'min_priority': 4}
@@ -1676,7 +1676,7 @@ class TestPerUserNotifications(_HandlerBase):
     def test_delivery_respects_min_priority(self):
         sent = self._capture()
         # priority of device_offline is high(4); a min_priority 5 filters it out
-        self._save_prefs('jakob', {'enabled': True, 'webhook_url': 'https://h.test',
+        self._save_prefs('alice', {'enabled': True, 'webhook_url': 'https://h.test',
                                    'min_priority': 5})
         api._deliver_user_notifications('device_online', {'device_id': 'd1'}, 'up',
                                         {'smtp_host': ''})
@@ -1684,7 +1684,7 @@ class TestPerUserNotifications(_HandlerBase):
 
     def test_delivery_event_allowlist(self):
         sent = self._capture()
-        self._save_prefs('jakob', {'enabled': True, 'webhook_url': 'https://h.test',
+        self._save_prefs('alice', {'enabled': True, 'webhook_url': 'https://h.test',
                                    'events': ['cve_found']})
         api._deliver_user_notifications('device_offline', {'device_id': 'd1'}, 'x', {})
         self.assertEqual(sent, [])   # not in allowlist
@@ -1703,7 +1703,7 @@ class TestPerUserNotifications(_HandlerBase):
 
     def test_disabled_pref_no_delivery(self):
         sent = self._capture()
-        self._save_prefs('jakob', {'enabled': False, 'webhook_url': 'https://h.test'})
+        self._save_prefs('alice', {'enabled': False, 'webhook_url': 'https://h.test'})
         api._deliver_user_notifications('device_offline', {'device_id': 'd1'}, 'x', {})
         self.assertEqual(sent, [])
 

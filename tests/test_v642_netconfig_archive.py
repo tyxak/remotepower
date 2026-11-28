@@ -55,8 +55,8 @@ class _Base(unittest.TestCase):
                       ("require_auth", "require_admin_auth", "audit_log",
                        "fire_webhook", "respond", "method", "get_json_body",
                        "_env", "_netconf_fetch", "_netconf_kind")}
-        api.require_auth = lambda require_admin=False: "jakob"
-        api.require_admin_auth = lambda: "jakob"
+        api.require_auth = lambda require_admin=False: "alice"
+        api.require_admin_auth = lambda: "alice"
         api.audit_log = lambda *a, **k: None
         api.fire_webhook = lambda ev, p=None, **k: self.fired.append((ev, p or {}))
         self._qs = ""
@@ -99,7 +99,7 @@ class TestTheArchive(_Base):
     def test_the_first_archive_is_a_baseline_not_a_change(self):
         """Firing `netconfig_changed` the first time a device is archived would
         alert on every appliance the day the feature is switched on."""
-        rev, changed = api._netconf_store_revision("sw1", _CFG_A, "jakob")
+        rev, changed = api._netconf_store_revision("sw1", _CFG_A, "alice")
         self.assertFalse(changed)
         self.assertEqual(len(self.revs()), 1)
 

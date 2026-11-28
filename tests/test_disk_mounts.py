@@ -47,8 +47,8 @@ REAL = [
     mount("/home", 49.7, 454.35, 927.4),
     mount("/root", 49.7, 454.35, 927.4),
     mount("/run/user/1000/doc", 0.0, 0.0, 0.0, "fuse.portal"),
-    mount("/run/user/1000/psd/jaove-firefox-snkiqd2t.default-release", 4.1, 0.26, 6.26, "fuse.fuse-overlayfs"),
-    mount("/run/user/1000/psd/jaove-google-chrome", 4.1, 0.26, 6.26, "fuse.fuse-overlayfs"),
+    mount("/run/user/1000/psd/alice-firefox-snkiqd2t.default-release", 4.1, 0.26, 6.26, "fuse.fuse-overlayfs"),
+    mount("/run/user/1000/psd/alice-google-chrome", 4.1, 0.26, 6.26, "fuse.fuse-overlayfs"),
     mount("/srv", 49.7, 454.35, 927.4),
     mount("/var/cache", 49.7, 454.35, 927.4),
     mount("/var/log", 49.7, 454.35, 927.4),
@@ -69,13 +69,13 @@ class TestWhichMountsAreOneFilesystem(unittest.TestCase):
 
     def test_the_two_profile_overlays_are_one_filesystem(self):
         by = {g["path"]: g["also"] for g in dm.groups(REAL)}
-        self.assertEqual(by["/run/user/1000/psd/jaove-google-chrome"],
-                         ["/run/user/1000/psd/jaove-firefox-snkiqd2t.default-release"],
+        self.assertEqual(by["/run/user/1000/psd/alice-google-chrome"],
+                         ["/run/user/1000/psd/alice-firefox-snkiqd2t.default-release"],
                          "the shortest path names the filesystem")
 
     def test_the_filesystems_come_in_the_order_they_first_appear(self):
         self.assertEqual([g["path"] for g in dm.groups(REAL)],
-                         ["/", "/data", "/boot", "/run/user/1000/doc", "/run/user/1000/psd/jaove-google-chrome"])
+                         ["/", "/data", "/boot", "/run/user/1000/doc", "/run/user/1000/psd/alice-google-chrome"])
 
     def test_the_shortest_path_names_it_whatever_the_order(self):
         a, b = mount("/var/log", 49.7, 454.35, 927.4), mount("/", 49.7, 454.35, 927.4)
@@ -174,7 +174,7 @@ class TestALegendPath(unittest.TestCase):
 
     def test_a_short_path_is_kept_and_a_long_one_keeps_its_end(self):
         self.assertEqual(dm.short_path("/var/log"), "/var/log")
-        long = "/run/user/1000/psd/jaove-firefox-snkiqd2t.default-release"
+        long = "/run/user/1000/psd/alice-firefox-snkiqd2t.default-release"
         out = dm.short_path(long)
         self.assertEqual(len(out), dm.MAX_PATH)
         self.assertTrue(out.startswith("…") and long.endswith(out[1:]))
@@ -215,7 +215,7 @@ class _Trends(unittest.TestCase):
             raise api.HTTPError(status, body)
 
         saved = (api.respond, api.require_auth, api._caller_scope)
-        api.respond, api.require_auth, api._caller_scope = _resp, (lambda: "jakob"), (lambda: None)
+        api.respond, api.require_auth, api._caller_scope = _resp, (lambda: "alice"), (lambda: None)
         try:
             api.handle_device_metrics_history("d1")
         except api.HTTPError:

@@ -99,7 +99,7 @@ class TestReadSitesHonourConfig(_SaveBase):
         self._orig["require_auth"] = api.require_auth
         self._orig["_caller_scope"] = api._caller_scope
         self._orig["_tenant_gate"] = api._tenant_gate
-        api.require_auth = lambda require_admin=False: "jakob"
+        api.require_auth = lambda require_admin=False: "alice"
         api._caller_scope = lambda: None
         api._tenant_gate = lambda: None
 

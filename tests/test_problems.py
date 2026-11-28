@@ -94,7 +94,7 @@ def one(rows):
 
 class TestWhoClosedIt(unittest.TestCase):
     def test_a_person_a_ticket_and_an_emailed_link_are_by_hand(self):
-        for by in ("alice", "jakob", "itsm:INC-42", "email-link"):
+        for by in ("alice", "dana", "itsm:INC-42", "email-link"):
             a = alert("x", resolved_at=NOW, by=by)
             self.assertTrue(problems.resolved_by_hand(a), by)
             self.assertEqual(problems.resolution_how(a), "hand")

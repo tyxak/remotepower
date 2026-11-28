@@ -214,15 +214,15 @@ class TestSnapshotSizeCap(unittest.TestCase):
 
 
 class TestDemoUrl(unittest.TestCase):
-    """Operator wanted the demo URL to be demoremote.tvipper.com
-    everywhere, not demo.tvipper.com. Grep-style enforcement test."""
+    """Operator wanted the demo URL to be demoremote.example.com
+    everywhere, not demo.example.com. Grep-style enforcement test."""
 
     def test_no_stale_demo_url_in_docs(self):
-        """Any *active* reference to demo.tvipper.com is a bug — should
-        be demoremote.tvipper.com. We deliberately exclude CHANGES.md
+        """Any *active* reference to demo.example.com is a bug — should
+        be demoremote.example.com. We deliberately exclude CHANGES.md
         and per-release docs/v2.1.*.md because those legitimately
-        contain "demo.tvipper.com" when describing the fix ("URL was
-        demo.tvipper.com, should be demoremote.tvipper.com"). What we
+        contain "demo.example.com" when describing the fix ("URL was
+        demo.example.com, should be demoremote.example.com"). What we
         want to catch is README.md or install.md or features.md still
         pointing users at the wrong URL."""
         repo_root = Path(__file__).parent.parent
@@ -236,13 +236,13 @@ class TestDemoUrl(unittest.TestCase):
             if path.parent.name == 'docs' and path.name.startswith('v2.'):
                 continue
             text = path.read_text(errors='ignore')
-            stripped = text.replace('demoremote.tvipper.com', '')
-            if 'demo.tvipper.com' in stripped:
+            stripped = text.replace('demoremote.example.com', '')
+            if 'demo.example.com' in stripped:
                 offenders.append(str(path.relative_to(repo_root)))
         self.assertEqual(offenders, [],
                          f'These active-usage files still reference '
-                         f'demo.tvipper.com instead of '
-                         f'demoremote.tvipper.com: {offenders}')
+                         f'demo.example.com instead of '
+                         f'demoremote.example.com: {offenders}')
 
 
 def setUpModule():

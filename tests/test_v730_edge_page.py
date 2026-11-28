@@ -218,8 +218,8 @@ class TestWhatIsPrinted(unittest.TestCase):
 
     def test_a_refusal_of_the_dataset_is_not_worded_as_a_permission(self):
         refusal = "zone '%s' does not have access to the path." % ('4' * 32)
-        out = self.render(dict(self.EDGE, cf={'state': 'refused', 'at': 1, 'error': 'bymanden.dk: ' + refusal,
-                                              'zones': [{'name': 'bymanden.dk'}]}))
+        out = self.render(dict(self.EDGE, cf={'state': 'refused', 'at': 1, 'error': 'example.dk: ' + refusal,
+                                              'zones': [{'name': 'example.dk'}]}))
         self.assertIn('<span>Refused by Cloudflare</span>', out['rows'])
         self.assertNotIn('<span>No permission</span> <', out['rows'].split('Edge honeypot')[0])
         self.assertIn('does not have access to the path', out['rows'])

@@ -68,8 +68,8 @@ class _Base(unittest.TestCase):
         self._orig = {n: getattr(api, n) for n in
                       ("require_admin_auth", "require_admin_or_auditor_auth",
                        "audit_log", "respond", "method", "_env")}
-        api.require_admin_auth = lambda: "jakob"
-        api.require_admin_or_auditor_auth = lambda: "jakob"
+        api.require_admin_auth = lambda: "alice"
+        api.require_admin_or_auditor_auth = lambda: "alice"
         api.audit_log = lambda *a, **k: None
         self._qs = ""
         _real_env = self._orig["_env"]

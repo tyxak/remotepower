@@ -33,9 +33,9 @@ class _HandlerBase(unittest.TestCase):
                       ('require_auth', 'require_admin_auth', 'verify_token',
                        'get_token_from_request', 'audit_log', 'fire_webhook',
                        'respond', 'method', 'get_json_body', 'get_json_obj')}
-        api.require_auth = lambda require_admin=False: 'jakob'
-        api.require_admin_auth = lambda: 'jakob'
-        api.verify_token = lambda t: ('jakob', 'admin')
+        api.require_auth = lambda require_admin=False: 'alice'
+        api.require_admin_auth = lambda: 'alice'
+        api.verify_token = lambda t: ('alice', 'admin')
         api.get_token_from_request = lambda: 't'
         api.audit_log = lambda *a, **k: None
         api.fire_webhook = lambda *a, **k: None
@@ -207,7 +207,7 @@ class TestSmartGroups(_HandlerBase):
         api.save(api.TENANTS_FILE, {'default': {'name': 'Default', 'builtin': True},
                                     'acme': {'name': 'Acme', 'status': 'active'}})
         api.save(api.USERS_FILE, {
-            'jakob':     {'role': 'admin', 'tenant_id': 'default'},
+            'alice':     {'role': 'admin', 'tenant_id': 'default'},
             'acmeadmin': {'role': 'admin', 'tenant_id': 'acme'},
         })
         api.save(api.CONFIG_FILE, {'tenancy_enforced': True})
@@ -217,10 +217,10 @@ class TestSmartGroups(_HandlerBase):
         api.require_admin_auth = lambda: 'acmeadmin'
         api.verify_token = lambda t: ('acmeadmin', 'admin')
 
-    def _as_jakob_superadmin(self):
-        api.require_auth = lambda require_admin=False: 'jakob'
-        api.require_admin_auth = lambda: 'jakob'
-        api.verify_token = lambda t: ('jakob', 'admin')
+    def _as_alice_superadmin(self):
+        api.require_auth = lambda require_admin=False: 'alice'
+        api.require_admin_auth = lambda: 'alice'
+        api.verify_token = lambda t: ('alice', 'admin')
 
     def _mixed_tenant_devs(self):
         return {
@@ -292,7 +292,7 @@ class TestSmartGroups(_HandlerBase):
         api.save(api.DEVICES_FILE, self._mixed_tenant_devs())
         api._invalidate_load_cache(api.SMART_GROUPS_FILE)
         api._invalidate_load_cache(api.DEVICES_FILE)
-        self._as_jakob_superadmin()
+        self._as_alice_superadmin()
         api.run_smart_groups_if_due()
         # cadence sweep still only matches the group's OWN (acme) tenant --
         # a group's isolation boundary doesn't change based on who re-runs
@@ -326,7 +326,7 @@ class TestSmartGroups(_HandlerBase):
         out = self.call(api.handle_smart_groups)
         self.assertEqual(out['smart_groups'], [])   # resolves to default tenant, not acme
 
-        self._as_jakob_superadmin()
+        self._as_alice_superadmin()
         api.method = lambda: 'GET'
         out2 = self.call(api.handle_smart_groups)
         self.assertEqual([g['name'] for g in out2['smart_groups']], ['legacy'])

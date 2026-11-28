@@ -1,5 +1,5 @@
 #!/bin/bash
-# install-demo.sh — set up a separate read-only demo at e.g. demoremote.tvipper.com
+# install-demo.sh — set up a separate read-only demo at e.g. demoremote.example.com
 #
 # Architecture: the demo runs the SAME code as your main install (shared
 # htdocs/cgi-bin, root-owned, read-only at the filesystem level), but under a
@@ -17,7 +17,7 @@
 #                                      served by remotepower-wsgi-demo on :$DEMO_PORT)
 #
 # Usage:
-#   sudo bash packaging/install-demo.sh demoremote.tvipper.com
+#   sudo bash packaging/install-demo.sh demoremote.example.com
 #   sudo bash packaging/install-demo.sh demoremote.example.com --cgi-user nginx
 #
 # Idempotent: re-running re-seeds the demo data and re-renders the systemd
@@ -52,7 +52,7 @@ usage() {
 Usage: sudo bash $0 <demo-hostname> [options]
 
 Required:
-  <demo-hostname>      e.g. demoremote.tvipper.com — the public DNS name
+  <demo-hostname>      e.g. demoremote.example.com — the public DNS name
                        you'll point at this server. Configure DNS + TLS
                        cert separately.
 

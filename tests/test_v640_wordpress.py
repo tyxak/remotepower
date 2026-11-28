@@ -323,8 +323,8 @@ class TestApiWiring(unittest.TestCase):
         self._orig = {n: getattr(api, n) for n in
                       ("require_auth", "verify_token", "get_token_from_request",
                        "geo_enrich", "respond")}
-        api.require_auth = lambda *a, **k: "jakob"
-        api.verify_token = lambda t: ("jakob", "admin")
+        api.require_auth = lambda *a, **k: "alice"
+        api.verify_token = lambda t: ("alice", "admin")
         api.get_token_from_request = lambda *a, **k: "tok"
         self.cap = {}
 

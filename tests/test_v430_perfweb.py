@@ -213,7 +213,7 @@ class TestFleetChecksCache(unittest.TestCase):
         api.DATA_DIR = self.d
         self._orig = {n: getattr(api, n) for n in
                       ('require_auth', '_scope_filter_devices', 'respond')}
-        api.require_auth = lambda require_admin=False: 'jakob'
+        api.require_auth = lambda require_admin=False: 'alice'
         api._scope_filter_devices = lambda d: d
         self.cap = {}
 

@@ -92,9 +92,9 @@ class TestRejectionMessagesAreActionable(_SaveCase):
     """The reported symptom: a 400 the operator cannot act on."""
 
     def test_loopback_target_names_the_ip_and_the_setting(self):
-        socket.getaddrinfo = _fake_dns({'bymanden.dk': '127.0.0.1'})
+        socket.getaddrinfo = _fake_dns({'example.dk': '127.0.0.1'})
         status, body = self.save([{'label': 'site', 'type': 'http',
-                                   'target': 'https://bymanden.dk',
+                                   'target': 'https://example.dk',
                                    'target_kind': 'host'}])
         self.assertEqual(status, 400)
         err = body['error']
@@ -106,8 +106,8 @@ class TestRejectionMessagesAreActionable(_SaveCase):
     def test_enabling_the_setting_makes_that_exact_save_succeed(self):
         """The message promises a fix — the fix must actually work, or the
         text is the 'UI that lies' class all over again."""
-        socket.getaddrinfo = _fake_dns({'bymanden.dk': '127.0.0.1'})
-        mon = [{'label': 'site', 'type': 'http', 'target': 'https://bymanden.dk',
+        socket.getaddrinfo = _fake_dns({'example.dk': '127.0.0.1'})
+        mon = [{'label': 'site', 'type': 'http', 'target': 'https://example.dk',
                 'target_kind': 'host'}]
         self.assertEqual(self.save(mon)[0], 400)
         cfg = api.load(api.CONFIG_FILE) or {}
@@ -184,7 +184,7 @@ class TestRejectionMessagesAreActionable(_SaveCase):
 class TestStaleMonitorDoesNotBlockTheSave(_SaveCase):
     """The editor re-posts the whole list; one rotten entry used to veto it."""
 
-    NEW = {'label': 'bymanden.dk', 'type': 'dns', 'target': 'bymanden.dk',
+    NEW = {'label': 'example.dk', 'type': 'dns', 'target': 'example.dk',
            'target_kind': 'host'}
 
     def _stored_entry(self, **over):
@@ -208,7 +208,7 @@ class TestStaleMonitorDoesNotBlockTheSave(_SaveCase):
 
         status, body = self.save([stale, self.NEW])
         self.assertEqual(status, 200, 'an untouched broken entry must not veto')
-        self.assertIn('bymanden.dk', [m['label'] for m in self.stored()])
+        self.assertIn('example.dk', [m['label'] for m in self.stored()])
         self.assertIn('via-edge', [m['label'] for m in self.stored()],
                       'the broken monitor must be KEPT, not dropped')
         self.assertTrue(body.get('monitor_warnings'))

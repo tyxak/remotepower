@@ -46,8 +46,8 @@ class _Base(unittest.TestCase):
                       ("require_admin_auth", "require_auth", "audit_log",
                        "respond", "method", "get_json_obj", "_get_client_ip", "verify_token",
                        "_ip_ratelimit")}
-        api.require_admin_auth = lambda: "jakob"
-        api.require_auth = lambda *a, **k: "jakob"
+        api.require_admin_auth = lambda: "dana"
+        api.require_auth = lambda *a, **k: "dana"
         api.audit_log = lambda actor, action, detail=None, **k: \
             self.audits.append((actor, action, detail))
         api._get_client_ip = lambda: "203.0.113.5"

@@ -87,7 +87,7 @@ class TestTheImportCleansTimePeriods(unittest.TestCase):
 
     def _apply(self, periods):
         doc = {"schema": api.DECLARATIVE_SCHEMA, "resources": {"time_periods": periods}}
-        r = api._declarative_apply(doc, "jakob", dry_run=False)
+        r = api._declarative_apply(doc, "alice", dry_run=False)
         api._LOAD_CACHE.clear()
         return r, (api.load(api.CONFIG_FILE) or {}).get("time_periods")
 
@@ -131,7 +131,7 @@ class TestTheImportCleansTimePeriods(unittest.TestCase):
         api._LOAD_CACHE.clear()
         doc = api._build_declarative_config()
         before = (api.load(api.CONFIG_FILE) or {})["time_periods"]
-        r = api._declarative_apply(doc, "jakob", dry_run=False)
+        r = api._declarative_apply(doc, "alice", dry_run=False)
         api._LOAD_CACHE.clear()
         self.assertNotIn("skipped", r["report"].get("time_periods", {}))
         self.assertEqual((api.load(api.CONFIG_FILE) or {})["time_periods"], before)
@@ -139,7 +139,7 @@ class TestTheImportCleansTimePeriods(unittest.TestCase):
     def test_a_dry_run_changes_nothing_and_still_reports_the_refusal(self):
         doc = {"schema": api.DECLARATIVE_SCHEMA,
                "resources": {"time_periods": [{"id": "../x", "name": "Bad", "weekly": {}}]}}
-        r = api._declarative_apply(doc, "jakob", dry_run=True)
+        r = api._declarative_apply(doc, "alice", dry_run=True)
         self.assertIn("skipped", r["report"]["time_periods"])
         api._LOAD_CACHE.clear()
         self.assertIsNone((api.load(api.CONFIG_FILE) or {}).get("time_periods"))
@@ -147,7 +147,7 @@ class TestTheImportCleansTimePeriods(unittest.TestCase):
     def test_the_other_collections_are_not_touched_by_the_cleaner(self):
         r = api._declarative_apply(
             {"schema": api.DECLARATIVE_SCHEMA, "resources": {"monitors": []}},
-            "jakob", dry_run=True)
+            "alice", dry_run=True)
         self.assertTrue(r["ok"])
 
 

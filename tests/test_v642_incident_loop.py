@@ -57,7 +57,7 @@ class _TimelineBase(unittest.TestCase):
         self._saved = {n: getattr(api, n) for n in
                        ("require_auth", "_caller_scope", "_tenant_gate",
                         "_caller_role", "_env")}
-        api.require_auth = lambda *a, **k: "jakob"
+        api.require_auth = lambda *a, **k: "alice"
         api._caller_scope = lambda *a, **k: None
         api._tenant_gate = lambda *a, **k: None
         api.save(api.DEVICES_FILE,
@@ -72,13 +72,13 @@ class _TimelineBase(unittest.TestCase):
         api.save(api.CMD_OUTPUT_FILE,
                  {"h1": [{"ts": T - 420, "cmd": "apt-get -y upgrade", "rc": 0}]})
         api.save(api.AUDIT_LOG_FILE, {"entries": [
-            {"ts": T - 840, "actor": "jakob", "action": "config_changed",
+            {"ts": T - 840, "actor": "alice", "action": "config_changed",
              "detail": "keys: cpu_warn_pct"},
-            {"ts": T - 600, "actor": "jakob", "action": "mitigate_fix",
+            {"ts": T - 600, "actor": "alice", "action": "mitigate_fix",
              "detail": "device=h1 kind=service_down"},
-            {"ts": T - 500, "actor": "jakob", "action": "mitigate_fix",
+            {"ts": T - 500, "actor": "alice", "action": "mitigate_fix",
              "detail": "device=h2 kind=x"},
-            {"ts": T - 100, "actor": "jakob", "action": "login_success",
+            {"ts": T - 100, "actor": "alice", "action": "login_success",
              "detail": "noise"},
         ]})
         api.save(api.CVE_FINDINGS_FILE, {})
@@ -211,7 +211,7 @@ class TestTimelineMergesOperatorChanges(_TimelineBase):
 
     def test_the_row_names_the_actor(self):
         rows = [i for i in self.tl("")["items"] if i["kind"] == "audit"]
-        self.assertTrue(all("jakob" in r["title"] for r in rows),
+        self.assertTrue(all("alice" in r["title"] for r in rows),
                         "an audit row that does not say WHO is half a record")
 
     def test_the_etag_separates_roles(self):
@@ -243,7 +243,7 @@ class TestTuningActionability(unittest.TestCase):
         n = self.now
         self._saved = {k: getattr(api, k) for k in
                        ("require_auth", "_caller_scope", "_tenant_gate", "_env")}
-        api.require_auth = lambda *a, **k: "jakob"
+        api.require_auth = lambda *a, **k: "alice"
         api._caller_scope = lambda *a, **k: None
         api._tenant_gate = lambda *a, **k: None
         api._env = lambda k, d="": d
@@ -262,9 +262,9 @@ class TestTuningActionability(unittest.TestCase):
         alerts += [{"id": f"b{i}", "event": "backup_stale", "device_id": "h1",
                     "device_name": "web-01", "ts": n - i * 3600,
                     "first_seen": n - i * 3600,
-                    "resolved_at": n - i * 3600 + 21600, "resolved_by": "jakob",
+                    "resolved_at": n - i * 3600 + 21600, "resolved_by": "alice",
                     "acknowledged_at": n - i * 3600 + 300,
-                    "acknowledged_by": "jakob"} for i in range(12)]
+                    "acknowledged_by": "alice"} for i in range(12)]
         api.save(api.ALERTS_FILE, {"alerts": alerts, "alert_seq": len(alerts)})
 
     def tearDown(self):

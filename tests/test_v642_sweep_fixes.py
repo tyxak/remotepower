@@ -817,8 +817,8 @@ class TestConfigSaveMergesRatherThanClobbers(unittest.TestCase):
                       ("require_admin_auth", "verify_token", "audit_log",
                        "fire_webhook", "respond", "method", "get_json_obj",
                        "record_config_revision")}
-        _api.require_admin_auth = lambda: "jakob"
-        _api.verify_token = lambda t: ("jakob", "admin")
+        _api.require_admin_auth = lambda: "alice"
+        _api.verify_token = lambda t: ("alice", "admin")
         _api.audit_log = lambda *a, **k: None
         _api.fire_webhook = lambda *a, **k: None
         _api.record_config_revision = lambda *a, **k: None

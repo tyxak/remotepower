@@ -100,7 +100,7 @@ def _drive_endpoint():
         # a HUMAN-resolved alert with only a resolve_note and no AI at all
         {"id": "a2", "event": "disk_full", "severity": "medium",
          "device_id": "db", "device_name": "db-03",
-         "resolved_at": now - 200, "resolved_by": "jakob",
+         "resolved_at": now - 200, "resolved_by": "alice",
          "resolve_note": "journald had eaten 40G; capped SystemMaxUse=2G"},
     ], "alert_seq": 2})
     api.run_incident_memory_if_due()
@@ -198,7 +198,7 @@ class TestServerHalf(unittest.TestCase):
         _s, body = _drive_endpoint()
         by_id = {o["alert_id"]: o for o in body["outcomes"]}
         self.assertEqual(by_id["a1"]["resolution"], "auto-resolved (recover event)")
-        self.assertEqual(by_id["a2"]["resolution"], "resolved by jakob")
+        self.assertEqual(by_id["a2"]["resolution"], "resolved by alice")
         self.assertEqual(by_id["a1"]["rating"], "up")
 
     def test_driven_similar_incidents_ranking_contract(self):

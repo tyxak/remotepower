@@ -378,7 +378,7 @@ class TestDevicesListIncludesMetricState(_ApiTestBase):
         self._seed_admin_session('admin')
         self.api.save(self.api.DEVICES_FILE, {
             'd-warn': {
-                'name': 'pmg01.tvipper.com',
+                'name': 'pmg01.example.com',
                 'monitored': True,
                 'last_seen': int(time.time()),
                 'token': 'devtok',
@@ -414,7 +414,7 @@ class TestDevicesListIncludesMetricState(_ApiTestBase):
         try:
             self.api.handle_devices_list()
         except self.api.HTTPError as e:
-            warn_dev = next(d for d in e.body if d['name'] == 'pmg01.tvipper.com')
+            warn_dev = next(d for d in e.body if d['name'] == 'pmg01.example.com')
             self.assertEqual(warn_dev['metric_state'], {'swap:': 'warning'},
                 'metric_state with a swap warning must arrive at the client '
                 'verbatim — the row aggregator depends on it')
@@ -497,7 +497,7 @@ class TestMitigationPlaybooksCoverage(unittest.TestCase):
     def test_js_and_python_mitigation_kinds_agree(self):
         """The client's MITIGATE_KINDS set and the server's _MITIGATE_PLAYBOOKS
         keys are two sources of truth for the same fact. When they drift,
-        the symptom is what Jakob hit: the server adds a playbook, the
+        the symptom is what Alice hit: the server adds a playbook, the
         🩺 button renders, the click handler refuses with "No mitigation
         playbook for <kind> yet" because the client list never grew.
 
@@ -812,7 +812,7 @@ class TestMetricThresholdRecomputeAfterChange(_ApiTestBase):
     """v3.0.4: prove the threshold-change → next-heartbeat → metric_state
     recompute flow works end-to-end on the server side.
 
-    Jakob's bug report: edited memory thresholds to W:40 C:50, host
+    Alice's bug report: edited memory thresholds to W:40 C:50, host
     reports mem 59.1%, but the Monitor page row still shows "OK". If
     THIS test passes, the server-side logic is correct and the issue
     is environmental (browser caching, agent not reporting mem_percent
@@ -827,7 +827,7 @@ class TestMetricThresholdRecomputeAfterChange(_ApiTestBase):
         # 'critical' (since 59.1 >= 50).
         self.api.save(self.api.DEVICES_FILE, {
             'pmg01': {
-                'name': 'pmg01.tvipper.com',
+                'name': 'pmg01.example.com',
                 'monitored': True,
                 'last_seen': int(time.time()),
                 'metric_thresholds': {
@@ -1042,7 +1042,7 @@ class TestAiPrioritiseAutoQueuesListing(unittest.TestCase):
             "not the listing. ✨ now auto-queues the right exec command.")
 
     def test_handler_has_pacman_listing_command(self):
-        """pacman is one of Jakob's target distros (CachyOS); the
+        """pacman is one of Alice's target distros (CachyOS); the
         listing command for pacman is `pacman -Qu`."""
         js = client_js()
         # The mapping must exist somewhere in the handler region. Be

@@ -62,9 +62,9 @@ class _HandlerBase(unittest.TestCase):
                        # a test below stands in for it and never put it back, so the next module to
                        # use this api instance read every caller as an administrator
                        '_resolve_role')}
-        api.require_auth = lambda require_admin=False: 'jakob'
-        api.require_admin_auth = lambda: 'jakob'
-        api.verify_token = lambda t: ('jakob', 'admin')
+        api.require_auth = lambda require_admin=False: 'dana'
+        api.require_admin_auth = lambda: 'dana'
+        api.verify_token = lambda t: ('dana', 'admin')
         api.get_token_from_request = lambda: 't'
         api.audit_log = lambda *a, **k: None
         api.fire_webhook = lambda *a, **k: None
@@ -174,7 +174,7 @@ class TestSudoAuditTrail(_HandlerBase):
             'd1': [{'ts': 200, 'user': 'alice', 'command': 'systemctl restart nginx'}],
             'd2': [{'ts': 300, 'user': 'bob', 'command': 'apt-get upgrade'}]})
         api._caller_scope = lambda: None
-        api.verify_token = lambda t: ('jakob', 'admin')
+        api.verify_token = lambda t: ('dana', 'admin')
         api._resolve_role = lambda role: {'admin': True}
         import os as _os
         _os.environ['QUERY_STRING'] = 'q=systemctl'

@@ -32,8 +32,8 @@ class _Base(unittest.TestCase):
     def setUp(self):
         self._orig = {n: getattr(api, n) for n in
                       ("require_auth", "verify_token", "get_token_from_request")}
-        api.require_auth = lambda *a, **k: "jakob"
-        api.verify_token = lambda *a, **k: ("jakob", "admin")
+        api.require_auth = lambda *a, **k: "alice"
+        api.verify_token = lambda *a, **k: ("alice", "admin")
         api.get_token_from_request = lambda: "tok"
         api.save(api.QUERY_TEMPLATES_FILE, {})
         api._LOAD_CACHE.clear()
@@ -89,7 +89,7 @@ class TestKindDiscriminator(_Base):
         """Every template saved before this change — nothing may disappear."""
         api.save(api.QUERY_TEMPLATES_FILE, {"old": {
             "id": "old", "name": "Legacy", "entity": "devices",
-            "owner": "jakob", "visibility": "shared"}})
+            "owner": "alice", "visibility": "shared"}})
         api._LOAD_CACHE.clear()
         self.assertEqual([t["name"] for t in self._list()], ["Legacy"])
 
@@ -132,7 +132,7 @@ class TestCapIsPerKind(_Base):
         store = {}
         for i in range(200):
             store[f"m{i}"] = {"id": f"m{i}", "name": f"m{i}", "kind": "metric",
-                              "owner": "jakob", "visibility": "private"}
+                              "owner": "alice", "visibility": "private"}
         api.save(api.QUERY_TEMPLATES_FILE, store)
         api._LOAD_CACHE.clear()
         st, _b = self._call(api.handle_query_template_create,

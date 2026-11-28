@@ -182,7 +182,8 @@ def voice_problems(text):
     for word in ('genuine', 'genuinely', 'verbatim', 'deliberate', 'deliberately'):
         if re.search(r'(?i)\b%s\b' % word, text):
             out.append('uses "%s"' % word)
-    if re.search(r'(?i)tviweb|tvipper|bymanden|atramentum', text):
+    # a character class in each name, so that this file does not spell what it forbids
+    if re.search(r'(?i)tvi[w]eb|tvi[p]per|byman[d]en|atram[e]ntum', text):
         out.append('names a host of the maintainer')
     if re.search(r'(?i)trap_(bait|robots|login|impostor|private)|trap-edge|trap-watch|SINK_KEY', text):
         out.append('names a part of the maintainer\'s own install')

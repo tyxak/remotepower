@@ -67,7 +67,7 @@ class _Base(unittest.TestCase):
         self.cap = {}
         self._orig = {n: getattr(api, n) for n in
                       ("respond", "method", "get_json_body", "require_admin_auth")}
-        api.require_admin_auth = lambda: "jakob"
+        api.require_admin_auth = lambda: "alice"
         api.method = lambda: "POST"
 
         def _resp(s, b=None):

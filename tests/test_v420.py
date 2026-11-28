@@ -57,11 +57,11 @@ class _ScanBase(unittest.TestCase):
                       ('verify_token', 'get_token_from_request', 'audit_log',
                        'respond', 'method', 'get_json_body', '_caller_scope',
                        'require_admin_auth')}
-        api.verify_token = lambda t: ('jakob', 'admin')
+        api.verify_token = lambda t: ('alice', 'admin')
         api.get_token_from_request = lambda: 't'
         api.audit_log = lambda *a, **k: None
         api._caller_scope = lambda: None
-        api.require_admin_auth = lambda: 'jakob'
+        api.require_admin_auth = lambda: 'alice'
 
         def _resp(s, b=None):
             self.cap['s'] = s
@@ -100,7 +100,7 @@ class _ScanBase(unittest.TestCase):
         return created['token'], created['id']
 
     def _as_admin(self):
-        api.verify_token = lambda t: ('jakob', 'admin')
+        api.verify_token = lambda t: ('alice', 'admin')
 
 
 class TestScanPermission(_ScanBase):
@@ -130,7 +130,7 @@ class TestWpscanVhostGate(_ScanBase):
 
     def _queue(self, **over):
         self._device()
-        api.verify_token = lambda t: ('jakob', 'admin')
+        api.verify_token = lambda t: ('alice', 'admin')
         api.method = lambda: 'POST'
         body = {'device_id': 'dev1', 'tool': 'wpscan', 'profile': 'passive',
                 'intensity': 'quick', **over}
@@ -594,7 +594,7 @@ class TestActiveScans(_ScanBase):
         self.assertEqual(rec['profile'], 'active')
         self.assertTrue(rec['attested'])
         self.assertTrue(rec['window_overridden'])
-        self.assertEqual(rec['attested_by'], 'jakob')
+        self.assertEqual(rec['attested_by'], 'alice')
 
     def test_active_domain_no_window_needed(self):
         tid = self._verified_target('example.com')
@@ -884,7 +884,7 @@ class TestScanFindingInfoOnly(_ScanBase):
         return 'sc1'
 
     def test_ondemand_does_not_fire(self):
-        api._apply_scan_results(self._running('jakob'), 'done',
+        api._apply_scan_results(self._running('alice'), 'done',
                                 [{'severity': 'critical', 'title': 'x'}], '', by='sat1')
         self.assertEqual(self._fired, [])
 

@@ -37,8 +37,8 @@ class _Base(unittest.TestCase):
         self._orig = {n: getattr(api, n) for n in
                       ('require_auth', 'require_admin_auth', 'audit_log',
                        'respond', 'method', 'get_json_obj')}
-        api.require_auth = lambda require_admin=False: 'jakob'
-        api.require_admin_auth = lambda: 'jakob'
+        api.require_auth = lambda require_admin=False: 'alice'
+        api.require_admin_auth = lambda: 'alice'
         api.audit_log = lambda *a, **k: None
         api.method = lambda: 'POST'
         self.cap = {}

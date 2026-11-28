@@ -37,7 +37,7 @@ from e2e_harness import SKIP_REASON, browser_available  # noqa: E402
 _GATE = browser_available() or browser_required.required()
 _STACK = {}
 HOST, NAME = "gt01", "gitea.lab"
-CHROME = "/run/user/1000/psd/jaove-google-chrome"
+CHROME = "/run/user/1000/psd/dana-google-chrome"
 
 
 def mount(path, percent, used, total, fstype="btrfs", **extra):
@@ -51,7 +51,7 @@ REAL = [
     mount("/home", 49.7, 454.35, 927.4),
     mount("/root", 49.7, 454.35, 927.4),
     mount("/run/user/1000/doc", 0.0, 0.0, 0.0, "fuse.portal"),
-    mount("/run/user/1000/psd/jaove-firefox-snkiqd2t.default-release", 4.1, 0.26, 6.26, "fuse.fuse-overlayfs"),
+    mount("/run/user/1000/psd/dana-firefox-snkiqd2t.default-release", 4.1, 0.26, 6.26, "fuse.fuse-overlayfs"),
     mount(CHROME, 4.1, 0.26, 6.26, "fuse.fuse-overlayfs"),
     mount("/srv", 49.7, 454.35, 927.4),
     mount("/var/cache", 49.7, 454.35, 927.4),

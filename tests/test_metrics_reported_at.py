@@ -123,7 +123,7 @@ class TestTheHostListCarriesIt(_Beats):
             raise _Captured(status, body)
 
         saved = (api.respond, api.require_auth, api._caller_scope)
-        api.respond, api.require_auth, api._caller_scope = _resp, (lambda: "jakob"), (lambda: None)
+        api.respond, api.require_auth, api._caller_scope = _resp, (lambda: "alice"), (lambda: None)
         os.environ["QUERY_STRING"] = "slim=1" if slim else ""
         api._LOAD_CACHE.clear()
         try:

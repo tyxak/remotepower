@@ -76,7 +76,7 @@ class TestUiPrefsKeepTheTypeface(_Base):
         self.user = "bob"
         self.call(api.handle_ui_prefs_set, body={"typeface": "b612"})
         users = api.load(api.USERS_FILE)
-        self.assertEqual(users["jakob"]["ui_prefs"]["typeface"], "system")
+        self.assertEqual(users["alice"]["ui_prefs"]["typeface"], "system")
         self.assertEqual(users["bob"]["ui_prefs"]["typeface"], "b612")
 
     def test_a_viewer_can_set_their_own(self):

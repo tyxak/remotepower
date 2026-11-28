@@ -35,7 +35,7 @@ _spec.loader.exec_module(api)
 
 # The real shape `sensors -A -j` produces on the dev box, trimmed. AUXTIN2 is
 # the dead pin; Package id 0 is the reading that actually matters.
-JAOVE_TEMPS = [
+ALICE_TEMPS = [
     {"label": "nct6798-isa-0290/SYSTIN", "current_c": 31.0, "crit_c": 125.0},
     {"label": "nct6798-isa-0290/CPUTIN", "current_c": 34.5, "crit_c": 100.0},
     {"label": "nct6798-isa-0290/AUXTIN2", "current_c": 115.0, "crit_c": 100.0},
@@ -89,9 +89,9 @@ class TestSuspectFlag(unittest.TestCase):
         If this ever starts filtering, a genuinely overheating host goes quiet.
         """
         dev = {"id": "d-sens-1"}
-        rec = {"hardware": {"temps": list(JAOVE_TEMPS)}}
+        rec = {"hardware": {"temps": list(ALICE_TEMPS)}}
         live = api._hw_temps_live(dev, rec)
-        self.assertEqual(len(live), len(JAOVE_TEMPS))
+        self.assertEqual(len(live), len(ALICE_TEMPS))
         self.assertIn("nct6798-isa-0290/AUXTIN2",
                       [t["label"] for t in live])
 
@@ -102,7 +102,7 @@ class TestOperatorIgnore(unittest.TestCase):
     def setUp(self):
         self.dev = {"id": "d-sens-2",
                     "sensor_ignores": ["nct6798-isa-0290/AUXTIN2"]}
-        self.rec = {"hardware": {"temps": list(JAOVE_TEMPS)}}
+        self.rec = {"hardware": {"temps": list(ALICE_TEMPS)}}
 
     def test_ignored_sensor_excluded_from_live_set(self):
         labels = [t["label"] for t in api._hw_temps_live(self.dev, self.rec)]
@@ -124,7 +124,7 @@ class TestOperatorIgnore(unittest.TestCase):
             dev = {"id": "d", "sensor_ignores": bad}
             self.assertIsInstance(api._sensor_ignores(dev), set)
             self.assertEqual(len(api._hw_temps_live(dev, self.rec)),
-                             len(JAOVE_TEMPS))
+                             len(ALICE_TEMPS))
 
 
 class TestIngestDropsRails(unittest.TestCase):
@@ -144,7 +144,7 @@ class TestIngestDropsRails(unittest.TestCase):
             {"label": "nct6798-isa-0290/AUXTIN3", "current_c": 127.0, "crit_c": 100.0},
             {"label": "coretemp-isa-0000/Package id 0", "current_c": 39.0},
         ]}}
-        api._ingest_hardware("d-ing-1", "jaove", body, 1_700_000_000,
+        api._ingest_hardware("d-ing-1", "alice", body, 1_700_000_000,
                              dev={"id": "d-ing-1"})
         rec = (api.load(api.HARDWARE_FILE) or {}).get("d-ing-1") or {}
         labels = [t["label"] for t in api._hw_temps(rec)]
@@ -159,7 +159,7 @@ class TestIngestDropsRails(unittest.TestCase):
             {"label": "coretemp-isa-0000/Package id 0", "current_c": 39.0},
         ]}}
         api._ingest_hardware(
-            "d-ing-2", "jaove", body, 1_700_000_000,
+            "d-ing-2", "alice", body, 1_700_000_000,
             dev={"id": "d-ing-2", "sensor_ignores": ["nct6798-isa-0290/AUXTIN2"]})
         rec = (api.load(api.HARDWARE_FILE) or {}).get("d-ing-2") or {}
         self.assertFalse(rec.get("_temp_high"),
@@ -170,7 +170,7 @@ class TestIngestDropsRails(unittest.TestCase):
         body = {"hardware": {"temps": [
             {"label": "coretemp-isa-0000/Package id 0", "current_c": 96.0},
         ]}}
-        api._ingest_hardware("d-ing-3", "jaove", body, 1_700_000_000,
+        api._ingest_hardware("d-ing-3", "alice", body, 1_700_000_000,
                              dev={"id": "d-ing-3", "sensor_ignores": ["something-else"]})
         rec = (api.load(api.HARDWARE_FILE) or {}).get("d-ing-3") or {}
         self.assertTrue(rec.get("_temp_high"),
@@ -186,10 +186,10 @@ class TestBackwardCompatibleSignature(unittest.TestCase):
         api.HARDWARE_FILE = d / "hardware.json"
         api.save(api.HARDWARE_FILE, {})
         try:
-            api._ingest_hardware("d-bc", "h", {"hardware": {"temps": list(JAOVE_TEMPS)}},
+            api._ingest_hardware("d-bc", "h", {"hardware": {"temps": list(ALICE_TEMPS)}},
                                  1_700_000_000)
             rec = (api.load(api.HARDWARE_FILE) or {}).get("d-bc") or {}
-            self.assertEqual(len(api._hw_temps(rec)), len(JAOVE_TEMPS))
+            self.assertEqual(len(api._hw_temps(rec)), len(ALICE_TEMPS))
         finally:
             api.HARDWARE_FILE = prev
 

@@ -217,7 +217,7 @@ class TestTheEdge(_Lists):
         self.policy(lookup_enabled=True, report_enabled=False, block_enabled=True, edgelist_abuseipdb=False,
                     edgelist_sniffcat=False)
 
-    # tviweb01's web logs say visitors arrive through Cloudflare: no host rule can match them. The agent sends this with
+    # web01's web logs say visitors arrive through Cloudflare: no host rule can match them. The agent sends this with
     # every pass and the server rewrites the host's record from it, so it has to travel with the evidence.
     SOURCES = [{'kind': 'web', 'path': '/var/log/nginx/access.log', 'state': 'ok', 'proxied': True}]
 

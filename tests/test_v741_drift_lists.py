@@ -79,7 +79,7 @@ class _Base(_SaveBase):
             setattr(api, attr, self.d / self._more[attr].name)
         self._orig2 = {n: getattr(api, n) for n in ("require_instance_admin_auth", "_require_platform_operator",
                                                     "get_json_body")}
-        api.require_instance_admin_auth = lambda *a, **k: "jakob"
+        api.require_instance_admin_auth = lambda *a, **k: "alice"
         api._require_platform_operator = lambda *a, **k: None
         api.save(api.DEVICES_FILE, {})
         self.cfg()

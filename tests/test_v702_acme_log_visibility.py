@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """A force renew that produces no log must say so.
 
-Reported from the field: an operator forced a renewal of gmc.tvipper.com, the
+Reported from the field: an operator forced a renewal of gmc.example.com, the
 certificate WAS renewed, and the Logs tab stayed empty with no error anywhere.
 
 The server reserves a log file at queue time so the action appears as `pending`
@@ -68,9 +68,9 @@ class _Base(unittest.TestCase):
         api.log_command = lambda *a, **k: None
         api._scope_block_device = lambda *a, **k: None
         api._LOAD_CACHE.clear()
-        api.save(api.DEVICES_FILE, {'w1': {'name': 'tviweb01.tvipper.com'}})
+        api.save(api.DEVICES_FILE, {'w1': {'name': 'web01.example.com'}})
         api.save(api.ACME_STATE_FILE, {'w1': {'home': '/root/.acme.sh', 'certs': [
-            {'domain': 'gmc.tvipper.com', 'alt_names': ['www.gmc.tvipper.com']}]}})
+            {'domain': 'gmc.example.com', 'alt_names': ['www.gmc.example.com']}]}})
         api._LOAD_CACHE.clear()
 
     def tearDown(self):
@@ -95,7 +95,7 @@ class TestTheHappyPathStillWorks(_Base):
     queue path that had stopped working entirely would satisfy those too."""
 
     def test_the_action_queues_and_the_log_appears_as_pending(self):
-        st, data = self._call(api.handle_acme_force_renew, 'w1', 'gmc.tvipper.com')
+        st, data = self._call(api.handle_acme_force_renew, 'w1', 'gmc.example.com')
         self.assertEqual(st, 200)
         self.assertTrue(data['ok'])
         self.assertNotIn('log_error', data)
@@ -103,7 +103,7 @@ class TestTheHappyPathStillWorks(_Base):
         self.assertEqual(len(queued), 1)
         self.assertIn('#acme:', queued[0])
         api.method = lambda: 'GET'
-        st, detail = self._call(api.handle_acme_detail, 'w1', 'gmc.tvipper.com')
+        st, detail = self._call(api.handle_acme_detail, 'w1', 'gmc.example.com')
         self.assertEqual(st, 200)
         self.assertEqual(len(detail['logs']), 1, detail)
         self.assertIsNone(detail['logs'][0]['rc'], 'a queued run reads as pending')
@@ -121,7 +121,7 @@ class TestAReservationFailureIsReported(_Base):
         """A renewal that happens without a log beats one that does not
         happen."""
         self._break_the_log_dir()
-        st, data = self._call(api.handle_acme_force_renew, 'w1', 'gmc.tvipper.com')
+        st, data = self._call(api.handle_acme_force_renew, 'w1', 'gmc.example.com')
         self.assertEqual(st, 200)
         self.assertTrue(data['ok'])
         self.assertEqual(len((api.load(api.CMDS_FILE) or {}).get('w1') or []), 1,
@@ -129,7 +129,7 @@ class TestAReservationFailureIsReported(_Base):
 
     def test_but_the_response_says_the_log_is_missing(self):
         self._break_the_log_dir()
-        _st, data = self._call(api.handle_acme_force_renew, 'w1', 'gmc.tvipper.com')
+        _st, data = self._call(api.handle_acme_force_renew, 'w1', 'gmc.example.com')
         self.assertIn('log_error', data,
                       'the operator gets a success toast promising output in a '
                       'tab that will stay empty')
@@ -137,7 +137,7 @@ class TestAReservationFailureIsReported(_Base):
 
     def test_and_the_audit_entry_records_it(self):
         self._break_the_log_dir()
-        self._call(api.handle_acme_force_renew, 'w1', 'gmc.tvipper.com')
+        self._call(api.handle_acme_force_renew, 'w1', 'gmc.example.com')
         self.assertIn('log_error', str(self.audit[-1]))
 
     def test_the_page_tells_the_operator(self):
@@ -159,7 +159,7 @@ class TestAnUnreadableLogDirIsReported(_Base):
         api.method = lambda: 'GET'
         Path.is_dir = boom
         try:
-            st, detail = self._call(api.handle_acme_detail, 'w1', 'gmc.tvipper.com')
+            st, detail = self._call(api.handle_acme_detail, 'w1', 'gmc.example.com')
         finally:
             Path.is_dir = real_is_dir
         self.assertEqual(st, 200, 'the cert detail must still render')
@@ -172,13 +172,13 @@ class TestAnUnreadableLogDirIsReported(_Base):
     def test_one_unreadable_row_does_not_empty_the_list(self):
         """The per-file stat used to sit under the outer handler, so a file
         removed between the listing and its stat lost every OTHER row too."""
-        self._call(api.handle_acme_force_renew, 'w1', 'gmc.tvipper.com')
-        self._call(api.handle_acme_force_renew, 'w1', 'gmc.tvipper.com')
+        self._call(api.handle_acme_force_renew, 'w1', 'gmc.example.com')
+        self._call(api.handle_acme_force_renew, 'w1', 'gmc.example.com')
         junk = api.ACME_LOGS_DIR / 'w1__zzzzzzzzzzzz.log'
         junk.write_text('x')
         junk.with_suffix('.meta.json').write_text('{ this is not json')
         api.method = lambda: 'GET'
-        _st, detail = self._call(api.handle_acme_detail, 'w1', 'gmc.tvipper.com')
+        _st, detail = self._call(api.handle_acme_detail, 'w1', 'gmc.example.com')
         self.assertEqual(len(detail['logs']), 2,
                          f"the two real runs were lost with the bad row: {detail}")
 

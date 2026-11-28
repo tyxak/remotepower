@@ -278,7 +278,7 @@ class _Suggestions(_Base):
     def setUp(self):
         super().setUp()
         self._saved = {n: getattr(api, n) for n in ("verify_token", "get_token_from_request")}
-        api.verify_token = lambda t: ("jakob", "admin")
+        api.verify_token = lambda t: ("alice", "admin")
         api.get_token_from_request = lambda: "t"
         api.save(api.DEP_DISMISS_FILE, {})
         api.save(api.PEER_CONNS_FILE, {})

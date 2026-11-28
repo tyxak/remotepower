@@ -81,9 +81,9 @@ class TestSoftwarePolicyViolationsAreScoped(unittest.TestCase):
 class TestSshPublicKeyValidator(unittest.TestCase):
     ACCEPT = [
         ("plain", "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIabc"),
-        ("single-word comment", "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIabc jakob@laptop"),
+        ("single-word comment", "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIabc alice@laptop"),
         # ssh-keygen -C accepts these; the validator used to 400 them.
-        ("multi-word comment", "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIabc jakob work laptop"),
+        ("multi-word comment", "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIabc alice work laptop"),
         ("from= options prefix",
          'from="10.0.0.0/8" ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIabc admin'),
         ("no-pty options", "no-pty,no-agent-forwarding ssh-rsa AAAAB3NzaC1yc2E bkp"),

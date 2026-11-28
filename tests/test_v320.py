@@ -98,7 +98,7 @@ class TestAlertsLedger(_ApiTestBase):
 
     def test_device_offline_creates_critical_alert(self):
         self.api.fire_webhook('device_offline',
-            {'device_id': 'd-1', 'device_name': 'tviweb01'})
+            {'device_id': 'd-1', 'device_name': 'web01'})
         rows = self.api.load(self.api.ALERTS_FILE).get('alerts', [])
         self.assertEqual(len(rows), 1)
         self.assertEqual(rows[0]['severity'], 'critical')
@@ -109,9 +109,9 @@ class TestAlertsLedger(_ApiTestBase):
 
     def test_device_online_auto_resolves_matching_offline(self):
         self.api.fire_webhook('device_offline',
-            {'device_id': 'd-1', 'device_name': 'tviweb01'})
+            {'device_id': 'd-1', 'device_name': 'web01'})
         self.api.fire_webhook('device_online',
-            {'device_id': 'd-1', 'device_name': 'tviweb01'})
+            {'device_id': 'd-1', 'device_name': 'web01'})
         rows = self.api.load(self.api.ALERTS_FILE).get('alerts', [])
         self.assertEqual(len(rows), 1, 'recover must not create a new row')
         self.assertEqual(rows[0]['resolved_by'], 'auto')
@@ -1775,7 +1775,7 @@ class TestAlertsClear(_ApiTestBase):
 class TestUnmonitoredAlertSuppression(_ApiTestBase):
     """Regression: alerts.json must not gain rows for unmonitored devices.
 
-    Reported on the live v3.2.0 deploy: a log_alert on host `jaove` showed
+    Reported on the live v3.2.0 deploy: a log_alert on host `dana` showed
     up in the Open inbox even though that device is monitored=false. The
     fix puts the same monitored-gate inside _record_alert that fire_webhook
     already has on its outbound fan-out path.
@@ -1794,10 +1794,10 @@ class TestUnmonitoredAlertSuppression(_ApiTestBase):
 
     def test_unmonitored_device_alert_skipped(self):
         self.api.save(self.api.DEVICES_FILE, {
-            'd-unmon': {'name': 'jaove', 'monitored': False},
+            'd-unmon': {'name': 'dana', 'monitored': False},
         })
         self.api.fire_webhook('log_alert', {
-            'device_id': 'd-unmon', 'device_name': 'jaove',
+            'device_id': 'd-unmon', 'device_name': 'dana',
             'unit':      'system',
             'pattern':   'error',
             'level':     'warning',

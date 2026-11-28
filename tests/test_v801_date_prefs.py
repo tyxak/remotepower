@@ -142,7 +142,7 @@ class TestUiPrefsKeepTheDateOrderAndTheClock(_Base):
         self.user = "bob"
         self.call(api.handle_ui_prefs_set, body={"date_order": "mdy", "clock": "h12"})
         users = api.load(api.USERS_FILE)
-        self.assertEqual(users["jakob"]["ui_prefs"], {"date_order": "dmy"})
+        self.assertEqual(users["alice"]["ui_prefs"], {"date_order": "dmy"})
         self.assertEqual(users["bob"]["ui_prefs"], {"date_order": "mdy", "clock": "h12"})
 
     def test_a_viewer_can_set_their_own(self):

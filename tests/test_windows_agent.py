@@ -773,7 +773,7 @@ class TestAgentSideChecks(unittest.TestCase):
 
 
 _PWSH = None
-for _cand in ("/home/jaove/.claude/jobs/2bd1277d/tmp/pwsh/pwsh", "pwsh"):
+for _cand in ("/home/alice/.claude/jobs/2bd1277d/tmp/pwsh/pwsh", "pwsh"):
     import shutil as _sh
     _p = _cand if os.path.exists(_cand) else _sh.which(_cand)
     if _p:

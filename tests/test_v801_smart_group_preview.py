@@ -72,7 +72,7 @@ class _Base(unittest.TestCase):
         for n, old in self._files.items():
             setattr(api, n, self.d / Path(old).name)              # the basename is the storage key on SQLite and Postgres
         self._stubs = {n: getattr(api, n) for n in STUBS}
-        self.who = ("jakob", "admin")
+        self.who = ("alice", "admin")
         self.audit = []
         self.http_method = "POST"
         self.body = {}
@@ -91,7 +91,7 @@ class _Base(unittest.TestCase):
 
         api.respond = _respond
         api._begin_request()
-        self.put("USERS_FILE", {"jakob": {"role": "admin", "created": 1}, "bob": {"role": "viewer", "created": 1}})
+        self.put("USERS_FILE", {"alice": {"role": "admin", "created": 1}, "bob": {"role": "viewer", "created": 1}})
         self.put("CONFIG_FILE", {})
         self.put("DEVICES_FILE", {})
 
@@ -143,7 +143,7 @@ class _Base(unittest.TestCase):
 
     def two_tenants(self):
         self.put("TENANTS_FILE", {"default": {"name": "Default", "builtin": True}, "acme": {"name": "Acme", "status": "active"}})
-        self.put("USERS_FILE", {"jakob": {"role": "admin", "tenant_id": "default"}, "acmeadmin": {"role": "admin", "tenant_id": "acme"},
+        self.put("USERS_FILE", {"alice": {"role": "admin", "tenant_id": "default"}, "acmeadmin": {"role": "admin", "tenant_id": "acme"},
                                 "bob": {"role": "viewer", "tenant_id": "default"}})
         self.put("CONFIG_FILE", {"tenancy_enforced": True})
 
@@ -481,7 +481,7 @@ class TestAnApiKeyWithADeviceScope(_Base):
         self.token = "KEY-ALL"
         status, body = self.preview({"monitored": True})
         self.assertEqual((status, body["count"], self.ids(body)), (200, 5, self.EVERYONE))
-        api.verify_token = lambda token: ("jakob", "admin")                       # a session: no key, so no key scope
+        api.verify_token = lambda token: ("alice", "admin")                       # a session: no key, so no key scope
         status, body = self.preview({"monitored": True})
         self.assertEqual((status, body["count"], self.ids(body)), (200, 5, self.EVERYONE))
 
@@ -731,7 +731,7 @@ class TestWhoMayAskAndWhatItChanges(_Base):
 
     def test_viewing_the_groups_and_previewing_one_need_the_same_role(self):
         self.put("DEVICES_FILE", self.fleet(5))
-        cases = (("jakob", "admin", True), ("bob", "viewer", False), ("mcp", "mcp", False), ("auditor", "auditor", False),
+        cases = (("alice", "admin", True), ("bob", "viewer", False), ("mcp", "mcp", False), ("auditor", "auditor", False),
                  ("finance", "finance", False), ("custom", "no-such-role", False))
         for user, role, allowed in cases:
             with self.subTest(role=role):

@@ -132,7 +132,7 @@ class TestImportRoundTrip(unittest.TestCase):
 
         api.save(api.CONFIG_FILE, {"smtp_password": "set-during-the-rebuild"})
         api._LOAD_CACHE.clear()
-        api._declarative_apply(doc, "jakob", dry_run=False)
+        api._declarative_apply(doc, "alice", dry_run=False)
 
         cfg = api.load(api.CONFIG_FILE) or {}
         self.assertEqual(cfg.get("inode_warn_percent"), 88)
@@ -146,7 +146,7 @@ class TestImportRoundTrip(unittest.TestCase):
         api._LOAD_CACHE.clear()
         api._declarative_apply(
             {"schema": api.DECLARATIVE_SCHEMA, "resources": {},
-             "settings": {"online_ttl": 900}}, "jakob", dry_run=False)
+             "settings": {"online_ttl": 900}}, "alice", dry_run=False)
         cfg = api.load(api.CONFIG_FILE) or {}
         self.assertEqual(cfg.get("smtp_password"), "keep-me")
         self.assertEqual(cfg.get("online_ttl"), 900)
@@ -161,7 +161,7 @@ class TestImportRoundTrip(unittest.TestCase):
             {"schema": api.DECLARATIVE_SCHEMA, "resources": {},
              "settings": {"smtp_password": "pwned", "storage_backend": "x",
                           "inode_warn_percent": 70}},
-            "jakob", dry_run=False)
+            "alice", dry_run=False)
         cfg = api.load(api.CONFIG_FILE) or {}
         self.assertEqual(cfg.get("smtp_password"), "keep-me")
         self.assertIsNone(cfg.get("storage_backend"))
@@ -172,13 +172,13 @@ class TestImportRoundTrip(unittest.TestCase):
         r = api._declarative_apply(
             {"schema": api.DECLARATIVE_SCHEMA, "resources": {},
              "settings": {"smtp_password": "x", "inode_warn_percent": 70}},
-            "jakob", dry_run=True)
+            "alice", dry_run=True)
         self.assertEqual(r["report"]["settings"]["applied"], 1)
         self.assertIn("smtp_password", r["report"]["settings"]["refused"])
 
     def test_a_document_with_no_settings_block_still_imports(self):
         r = api._declarative_apply(
-            {"schema": api.DECLARATIVE_SCHEMA, "resources": {}}, "jakob",
+            {"schema": api.DECLARATIVE_SCHEMA, "resources": {}}, "alice",
             dry_run=True)
         self.assertTrue(r["ok"])
         self.assertNotIn("settings", r["report"])
@@ -186,7 +186,7 @@ class TestImportRoundTrip(unittest.TestCase):
     def test_a_malformed_settings_block_is_reported_not_applied(self):
         r = api._declarative_apply(
             {"schema": api.DECLARATIVE_SCHEMA, "resources": {},
-             "settings": ["not", "an", "object"]}, "jakob", dry_run=True)
+             "settings": ["not", "an", "object"]}, "alice", dry_run=True)
         self.assertIn("skipped", r["report"]["settings"])
 
     def test_export_and_import_share_one_allowlist(self):

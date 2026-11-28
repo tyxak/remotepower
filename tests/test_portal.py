@@ -232,8 +232,8 @@ class TestPortalViewHidesInternal(_Base):
         view = api._portal_ticket_view({
             'number': 1, 'subject': 's', 'status': 'ongoing', 'messages': [
                 {'author': 'portal:ct_a', 'body': 'customer msg', 'at': 1},
-                {'author': 'jakob', 'body': 'INTERNAL note', 'internal': True, 'at': 2},
-                {'author': 'jakob', 'body': 'public reply', 'direction': 'out', 'at': 3}]})
+                {'author': 'alice', 'body': 'INTERNAL note', 'internal': True, 'at': 2},
+                {'author': 'alice', 'body': 'public reply', 'direction': 'out', 'at': 3}]})
         bodies = [m['body'] for m in view['messages']]
         self.assertIn('customer msg', bodies)
         self.assertIn('public reply', bodies)
@@ -247,10 +247,10 @@ class TestPortalViewHidesInternal(_Base):
         view = api._portal_ticket_view({
             'number': 2, 'subject': 's', 'status': 'ongoing', 'messages': [
                 {'author': 'portal:ct_a', 'body': 'customer question', 'at': 1},
-                {'author': 'jakob', 'body': 'ESCALATE TO LEGAL', 'direction': 'note', 'at': 2},
-                {'author': 'jakob', 'body': 'emailed answer', 'direction': 'out', 'at': 3},
+                {'author': 'alice', 'body': 'ESCALATE TO LEGAL', 'direction': 'note', 'at': 2},
+                {'author': 'alice', 'body': 'emailed answer', 'direction': 'out', 'at': 3},
                 {'author': 'cust@x.io', 'body': 'inbound email', 'direction': 'in', 'at': 4},
-                {'author': 'jakob', 'body': 'FUTURE UNKNOWN TYPE', 'direction': 'draft', 'at': 5}]})
+                {'author': 'alice', 'body': 'FUTURE UNKNOWN TYPE', 'direction': 'draft', 'at': 5}]})
         bodies = [m['body'] for m in view['messages']]
         self.assertNotIn('ESCALATE TO LEGAL', bodies)      # internal note hidden
         self.assertNotIn('FUTURE UNKNOWN TYPE', bodies)    # allowlist: unknown dir withheld
@@ -320,7 +320,7 @@ class TestPortalEnableGuard(_Base):
     request Host (host-header ATO + broken under WSGI). Any save that would leave
     the portal enabled without a base URL is rejected, from any host."""
 
-    def _save(self, body, host='remote.tvipper.com'):
+    def _save(self, body, host='remote.example.com'):
         orig = getattr(api, 'require_admin_auth', None)
         api.require_admin_auth = lambda *a, **k: 'admin'
         api.method = lambda: 'POST'
@@ -343,7 +343,7 @@ class TestPortalEnableGuard(_Base):
     def test_enable_without_url_rejected_even_from_real_host(self):
         api.save(api.CONFIG_FILE, {'portal_enabled': False})
         api._invalidate_load_cache(api.CONFIG_FILE)
-        self._save({'portal_enabled': True}, host='remote.tvipper.com')
+        self._save({'portal_enabled': True}, host='remote.example.com')
         self.assertTrue(self._rejected_400())      # base URL mandatory, any host
 
     def test_enable_with_url_allowed(self):

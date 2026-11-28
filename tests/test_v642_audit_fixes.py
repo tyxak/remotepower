@@ -104,7 +104,7 @@ class TestAgentConsoleCommandsRun(unittest.TestCase):
         self._orig = {n: getattr(api, n) for n in
                       ("respond", "method", "get_json_body", "require_admin_auth",
                        "_scope_block_device", "_check_exec_allowlist", "audit_log")}
-        api.require_admin_auth = lambda: "jakob"
+        api.require_admin_auth = lambda: "alice"
         api._scope_block_device = lambda d, strict=False: None
         api._check_exec_allowlist = lambda d, c, dv: (True, "")
         api.audit_log = lambda *a, **k: None
@@ -301,7 +301,7 @@ class TestItsmCloseLoopActuallyFires(unittest.TestCase):
         api._ssrf_safe_opener = lambda **k: _Op()
         try:
             api._itsm_close_ticket({"ticket_ref": "OPS-12", "ticket_id": "OPS-12",
-                                    "ticket_dest": "d1", "resolved_by": "jakob",
+                                    "ticket_dest": "d1", "resolved_by": "alice",
                                     "title": "Disk", "device_name": "db1"})
         finally:
             api._ssrf_safe_opener = real
@@ -385,7 +385,7 @@ class TestMcpAcknowledgedStatus(unittest.TestCase):
         orig = {n: getattr(api, n) for n in
                 ("require_auth", "respond", "_env", "_filter_alerts_for_caller",
                  "_annotate_alert_correlation")}
-        api.require_auth = lambda **k: "jakob"
+        api.require_auth = lambda **k: "alice"
         api._filter_alerts_for_caller = lambda al: al
         api._annotate_alert_correlation = lambda al: al
 
@@ -447,7 +447,7 @@ class TestThresholdPreviewIsHonestAboutCoverage(unittest.TestCase):
         self.cap = {}
         self._orig = {n: getattr(api, n) for n in
                       ("respond", "method", "get_json_body", "require_admin_auth")}
-        api.require_admin_auth = lambda: "jakob"
+        api.require_admin_auth = lambda: "alice"
         api.method = lambda: "POST"
 
         def _resp(s, b=None):

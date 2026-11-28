@@ -66,7 +66,7 @@ class TestActivityDedup(unittest.TestCase):
         # the reported case (8x log_alert / pmg01 / postfix.service).
         events = [
             {'event': 'log_alert',
-             'payload': {'host': 'pmg01.tvipper.com', 'unit': 'postfix.service'}}
+             'payload': {'host': 'pmg01.example.com', 'unit': 'postfix.service'}}
             for _ in range(8)
         ]
         # Plus one genuinely different entry that must survive.
@@ -91,7 +91,7 @@ class TestActivityDedup(unittest.TestCase):
         # 8 identical → 1; the distinct one survives → 2 total.
         self.assertEqual(len(kept), 2)
         hosts = {(k.get('payload') or {}).get('host') for k in kept}
-        self.assertEqual(hosts, {'pmg01.tvipper.com', 'web01'})
+        self.assertEqual(hosts, {'pmg01.example.com', 'web01'})
 
 
 if __name__ == '__main__':

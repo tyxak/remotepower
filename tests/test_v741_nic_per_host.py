@@ -55,7 +55,7 @@ class _Base(_SaveBase):
         for f in (api.DEVICES_FILE, api.CONFIG_FILE):
             api._invalidate_load_cache(f)
         self._orig2 = {n: getattr(api, n) for n in ("require_auth", "get_token_from_request")}
-        api.require_auth = lambda **k: "jakob"
+        api.require_auth = lambda **k: "alice"
         self.fired = []
         api.fire_webhook = lambda ev, payload: self.fired.append((ev, payload))
 

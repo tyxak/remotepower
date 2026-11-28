@@ -328,8 +328,8 @@ class _HandlerBase(unittest.TestCase):
                       ('require_auth', 'verify_token', 'get_token_from_request',
                        'audit_log', 'respond', 'method', '_caller_scope')}
         self._qs = os.environ.get('QUERY_STRING')
-        api.require_auth = lambda require_admin=False: 'jakob'
-        api.verify_token = lambda t: ('jakob', 'admin')
+        api.require_auth = lambda require_admin=False: 'alice'
+        api.verify_token = lambda t: ('alice', 'admin')
         api.get_token_from_request = lambda: 't'
         api.audit_log = lambda *a, **k: None
         api._caller_scope = lambda: None

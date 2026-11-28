@@ -62,9 +62,9 @@ class TestTheRecord(unittest.TestCase):
 
     def _run(self):
         res = api._queue_command_batch(
-            ["bok", "bquar", "baudit", "bfull", "bnope"], "reboot", "jakob")
+            ["bok", "bquar", "baudit", "bfull", "bnope"], "reboot", "alice")
         jid = api._record_batch_job("reboot", "Reboot 5 device(s)", "reboot",
-                                    "jakob", res)
+                                    "alice", res)
         job = (api.load(api.BATCH_JOBS_FILE) or {}).get("jobs", {}).get(jid)
         return res, jid, job
 
@@ -98,7 +98,7 @@ class TestTheRecord(unittest.TestCase):
         plain failures would read as "the reboot did not happen" when it is
         waiting for a second admin."""
         jid = api._record_batch_job(
-            "reboot", "x", "reboot", "jakob",
+            "reboot", "x", "reboot", "alice",
             {"bok": {"ok": True, "approval_required": True,
                      "confirmation_id": "cf_1"}})
         job = (api.load(api.BATCH_JOBS_FILE) or {}).get("jobs", {})[jid]
@@ -112,13 +112,13 @@ class TestTheRecord(unittest.TestCase):
         api._LockedUpdate = lambda *a, **k: (_ for _ in ()).throw(RuntimeError("x"))
         try:
             self.assertIsNone(api._record_batch_job("reboot", "x", "reboot",
-                                                    "jakob", {"bok": {"ok": True}}))
+                                                    "alice", {"bok": {"ok": True}}))
         finally:
             api._LockedUpdate = saved
 
     def test_an_empty_result_records_nothing(self):
         self.assertIsNone(api._record_batch_job("reboot", "x", "reboot",
-                                                "jakob", {}))
+                                                "alice", {}))
 
     def test_it_lands_in_the_existing_tracker(self):
         """Deliberately the SAME store and shape the install/script jobs use, so

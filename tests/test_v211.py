@@ -287,7 +287,7 @@ class TestLogAlertMessage(_Base):
 
     def test_message_includes_first_matched_line(self):
         msg = api._webhook_message('log_alert', {
-            'name': 'pmg01.tvipper.com',
+            'name': 'pmg01.example.com',
             'unit': 'postfix.service',
             'pattern': 'warning|error|critical|FATAL',
             'count': 1,

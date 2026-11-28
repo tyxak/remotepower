@@ -92,7 +92,7 @@ class TestFleetFloorsReader(unittest.TestCase):
 
 class TestGet(_SaveBase):
     def test_an_unconfigured_server_offers_a_blank_drop_floor(self):
-        api.require_auth = lambda **k: "jakob"
+        api.require_auth = lambda **k: "alice"
         api.get_token_from_request = lambda: "tok"
         self._save({})
         try:
@@ -166,7 +166,7 @@ class TestThresholdPreviewModelsTheFloors(unittest.TestCase):
             api._invalidate_load_cache(f)
         self.cap = {}
         self._orig = {n: getattr(api, n) for n in ("respond", "method", "get_json_body", "require_admin_auth")}
-        api.require_admin_auth = lambda: "jakob"
+        api.require_admin_auth = lambda: "alice"
         api.method = lambda: "POST"
 
         def _resp(s, b=None):

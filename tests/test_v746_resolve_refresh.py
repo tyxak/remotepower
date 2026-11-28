@@ -44,7 +44,7 @@ class _Resolve(_Base):
         super().setUp()
         self._saved = {n: getattr(api, n) for n in ("verify_token", "get_token_from_request", "method", "get_json_body",
                                                     "audit_log", "_alert_mutable_by_caller", "_close_external_tickets")}
-        api.verify_token = lambda t: ("jakob", "admin")
+        api.verify_token = lambda t: ("alice", "admin")
         api.get_token_from_request = lambda: "t"
         api.method = lambda: "POST"
         api.get_json_body = lambda: {}

@@ -94,7 +94,7 @@ class TestBackupsCorpus(unittest.TestCase):
 
 
 class TestDnsEmailCorpus(unittest.TestCase):
-    DMARC = {"t1": {"domain": "tvipper.com", "status": "pass",
+    DMARC = {"t1": {"domain": "example.com", "status": "pass",
                     "dmarc": {"policy": "reject"}, "spf": {"record": "v=spf1 -all"},
                     "dkim": {"selector": "default"}, "reasons": []}}
     REP = {"r1": {"ip": "1.2.3.4", "label": "mx", "listed_count": 1,
@@ -104,8 +104,8 @@ class TestDnsEmailCorpus(unittest.TestCase):
     def test_domains_reputation_resolvers(self):
         docs = ri.build_dns_email_corpus(self.DMARC, self.REP, self.RES, now=1)
         by = {d["id"]: d for d in docs}
-        self.assertIn("email/tvipper.com", by)
-        self.assertIn("p=reject", by["email/tvipper.com"]["text"])
+        self.assertIn("email/example.com", by)
+        self.assertIn("p=reject", by["email/example.com"]["text"])
         self.assertIn("reputation/1.2.3.4", by)
         self.assertIn("LISTED", by["reputation/1.2.3.4"]["text"])
         self.assertIn("reputation/_fleet", by)        # blacklist rollup

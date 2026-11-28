@@ -926,7 +926,7 @@ class TestAgentSecurity(unittest.TestCase):
     def test_file_log_path_allowed_rejects_ssh_keys(self):
         self.assertFalse(self.agent._file_log_path_allowed('/root/.ssh/id_rsa'))
         self.assertFalse(self.agent._file_log_path_allowed('/root/.ssh/authorized_keys'))
-        self.assertFalse(self.agent._file_log_path_allowed('/home/jakob/.ssh/id_ed25519'))
+        self.assertFalse(self.agent._file_log_path_allowed('/home/alice/.ssh/id_ed25519'))
 
     def test_file_log_path_allowed_rejects_proc_sys_dev(self):
         self.assertFalse(self.agent._file_log_path_allowed('/proc/kcore'))
@@ -938,7 +938,7 @@ class TestAgentSecurity(unittest.TestCase):
         self.assertTrue(self.agent._file_log_path_allowed('/var/log/syslog'))
         self.assertTrue(self.agent._file_log_path_allowed('/var/log/nginx/access.log'))
         self.assertTrue(self.agent._file_log_path_allowed('/opt/myapp/logs/app.log'))
-        self.assertTrue(self.agent._file_log_path_allowed('/home/jakob/app.log'))  # not ~/.ssh
+        self.assertTrue(self.agent._file_log_path_allowed('/home/alice/app.log'))  # not ~/.ssh
         self.assertTrue(self.agent._file_log_path_allowed('/srv/foo/logs/bar.log'))
 
     def test_file_log_symlink_to_shadow_is_rejected(self):

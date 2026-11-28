@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""`Custom Check Recovered tviweb01.tvipper.com: check "?" recovered`
+"""`Custom Check Recovered web01.example.com: check "?" recovered`
 
 Reported from production, over Pushover. The notification builders render
 `payload.get("check_name", "?")`, so any fire site that omits that key reaches
@@ -55,7 +55,7 @@ class TestTheMessageNamesTheCheck(unittest.TestCase):
         stops producing '?', the builder changed and the rest of this file is
         asserting against something else."""
         msg = notify._webhook_message(EVENT, {
-            'device_id': 'd1', 'name': 'tviweb01.tvipper.com',
+            'device_id': 'd1', 'name': 'web01.example.com',
             'check_id': 'abc123'})
         self.assertIn('check "?" recovered', msg)
 

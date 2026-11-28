@@ -1564,7 +1564,7 @@ class TestAProxmoxBackupCountsAsRecoverable(_Base):
             'updated_at': int(time.time())}})
         api._LOAD_CACHE.clear()
 
-    DEV = {'name': 'pmg01.tvipper.com'}
+    DEV = {'name': 'pmg01.example.com'}
 
     def test_a_recent_vzdump_backup_counts(self):
         self._vzdump()
@@ -1581,7 +1581,7 @@ class TestAProxmoxBackupCountsAsRecoverable(_Base):
         self.assertIn('pmg01', why)
 
     def test_the_fqdn_matches_the_guest_short_name(self):
-        """`pmg01.tvipper.com` is the guest called `pmg01`."""
+        """`pmg01.example.com` is the guest called `pmg01`."""
         self.assertEqual(ops._proxmox_guest_for(self.DEV), 'pmg01')
 
     def test_a_stale_one_does_not(self):
@@ -1619,7 +1619,7 @@ class TestAProxmoxBackupCountsAsRecoverable(_Base):
                          (False, ''))
 
     def test_the_whole_gate_end_to_end_with_the_evidence_on_the_receipt(self):
-        api.save(api.DEVICES_FILE, {'d1': {'name': 'pmg01.tvipper.com',
+        api.save(api.DEVICES_FILE, {'d1': {'name': 'pmg01.example.com',
                                            'group': 'prod'}})
         self._vzdump()
         self._alert(event='cve_found', payload={})
@@ -1631,7 +1631,7 @@ class TestAProxmoxBackupCountsAsRecoverable(_Base):
 
     def test_and_without_it_the_refusal_stands(self):
         """Control — the whole gate must still be a gate."""
-        api.save(api.DEVICES_FILE, {'d1': {'name': 'pmg01.tvipper.com',
+        api.save(api.DEVICES_FILE, {'d1': {'name': 'pmg01.example.com',
                                            'group': 'prod'}})
         self._alert(event='cve_found', payload={})
         self._policy('shadow', allowed_actions=['patch'], require_precedent=False)

@@ -43,7 +43,7 @@ import api  # noqa: E402
 import checks  # noqa: E402
 
 agent = S.load_agent("rp_shares_tpm_agent")
-_PWSH = shutil.which("pwsh") or next((p for p in ("/home/jaove/.local/bin/pwsh",) if os.path.exists(p)), None)
+_PWSH = shutil.which("pwsh") or next((p for p in ("/home/alice/.local/bin/pwsh",) if os.path.exists(p)), None)
 
 
 def tearDownModule():

@@ -76,7 +76,7 @@ class _RollupBase(unittest.TestCase):
             self._files[attr] = getattr(api, attr)
             setattr(api, attr, self.d / Path(str(getattr(api, attr))).name)
         self.now = int(time.time())
-        api.save(api.DEVICES_FILE, {"d1": {"name": "jaove", "last_seen": self.now}})
+        api.save(api.DEVICES_FILE, {"d1": {"name": "alice", "last_seen": self.now}})
         api.save(api.CONFIG_FILE, {})
 
     def tearDown(self):
@@ -187,7 +187,7 @@ class TestThermalRollupEndpoint(_RollupBase):
             cap["s"], cap["b"] = s, b
             raise api.HTTPError(s, b)
         orig = (api.respond, api.require_auth, api._caller_scope)
-        api.respond, api.require_auth, api._caller_scope = _resp, (lambda: "jakob"), (lambda: None)
+        api.respond, api.require_auth, api._caller_scope = _resp, (lambda: "alice"), (lambda: None)
         os.environ["QUERY_STRING"] = qs
         try:
             api.handle_device_thermal_rollup(dev_id)

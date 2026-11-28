@@ -3340,7 +3340,7 @@ class InfraIndex:
 
         We exclude shared labels like the domain (`example`,
         `com`) — those would make every `*.example.com` device match a query
-        that merely contains "com". The short hostname (`tviweb01`) and the
+        that merely contains "com". The short hostname (`web01`) and the
         full id are specific enough to be a reliable focus signal.
         """
         self._device_tokens = {}

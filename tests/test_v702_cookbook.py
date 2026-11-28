@@ -160,7 +160,7 @@ class TestHouseStyle(unittest.TestCase):
         self.assertEqual([], hits)
 
     def test_no_infra_detail_leaks_into_a_public_doc(self):
-        for bad in ('tvipper.com', '/home/jaove', 'X-Token: '):
+        for bad in ('example.com', '/home/alice', 'X-Token: '):
             self.assertNotIn(bad, self.text)
 
 

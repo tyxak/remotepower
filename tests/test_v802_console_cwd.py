@@ -32,7 +32,7 @@ import srcpin  # noqa: E402
 from request_harness import RequestCase  # noqa: E402
 
 _NODE = shutil.which("node")
-_PWSH = shutil.which("pwsh") or next((p for p in ("/home/jaove/.local/bin/pwsh",) if os.path.exists(p)), None)
+_PWSH = shutil.which("pwsh") or next((p for p in ("/home/alice/.local/bin/pwsh",) if os.path.exists(p)), None)
 _SH = shutil.which("sh")
 MK = "rp-cwd-0123456789abcdef"      # a token of the form the server makes; the tests that need to be sure it is not guessable make their own
 

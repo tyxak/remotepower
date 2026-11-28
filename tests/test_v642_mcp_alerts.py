@@ -137,12 +137,12 @@ class TestTheServerHalf(unittest.TestCase):
             return e.status, e.body
 
     def test_it_acknowledges(self):
-        status, body = self._ack(alert_id="mcpa1", note="jakob is on it")
+        status, body = self._ack(alert_id="mcpa1", note="alice is on it")
         self.assertEqual(status, 200, body)
         row = next(a for a in api.load(api.ALERTS_FILE)["alerts"]
                    if a["id"] == "mcpa1")
         self.assertEqual(row["acknowledged_by"], "mcpkey")
-        self.assertEqual(row["ack_note"], "jakob is on it")
+        self.assertEqual(row["ack_note"], "alice is on it")
         self.assertIsNone(row.get("resolved_at"),
                           "acknowledging must never resolve")
 
@@ -201,7 +201,7 @@ class TestPrometheusServiceDiscovery(unittest.TestCase):
         self._saved = {k: getattr(api, k, None) for k in
                        ("require_auth", "_caller_scope", "_tenant_gate", "_env",
                         "_scope_filter_devices")}
-        api.require_auth = lambda *a, **k: "jakob"
+        api.require_auth = lambda *a, **k: "alice"
         api._caller_scope = lambda *a, **k: None
         api._tenant_gate = lambda *a, **k: None
         api.save(api.CONFIG_FILE, {"status_token": "stok", "online_ttl": 300,

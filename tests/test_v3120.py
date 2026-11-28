@@ -213,8 +213,8 @@ class _HandlerBase(unittest.TestCase):
                        'get_token_from_request', 'audit_log', 'respond', 'method',
                        'get_json_body', 'get_json_obj', 'get_body',
                        '_check_alert_mutation_perm', '_caller_scope')}
-        api.require_auth = lambda require_admin=False: 'jakob'
-        api.verify_token = lambda t: ('jakob', 'admin')
+        api.require_auth = lambda require_admin=False: 'dana'
+        api.verify_token = lambda t: ('dana', 'admin')
         api.get_token_from_request = lambda: 't'
         api.audit_log = lambda *a, **k: None
         api._caller_scope = lambda: None
@@ -239,11 +239,11 @@ class _HandlerBase(unittest.TestCase):
 
 class TestMyAccount(_HandlerBase):
     def test_me_identity(self):
-        api.save(api.USERS_FILE, {'jakob': {'role': 'admin', 'created': 1,
+        api.save(api.USERS_FILE, {'dana': {'role': 'admin', 'created': 1,
                  'totp_secret': 'X', 'ui_prefs': {'default_ssh_username': 'jmo'}}})
         api.method = lambda: 'GET'
         me = self.call(api.handle_me)
-        self.assertEqual(me['username'], 'jakob')
+        self.assertEqual(me['username'], 'dana')
         self.assertTrue(me['admin'] and me['totp_enabled'])
         self.assertEqual(me['default_ssh_username'], 'jmo')
         self.assertFalse(me['has_avatar'])
@@ -251,7 +251,7 @@ class TestMyAccount(_HandlerBase):
         self.assertEqual(set(me['permissions']), set(api._RBAC_PERMS))
 
     def test_avatar_upload_validates_and_serves(self):
-        api.save(api.USERS_FILE, {'jakob': {'role': 'admin'}})
+        api.save(api.USERS_FILE, {'dana': {'role': 'admin'}})
         png = bytes.fromhex(
             '89504e470d0a1a0a0000000d49484452000000010000000108060000001f15c489'
             '0000000a49444154789c6360000002000100')
@@ -259,7 +259,7 @@ class TestMyAccount(_HandlerBase):
         api.get_body = lambda: png
         r = self.call(api.handle_me_avatar)
         self.assertEqual(r['mime'], 'image/png')
-        self.assertTrue(api._avatar_path('jakob').exists())
+        self.assertTrue(api._avatar_path('dana').exists())
         # non-image rejected
         api.get_body = lambda: b'definitely not an image'
         self.call(api.handle_me_avatar)
@@ -268,7 +268,7 @@ class TestMyAccount(_HandlerBase):
     def test_my_acked_filter(self):
         import os
         api.save(api.ALERTS_FILE, {'alerts': [
-            {'id': 'a1', 'acknowledged_by': 'jakob', 'acknowledged_at': 5, 'resolved_at': None, 'device_id': None},
+            {'id': 'a1', 'acknowledged_by': 'dana', 'acknowledged_at': 5, 'resolved_at': None, 'device_id': None},
             {'id': 'a2', 'acknowledged_by': 'alice', 'acknowledged_at': 6, 'resolved_at': None, 'device_id': None},
         ]})
         api.method = lambda: 'GET'
@@ -281,7 +281,7 @@ class TestAckWebhook(_HandlerBase):
     def test_on_ack_fires_full_alert(self):
         api.method = lambda: 'POST'
         api.get_json_body = lambda: {'note': 'mine now'}
-        api._check_alert_mutation_perm = lambda: 'jakob'
+        api._check_alert_mutation_perm = lambda: 'dana'
         api.save(api.CONFIG_FILE, {'webhook_urls': [
             {'id': 'wh_t', 'url': 'https://t/x', 'format': 'generic', 'enabled': True,
              'on_ack': True, 'events': ['device_offline']},
@@ -298,7 +298,7 @@ class TestAckWebhook(_HandlerBase):
         _id, ev, payload, evfilter = fired[0]
         self.assertEqual(ev, 'alert_acked')
         self.assertEqual(payload['alert_id'], 'a1')
-        self.assertEqual(payload['acknowledged_by'], 'jakob')
+        self.assertEqual(payload['acknowledged_by'], 'dana')
         self.assertEqual(payload['ack_note'], 'mine now')
         self.assertEqual(payload['unit'], 'x')           # original payload merged
         self.assertIsNone(evfilter)                       # filters bypassed (opt-in)
@@ -549,7 +549,7 @@ class TestConditionalGetEtag(unittest.TestCase):
         self._if_none_match = ''
         api._env = lambda k, d=None: (self._if_none_match if k == 'HTTP_IF_NONE_MATCH' else d)
         self._orig_auth = api.require_auth
-        api.require_auth = lambda require_admin=False: 'jakob'
+        api.require_auth = lambda require_admin=False: 'dana'
         self._orig_scope = api._caller_scope
         api._caller_scope = lambda: None
         api.save(api.DEVICES_FILE, {'d1': {'name': 'h', 'monitored': True,
@@ -811,7 +811,7 @@ class TestRetentionMaintenance(_HandlerBase):
         # exercise the hold LOGIC, not the step-up gate — TestStepUpAuth covers
         # that — so stub it to the same admin the base fakes.
         self._orig_step_up = api.require_step_up
-        api.require_step_up = lambda: 'jakob'
+        api.require_step_up = lambda: 'dana'
         self.addCleanup(lambda: setattr(api, 'require_step_up', self._orig_step_up))
         for attr in ('HISTORY_FILE', 'FLEET_EVENTS_FILE', 'WEBHOOK_LOG_FILE',
                      'INBOUND_WEBHOOK_LOG_FILE', 'MON_HIST_FILE',
@@ -916,7 +916,7 @@ class TestRetentionMaintenance(_HandlerBase):
         got = self.call(api.handle_litigation_hold_get)
         self.assertTrue(got['enabled'])
         self.assertEqual(got['reason'], 'pending case #123')
-        self.assertEqual(got['started_by'], 'jakob')
+        self.assertEqual(got['started_by'], 'dana')
         self.assertIsNotNone(got['started_at'])
         # disable doesn't need a reason
         api.method = lambda: 'POST'
@@ -1356,7 +1356,7 @@ class TestTicketCreateAutoRoutes(unittest.TestCase):
 class TestStepUpAuth(_HandlerBase):
     """docs/master-improvement-scoping-internal.md #33 -- a shared, reusable
     step-up (fresh re-auth) primitive. require_auth/get_token_from_request
-    are stubbed by _HandlerBase (raw token 't', user 'jakob'); this class adds
+    are stubbed by _HandlerBase (raw token 't', user 'dana'); this class adds
     TOKENS_FILE isolation and seeds a real session entry so
     _step_up_token_entry()'s real _resolve_token_key lookup has something to
     find (only require_auth/verify_token/get_token_from_request are faked --
@@ -1366,8 +1366,8 @@ class TestStepUpAuth(_HandlerBase):
         self._files['TOKENS_FILE'] = api.TOKENS_FILE
         api.TOKENS_FILE = self.d / 'tokens.json'
         self.tkey = api._token_hash('t')
-        api.save(api.TOKENS_FILE, {self.tkey: {'user': 'jakob', 'created': int(time.time())}})
-        api.save(api.USERS_FILE, {'jakob': {
+        api.save(api.TOKENS_FILE, {self.tkey: {'user': 'dana', 'created': int(time.time())}})
+        api.save(api.USERS_FILE, {'dana': {
             'password_hash': api.hash_password('correct horse'), 'role': 'admin'}})
 
     def _stamp_step_up(self, ago_seconds=0):
@@ -1383,7 +1383,7 @@ class TestStepUpAuth(_HandlerBase):
 
     def test_require_step_up_passes_with_a_fresh_stamp(self):
         self._stamp_step_up(ago_seconds=30)
-        self.assertEqual(api.require_step_up(), 'jakob')
+        self.assertEqual(api.require_step_up(), 'dana')
 
     def test_require_step_up_blocks_a_stale_stamp(self):
         self._stamp_step_up(ago_seconds=api.STEP_UP_WINDOW_SECONDS + 60)
@@ -1394,8 +1394,8 @@ class TestStepUpAuth(_HandlerBase):
     def test_require_step_up_degrades_gracefully_for_no_local_credential(self):
         # a pure-SSO admin with no local password and no TOTP has nothing to
         # step up with -- never permanently locked out (see the docstring).
-        api.save(api.USERS_FILE, {'jakob': {'role': 'admin'}})
-        self.assertEqual(api.require_step_up(), 'jakob')
+        api.save(api.USERS_FILE, {'dana': {'role': 'admin'}})
+        self.assertEqual(api.require_step_up(), 'dana')
 
     def test_verify_correct_password_stamps_session(self):
         api.method = lambda: 'POST'
@@ -1423,7 +1423,7 @@ class TestStepUpAuth(_HandlerBase):
 
     def test_verify_correct_totp_stamps_session(self):
         secret = api._generate_totp_secret()
-        api.save(api.USERS_FILE, {'jakob': {
+        api.save(api.USERS_FILE, {'dana': {
             'password_hash': api.hash_password('correct horse'),
             'role': 'admin', 'totp_secret': secret}})
         code = api._totp(secret)[1]   # current code (window offset 0)

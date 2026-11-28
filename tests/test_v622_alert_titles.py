@@ -74,9 +74,9 @@ class TestNoAlertWithoutExplanation(unittest.TestCase):
     def test_failed_unit_names_the_unit(self):
         """'a systemd unit entered the failed state' is useless without the unit."""
         t = api._alert_title("failed_unit", {
-            "device_name": "tviweb01", "unit": "nginx.service", "new_count": 1})
+            "device_name": "web01", "unit": "nginx.service", "new_count": 1})
         self.assertIn("nginx.service", t)
-        self.assertIn("tviweb01", t)
+        self.assertIn("web01", t)
         # the '+N more' count survives (new_count is whitelisted in _record_alert)
         t2 = api._alert_title("failed_unit", {
             "device_name": "h", "unit": "a.service", "new_count": 3})

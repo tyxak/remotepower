@@ -49,9 +49,9 @@ class _Base(unittest.TestCase):
                       ("require_admin_auth", "require_auth", "verify_token",
                        "audit_log", "fire_webhook", "respond", "method",
                        "get_json_obj")}
-        api.require_admin_auth = lambda: "jakob"
-        api.require_auth = lambda *a, **k: "jakob"
-        api.verify_token = lambda t: ("jakob", "admin")
+        api.require_admin_auth = lambda: "alice"
+        api.require_auth = lambda *a, **k: "alice"
+        api.verify_token = lambda t: ("alice", "admin")
         api.audit_log = lambda *a, **k: None
         api.fire_webhook = lambda *a, **k: None
 

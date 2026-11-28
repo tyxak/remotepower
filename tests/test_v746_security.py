@@ -266,7 +266,7 @@ class TestTheThermalReadsHostileStores(_Fleet):
 class TestTheSuggestionsReadHostileStores(_Alerts):
 
     def test_a_row_that_is_not_a_whole_peer_does_not_fail_the_page(self):
-        api_cve.verify_token = lambda t: ("jakob", "admin")
+        api_cve.verify_token = lambda t: ("alice", "admin")
         api_cve.save(api_cve.DEVICES_FILE, {"a": {"name": "a", "ip": "10.0.0.1"}, "b": {"name": "b", "ip": "10.0.0.2"}})
         for rows in ([{"ip": "10.0.0.2", "port": "x", "count": 1}], ["junk", 5, None, []], [{"ip": "10.0.0.2", "port": 9, "count": "z"}],
                      [{"ip": "10.0.0.2", "port": None}], {"not": "a list"}, "text"):
@@ -279,7 +279,7 @@ class TestTheSuggestionsReadHostileStores(_Alerts):
             self.assertIsInstance(out, list)
 
     def test_the_rows_that_are_whole_are_still_suggested(self):
-        api_cve.verify_token = lambda t: ("jakob", "admin")
+        api_cve.verify_token = lambda t: ("alice", "admin")
         api_cve.save(api_cve.DEVICES_FILE, {"a": {"name": "a", "ip": "10.0.0.1"}, "b": {"name": "b", "ip": "10.0.0.2"}})
         api_cve.save(api_cve.PEER_CONNS_FILE, {"a": {"ts": 1, "peers": ["junk", {"ip": "10.0.0.2", "port": 5432, "count": 2}]}})
         api_cve._LOAD_CACHE.clear()

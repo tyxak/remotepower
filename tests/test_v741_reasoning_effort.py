@@ -268,10 +268,10 @@ class _Base(unittest.TestCase):
             setattr(api, attr, self.d / Path(old).name)
         self.cap = {}
         self._orig = {n: getattr(api, n) for n in self.STUBS}
-        api.require_auth = lambda **k: 'jakob'
-        api.require_admin_auth = lambda: 'jakob'
-        api.require_instance_admin_auth = lambda what='x': 'jakob'
-        api.verify_token = lambda t: ('jakob', 'admin')
+        api.require_auth = lambda **k: 'alice'
+        api.require_admin_auth = lambda: 'alice'
+        api.require_instance_admin_auth = lambda what='x': 'alice'
+        api.verify_token = lambda t: ('alice', 'admin')
         api.audit_log = lambda *a, **k: None
         api.fire_webhook = lambda *a, **k: None
         api.method = lambda: 'POST'
@@ -398,7 +398,7 @@ class TestTheGlobalSetting(_Base):
     def test_the_insight_helper_follows_the_global_setting(self):
         self.store({'ai': self.ai_on(reasoning_effort='low')})
         try:
-            api._ai_run('jakob', 'sys', [{'role': 'user', 'content': 'hi'}], 'anomaly')
+            api._ai_run('alice', 'sys', [{'role': 'user', 'content': 'hi'}], 'anomaly')
         except api.HTTPError:
             pass
         self.assertEqual(self.ep.body_last()['reasoning_effort'], 'low')

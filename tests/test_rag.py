@@ -149,21 +149,21 @@ class TestCorpusBuilders(unittest.TestCase):
         # live chunks use, so the chunk's device + id align.
         runbooks = {"VeG8Y9": {"content": "# Purpose\nMail server.",
                                "generated_at": 1}}
-        resolve = lambda k: {"VeG8Y9": "pmg01.tvipper.com"}.get(k, k)
+        resolve = lambda k: {"VeG8Y9": "pmg01.example.com"}.get(k, k)
         docs = rag_index.build_runbooks_corpus(runbooks, resolve_device=resolve)
         self.assertTrue(docs)
-        self.assertEqual(docs[0]["device"], "pmg01.tvipper.com")
-        self.assertTrue(docs[0]["id"].startswith("runbook/pmg01.tvipper.com#"))
+        self.assertEqual(docs[0]["device"], "pmg01.example.com")
+        self.assertTrue(docs[0]["id"].startswith("runbook/pmg01.example.com#"))
 
     def test_cmdb_resolve_device_remaps_to_canonical(self):
         store = {"VeG8Y9": {"name": "pmg01", "role": "mail",
                             "docs": [{"id": "d1", "title": "Ops",
                                       "body": "# Ops\nrestart postfix"}]}}
-        resolve = lambda k: {"VeG8Y9": "pmg01.tvipper.com"}.get(k, k)
+        resolve = lambda k: {"VeG8Y9": "pmg01.example.com"}.get(k, k)
         docs = rag_index.build_cmdb_corpus(store, resolve_device=resolve)
         self.assertTrue(docs)
-        self.assertTrue(all(d["device"] == "pmg01.tvipper.com" for d in docs))
-        self.assertTrue(any(d["id"].startswith("cmdb/pmg01.tvipper.com")
+        self.assertTrue(all(d["device"] == "pmg01.example.com" for d in docs))
+        self.assertTrue(any(d["id"].startswith("cmdb/pmg01.example.com")
                             for d in docs))
 
     def test_live_state_facets(self):
@@ -631,18 +631,18 @@ class TestRagFocusHelper(unittest.TestCase):
     """v4.1.0: shared single-host focus matching (used by JSON/SQLite + PG)."""
 
     def test_matches_id_and_short_hostname(self):
-        devs = ["pmg01.tvipper.com", "web01"]
+        devs = ["pmg01.example.com", "web01"]
         self.assertEqual(
-            rag_index.focus_devices_for_query("status of pmg01.tvipper.com?", devs),
-            {"pmg01.tvipper.com"})
+            rag_index.focus_devices_for_query("status of pmg01.example.com?", devs),
+            {"pmg01.example.com"})
         # short label alone still focuses
         self.assertEqual(
             rag_index.focus_devices_for_query("how is pmg01 doing", devs),
-            {"pmg01.tvipper.com"})
+            {"pmg01.example.com"})
 
     def test_shared_domain_label_does_not_focus(self):
-        devs = ["pmg01.tvipper.com", "mail.tvipper.com"]
-        # "com"/"tvipper" are shared → must NOT focus every host
+        devs = ["pmg01.example.com", "mail.example.com"]
+        # "com"/"example" are shared → must NOT focus every host
         self.assertEqual(
             rag_index.focus_devices_for_query("anything on com servers", devs),
             set())
@@ -697,7 +697,7 @@ class TestRagDeviceIdentity(unittest.TestCase):
         # devices store: {internal_id: record}; record has name (hostname) but
         # no embedded 'id' → live_state falls back to the hostname.
         api.save(api.DEVICES_FILE, {"VeG8Y9IKIf2q77fq": {
-            "name": "pmg01.tvipper.com", "os": "Debian 13",
+            "name": "pmg01.example.com", "os": "Debian 13",
             "sysinfo": {"kernel": "7.0.6", "disks": [{"mount": "/", "percent": 56}]},
             "services": [{"name": "postfix", "state": "running"}],
             "last_seen": now}})
@@ -707,7 +707,7 @@ class TestRagDeviceIdentity(unittest.TestCase):
                        "# Operating notes\nRestart with systemctl restart postfix.",
             "generated_at": now}})
         api.save(api.CMDB_FILE, {"VeG8Y9IKIf2q77fq": {
-            "name": "pmg01.tvipper.com", "role": "mail relay",
+            "name": "pmg01.example.com", "role": "mail relay",
             "docs": [{"id": "d1", "title": "Runbook",
                       "body": "# Mail\nSpamhaus DNSBL filtering via pmg-smtp-filter."}]}})
         _enable_rag()
@@ -717,17 +717,17 @@ class TestRagDeviceIdentity(unittest.TestCase):
         idx = api._rag_load_index()
         ids = {d["id"] for d in idx.docs}
         # The runbook + cmdb chunks now carry the hostname, matching live chunks.
-        self.assertTrue(any(i.startswith("runbook/pmg01.tvipper.com") for i in ids),
+        self.assertTrue(any(i.startswith("runbook/pmg01.example.com") for i in ids),
                         f"runbook not keyed by hostname; got {sorted(ids)}")
-        self.assertTrue(any(i.startswith("cmdb/pmg01.tvipper.com") for i in ids))
-        self.assertTrue(any(i.startswith("live/pmg01.tvipper.com") for i in ids))
+        self.assertTrue(any(i.startswith("cmdb/pmg01.example.com") for i in ids))
+        self.assertTrue(any(i.startswith("live/pmg01.example.com") for i in ids))
 
     def test_summarise_documentation_finds_runbook(self):
         cfg = api._ai_cfg()
         api._rag_reindex(cfg)
-        hits = api._rag_retrieve(cfg, "Summarize documentation on pmg01.tvipper.com")
+        hits = api._rag_retrieve(cfg, "Summarize documentation on pmg01.example.com")
         ids = " ".join(h["id"] for h in hits)
-        self.assertIn("runbook/pmg01.tvipper.com", ids,
+        self.assertIn("runbook/pmg01.example.com", ids,
                       f"runbook should be retrieved; got {ids}")
         blob = " ".join(h["text"] for h in hits)
         self.assertIn("Postfix", blob)  # actual documentation content present

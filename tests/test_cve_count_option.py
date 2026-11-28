@@ -362,8 +362,8 @@ class TestTheSetting(unittest.TestCase):
     def setUp(self):
         self.api = api = _fresh_api()
         self.cap = {}
-        api.require_admin_auth = lambda: "jakob"
-        api.verify_token = lambda t: ("jakob", "admin")
+        api.require_admin_auth = lambda: "alice"
+        api.verify_token = lambda t: ("alice", "admin")
         api.audit_log = lambda *a, **k: None
         api.fire_webhook = lambda *a, **k: None
         api.method = lambda: "POST"

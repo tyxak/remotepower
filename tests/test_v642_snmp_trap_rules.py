@@ -187,7 +187,7 @@ class _Base(unittest.TestCase):
                       ("require_admin_auth", "audit_log", "fire_webhook",
                        "respond", "method", "get_json_body", "_log_inbound",
                        "_scope_block_device")}
-        api.require_admin_auth = lambda: "jakob"
+        api.require_admin_auth = lambda: "alice"
         api.audit_log = lambda *a, **k: None
         api._log_inbound = lambda *a, **k: None
         api._scope_block_device = lambda d, strict=False: None

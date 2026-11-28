@@ -126,8 +126,8 @@ class _Base(unittest.TestCase):
         self._orig = {n: getattr(api, n) for n in
                       ("respond", "method", "get_json_body", "require_admin_auth",
                        "require_step_up", "audit_log")}
-        api.require_admin_auth = lambda: "jakob"
-        api.require_step_up = lambda: (self.stepups.append(1), "jakob")[1]
+        api.require_admin_auth = lambda: "alice"
+        api.require_step_up = lambda: (self.stepups.append(1), "alice")[1]
         api.audit_log = lambda a, act, detail="", **k: self.audits.append((act, detail))
         api.method = lambda: "POST"
 

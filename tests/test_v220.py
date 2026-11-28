@@ -441,10 +441,10 @@ class TestMcpDeviceResolution(unittest.TestCase):
 
     def test_prefix_match(self):
         mcp_mod._api = lambda *a, **kw: [
-            {'name': 'tviweb01.tvipper.com'}, {'name': 'tvidb01.tvipper.com'},
+            {'name': 'web01.example.com'}, {'name': 'db01.example.com'},
         ]
-        d = mcp_mod._find_device_by_name('tviweb01')
-        self.assertEqual(d['name'], 'tviweb01.tvipper.com')
+        d = mcp_mod._find_device_by_name('web01')
+        self.assertEqual(d['name'], 'web01.example.com')
 
     def test_substring_match(self):
         mcp_mod._api = lambda *a, **kw: [

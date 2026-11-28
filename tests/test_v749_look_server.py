@@ -52,7 +52,7 @@ class _Base(unittest.TestCase):
         self._stubs = {n: getattr(api, n) for n in STUBS}
         self.cap = {}
         self.body = {}
-        self.user, self.role = "jakob", "admin"
+        self.user, self.role = "alice", "admin"
         api.require_auth = lambda require_admin=False: self.user
         api.require_admin_auth = lambda: self.user
         api.verify_token = lambda t: (self.user, self.role)
@@ -67,7 +67,7 @@ class _Base(unittest.TestCase):
             raise api.HTTPError(status, body)
 
         api.respond = _resp
-        api.save(api.USERS_FILE, {"jakob": {"role": "admin", "created": 1}, "bob": {"role": "viewer", "created": 1}})
+        api.save(api.USERS_FILE, {"alice": {"role": "admin", "created": 1}, "bob": {"role": "viewer", "created": 1}})
         api.save(api.CONFIG_FILE, {})
 
     def tearDown(self):
@@ -87,7 +87,7 @@ class _Base(unittest.TestCase):
         return self.cap.get("s"), self.cap.get("b")
 
     def prefs(self):
-        return (api.load(api.USERS_FILE) or {}).get("jakob", {}).get("ui_prefs", {})
+        return (api.load(api.USERS_FILE) or {}).get("alice", {}).get("ui_prefs", {})
 
     def cfg(self):
         api._invalidate_load_cache(api.CONFIG_FILE)
@@ -137,7 +137,7 @@ class TestUiPrefsKeepTheLook(_Base):
         self.user = "bob"
         self.call(api.handle_ui_prefs_set, body={"look": "pilot"})
         users = api.load(api.USERS_FILE)
-        self.assertEqual(users["jakob"]["ui_prefs"]["look"], "classic")
+        self.assertEqual(users["alice"]["ui_prefs"]["look"], "classic")
         self.assertEqual(users["bob"]["ui_prefs"]["look"], "pilot")
 
     def test_a_viewer_can_set_their_own(self):

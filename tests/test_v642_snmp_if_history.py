@@ -116,7 +116,7 @@ class _Base(unittest.TestCase):
         self._orig = {n: getattr(api, n) for n in
                       ("respond", "method", "_env", "require_auth",
                        "fire_webhook", "_device_snmp_target")}
-        api.require_auth = lambda require_admin=False: "jakob"
+        api.require_auth = lambda require_admin=False: "alice"
         api.fire_webhook = lambda ev, p=None, **k: self.fired.append((ev, p or {}))
         api._device_snmp_target = lambda dev: ("10.0.0.1", "public", 161)
         self._qs = ""
