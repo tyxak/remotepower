@@ -5281,7 +5281,7 @@ td.row-6 > .btn-icon + .btn-icon { margin-left: 0; margin-inline-start: 0; }
 .isl-167 { display:flex; align-items:center; gap:10px; font-size:13px }
 .isl-168 { flex:1; min-width:240px; display:flex; gap:8px; align-items:center }
 .isl-169 { flex:1; max-width:480px }
-.isl-170 { flex:1; min-width:240px; max-width:380px }
+.isl-170 { flex:1; min-width:260px; max-width:380px }   /* 8.0.2: 260px like .input-filter, which this rule came later than and undid: the Checks filter's placeholder needs 228px and its box had 224 when the row was full */
 .isl-171 { display:none; margin-top:24px }
 /* v7.0.0: `flex-wrap: wrap`. Without it these toolbar rows SHRINK their
    controls to fit, and a flex item shrunk below its content width squashes
@@ -6617,8 +6617,7 @@ tr.is-selected > td { background: rgba(59,126,255,0.10); }
     gap: 4px;
   }
   .settings-tab {
-    flex: 1 1 30%;
-    min-width: 100px;
+    flex: 1 1 max(30%, 100px);   /* 8.0.2: a third of the row, never under 100px. It had `min-width: 100px` for the floor, and an explicit min-width replaces the automatic minimum (the text), so a German or French label drew past its button */
     padding: 10px 12px;
     text-align: center;
   }
