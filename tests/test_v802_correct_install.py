@@ -15,6 +15,9 @@ What each class holds (every one of them ran red on the tree before the change):
     git branch looked in /var/www/remotepower, which holds a clone only if you made one, so on a standard install it never ran. `--show-settings` prints what it would use.
   * TestText: the installers, the agents' help and the pages named a button that does not exist (Add device, Add host), the one-line command was labelled Linux / macOS
     although the script has no macOS branch, and the Windows hint said it needs Python while the script installs it.
+  * TestTheEnrolmentSecretStaysOffTheCommandLine: the two installers the one-line command runs (`/install`, `/install.ps1`) and install-client.sh handed the enrolment token or
+    PIN to the agent as an argument, which every user of the host reads in the process list for the seconds enrolment takes, although the 7.5.0 review moved the three
+    installers it looked at to the environment. They use REMOTEPOWER_ENROLL_TOKEN and REMOTEPOWER_ENROLL_PIN now, and a scan of every script that enrols holds the class.
 """
 import os
 import re
@@ -645,11 +648,123 @@ class TestText(unittest.TestCase):
         self.assertIn('git pull &amp;&amp; sudo bash install.sh update', app)
         self.assertNotIn('git pull &amp;&amp; sudo bash install-server.sh', app, 'install-server.sh provisions PostgreSQL, which an install that opted out never asked for')
 
+    def test_the_windows_installer_header_says_what_the_script_does(self):
+        """The header said it needs Python on PATH and runs the agent as a scheduled task. It installs Python when none is usable and prefers a real service."""
+        text = self.read('client/install-windows.ps1')
+        head = text.split('#>', 1)[0]
+        self.assertNotIn('Requires Python 3.8+ on PATH', head)
+        self.assertNotIn('as a SYSTEM scheduled task at boot', head)
+        self.assertIn('installs a machine-wide Python', head)
+        self.assertIn('as a Windows service when pywin32 installs', head)
+        self.assertIn('function Install-PythonIfMissing', text)         # what the header now claims
+        self.assertIn('--install-service', text)
+        self.assertIn('Register-ScheduledTask', text)
+
+    def test_the_server_requirements_file_says_what_the_installer_stops_on(self):
+        """flask, gunicorn and pydantic stop install-server.sh; bcrypt, cryptography and dnspython only warn. The file's sections follow that, derived from the installer."""
+        installer = self.read('install-server.sh')
+        died = {m for m in re.findall(r'die "([a-z0-9]+) install failed', installer)}
+        warned = {m for m in re.findall(r'warn "([a-z0-9]+) install failed', installer)}
+        self.assertGreaterEqual(len(died), 3, died)      # the population is not empty
+        self.assertGreaterEqual(len(warned), 3, warned)
+        for name in ('flask', 'gunicorn', 'pydantic'):
+            self.assertIn(name, died, f'install-server.sh no longer stops without {name}: update the manifest')
+        for name in ('bcrypt', 'cryptography', 'dnspython'):
+            self.assertIn(name, warned, f'install-server.sh no longer only warns about {name}: update the manifest')
+            self.assertNotIn(name, died)
+        manifest = self.read('packaging/requirements-server.txt')
+        sections = re.split(r'^# ── ', manifest, flags=re.M)
+        names = lambda block: {re.split(r'[\s#]', ln.strip())[0] for ln in block.splitlines()[1:] if ln.strip() and not ln.lstrip().startswith('#')}   # noqa: E731
+        by_title = {blk.split('\n', 1)[0].split(':')[0].strip(' ─'): names(blk) for blk in sections[1:]}
+        required = next(v for k, v in by_title.items() if k.startswith('required'))
+        warnfirst = next(v for k, v in by_title.items() if k.startswith('installed with a warning'))
+        optional = next(v for k, v in by_title.items() if k.startswith('optional'))
+        self.assertEqual(required, {'flask', 'gunicorn', 'pydantic'})
+        self.assertEqual(warnfirst, {'bcrypt', 'cryptography', 'dnspython'})
+        self.assertNotIn('pydantic', optional)
+        self.assertNotIn('is not in the required dependency list', self.read('server/cgi-bin/request_models.py'))
+
     def test_the_backup_passphrase_help_names_the_file_and_the_unit_the_install_has(self):
         text = self.read('server/html/static/js/app-self.js')
         self.assertIn('/etc/remotepower/api.env', text)
         self.assertIn('systemctl restart remotepower-wsgi', text)
         self.assertNotIn('fcgiwrap', text)
+
+
+def _enrol_lines_with_a_secret_argument(text):
+    """The lines of a script that give the agent a PIN or a token as an argument: the option, then a variable. Comments and what a script prints are not commands."""
+    out = []
+    for ln in text.splitlines():
+        t = ln.strip()
+        if not t or t.startswith(('#', 'echo', 'printf', 'Write-Host', 'die ', 'warn ', 'info ')):
+            continue
+        if re.search(r'(?:--pin|--token|-Pin|-Token)\s+["\']?\$', t):
+            out.append(t)
+    return out
+
+
+class TestTheEnrolmentSecretStaysOffTheCommandLine(unittest.TestCase):
+    """Every script that hands a PIN or a token to the agent does it in the environment. Population: the scripts below, five of them, each of which enrols."""
+
+    def sources(self):
+        api = (CGI_BIN / 'api.py').read_text(encoding='utf-8')
+        sh = api.split("_AGENT_INSTALL_SH = r'''", 1)[1].split("'''", 1)[0]
+        ps1 = api.split("_AGENT_INSTALL_PS1 = r'''", 1)[1].split("'''", 1)[0]
+        return {
+            'the served /install': sh,
+            'the served /install.ps1': ps1,
+            'install-client.sh': (ROOT / 'install-client.sh').read_text(encoding='utf-8'),
+            'client/install-macos.sh': (ROOT / 'client' / 'install-macos.sh').read_text(encoding='utf-8'),
+            'client/install-windows.ps1': (ROOT / 'client' / 'install-windows.ps1').read_text(encoding='utf-8'),
+        }
+
+    def test_the_scan_finds_what_it_is_meant_to_find(self):
+        """The control: a script that passes the value as an argument is listed, in each of the shapes the tree has had."""
+        for bad in ('"$BIN" enroll-token --server "$S" --token "$TOKEN"', 'agent enroll --server "$SERVER_URL" --pin "$PIN"',
+                    '& $python $agent --enroll --server $Server --token $Token', 'python agent --enroll -Pin $Pin'):
+            self.assertEqual(len(_enrol_lines_with_a_secret_argument(bad)), 1, bad)
+        for fine in ('REMOTEPOWER_ENROLL_TOKEN="$TOKEN" "$BIN" enroll-token --server "$S"', '# --token "$TOKEN" would show in ps',
+                     'echo "pass --token <t>"', 'usage: ... | sh -s -- --token <t>'):
+            self.assertEqual(_enrol_lines_with_a_secret_argument(fine), [], fine)
+
+    def test_no_script_that_enrols_puts_the_value_in_an_argument(self):
+        found = {name: _enrol_lines_with_a_secret_argument(text) for name, text in self.sources().items()}
+        self.assertEqual(len(found), 5, 'the population changed: add the new script here')
+        self.assertEqual({k: v for k, v in found.items() if v}, {}, 'a script hands an enrolment secret to the agent as an argument')
+        for name, text in self.sources().items():
+            self.assertRegex(text, r'REMOTEPOWER_ENROLL_(?:TOKEN|PIN)', f'{name} enrols and names neither variable: the scan inspected nothing')
+
+    def test_the_served_linux_script_gives_the_token_to_the_agent_in_its_environment(self):
+        sh = self.sources()['the served /install']
+        calls = [ln for ln in sh.splitlines() if 'enroll-token' in ln and not ln.lstrip().startswith('#') and 'usage' not in ln]
+        self.assertEqual(len(calls), 2, calls)      # with and without --name
+        for ln in calls:
+            self.assertIn('REMOTEPOWER_ENROLL_TOKEN="$TOKEN"', ln)
+            self.assertNotIn('--token', ln)
+
+    def test_the_served_windows_script_sets_the_variable_for_the_call_only_and_keeps_the_exit_code(self):
+        ps1 = self.sources()['the served /install.ps1']
+        self.assertIn('$env:REMOTEPOWER_ENROLL_TOKEN = $Token', ps1)
+        self.assertRegex(ps1, r'finally \{\s*Remove-Item Env:REMOTEPOWER_ENROLL_TOKEN')
+        call = next(ln for ln in ps1.splitlines() if '--enroll' in ln and not ln.lstrip().startswith('#'))
+        self.assertNotIn('--token', call)
+        self.assertIn('$enrollExit = $LASTEXITCODE', ps1)
+        self.assertIn("if ($enrollExit -ne 0) { Write-Host 'Enrollment failed.'", ps1, 'a failed enrolment must still stop the script')
+
+    def test_install_client_hands_the_pin_over_in_the_environment(self):
+        text = self.sources()['install-client.sh']
+        call = next(ln for ln in text.splitlines() if 'remotepower-agent" enroll --server' in ln and 'PIN' in ln)
+        self.assertIn('REMOTEPOWER_ENROLL_PIN="$PIN"', call)
+        self.assertNotIn('--pin', call)
+
+    def test_the_agents_read_what_the_installers_hand_over(self):
+        """The other half: a variable nothing reads would turn every enrolment into 'No enrollment token'."""
+        for rel, names in (('client/remotepower-agent.py', ('REMOTEPOWER_ENROLL_TOKEN', 'REMOTEPOWER_ENROLL_PIN')),
+                           ('client/remotepower-agent-win.py', ('REMOTEPOWER_ENROLL_TOKEN', 'REMOTEPOWER_ENROLL_PIN')),
+                           ('client/remotepower-agent-mac.py', ('REMOTEPOWER_ENROLL_TOKEN', 'REMOTEPOWER_ENROLL_PIN'))):
+            text = (ROOT / rel).read_text(encoding='utf-8')
+            for name in names:
+                self.assertIn(f"os.environ.get('{name}'", text, f'{rel} does not read {name}')
 
 
 if __name__ == '__main__':

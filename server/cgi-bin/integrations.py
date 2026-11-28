@@ -1403,7 +1403,7 @@ def _grafana(inst, c):
     notes="Surfaces a PEER RemotePower instance's PUBLIC fleet health as a tile "
     "beside your homelab integrations. Set URL to the peer's base "
     "(https://peer.example.com) and paste a VIEWER-role API key generated on that "
-    "instance (Settings → API keys). Read-only 'federation-lite': it calls "
+    "instance (Admin → API Keys). Read-only 'federation-lite': it calls "
     "GET /api/nav-counts (fleet vitals) plus the no-auth /api/public-info for the "
     "version — off-site homelab visibility, NOT federation (no shared identity or "
     "control).",

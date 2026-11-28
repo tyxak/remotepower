@@ -1,11 +1,13 @@
 <#
   RemotePower — Windows agent installer.
 
-  Installs the Windows agent (remotepower-agent-win.py), enrolls it, and runs it
-  as a SYSTEM scheduled task at boot. Requires Python 3.8+ on PATH
-  (https://www.python.org/downloads/ — tick "Add python.exe to PATH"). The agent
-  is stdlib-only; psutil is optional but recommended for the full metric set and
-  is installed if pip is available.
+  Installs the Windows agent (remotepower-agent-win.py), enrolls it, and keeps it
+  running: as a Windows service when pywin32 installs, otherwise as a scheduled
+  task that runs as SYSTEM at boot. The agent needs Python 3.8 or later. When none
+  is on PATH the script installs a machine-wide Python 3.12 (winget first, then the
+  installer from python.org, which must carry the Python Software Foundation's
+  signature). The agent is stdlib-only; psutil is optional but recommended for the
+  full metric set, and pip installs it and pywin32 when it can.
 
   The agent is used from beside this script if present; otherwise it is
   downloaded from the server (and its checksum verified) — so this script works

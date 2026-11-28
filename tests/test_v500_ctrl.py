@@ -512,10 +512,16 @@ class TestWebhookDlq(unittest.TestCase):
                          api.MAX_WEBHOOK_DLQ)
 
     def test_retry_entry_success_and_fail(self):
+        # 8.0.2: a retry succeeds when the receiver took the delivery, which the dispatcher says by logging a 2xx line; until then a dispatcher that returned was a success,
+        # and the dispatcher swallows its own failures (tests/test_v802_correct_notifications.py drives the real one against a receiver that refuses).
         real = api._dispatch_one_webhook
         try:
-            api._dispatch_one_webhook = lambda *a, **k: None  # succeeds
+            api._dispatch_one_webhook = lambda *a, **k: api._log_webhook('e', 'https://x/y', 200, 'OK (200) [generic]')     # the receiver took it
             self.assertTrue(api._dlq_retry_entry({"event": "e", "dest": {"url": "u"}}))
+            api._dispatch_one_webhook = lambda *a, **k: api._log_webhook('e', 'https://x/y', 'error', 'URLError [generic]: refused')   # it did not
+            self.assertFalse(api._dlq_retry_entry({"event": "e", "dest": {"url": "u"}}))
+            api._dispatch_one_webhook = lambda *a, **k: None       # nothing was tried (a filter, a digest, a dry run)
+            self.assertFalse(api._dlq_retry_entry({"event": "e", "dest": {"url": "u"}}))
 
             def _boom(*a, **k):
                 raise RuntimeError("still down")

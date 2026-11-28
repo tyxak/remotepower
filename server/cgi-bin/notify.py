@@ -31,17 +31,32 @@ WEBHOOK_SCHEMA_VERSION = "1"  # api.WEBHOOK_SCHEMA_VERSION (payload contract)
 _RECOVER_EVENTS: frozenset = frozenset()  # events that RESOLVE an alert (PagerDuty action)
 _tags_fn = lambda event: "bell"  # noqa: E731 — EVENT_REGISTRY tags lookup
 _label_fn = lambda event: ""  # noqa: E731 — EVENT_REGISTRY label lookup
+_resolves_fn = lambda event: event  # noqa: E731 — the firing event a recover event resolves (EVENT_REGISTRY `resolves`, first target)
 
 
-def configure(server_version, schema_version, recover_events, tags_fn, label_fn=None):
+def configure(server_version, schema_version, recover_events, tags_fn, label_fn=None, resolves_fn=None):
     """Called once by api.py after the EVENT_REGISTRY derivations exist."""
-    global SERVER_VERSION, WEBHOOK_SCHEMA_VERSION, _RECOVER_EVENTS, _tags_fn, _label_fn
+    global SERVER_VERSION, WEBHOOK_SCHEMA_VERSION, _RECOVER_EVENTS, _tags_fn, _label_fn, _resolves_fn
     SERVER_VERSION = server_version
     WEBHOOK_SCHEMA_VERSION = schema_version
     _RECOVER_EVENTS = frozenset(recover_events)
     _tags_fn = tags_fn
     if label_fn is not None:
         _label_fn = label_fn
+    if resolves_fn is not None:
+        _resolves_fn = resolves_fn
+
+
+def _incident_key(event, safe_payload):
+    """The identity of the incident an event belongs to at an incident tool: the same string for the failure and for the recovery that closes it.
+
+    8.0.2: the key was built from the CURRENT event name, so the trigger of a host that went offline was `remotepower-device_offline-<id>` and the resolve of the same
+    host coming back was `remotepower-device_online-<id>`: the resolve named an incident that was never opened and the real one stayed open for ever. A recover event now
+    carries the key of the event it resolves (the first target of its `resolves` entry in EVENT_REGISTRY; a compound recovery closes the first one), so trigger and resolve
+    meet. PagerDuty's `dedup_key` and Opsgenie's `alias` are both this string."""
+    fired = _resolves_fn(event) if event in _RECOVER_EVENTS else event
+    p = safe_payload or {}
+    return f"remotepower-{fired}-{p.get('device_id', '')}"[:255]
 
 
 def _auto_detect_format(url):
@@ -394,7 +409,7 @@ def _build_pagerduty_body(event, title, message, priority, dest, safe_payload):
     )
     action = "resolve" if event in _RECOVER_EVENTS else "trigger"
     p = safe_payload or {}
-    dedup = f"remotepower-{event}-{p.get('device_id', '')}"[:255]
+    dedup = _incident_key(event, p)
     body = json.dumps(
         {
             "routing_key": key,
@@ -411,22 +426,41 @@ def _build_pagerduty_body(event, title, message, priority, dest, safe_payload):
     return body, {}, "application/json"
 
 
+def opsgenie_close_url(url, event, safe_payload):
+    """The URL that closes the alert a failure opened, for a recover event: `<alerts URL>/<alias>/close?identifierType=alias` (the alias is the incident key, quoted as one path
+    segment). For any other event, the destination's own URL: a failure creates an alert there."""
+    if event not in _RECOVER_EVENTS:
+        return url
+    parts = urllib.parse.urlsplit(url)
+    path = parts.path.rstrip("/") + "/" + urllib.parse.quote(_incident_key(event, safe_payload), safe="") + "/close"
+    return urllib.parse.urlunsplit((parts.scheme, parts.netloc, path, "identifierType=alias", ""))
+
+
 def _build_opsgenie_body(event, title, message, priority, dest, safe_payload):
-    """Opsgenie Alerts API v2 — create an alert. The API key (GenieKey) comes
+    """Opsgenie Alerts API v2 — create an alert, or close it. The API key (GenieKey) comes
     from the destination's `api_key`, falling back to the shared `token` field.
-    URL: https://api.opsgenie.com/v2/alerts (or the EU endpoint). Returns
-    (None,…) when no key is set."""
+    URL: https://api.opsgenie.com/v2/alerts (or the EU endpoint); a recover event goes to
+    that URL's `<alias>/close` (see opsgenie_close_url) with a body of its own. Returns
+    (None,…) when no key is set.
+
+    8.0.2: a recovery used to create a second alert (its alias named the recover event), and the first stayed open. The alias is the incident key now, the same for the
+    failure and its recovery, and the recovery closes it."""
     key = (dest.get("api_key") or dest.get("token") or "").strip()
     if not key:
         return None, None, None
-    pri = "P1" if priority >= 5 else "P2" if priority >= 4 else "P3" if priority >= 3 else "P4"
     p = safe_payload or {}
+    if event in _RECOVER_EVENTS:
+        close = json.dumps(
+            {"user": "RemotePower", "source": "RemotePower", "note": (message or title or str(event))[:25000]}
+        ).encode()
+        return close, {"Authorization": f"GenieKey {key}"}, "application/json"
+    pri = "P1" if priority >= 5 else "P2" if priority >= 4 else "P3" if priority >= 3 else "P4"
     body = json.dumps(
         {
             "message": (title or message or str(event))[:130],
             "description": (message or "")[:15000],
             "priority": pri,
-            "alias": f"remotepower-{event}-{p.get('device_id', '')}"[:512],
+            "alias": _incident_key(event, p),
             "source": "RemotePower",
             "tags": ["remotepower", str(event)[:48]],
             "details": {"event": event, "device": p.get("device_name", "")},

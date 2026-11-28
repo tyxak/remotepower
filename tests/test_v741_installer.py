@@ -94,7 +94,10 @@ class TestPinningASelfSignedServer(_Rig):
         self.assertIn("RP_CA_BUNDLE=/etc/remotepower/ca.crt", p["env"].read_text())
         self.assertTrue(p["bin"].exists())
         calls = sb.calls()
-        self.assertIn(f"AGENT enroll-token --server {self.srv.url} --token tok-new", calls)
+        self.assertIn(f"AGENT enroll-token --server {self.srv.url}\n", calls)
+        # 8.0.2: the token reaches the agent in its environment; an argument is listed by `ps` for every user of the host
+        self.assertIn("AGENT-SECRET-ENV token=tok-new pin=", calls)
+        self.assertNotIn("tok-new", "\n".join(ln for ln in calls.splitlines() if ln.startswith("AGENT ")))
         self.assertIn(f"AGENT-ENV RP_CA_BUNDLE={p['ca']}", calls,
                       "the enrol step did not trust the pinned CA")
         # The unit names the REAL binary path, not the staging root.
@@ -253,7 +256,8 @@ class TestInstallClientAgainstASelfSignedServer(_Rig):
         ca = self.sb.root / "etc/remotepower/ca.crt"
         self.assertEqual(ca.read_bytes(), (self.tls / "ca.crt").read_bytes())
         calls = self.sb.calls()
-        self.assertIn(f"AGENT enroll --server {self.srv.url} --pin 123456", calls)
+        self.assertIn(f"AGENT enroll --server {self.srv.url}\n", calls)
+        self.assertIn("AGENT-SECRET-ENV token= pin=123456", calls)
         self.assertIn(f"AGENT-ENV RP_CA_BUNDLE={ca}", calls)
         ca_requests = [h for p, h in self.srv.requests if p == "/ca.crt"]
         self.assertEqual(ca_requests, [f"127.0.0.1:{self.srv.port}"],

@@ -67,6 +67,24 @@ class TestThePagesSayWhatTheCodeDoes(unittest.TestCase):
         self.assertEqual(I18N.count('<code>packages</code> permission; honours quarantine'), 1)
         self.assertEqual(I18N.count('<code>exec</code> permission; honours quarantine'), 0)
 
+    def test_the_checks_filter_names_every_state_it_lists(self):
+        """The default option said warn + crit and listed every row that is not ok, unknown ones too (the guide says so). The label says it now."""
+        self.assertIn('<option value="notok" selected>Not OK (warn, crit and unknown)</option>', HTML)
+        self.assertNotIn('Not OK (warn + crit)', HTML)
+        checks = (ROOT / 'server' / 'html' / 'static' / 'js' / 'app-checks.js').read_text(encoding='utf-8')
+        self.assertIn("if (statusSel === 'notok') { if (r.status === 'ok') return false; }", checks, 'the filter keeps every status but ok: the label names them')
+        self.assertIn('"Not OK (warn, crit and unknown)": {', I18N)
+
+    def test_the_catalog_search_box_does_not_carry_a_count_that_goes_stale(self):
+        """It said ~100 while the catalog held 122. A number in a placeholder is wrong the next time a check is added, so it names none."""
+        m = re.search(r'id="custom-checks-modal".*?placeholder="(Search[^"]*)"', HTML, re.S)
+        self.assertIsNotNone(m)
+        self.assertEqual(m.group(1), 'Search the ready-made checks…')
+        self.assertNotRegex(m.group(1), r'\d')
+        self.assertIn('"Search the ready-made checks…": {', I18N)
+        catalog = (ROOT / 'server' / 'html' / 'static' / 'js' / 'app-checks.js').read_text(encoding='utf-8')
+        self.assertGreater(len(re.findall(r'^\s{2}\{', catalog.split('const CHECK_CATALOG = [', 1)[1].split('\n];', 1)[0], re.M)), 100, 'the catalog is the thing the box searches')
+
     def test_the_signing_page_has_no_switch_that_stores_a_flag_nothing_reads(self):
         self.assertNotIn('signingToggle', APP)
         self.assertNotIn('enforcement</button>', APP)

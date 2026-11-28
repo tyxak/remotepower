@@ -109,8 +109,11 @@ class TestALogRuleThatCannotBeKeptIsRefused(RequestCase):
 
     def test_the_sentences_are_translated(self):
         i18n = (ROOT / 'server' / 'html' / 'static' / 'js' / 'i18n.js').read_text(encoding='utf-8')
-        for sentence in (self.api._LOG_RULES_TOO_MANY, self.api._LOG_RULE_SHAPE, self.api._LOG_RULE_PARTIAL):
+        for sentence in (self.api._LOG_RULES_TOO_MANY, self.api._LOG_RULE_SHAPE, self.api._LOG_RULE_PARTIAL,
+                         self.api.vpn_handlers_mod._VPN_ENDPOINT_BAD, 'vpn_' + self.api.vpn_handlers_mod._VPN_ENDPOINT_BAD):
             self.assertIn('"%s": {' % sentence, i18n)
+        self.assertIn("respond(400, {'error': 'vpn_endpoint_host must be a host name or an IP address, without a scheme, a port or a path'})",
+                      (ROOT / 'server' / 'cgi-bin' / 'api.py').read_text(encoding='utf-8'), 'the config save refuses with the sentence the dictionary holds')
 
 
 class TestTheEndpointAddress(RequestCase):

@@ -756,7 +756,7 @@ def handle_ticket_update(tid):
     alert_resolved = False
     if resolve_alert_id:
         try:
-            with A._LockedUpdate(A.ALERTS_FILE) as astore:
+            with A._LockedAlerts() as astore:
                 for a in (astore.get('alerts') or []):
                     if a.get('id') == resolve_alert_id and not a.get('resolved_at'):
                         a['resolved_by'] = actor

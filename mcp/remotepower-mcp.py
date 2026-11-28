@@ -29,7 +29,7 @@ calls to RemotePower's REST API on behalf of the AI.
 Configuration:
     Set environment variables before spawning:
         REMOTEPOWER_URL    — base URL, e.g. https://remote.example.com
-        REMOTEPOWER_TOKEN  — API token (create one in Settings → API keys)
+        REMOTEPOWER_TOKEN  — API token (create one under Admin → API Keys)
         REMOTEPOWER_VERIFY_SSL — set to '0' for self-signed certs (default 1)
 
 Example Claude Desktop config (claude_desktop_config.json):
@@ -575,7 +575,7 @@ def tool_reboot_device(args):
 
 def tool_run_saved_script(args):
     """Run a server-side pre-vetted script on a host. The script must
-    exist in the dashboard's Scripts library (Settings → Scripts) —
+    exist in the dashboard's Scripts library (Automation → Scripts) —
     MCP cannot supply arbitrary bash. Subject to require_confirmation."""
     name      = (args or {}).get('name') or (args or {}).get('device')
     script_id = (args or {}).get('script_id')
@@ -983,7 +983,7 @@ TOOLS = {
     "run_saved_script": {
         "description":
             "Run a pre-vetted script from the RemotePower script library on "
-            "a host. The script must already exist in Settings → Scripts; "
+            "a host. The script must already exist in Automation → Scripts; "
             "MCP cannot supply arbitrary bash. Subject to require_confirmation.",
         "inputSchema": {
             "type": "object",

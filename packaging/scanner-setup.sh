@@ -7,7 +7,7 @@
 # Two ways to run this:
 #   1. Standalone, on a dedicated scanner box (recommended by
 #      docs/security-scans.md — keeps the scanning tools off production
-#      hosts): mint a token in the UI first (Settings → API Keys, then
+#      hosts): mint a token in the UI first (Admin → API Keys, then
 #      POST /api/satellites with {"scanner":true}), then:
 #        sudo RP_SERVER_URL=https://remote.example.com \
 #             RP_SATELLITE_TOKEN='…' bash packaging/scanner-setup.sh

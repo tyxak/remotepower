@@ -71,8 +71,11 @@ Under **Business → Billing**:
 2. **Worksheet** — pick a customer and month and press **Compute**: the billable hours that
    are not yet on an invoice, grouped by rate, plus the recurring fees → subtotal / VAT /
    total. **Export CSV**, or **Generate invoice** (administrators). An invoice starts as a
-   **draft** and is numbered with the invoice prefix and five digits. Every worksheet adds the
-   customer's active recurring fees again, so generate one invoice for a customer and month.
+   **draft** and is numbered with the invoice prefix and five digits. A recurring fee goes on one
+   invoice for each customer and month, the month the worksheet's period ends in. A second worksheet
+   or invoice for a month that already has one leaves the fee out and lists it. Voiding that invoice
+   frees the fee again. An invoice made before 8.0.2 does not count, so check the first one you make
+   for a month that an older invoice already covers.
 3. **Invoices** — issued invoices with **draft → sent → paid** (and **void**). The row
    buttons **view** the invoice, download it as **CSV** or **PDF**, and **email** it to the
    customer; **Sent**, **Paid** and **Void** set the status (administrators). A payment webhook

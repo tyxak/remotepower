@@ -674,11 +674,18 @@ async function wsCompute() {
   const rows = (ws.line_items || []).map(li =>
     `<tr><td>${escHtml(li.kind)}</td><td>${escHtml(li.label)}</td><td class="num">${_bHours(li.qty)}</td><td class="num">${_bMoney(li.unit, '')}</td><td class="num">${_bMoney(li.amount, '')}</td></tr>`).join('')
     || '<tr><td colspan="5" class="empty-state-sm">Nothing billable in this period.</td></tr>';
+  // A recurring fee goes on one invoice for each customer and month: the ones that are already on an invoice are listed, not added again.
+  const billedFees = ws.fees_already_billed || [];
+  const feeNote = billedFees.length
+    ? `<div class="hint mt-8">Recurring fees already on an invoice for this month are not added again:</div>`
+      + `<ul class="hint">${billedFees.map(f => `<li>${escHtml(f.label)} — ${escHtml(f.invoice)}</li>`).join('')}</ul>`
+    : '';
   out.innerHTML = `
     <div class="scrollable-table-wrap audit-scroll mt-12">
       <table class="data-table"><thead><tr><th>Kind</th><th>Description</th><th class="num">Qty/Hours</th><th class="num">Unit</th><th class="num">Amount (${escHtml(ws.currency)})</th></tr></thead>
       <tbody>${rows}</tbody></table>
     </div>
+    ${feeNote}
     <div class="ws-totals mt-12">
       <div>Subtotal: <strong>${_bMoney(ws.subtotal, ws.currency)}</strong></div>
       <div>VAT ${escHtml(String(ws.vat_rate))}%: <strong>${_bMoney(ws.vat_amount, ws.currency)}</strong></div>

@@ -107,7 +107,9 @@ class TestRunningThem(unittest.TestCase):
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
         self.assertEqual((self.sb.root / "etc/remotepower/ca.crt").read_bytes(),
                          (self.tls / "ca.crt").read_bytes())
-        self.assertIn(f"AGENT enroll-token --server {self.srv.url} --token tok-qi", self.sb.calls())
+        self.assertIn(f"AGENT enroll-token --server {self.srv.url}\n", self.sb.calls())
+        self.assertIn("AGENT-SECRET-ENV token=tok-qi pin=", self.sb.calls())
+        self.assertNotIn("tok-qi", "\n".join(ln for ln in self.sb.calls().splitlines() if ln.startswith("AGENT ")))
         self.assertEqual(self.sb.running_creds(), "tok-qi-credentials")
         paths = [p for p, _h in self.srv.requests]
         self.assertLess(paths.index("/ca.crt"), paths.index("/install"),

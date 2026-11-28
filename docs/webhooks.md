@@ -23,8 +23,8 @@ The legacy single `webhook_url` field is still honoured — operators with one D
 | `teams` | `outlook.office.com`, `webhook.office.com` | MessageCard schema with theme colour |
 | `ntfy` | `ntfy.sh` | Plain-text body + `Title`/`Priority`/`Tags` headers. Low, normal, high and urgent alerts go out as ntfy priority 2, 3, 4 and 5 |
 | `github` | `api.github.com` | Opens a GitHub issue (PAT in the destination's credential field) |
-| `pagerduty` | `events.pagerduty.com` | Events API v2 — triggers an incident; recover events auto-resolve it |
-| `opsgenie` | `opsgenie.com` | Alerts API v2 — P1–P4 by severity |
+| `pagerduty` | `events.pagerduty.com` | Events API v2 — triggers an incident; the recover event of the same host (a host back online, a service up again) resolves it, because both carry the key of the failure |
+| `opsgenie` | `opsgenie.com` | Alerts API v2 — P1–P4 by severity; the recover event closes the alert the failure opened (it does not open a second one) |
 | `jira` | explicit | Opens a Jira issue via `POST /rest/api/2/issue` — HTTP Basic auth (account email + API token), with a project key and issue type. Fires on alert ACK |
 | `servicenow` | explicit | Opens a ServiceNow incident via `POST /api/now/table/incident` — HTTP Basic auth. Fires on alert ACK |
 | `zendesk` | explicit | Opens a Zendesk ticket via `POST /api/v2/tickets.json` — email/token Basic auth. Fires on alert ACK |
@@ -65,8 +65,11 @@ The `jira`, `servicenow` and `zendesk` formats open a ticket in your ITSM tool
 over its REST API (HTTP Basic auth over HTTPS). Wire one up in **Settings →
 Notifications → Webhook destinations**: pick the format, paste the API URL, and
 fill the credentials (account email + API token; Jira also needs a project key
-and issue type). Tick **"Also fire on alert ACK"** so a ticket is opened when an
-operator acknowledges an alert. RemotePower parses the created ticket's id/url
+and issue type). A ticket is opened when an operator acknowledges an alert, and
+only then: these destinations do not receive the live events, so a stock setup does
+not open a ticket for every offline host, and there is no box to tick. (Before 8.0.2
+they received every live event that passed their filters as well.) **Send test**, and an
+escalation tier that names one, still reach it. RemotePower parses the created ticket's id/url
 from the response and shows the **ticket link right on the alert row**, so you
 can jump straight to it. Credentials are stored encrypted and redacted from the
 config GET (`itsm_secret_set: true/false`).
@@ -134,9 +137,11 @@ cve_found
 monitor_down
 ```
 
-When set, only those events fire to this destination. Empty list = all events (subject to the global per-event toggles in Settings → Notifications).
+When set, only those events fire to this destination. Empty list = all events (subject to the global per-event toggles in Settings → Notifications). Each event has a **Webhook** switch and an **Email** switch there, and they are independent: an event with Email on and Webhook off is e-mailed and sent to no webhook, and the Webhook column of the routing table holds back the webhooks of its kind and nothing else.
 
 The two filters compose with AND: an event must pass both the priority floor and the allowlist (if present) to fire.
+
+**Send test** sends a test event at once. It ignores the destination's event list, its minimum severity and its digest window, so it reaches the receiver whatever those say. The page tells you whether the receiver answered with a 2xx: a test that the receiver refused, or that a dry run, a quiet-hours or maintenance hold or the send rate cap kept back, is reported as not delivered, with the reason from the webhook log.
 
 **Digest window** — set **Digest window (min)** on a destination to batch its
 non-critical notifications into a single summary message every N minutes
@@ -145,6 +150,13 @@ titled "N notifications" listing each event. High and urgent events
 (priority 4 and 5) always bypass the digest and page immediately, so a digest never
 delays a real emergency. Useful for a chatty Discord/Slack channel where you
 want a periodic roll-up instead of a stream.
+
+**Dry run** — tick **Dry run** on a destination (`dry_run` in the API) to log each delivery
+to it and send nothing, so you can check its filters before it goes live. A dry run is a line
+with the status `dry-run` in the webhook log, and it does not count as a failure or a success.
+**Notification sandbox mode** (Settings → Security) does the same for every destination and for
+e-mail; an e-mail it holds back is logged as `dry-run` too, and the mail server's health is left
+as it was.
 
 ## Verifying deliveries (HMAC signature)
 

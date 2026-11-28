@@ -161,7 +161,9 @@ else
   info "Starting enrollment..."
   echo ""
   if [ -n "$SERVER_URL" ] && [ -n "$PIN" ]; then
-    RP_CA_BUNDLE="$RP_ROOT/etc/remotepower/ca.crt" "$RP_ROOT/usr/local/bin/remotepower-agent" enroll --server "$SERVER_URL" --pin "$PIN"
+    # The PIN goes to the agent in its environment and not as an argument: every user of the host
+    # can read a command line in the process list for the seconds enrolment takes.
+    REMOTEPOWER_ENROLL_PIN="$PIN" RP_CA_BUNDLE="$RP_ROOT/etc/remotepower/ca.crt" "$RP_ROOT/usr/local/bin/remotepower-agent" enroll --server "$SERVER_URL"
   elif [ -n "$SERVER_URL" ]; then
     RP_CA_BUNDLE="$RP_ROOT/etc/remotepower/ca.crt" "$RP_ROOT/usr/local/bin/remotepower-agent" enroll --server "$SERVER_URL"
   else

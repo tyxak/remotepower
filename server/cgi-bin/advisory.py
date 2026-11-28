@@ -91,8 +91,9 @@ def _os_findings(dev_id, name, dev, cve_rec, eol_rec, scap_rec=None,
                 'this host should meet and does not. Unlike a CVE, none of them '
                 'will be fixed by patching — they stay failing until someone '
                 'changes the configuration.',
-                'Open Security → SCAP and download the report; it names the '
-                'remediation for each rule. Fix the high-severity ones first, '
+                'Open Compliance → Compliance, find the OpenSCAP scan and open the '
+                'report of this host; it names the remediation for each rule. '
+                'Fix the high-severity ones first, '
                 'and re-scan to confirm rather than assuming.',
                 device_id=dev_id, device=name, evidence=ev,
                 source='OpenSCAP', doc='docs/fleet-management.md'))
@@ -153,7 +154,7 @@ def _os_findings(dev_id, name, dev, cve_rec, eol_rec, scap_rec=None,
         # enable unattended-upgrades, and a host that never reported was told it
         # does not auto-patch.
         _self_patches = checks.posture_flags(si)['autoupdate_enabled']
-        _fix = ('Apply updates from Fleet → Patches (or schedule a patch window). '
+        _fix = ('Apply updates from Patching → Patches (or schedule a patch window). '
                 'Security updates first if you are staging the rollout.')
         if _self_patches is True:
             _fix += (f' This host auto-patches via {_au.get("mechanism") or "a timer"}, '
@@ -186,7 +187,7 @@ def _os_findings(dev_id, name, dev, cve_rec, eol_rec, scap_rec=None,
             'A patched kernel or library on disk is not the one running. Until '
             'the reboot, the host is still executing the vulnerable code and the '
             'patch report reads as clean — the worst combination.',
-            'Schedule a reboot (Fleet → Commands, or a maintenance window).',
+            'Schedule a reboot (Scheduling → Schedule, or a maintenance window).',
             device_id=dev_id, device=name, source='host state'))
 
     # v7.0.2: UEFI Secure Boot, behind the same `secure_boot_checks` opt-in as
@@ -818,7 +819,7 @@ def _data_findings(dev_id, name, dev, secrets, stale_backups, disk_encryption_ch
             'carry the copies along.',
             'Rotate each one first (assume it is compromised), then remove it '
             'from the file and load it from a secret store or the environment. '
-            'Mute a match on Security → Secrets only once you have confirmed '
+            'Mute a match on Security → Exposure only once you have confirmed '
             'it is a placeholder.',
             device_id=dev_id, device=name, evidence=ev,
             source='secret scan', doc='docs/secret-scan.md'))

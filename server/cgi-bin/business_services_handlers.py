@@ -505,7 +505,7 @@ def handle_business_services_impact():
 def _close_alerts(sid):
     """Resolve the open alerts of a service that has been deleted: nothing will ever send the recovery."""
     try:
-        with A._LockedUpdate(A.ALERTS_FILE) as store:
+        with A._LockedAlerts() as store:
             now = _now()
             for a in store.get("alerts", []):
                 if (

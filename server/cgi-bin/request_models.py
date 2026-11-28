@@ -1,9 +1,8 @@
-"""Pydantic v2 request-body validation — OPTIONAL, pilot scope (docs/master-
-improvement-scoping-internal.md #5). Matches the near-stdlib posture the rest
-of the repo holds to: pydantic is not in the required dependency list
-(packaging/requirements-server.txt), so every model here is guarded by
-``available()`` the same way webauthn_auth.py/saml_auth.py gate their own
-optional library.
+"""Pydantic v2 request-body validation (docs/master-improvement-scoping-internal.md
+#5). The installers stop without pydantic (packaging/requirements-server.txt lists
+it as required), but the server itself starts without it, so every model here is
+guarded by ``available()`` the same way webauthn_auth.py/saml_auth.py gate their
+own optional library.
 
 Scope, narrow (a pilot, not a sweep): small, 
 security-relevant handlers with clean, mostly-scalar request bodies —

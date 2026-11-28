@@ -99,10 +99,8 @@ Two credentials enroll a host; **don't mix up the flags**:
   (**Hosts that can use it**), which is how you run one command on many hosts from group policy or Intune. Pass with **`--token`** / `-Token`.
 - **PIN** — a **6-digit** code from **Enroll host**. Pass with **`--pin`** /
   `-Pin`. The agent also reads `REMOTEPOWER_ENROLL_PIN` and `REMOTEPOWER_ENROLL_TOKEN` from the
-  environment. `install-windows.ps1` sets them for the agent and clears them afterwards, so neither
-  shows up in the process list. The one-liner hands its token to the agent as an argument, which
-  any account on the host can read in the process list for the seconds the enrollment takes. On a
-  host that other people use, run `install-windows.ps1` instead.
+  environment. `install-windows.ps1` and the one-liner set them for the agent and clear them
+  afterwards, so neither shows up in the process list.
 
 A 6-digit value passed to `--token` is rejected by the server (tokens must be
 ≥16 chars); the agent catches this and tells you to use `--pin` instead.

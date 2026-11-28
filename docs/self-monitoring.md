@@ -81,7 +81,9 @@ heartbeat, and the configured online TTL.
 
 **Webhook delivery — outbound.** Success rate over 24 hours and 7 days, and the
 number of log entries kept (up to 500). Skipped events (disabled, suppressed by a
-maintenance window or filtered) do not count as failures. A rate under 95% usually
+maintenance window or filtered) do not count as failures, and neither do a delivery
+held for a digest, one that a sandbox or a destination in test mode did not send, and
+the e-mail lines that share the log. A rate under 95% usually
 means a destination is rejecting your payloads (rate limit, bad format, dead
 URL). The failed deliveries are under **Settings → Notifications**, see
 [webhooks.md](webhooks.md).

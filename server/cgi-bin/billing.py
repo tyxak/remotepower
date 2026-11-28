@@ -29,8 +29,11 @@ billing config (BILLING_FILE):
 
 invoice (INVOICES_FILE -> {invoices:[...], invoice_seq:int}):
   { id, number, site_id, period:{from,to}, status, currency, vat_rate,
-    line_items:[{kind, label, qty, unit, amount}], snapshot_entry_ids:[...],
+    line_items:[{kind, label, qty, unit, amount, fee?, fee_month?}], snapshot_entry_ids:[...],
     subtotal, vat_amount, total, issued_at, created_by, notes }
+
+  A recurring fee's line carries `fee` (its identity, see fee_key) and `fee_month` ('YYYY-MM', the month the
+  period ends in). A fee is billed once for each customer and month: see billed_fees().
 """
 
 import calendar
@@ -177,7 +180,46 @@ def billable_for_site(entries, site_id, period_from="", period_to="", include_lo
     return out
 
 
-def compute_worksheet(cfg, site_id, entries, period_from="", period_to="", include_fees=True):
+def fee_key(fee):
+    """The identity of a recurring fee on an invoice line: its id when it has one, else what it says (kind, label, unit, quantity).
+    Two fees that read the same are one fee: a customer is not charged twice for a line that looks the same."""
+    fid = str(fee.get("id") or "").strip()
+    if fid:
+        return "id:" + fid
+    kind = str(fee.get("kind") or "other")
+    return "text:%s|%s|%s|%s" % (
+        kind if kind in FEE_KINDS else "other",
+        str(fee.get("label") or "Fee")[:120],
+        round(_num(fee.get("amount")), 2),
+        round(_num(fee.get("qty"), 1.0) or 1.0, 4),
+    )
+
+
+def fee_month(period_from, period_to):
+    """The calendar month ('YYYY-MM') a worksheet's recurring fees belong to: the month the period ends in, else the month it starts in.
+    '' when the period has neither (nothing to tell one month's fees from another's)."""
+    for d in (period_to, period_from):
+        if re.match(r"^\d{4}-\d{2}-\d{2}$", str(d or "")):
+            return str(d)[:7]
+    return ""
+
+
+def billed_fees(invoices, site_id):
+    """{(month, fee key): invoice number} of the recurring fees that an invoice of this customer already carries.
+
+    A void invoice does not count, so voiding one frees its fees again. An invoice made before the lines carried `fee` has none of them:
+    it blocks nothing, so the first invoice after an upgrade can still repeat a fee that an older one carried."""
+    out = {}
+    for inv in invoices or []:
+        if not isinstance(inv, dict) or inv.get("site_id") != site_id or inv.get("status") == "void":
+            continue
+        for li in inv.get("line_items") or []:
+            if isinstance(li, dict) and li.get("fee") and li.get("fee_month"):
+                out.setdefault((str(li["fee_month"]), str(li["fee"])), str(inv.get("number") or inv.get("id") or ""))
+    return out
+
+
+def compute_worksheet(cfg, site_id, entries, period_from="", period_to="", include_fees=True, billed=None):
     """Build a pre-invoice billing worksheet for ONE site over a period.
 
     `entries` is the full ledger; we select the billable, in-period, un-invoiced
@@ -214,25 +256,34 @@ def compute_worksheet(cfg, site_id, entries, period_from="", period_to="", inclu
         entry_ids.extend(slot["entry_ids"])
 
     fee_lines = []
+    already = []  # fees left out because an invoice of this customer already carries them for the month
+    month = fee_month(period_from, period_to)
     if include_fees:
         for f in site_billing(cfg, site_id).get("recurring") or []:
             if not f.get("active", True):
                 continue
             amount = _num(f.get("amount"))
             qty = _num(f.get("qty"), 1.0) or 1.0
-            fee_lines.append(
-                {
-                    "kind": (
-                        str(f.get("kind") or "other")
-                        if str(f.get("kind") or "other") in FEE_KINDS
-                        else "other"
-                    ),
-                    "label": str(f.get("label") or "Fee")[:120],
-                    "qty": qty,
-                    "unit": amount,
-                    "amount": round(amount * qty, 2),
-                }
-            )
+            key = fee_key(f)
+            label = str(f.get("label") or "Fee")[:120]
+            if month and billed and (month, key) in billed:
+                already.append({"label": label, "month": month, "invoice": billed[(month, key)]})
+                continue
+            line = {
+                "kind": (
+                    str(f.get("kind") or "other")
+                    if str(f.get("kind") or "other") in FEE_KINDS
+                    else "other"
+                ),
+                "label": label,
+                "qty": qty,
+                "unit": amount,
+                "amount": round(amount * qty, 2),
+            }
+            if month:
+                line["fee"] = key
+                line["fee_month"] = month
+            fee_lines.append(line)
         line_items.extend(fee_lines)
 
     vat_rate = site_vat(cfg, site_id)
@@ -244,6 +295,7 @@ def compute_worksheet(cfg, site_id, entries, period_from="", period_to="", inclu
         "period_from": period_from,
         "period_to": period_to,
         "line_items": line_items,
+        "fees_already_billed": already,
         "entry_ids": entry_ids,
         "hours_total": round(sum(s["hours"] for s in groups.values()), 2),
         "subtotal": subtotal,

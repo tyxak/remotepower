@@ -6867,7 +6867,7 @@ async function runLdapTestUser() {
     resultEl.textContent = `✕ ${data.error || 'unknown error'}`;
   }
 }
-async function testWebhook() { const btn = document.getElementById('btn-webhook-test'); btn.disabled = true; btn.style.opacity = '0.5'; try { const data = await api('POST', '/webhook/test'); if (!data) { toast('Request failed', 'error'); return; } if (data.error) { toast(data.error, 'error'); return; } const r = data.result; if (r && (r.status === '200' || String(r.status).startsWith('2') || r.status === 200)) toast('Test webhook sent successfully!', 'success'); else if (r) toast(`Webhook failed: ${r.detail || r.status}`, 'error'); else toast('Test sent — check the log below', 'info'); loadWebhookLog(); } finally { btn.disabled = false; btn.style.opacity = '1'; } }
+async function testWebhook() { const btn = document.getElementById('btn-webhook-test'); btn.disabled = true; btn.style.opacity = '0.5'; try { const data = await api('POST', '/webhook/test'); if (!data) { toast('Request failed', 'error'); return; } if (data.error) { toast(data.error, 'error'); return; } const r = data.result; if (data.delivered === false) toast('Test not delivered: ' + ((r && (r.detail || r.status)) || 'nothing was sent'), 'error'); else if (r && (r.status === '200' || String(r.status).startsWith('2') || r.status === 200)) toast('Test webhook sent successfully!', 'success'); else if (r) toast(`Webhook failed: ${r.detail || r.status}`, 'error'); else toast('Test sent — check the log below', 'info'); loadWebhookLog(); } finally { btn.disabled = false; btn.style.opacity = '1'; } }
 async function loadWebhookLog() {
   const tbody = document.getElementById('webhook-log-tbody');
   const data = await api('GET', '/webhook/log');
@@ -29901,7 +29901,7 @@ function _renderRemediationLog() {
     // confirm it cleared — not a failure, just unverifiable this way.
     unverifiable:'<span class="sev-pill sev-info" title="The fix ran, but this alert type has no automatic recovery signal, so RemotePower cannot confirm it cleared. Verify manually.">ran (unverifiable)</span>',
   }[s] || `<span class="sev-pill">${escHtml(s || '?')}</span>`);
-  const reasonTxt = { host_cooldown: 'per-host cooldown', blast_cap: 'max-hosts/hour cap', already_queued: 'already waiting in the host queue' };
+  const reasonTxt = { host_cooldown: 'per-host cooldown', blast_cap: 'max-hosts/hour cap', already_queued: 'already waiting in the host queue', unsupported: 'Skipped: not a Linux host' };
   // v6.3.1: wire column sort (mandatory for new tables) — eager, before render.
   tableCtl.wireSortOnly('remediation-log-thead', 'remediation-log', _renderRemediationLog);
   const sorted = tableCtl.sortRows('remediation-log', _remediationRows.slice(), a => ({
@@ -34591,7 +34591,7 @@ function renderWebhookDests() {
             <input type="text" data-field="jira_project" class="form-input isl-743" placeholder="Project key (e.g. OPS)" value="${escAttr(d.jira_project || '')}">
             <input type="text" data-field="jira_issuetype" class="form-input isl-743" placeholder="Issue type (default Task)" value="${escAttr(d.jira_issuetype || '')}">
           </div>` : ''}
-          <div class="meta-sm-nm">Opens a ticket when an alert is acknowledged (enable "Also fire on alert ACK" below). The new ticket's link is shown on the alert. Basic auth over HTTPS.</div>` : ''}
+          <div class="meta-sm-nm">Opens a ticket when an alert is acknowledged, and only then: this destination does not receive the live events. The new ticket's link is shown on the alert. Basic auth over HTTPS.</div>` : ''}
         ${isTelegram ? `
           <div class="isl-741">
             <input type="text" data-field="telegram_chat_id" class="form-input isl-743" placeholder="Chat ID (e.g. -1001234567890)" value="${escAttr(d.telegram_chat_id || '')}">
@@ -34615,9 +34615,13 @@ function renderWebhookDests() {
         <details class="fs-12">
           <summary class="isl-744">Advanced — filter which events fire here</summary>
           <div class="isl-745">
-            <label class="isl-731" title="Also POST the full alert (id, severity, host, payload, who acked) to this destination when an operator acknowledges an alert — e.g. open a ticket. Independent of the event/severity filters below.">
+            ${isItsm ? '' : `<label class="isl-731" title="Also POST the full alert (id, severity, host, payload, who acked) to this destination when an operator acknowledges an alert — e.g. open a ticket. Independent of the event/severity filters below.">
               <input type="checkbox" data-field="on_ack" ${d.on_ack ? 'checked' : ''}>
               <strong>Also fire on alert ACK</strong> (create a ticket with the full alert)
+            </label>`}
+            <label class="isl-731" title="Log each delivery to this destination and send nothing, to check its filters before it goes live. Notification sandbox mode (Settings → Security) does the same for every destination.">
+              <input type="checkbox" data-field="dry_run" ${d.dry_run ? 'checked' : ''}>
+              <strong>Dry run</strong> (log each delivery, send nothing)
             </label>
             <label class="isl-746">
               Min severity:
@@ -34764,7 +34768,12 @@ async function testWebhookDest(idx) {
   const r = await api('POST', '/webhook/test', {id: d.id});
   if (!r) { toast('Test failed (no response)', 'error'); return; }
   if (r.error) { toast(r.error, 'error'); return; }
-  toast(`Test fired to "${d.name || d.url}". Check the webhook log below for the result.`, 'success');
+  if (r.delivered === false) {
+    // 8.0.2: the answer says whether a receiver took the test (a 2xx). This toast said "fired" for a test that a filter, a dry run or a hold kept from being sent.
+    toast('Test not delivered: ' + ((r.result && (r.result.detail || r.result.status)) || 'nothing was sent'), 'error');
+  } else {
+    toast('Test delivered. The webhook log below shows what the receiver answered.', 'success');
+  }
   setTimeout(loadWebhookLog, 800);
 }
 async function saveWebhookDests() {

@@ -40,7 +40,10 @@ into **Run command** runs, with the same timeout and the same limits.
   (`bash <<'EOF'` … `EOF`).
 - On a **Windows** host the agent runs an `exec:` body in PowerShell, so a shell script
   does nothing useful there. A run skips a Windows host and says so in the job (*Skipped:
-  not a Linux host*), and queues the other hosts of the batch.
+  not a Linux host*), and queues the other hosts of the batch. A schedule, an automation
+  rule, a rollout and the AI and MCP tools leave a Windows host out the same way: a
+  schedule for one is refused when you make it, a rule's attempt is recorded as
+  suppressed, and a ring of a rollout says how many Windows hosts it left out.
 - An **agentless** host is skipped.
 - The agent stops a command after 300 seconds and returns at most 32 KB of its output.
   The batch status window shows the first 8 KiB of it.

@@ -42,6 +42,7 @@ class TestTheConnectorCountIsCurrent(unittest.TestCase):
     def setUpClass(cls):
         integ = _load('integrations_v702dc', _CGI / 'integrations.py')
         cls.registered = set(integ.CONNECTORS)
+        cls.labels = {k: str(v.get('label') or '') for k, v in integ.CONNECTORS.items()}
         # `custom_probe` is the generic user-defined HTTP check, which both
         # documents count separately as "+ Custom HTTP".
         cls.named = cls.registered - {'custom_probe'}
@@ -84,6 +85,38 @@ class TestTheConnectorCountIsCurrent(unittest.TestCase):
         self.assertEqual(int(m.group(1)), len(self.named),
                          f'README.md says {m.group(1)}; there are '
                          f'{len(self.named)} named connectors')
+
+    def test_the_in_app_documentation_page_matches(self):
+        """The Documentation page of the app said 48 while the registry held 53 and the two documents said so: it was the one surface no test read."""
+        html = (_ROOT / 'server' / 'html' / 'index.html').read_text()
+        m = re.search(r'<strong>(\d+) connectors \(plus a Custom HTTP probe\):</strong>', html)
+        self.assertTrue(m, 'the in-app connectors paragraph moved or was reworded')
+        self.assertEqual(int(m.group(1)), len(self.named),
+                         f'the in-app Documentation page says {m.group(1)}; there are {len(self.named)} named connectors')
+
+    def _names_the_paragraph_lacks(self, paragraph_html):
+        """Labels of the registry that the paragraph does not say: each label without its parenthesis and split at the slashes ("Gitea / Forgejo" is two names)."""
+        norm = lambda s: re.sub(r'[^a-z0-9]', '', re.sub(r'<[^>]+>', '', s).lower())   # noqa: E731
+        text = norm(paragraph_html)
+        lacking = []
+        for key, label in sorted(self.labels.items()):
+            if key == 'custom_probe':
+                continue
+            for alt in re.sub(r'\([^)]*\)', '', label).split('/'):
+                if norm(alt) and norm(alt) not in text:
+                    lacking.append(alt.strip())
+        return lacking
+
+    def test_the_in_app_documentation_page_names_every_connector(self):
+        """The paragraph's count was fixed to 53 and its list of names was five short: Prometheus, the Prometheus exporter, Tailscale, Headscale and Cloudflare Tunnel were
+        added after the list was written. Every registered label has to occur in it."""
+        html = (_ROOT / 'server' / 'html' / 'index.html').read_text()
+        m = re.search(r'<p><strong>\d+ connectors \(plus a Custom HTTP probe\):</strong>(.*?)</p>', html, re.S)
+        self.assertTrue(m, 'the in-app connectors paragraph moved or was reworded')
+        self.assertGreaterEqual(len(self.named), 50)                                   # the population is not empty
+        self.assertEqual(self._names_the_paragraph_lacks(m.group(1)), [], 'the in-app Documentation page does not name these connectors')
+        # the control: the check sees a name that is missing
+        self.assertEqual(self._names_the_paragraph_lacks(m.group(1).replace('Tailscale', 'X').replace('Cloudflare Tunnel', 'Y')), ['Cloudflare Tunnel', 'Tailscale'])
 
     def test_both_documents_agree_with_each_other(self):
         """They drifted apart before agreeing with the code again; a mismatch

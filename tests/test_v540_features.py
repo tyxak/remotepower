@@ -203,13 +203,17 @@ class TestBillingHandlers(unittest.TestCase):
         eid = api.load(api.TIME_ENTRIES_FILE)['entries'][0]['id']
         r = self._call(api.handle_time_entry_update, 'PATCH', {'hours': 9}, arg=eid)
         self.assertEqual(r.code, 409)
-        # worksheet now only the recurring fee (hours invoiced)
+        # The hours are invoiced and the recurring fee is on that invoice, so the worksheet has nothing left and says where the fee went. Until 8.0.2 the
+        # fee came back on every worksheet (a subtotal of 150 here); a fee goes on one invoice for each customer and month now (tests/test_v802_correct_billing.py).
         r = self._call(api.handle_billing_worksheet, 'GET', qs='site=site1&month=2026-06')
-        self.assertEqual(r.body['worksheet']['subtotal'], 150.0)
-        # void frees the entries
+        self.assertEqual(r.body['worksheet']['subtotal'], 0)
+        self.assertEqual([f['label'] for f in r.body['worksheet']['fees_already_billed']], ['Backup license'])
+        # void frees the entries, and the fee
         r = self._call(api.handle_invoice_update, 'PATCH', {'status': 'void'}, arg=iid)
         self.assertEqual(r.code, 200)
         self.assertEqual(r.body['unlocked_entries'], 2)
+        r = self._call(api.handle_billing_worksheet, 'GET', qs='site=site1&month=2026-06')
+        self.assertEqual(r.body['worksheet']['subtotal'], 3350.0)
         r = self._call(api.handle_time_entry_update, 'PATCH', {'hours': 9}, arg=eid)
         self.assertEqual(r.code, 200)
 

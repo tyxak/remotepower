@@ -35,7 +35,9 @@ class TestInstallerUpgrade(unittest.TestCase):
         shutil.copy(_SCRIPT, self.dist / "install-client.sh")
         self.log = self.tmp / "calls.log"
         agent = self.dist / "client" / "remotepower-agent"
-        agent.write_text("#!/bin/sh\necho \"AGENT $*\" >> \"$RP_TEST_LOG\"\n")
+        agent.write_text('#!/bin/sh\n'
+                         'echo "AGENT $*" >> "$RP_TEST_LOG"\n'
+                         'echo "AGENT-SECRET-ENV token=${REMOTEPOWER_ENROLL_TOKEN:-} pin=${REMOTEPOWER_ENROLL_PIN:-}" >> "$RP_TEST_LOG"\n')
         agent.chmod(0o755)
         shutil.copy(_ROOT / "client" / "remotepower-agent.service",
                     self.dist / "client" / "remotepower-agent.service")
@@ -85,7 +87,10 @@ class TestInstallerUpgrade(unittest.TestCase):
         r = self._run("--server", "https://rp.example", "--pin", "123456")
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
         calls = self._calls()
-        self.assertIn("AGENT enroll --server https://rp.example --pin 123456", calls)
+        self.assertIn("AGENT enroll --server https://rp.example\n", calls)
+        # 8.0.2: the PIN reaches the agent in its environment; an argument is listed by `ps` for every user of the host
+        self.assertIn("AGENT-SECRET-ENV token= pin=123456", calls)
+        self.assertNotIn("123456", "\n".join(ln for ln in calls.splitlines() if ln.startswith("AGENT ")))
         # v7.4.1: enable, then restart. `enable --now` starts a stopped unit and
         # does nothing for a running one, and a host that is being enrolled again
         # is a running one; `restart` does both.
@@ -146,7 +151,8 @@ class TestInstallerUpgrade(unittest.TestCase):
                       "--re-enroll")
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
         calls = self._calls()
-        self.assertIn("AGENT enroll --server https://rp.example --pin 654321", calls)
+        self.assertIn("AGENT enroll --server https://rp.example\n", calls)
+        self.assertIn("AGENT-SECRET-ENV token= pin=654321", calls)
         # v7.4.1: the host was enrolled again, so the agent that is running holds the
         # old credentials; it must be restarted AFTER the new ones are written.
         self.assertNotIn("enable --now", calls)

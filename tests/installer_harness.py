@@ -71,12 +71,15 @@ exit 0
 
 AGENT_STUB = r'''#!/bin/sh
 # Stand-in for remotepower-agent: logs what it was asked and, for enroll-token,
-# writes credentials derived from the token.
+# writes credentials derived from the token. The agent takes the token or the PIN from an
+# argument or from REMOTEPOWER_ENROLL_TOKEN / REMOTEPOWER_ENROLL_PIN; the log keeps the two
+# ways apart (an `AGENT` line is the argument list, `AGENT-SECRET-ENV` the environment).
 echo "AGENT $*" >> "$RP_TEST_LOG"
 echo "AGENT-ENV RP_CA_BUNDLE=${RP_CA_BUNDLE:-}" >> "$RP_TEST_LOG"
+echo "AGENT-SECRET-ENV token=${REMOTEPOWER_ENROLL_TOKEN:-} pin=${REMOTEPOWER_ENROLL_PIN:-}" >> "$RP_TEST_LOG"
 case "$1" in
   enroll-token|enroll)
-    tok=""
+    tok="${REMOTEPOWER_ENROLL_TOKEN:-${REMOTEPOWER_ENROLL_PIN:-}}"
     while [ $# -gt 0 ]; do
       case "$1" in --token|--pin) tok="$2" ;; esac
       shift

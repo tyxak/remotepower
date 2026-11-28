@@ -189,13 +189,19 @@ def _rollout_dispatch_ring(roll, idx, devices, cmds):
     else:
         queued = 'upgrade'   # representative label for the return value / logging;
         # the ACTUAL command is computed per device below (OS-aware).
+    is_script = not is_upgrade and roll.get('action') not in ('self-update', 'reboot')   # the `exec:` branch above
     dispatched = []
+    windows_left_out = 0
     actor = roll.get('created_by', 'system')
     for dev_id in ids:
         dev = devices.get(dev_id)
         # 8.0.2: a quarantined host, an audit-mode agent and a host whose agent cannot run the verb are skipped (maintenance mode was asked for the
         # ring). An upgrade is a different command on each platform, so the verb asked about is the one this host is given.
         if not dev or A._command_block_reason(dev, A._upgrade_command_for(dev) if is_upgrade else queued, maintenance=False):
+            continue
+        # The text of a script of the library is shell, and the agent of a Windows host runs an `exec:` body in PowerShell: the host is left out of the ring.
+        if is_script and A._library_script_block(dev):
+            windows_left_out += 1
             continue
         cmds.setdefault(dev_id, [])
         if is_upgrade:
@@ -226,6 +232,8 @@ def _rollout_dispatch_ring(roll, idx, devices, cmds):
         dispatched.append(dev_id)
         A.log_command(actor, dev_id, dev.get('name', dev_id),
                     f'rollout "{str(roll.get("name",""))[:30]}" ring {str(ring.get("name",""))[:20]}')
+    if windows_left_out:
+        A._rollout_log(roll, f'ring {idx+1}: {A.plural(windows_left_out, "Windows host", "Windows hosts")} left out (a script of the library is shell text)')
     return dispatched, queued
 
 

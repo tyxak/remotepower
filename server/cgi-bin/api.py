@@ -160,7 +160,9 @@ _DIGEST_BYPASS_PRIORITY = 4     # W2-22: priority >= this (high/urgent) bypasses
 # deliveries they explicitly asked for. Exempt from a destination's event and
 # min-priority filters (see _dispatch_one_webhook) — filtering them would silently
 # drop something the operator configured on purpose. They are NOT in EVENT_REGISTRY.
-_SYNTHETIC_WEBHOOK_EVENTS = ('notification_digest', 'scheduled_report')
+# 8.0.2: `test` is one: the operator pressing Send test on a destination whose minimum severity is "high and up" (or whose event list does not name test) got nothing sent,
+# no line in the log and a page that said the test had fired. It also skips the digest window, so a test is sent now and not held for a roll-up.
+_SYNTHETIC_WEBHOOK_EVENTS = ('notification_digest', 'scheduled_report', 'test')
 # v5.6.0: per-(host, event) alert mutes — silence one exact alert type from one
 # asset (inbox + webhook + needs-attention). fleet_events keeps recording so the
 # Monitoring → Tuning page can still surface and lift noisy sources.
@@ -10974,6 +10976,10 @@ def _log_webhook(event, url, status, detail=''):
     _watching = getattr(_DELIVERY, 'seen', None)
     if _watching is not None:
         _watching.append((status, detail))
+    # Send test collects every line it makes, whatever delivery wrote it (a watcher above sees one destination's lines only)
+    _trace = getattr(_DELIVERY, 'trace', None)
+    if _trace is not None:
+        _trace.append((status, detail))
     try:
         wl = load(WEBHOOK_LOG_FILE)
         # v6.4.2: an install that _log_email had already clobbered has a BARE
@@ -11064,6 +11070,8 @@ def _dlq_record(event, dest, safe_payload, message, title, priority, error):
     dead-letter queue so an operator can SEE it and retry from the UI — unlike
     the rolling log (which scrolls failures off). Stores everything needed to
     re-dispatch the exact delivery."""
+    if getattr(_DELIVERY, 'replaying', False):
+        return      # a retry of an entry that is already in the queue: the entry stays where it is (see _dlq_retry_entry)
     try:
         with _LockedUpdate(WEBHOOK_DLQ_FILE) as dlq:
             entries = dlq.get('entries', [])
@@ -11086,18 +11094,29 @@ def _dlq_record(event, dest, safe_payload, message, title, priority, error):
 
 
 def _dlq_retry_entry(entry):
-    """Re-dispatch one DLQ entry. Returns True on success. fire_webhook's
-    filters are intentionally skipped — this replays the exact stored delivery
-    to its destination (the operator already decided it should have gone)."""
+    """Re-dispatch one DLQ entry. Returns True when the receiver took it (a 2xx), and False in every other case: the receiver refused it, nothing could be sent (a blocked
+    address, a destination missing its token), the destination's own filters now hold the event back, or the delivery was held for a digest or a dry run.
+
+    The destination's own event and priority filters still apply (the entry is replayed as the dispatcher sends it); fire_webhook's gates are skipped, since the operator
+    already decided the delivery should have gone. Until 8.0.2 this returned True whenever the dispatcher returned, and the dispatcher swallows its own failures, so a retry
+    against a receiver that still refused answered "1 delivered", dropped the entry and parked a new one with its tries back at 1. It reads what the delivery logged now
+    (the same lines the destination's failed streak reads), and a failed retry leaves the entry where it is: the dispatcher does not park a second copy."""
+    seen = []
     try:
         _dest = _unseal_dest(entry.get('dest') or {})
-        with _watch_delivery(_notify_dest_key(_dest), _notify_dest_label(_dest)):
-            _dispatch_one_webhook(entry.get('event', ''), _dest,
-                                  entry.get('payload') or {}, entry.get('message', ''),
-                                  entry.get('title', ''), entry.get('priority'))
-        return True
+        _DELIVERY.replaying = True
+        try:
+            with _watch_delivery(_notify_dest_key(_dest), _notify_dest_label(_dest)):
+                _dispatch_one_webhook(entry.get('event', ''), _dest,
+                                      entry.get('payload') or {}, entry.get('message', ''),
+                                      entry.get('title', ''), entry.get('priority'))
+                seen = list(getattr(_DELIVERY, 'seen', None) or [])
+        finally:
+            _DELIVERY.replaying = False
     except Exception:
         return False
+    outcome = _delivery_outcome(seen)
+    return bool(outcome and outcome[0])
 
 
 def is_email_event_enabled(event, cfg=None):
@@ -11357,8 +11376,13 @@ def _send_event_email(event, payload, message, cfg, server_name):
                     server_name, event, payload, message)
                 body += _alert_email_ack_block(event, payload, cfg)   # W1-21 (no-op unless enabled)
             # v5.4.1 (H4): branded HTML alternative; plain text stays as the fallback.
-            smtp_notifier.send_email(cfg, recipients, subject, body,
-                                     html_body=smtp_notifier.brand_html(cfg, subject, body))
+            _sent = smtp_notifier.send_email(cfg, recipients, subject, body,
+                                             html_body=smtp_notifier.brand_html(cfg, subject, body))
+            if isinstance(_sent, dict) and _sent.get('dry_run'):
+                # 8.0.2: sandbox mode sends nothing and says so. The line said ok and the mail server was counted as delivering, which cleared a failing streak that nothing had
+                # tested; it says dry-run (the status the webhook lines use for the same case) and leaves the mail server's health as it was.
+                _log_email(event, recipients, 'dry-run', 'test mode — matched, not sent')
+                continue
             _log_email(event, recipients, 'ok', '')
             _note_email_delivery(True)
         except smtp_notifier.SmtpError as e:
@@ -11624,6 +11648,7 @@ notify_mod.configure(
     recover_events=frozenset(_ALERT_RECOVER),
     tags_fn=lambda ev: _WEBHOOK_TAGS.get(ev, 'bell'),
     label_fn=lambda ev: (EVENT_REGISTRY.get(ev) or {}).get('label', ''),
+    resolves_fn=lambda ev: _ALERT_RECOVER.get(ev, ev),    # a recovery names the failure it closes, so PagerDuty and Opsgenie see one incident
 )
 
 
@@ -13398,7 +13423,7 @@ def handle_portal_magic_link():
         base = str(_config_ro().get('portal_base_url') or '').strip().rstrip('/')
         if not base:
             audit_log('portal', 'portal_magic_link_blocked',
-                      'no sign-in link sent: Settings -> Customer portal needs a Portal public URL')
+                      'no sign-in link sent: Settings -> Tickets -> Customer portal needs a Portal public URL')
             respond(200, _CONSTANT)
         nonce = secrets.token_urlsafe(32)
         with _LockedUpdate(PORTAL_STATE_FILE) as st:
@@ -14732,9 +14757,8 @@ def _auto_resolve_alerts(event, payload):
     _id_only = (event in ('integration_recovered', 'integration_metric_recovered')
                 and bool(sub_match.get('integration_id')))
     _recovered_tids = []          # tickets whose source alert just recovered
-    _closed_external = []         # v6.4.2: alerts whose EXTERNAL ticket to close
     try:
-        with _LockedUpdate(ALERTS_FILE) as store:
+        with _LockedAlerts() as store:          # v6.4.2: an alert that healed itself closes its EXTERNAL ticket too (the orphaned-Jira-issue case); 8.0.2: the wrapper does it
             now = int(time.time())
             for a in store.get('alerts', []):
                 if a.get('resolved_at'):
@@ -14781,14 +14805,8 @@ def _auto_resolve_alerts(event, payload):
                 a['resolved_by'] = 'auto'
                 if a.get('rp_ticket_id'):
                     _recovered_tids.append(a['rp_ticket_id'])
-                # v6.4.2: snapshot for the EXTERNAL ticket close, applied after
-                # the lock — the orphaned-Jira-issue case is exactly this one,
-                # an alert that healed itself.
-                if a.get('ticket_ref'):
-                    _closed_external.append(dict(a))
     except Exception:
         pass
-    _close_external_tickets(_closed_external)
     # Outside the ALERTS lock (the TICKETS lock must not nest): reflect the
     # recovery on any ticket the resolved alert opened — a note (always) and an
     # auto-resolve if the ticket is still untouched. collect-then-apply.
@@ -14878,12 +14896,58 @@ def _close_external_tickets(alerts):
     lock releases — this makes outbound HTTP calls and _log_webhook takes its
     own lock, so running it inside would nest (the recurring lock-nesting bug)
     and hold the alert store open across a network timeout.
+
+    8.0.2: called while any lock scope is open (a resolver inside the purge of a host, say) it defers itself until the outermost lock releases, like the three recorders do.
     """
-    for a in (alerts or []):
+    if not alerts:
+        return
+    if _locks_held():
+        _defer_after_locks(_close_external_tickets, [dict(a) for a in alerts])
+        return
+    for a in alerts:
         try:
             _itsm_close_ticket(a)
         except Exception as e:                            # pragma: no cover
             sys.stderr.write(f'[remotepower] itsm close failed: {e}\n')
+
+
+class _LockedAlerts:
+    """`_LockedUpdate(ALERTS_FILE)` for a block that may RESOLVE alerts: it tells the external ticket of every alert the block resolved.
+
+    An alert that opened a Jira, ServiceNow or Zendesk ticket (on acknowledge) has `ticket_ref`; when the alert is resolved the ticket has to be closed, or it stays open in the
+    help desk for ever. Two of the ways an alert is resolved did that (the Resolve button and the recovery event) and fourteen did not: Resolve selected, the e-mail link, a
+    mute, an inbound resolve, a deleted script or check, an unmonitored or purged host, an exposure mute, a business service that recovered, a log alert that was acknowledged
+    and an internal ticket that resolved its alert. They all use this now, and a test holds every function that resolves an alert to it.
+
+    On exit, without an error, every row that had a `ticket_ref` and was open when the block began and is resolved now is closed outside the lock (the call makes outbound
+    requests, and defers itself when an outer lock is held). The block stays what it was: the same store, the same save."""
+
+    def __init__(self):
+        self._lock = _LockedUpdate(ALERTS_FILE)
+        self._open = set()
+        self._store = None
+
+    def __enter__(self):
+        self._store = self._lock.__enter__()
+        try:
+            self._open = {a.get('id') for a in (self._store.get('alerts') or [])
+                          if isinstance(a, dict) and a.get('ticket_ref') and not a.get('resolved_at')}
+        except Exception:
+            self._open = set()
+        return self._store
+
+    def __exit__(self, exc_type, exc, tb):
+        closing = []
+        if exc_type is None and self._open:
+            try:
+                closing = [dict(a) for a in (self._store.get('alerts') or [])
+                           if isinstance(a, dict) and a.get('id') in self._open and a.get('resolved_at')]
+            except Exception:
+                closing = []
+        out = self._lock.__exit__(exc_type, exc, tb)
+        if closing:
+            _close_external_tickets(closing)
+        return out
 
 
 def _apply_alert_recovery_to_tickets(tids, event, payload):
@@ -15059,9 +15123,11 @@ def _run_automation_action(action, event, payload, dev_id, cfg, rule):
         # attempt is written to the ledger as suppressed, which counts toward neither guard, and the rule runs again at its next event. Quarantine
         # was left to the command-dispatch chokepoint, which drops the command at the host's next check-in; the other two were not asked at all.
         queued = f'exec:{body}'
-        _blocked = _command_block_reason((load(DEVICES_FILE) or {}).get(dev_id) or {}, queued)
-        if _blocked:
-            _why = _batch_reason(_blocked[1])
+        _dev_now = (load(DEVICES_FILE) or {}).get(dev_id) or {}
+        _blocked = _command_block_reason(_dev_now, queued)
+        # The text of a script of the library is shell and the agent of a Windows host runs an `exec:` body in PowerShell: a suppressed attempt that says why.
+        _why = _batch_reason(_blocked[1]) if _blocked else _library_script_block(_dev_now)
+        if _why:
             _record_remediation_attempt(rule, dev_id, event, sid, 'suppressed', _why)
             audit_log('automation', 'rule_run_script_suppressed',
                       f"rule={rule.get('id')} dev={dev_id} script={sid} reason={_why}")
@@ -15674,21 +15740,24 @@ def fire_webhook(event, payload):
                 return e['url']
         return ''
 
-    # v1.8.4: per-event toggle. If disabled, log it and bail.
+    # v1.8.4: per-event toggle. v3.2.3: the routing matrix's webhook column for the kind, layered on top of it; logged separately so the operator can tell the two apart.
+    # 8.0.2: both say whether the WEBHOOK channel carries this event. The page offers the e-mail channel its own toggle per event (is_email_event_enabled says it is independent
+    # of the webhook one), but both gates returned from here, before the e-mail channel ran, so "e-mail on, webhook off" (an e-mail-only setup) sent nothing at all.
+    # Now only the webhook channel (and the personal subscriptions that ride it, as before) is held, and the function returns when no channel wants the event.
+    _webhook_on = True
     if not is_webhook_event_enabled(event):
+        _webhook_on = False
         u = _suppression_log_url()
         if u:
             _log_webhook(event, u, 'disabled', f'event "{event}" disabled in settings')
-        return
-
-    # v3.2.3: routing matrix — kind-level webhook channel gate layered on
-    # top of per-event toggle. Logged separately so the operator can tell
-    # routing-matrix suppression apart from the older toggle.
-    if not _channel_allowed(event, 'webhook'):
+    elif not _channel_allowed(event, 'webhook'):
+        _webhook_on = False
         u = _suppression_log_url()
         if u:
             _log_webhook(event, u, 'disabled',
                          f'kind "{EVENT_KIND_MAP.get(event, event)}" webhook channel disabled')
+    _email_on = is_email_event_enabled(event, cfg)
+    if not _webhook_on and not _email_on:
         return
 
     # v1.8.4: cve_found severity filter
@@ -15748,20 +15817,23 @@ def fire_webhook(event, payload):
     message = _webhook_message(event, payload_with_branding)
 
     # ── Channel 1: Webhook ──────────────────────────────────────────────────────
-    _send_webhook_to_url(event, payload_with_branding, message, cfg)
+    if _webhook_on:
+        _send_webhook_to_url(event, payload_with_branding, message, cfg)
 
     # ── Channel 2: Email ────────────────────────────────────────────────────────
-    if is_email_event_enabled(event, cfg):
+    if _email_on:
         _send_event_email(event, payload_with_branding, message, cfg, server_name)
 
     # ── Channel 3: per-user subscriptions (W2-20) ───────────────────────────────
     # Additive — never suppresses the global channels above. A user opts into
     # their own webhook/email with personal filters; delivery respects their RBAC
     # device visibility. Isolated so a bad pref can't break the firing path.
-    try:
-        _deliver_user_notifications(event, payload_with_branding, message, cfg)
-    except Exception as _un_err:
-        sys.stderr.write(f'[remotepower] user-notify delivery failed: {_un_err}\n')
+    # They are held with the webhook channel, as they were when that toggle returned from this function.
+    if _webhook_on:
+        try:
+            _deliver_user_notifications(event, payload_with_branding, message, cfg)
+        except Exception as _un_err:
+            sys.stderr.write(f'[remotepower] user-notify delivery failed: {_un_err}\n')
 
 
 def _user_notify_scope(username, users):
@@ -15878,10 +15950,13 @@ def _deliver_user_notifications(event, payload, message, cfg):
         if email and '@' in email and str(cfg.get('smtp_host') or '').strip():
             try:
                 subj = f'{title}'[:200]
-                smtp_notifier.send_email(cfg, [email], subj, message,
-                                         html_body=smtp_notifier.brand_html(cfg, subj, message),
-                                         extra_headers={'Auto-Submitted': 'auto-generated'})
-                _log_email(f'{event} (user:{username})', [email], 'ok', '')
+                _sent = smtp_notifier.send_email(cfg, [email], subj, message,
+                                                 html_body=smtp_notifier.brand_html(cfg, subj, message),
+                                                 extra_headers={'Auto-Submitted': 'auto-generated'})
+                if isinstance(_sent, dict) and _sent.get('dry_run'):
+                    _log_email(f'{event} (user:{username})', [email], 'dry-run', 'test mode — matched, not sent')    # sandbox mode: nothing was sent
+                else:
+                    _log_email(f'{event} (user:{username})', [email], 'ok', '')
             except Exception as e:
                 _log_email(f'{event} (user:{username})', [email], 'error', str(e))
 
@@ -15945,6 +16020,12 @@ def _send_webhook_to_url(event, safe_payload, message, cfg, only_dest_ids=None):
         destinations = [d for d in destinations
                         if str(d.get('id', '')).lower() in want
                         or str(d.get('name', '')).lower() in want]
+    elif event != 'test':
+        # 8.0.2: the ticket formats (Jira, ServiceNow, Zendesk) open a ticket per delivery. The guide and the editor say a ticket is opened when an alert is ACKNOWLEDGED
+        # (_fire_ack_webhooks), but this fan-out sent them every live event that passed their filters, and nothing kept them out: a stock setup opened a ticket for every
+        # offline host. They are left out of the live fan-out; an escalation tier that names one, and Send test, still reach it, because the operator asked for that.
+        destinations = [d for d in destinations
+                        if str(d.get('format') or _auto_detect_format(str(d.get('url') or ''))).lower() not in ITSM_FORMATS]
     if not destinations:
         return
     # v6.4.2: per-destination scope. A destination that named a group/tag/site/
@@ -16310,7 +16391,7 @@ def _dispatch_one_webhook(event, dest, safe_payload, message, title, priority,
     # W2-22: per-destination digest window. A non-critical event queues for a
     # later single-summary flush instead of sending now; critical events
     # (priority >= _DIGEST_BYPASS_PRIORITY) always bypass and page immediately.
-    if allow_digest and dest.get('digest_minutes') and priority < _DIGEST_BYPASS_PRIORITY:
+    if allow_digest and event != 'test' and dest.get('digest_minutes') and priority < _DIGEST_BYPASS_PRIORITY:
         _enqueue_webhook_digest(dest.get('id', 'legacy'), event, title, message, priority)
         _log_webhook(event, url, 'digest',
                      f'queued for {int(dest["digest_minutes"])}m digest')
@@ -16325,6 +16406,7 @@ def _dispatch_one_webhook(event, dest, safe_payload, message, title, priority,
     fmt = dest.get('format') or _auto_detect_format(url)
     if fmt not in _WEBHOOK_FORMATS:
         fmt = 'generic'
+    post_url = url          # where the request goes: the destination's address, except a recovery at Opsgenie (it closes the alert there)
     if fmt == 'discord':
         body, headers, content_type = _build_discord_body(event, title, message)
     elif fmt == 'slack':
@@ -16372,6 +16454,7 @@ def _dispatch_one_webhook(event, dest, safe_payload, message, title, priority,
             _log_webhook(event, url, 'error',
                          'Opsgenie destination missing API key — set it in Settings → Notifications')
             return
+        post_url = notify_mod.opsgenie_close_url(url, event, safe_payload)
     elif fmt in ITSM_FORMATS:
         _itsm_builder = {'jira': _build_jira_body, 'servicenow': _build_servicenow_body,
                          'zendesk': _build_zendesk_body}[fmt]
@@ -16461,7 +16544,7 @@ def _dispatch_one_webhook(event, dest, safe_payload, message, title, priority,
                      f'rate-limited: over {WEBHOOK_RATE_MAX} webhooks/'
                      f'{WEBHOOK_RATE_WINDOW}s — dropped')
         return
-    req = urllib.request.Request(url, data=body, headers=headers, method='POST')
+    req = urllib.request.Request(post_url, data=body, headers=headers, method='POST')
     try:
         ctx = _get_ssl_context() if parsed.scheme == 'https' else None
         # v3.8.0: connect-time peer revalidation (anti DNS-rebinding) + no
@@ -17889,7 +17972,7 @@ def _purge_device(dev_id, only_if=None):
         # forever pointing at a device that no longer exists. Mark them resolved
         # (by='device-removed') rather than delete, so history/MTTR stay intact.
         try:
-            with _LockedUpdate(ALERTS_FILE) as store:
+            with _LockedAlerts() as store:
                 now = int(time.time())
                 for a in store.get('alerts', []):
                     if a.get('device_id') == dev_id and not a.get('resolved_at'):
@@ -19684,7 +19767,8 @@ def handle_billing_worksheet():
         if (pf and not _valid_date(pf)) or (pt and not _valid_date(pt)):
             respond(400, {'error': 'from/to must be YYYY-MM-DD'})
     entries = (load(TIME_ENTRIES_FILE) or {}).get('entries') or []
-    ws = billing_mod.compute_worksheet(_billing_cfg(), site, entries, pf or '', pt or '')
+    billed = billing_mod.billed_fees((load(INVOICES_FILE) or {}).get('invoices') or [], site)
+    ws = billing_mod.compute_worksheet(_billing_cfg(), site, entries, pf or '', pt or '', billed=billed)
     ws['site_name'] = sites.get(site, {}).get('name', site)
     ws['month'] = month
     if (qs.get('format') or [''])[0].strip().lower() == 'csv':
@@ -19736,7 +19820,8 @@ def handle_invoices():
         pt = str(body.get('to') or '').strip()
     cfg = _billing_cfg()
     entries = (load(TIME_ENTRIES_FILE) or {}).get('entries') or []
-    ws = billing_mod.compute_worksheet(cfg, site, entries, pf or '', pt or '')
+    ws = billing_mod.compute_worksheet(cfg, site, entries, pf or '', pt or '',
+                                       billed=billing_mod.billed_fees((load(INVOICES_FILE) or {}).get('invoices') or [], site))
     extra = []
     for li in as_list(body.get('extra_lines'), 50):
         if not isinstance(li, dict):
@@ -19751,7 +19836,6 @@ def handle_invoices():
     line_items = ws['line_items'] + extra
     if not line_items:
         respond(400, {'error': 'nothing to invoice for this site/period'})
-    subtotal, vat_amount, total = billing_mod.invoice_totals(line_items, ws['vat_rate'])
     iid = 'inv_' + secrets.token_hex(6)
     now = int(time.time())
     prefix = str(cfg.get('invoice_prefix') or '')
@@ -19760,6 +19844,14 @@ def handle_invoices():
         invs = store.setdefault('invoices', [])
         if len(invs) >= MAX_INVOICES:
             respond(400, {'error': 'invoice limit reached'})
+        # The fees were left out above for the invoices that existed then. Ask again under the lock: two invoices made at the same moment for the same
+        # customer and month would each have carried them.
+        _billed = billing_mod.billed_fees(invs, site)
+        line_items = [li for li in line_items
+                      if not (li.get('fee') and (str(li.get('fee_month')), str(li['fee'])) in _billed)]
+        if not line_items:
+            respond(400, {'error': 'nothing to invoice for this site/period'})
+        subtotal, vat_amount, total = billing_mod.invoice_totals(line_items, ws['vat_rate'])
         seq = int(store.get('invoice_seq') or 0) + 1
         store['invoice_seq'] = seq
         number = f'{prefix}{seq:05d}'
@@ -23555,7 +23647,7 @@ def _resolve_open_alerts_for_device(dev_id, by):
     could never clear on its own — it would sit in the inbox forever. Mark
     resolved (history/MTTR preserved) rather than delete."""
     try:
-        with _LockedUpdate(ALERTS_FILE) as store:
+        with _LockedAlerts() as store:
             now = int(time.time())
             for a in store.get('alerts', []):
                 if a.get('device_id') == dev_id and not a.get('resolved_at'):
@@ -29211,6 +29303,19 @@ def _device_os_family(dev):
     return 'linux'
 
 
+# The sentence that goes with the reason below where a person reads one (the MCP tools and the AI executor answer with it); the dictionary has it in six languages.
+_LIBRARY_SCRIPT_NOT_FOR_WINDOWS = 'a script of the library is shell text, and the agent of a Windows host runs it in PowerShell: it is not queued for this host'
+
+
+def _library_script_block(dev):
+    """'unsupported' when a script of the library cannot be queued for this host, else ''.
+
+    8.0.2. A script of the library is shell text, and the agent of a Windows host runs an `exec:` body in PowerShell, so the text failed on its first line. The batch run
+    skipped such a host and four other paths queued the text anyway: a schedule, an automation rule, a rollout (and its rollback) and the MCP and AI tools. Every path that
+    queues a library script asks this one function. `unsupported` is the code the batch record keeps, and the page words it "Skipped: not a Linux host"."""
+    return 'unsupported' if _device_os_family(dev) == 'windows' else ''
+
+
 def _upgrade_command_for(dev, package=''):
     """The upgrade command string to queue for THIS device.
 
@@ -30804,7 +30909,7 @@ def ping_healthchecks_if_due():
 # owns config, the SSRF-safe HTTP client, the poll loop, history and alerting.
 
 INTEGRATION_FIELDS = ('id', 'type', 'label', 'url', 'enabled', 'verify_tls',
-                      'username', 'secret', 'slug', 'interval',
+                      'username', 'secret', 'slug',
                       # v6.4.2: optional binding to the host (and/or site) the
                       # service actually runs on. Both are OPTIONAL and empty by
                       # default — an unbound instance behaves exactly as before.
@@ -31544,7 +31649,8 @@ def handle_integrations_save():
                 'verify_tls': bool(raw.get('verify_tls', True)),
                 'username': _no_ctrl(_sanitize_str(raw.get('username', ''), 255)),
                 'slug': _no_ctrl(_sanitize_str(raw.get('slug', ''), 120)),
-                'interval': max(60, int(raw.get('interval', 0) or 0)) if raw.get('interval') else 0,
+                # No per-instance interval: one cadence for all, `integrations_interval` (the page's Poll interval box). A per-instance value was stored
+                # here and read by nothing.
                 # v6.4.2: optional host/site binding (see INTEGRATION_FIELDS).
                 'device_id': '',
                 'site': _no_ctrl(_sanitize_str(raw.get('site', ''), 80)),
@@ -33977,6 +34083,10 @@ def handle_config_save():
             # explicit per-destination opt-in.
             if entry.get('on_ack'):
                 clean_entry['on_ack'] = True
+            # v5.4.1 (E6): a destination in test mode logs what it would send and sends nothing (_dispatch_one_webhook reads the flag; the notification sandbox is the same for the
+            # whole installation). 8.0.2: this save kept only the keys it listed and dropped this one, so the flag could never be set and only the global sandbox worked.
+            if entry.get('dry_run'):
+                clean_entry['dry_run'] = True
             # Optional per-destination filters
             if 'events' in entry and isinstance(entry['events'], list):
                 clean_entry['events'] = [
@@ -35040,7 +35150,7 @@ def handle_config_save():
     # it enabled without one (surfaces an existing enabled-without-URL misconfig on
     # the next save, too, rather than silently emitting broken/ATO-able links).
     if cfg.get('portal_enabled') and not str(cfg.get('portal_base_url') or '').strip():
-        respond(400, {'error': 'Set a "Portal public URL" (Settings → Customer '
+        respond(400, {'error': 'Set a "Portal public URL" (Settings → Tickets → Customer '
                       'portal) before enabling the customer portal — the sign-in '
                       'email needs an explicit https:// address (the request host '
                       'is not trusted for auth links, and is unavailable under the '
@@ -39917,8 +40027,10 @@ fi
 
 echo "[*] Enrolling ..."
 [ -z "$CA_FILE" ] || export RP_CA_BUNDLE="$CA_FILE"
-if [ -n "$NAME" ]; then "$BIN" enroll-token --server "$RP_SERVER" --name "$NAME" --token "$TOKEN"
-else "$BIN" enroll-token --server "$RP_SERVER" --token "$TOKEN"; fi
+# The token goes to the agent in its environment and not as an argument: every user of the
+# host can read a command line in the process list for the seconds enrolment takes.
+if [ -n "$NAME" ]; then REMOTEPOWER_ENROLL_TOKEN="$TOKEN" "$BIN" enroll-token --server "$RP_SERVER" --name "$NAME"
+else REMOTEPOWER_ENROLL_TOKEN="$TOKEN" "$BIN" enroll-token --server "$RP_SERVER"; fi
 
 mkdir -p "$(dirname "$UNIT")"
 cat > "$UNIT" <<UNIT_EOF
@@ -40130,8 +40242,16 @@ try {
   }
 } catch {}
 
-& $python $agent --enroll --server $Server --token $Token --name $env:COMPUTERNAME
-if ($LASTEXITCODE -ne 0) { Write-Host 'Enrollment failed.' -ForegroundColor Red; return }
+# The token goes to the agent in the environment and not on its command line, where any local
+# account would read it in the process list for the seconds enrolment takes.
+try {
+  $env:REMOTEPOWER_ENROLL_TOKEN = $Token
+  & $python $agent --enroll --server $Server --name $env:COMPUTERNAME
+  $enrollExit = $LASTEXITCODE
+} finally {
+  Remove-Item Env:REMOTEPOWER_ENROLL_TOKEN -ErrorAction SilentlyContinue
+}
+if ($enrollExit -ne 0) { Write-Host 'Enrollment failed.' -ForegroundColor Red; return }
 
 # Clean out any prior mechanism so we don't run the agent twice.
 schtasks /delete /tn RemotePowerAgent /f 2>$null | Out-Null
@@ -40645,7 +40765,12 @@ def handle_self_status():
         # a failed attempt has either a numeric non-2xx or the literal
         # string 'error' (which the dispatcher uses for network/TLS
         # failures with no HTTP status to report).
-        _NON_ATTEMPT_STATUSES = {'disabled', 'suppressed', 'filtered'}
+        # 8.0.2: the log holds more than webhook deliveries. A digest line is a delivery held for later, a dry-run line one that a sandbox or a destination in test mode did
+        # not send, and the e-mail lines (event "<name> (email)", status ok or error) are the mail server's, which has its own health: none of them is a webhook attempt, so
+        # none of them lowers the rate (two webhook 200s with two e-mail ok lines and a digest line read as 2 of 5, 40 percent, which is under the 90 percent alert line).
+        _NON_ATTEMPT_STATUSES = {'disabled', 'suppressed', 'filtered', 'digest', 'dry-run'}
+        def _is_mail(e):
+            return str(e.get('event', '')).endswith(' (email)')
         def _is_attempt(e):
             s = str(e.get('status', ''))
             return s and s.lower() not in _NON_ATTEMPT_STATUSES
@@ -40653,7 +40778,7 @@ def handle_self_status():
             s = str(e.get('status', ''))
             return s.startswith('2')
         def _rate(window_s):
-            recent = [e for e in entries if e.get('ts', 0) >= now - window_s]
+            recent = [e for e in entries if e.get('ts', 0) >= now - window_s and not _is_mail(e)]
             if not recent:
                 return None
             attempts = [e for e in recent if _is_attempt(e)]
@@ -42916,6 +43041,9 @@ def _validate_scheduled_command(command, dev_id):
             respond(400, {'error': 'Invalid command'})
         if not _script_by_id(sid):
             respond(404, {'error': 'Script not found'})
+        # 8.0.2: the text of a script of the library is shell and the agent of a Windows host runs it in PowerShell: a job that could never run there is not made.
+        if _library_script_block((load(DEVICES_FILE) or {}).get(dev_id)):
+            respond(400, {'error': _LIBRARY_SCRIPT_NOT_FOR_WINDOWS})
         return
     if command.startswith('container_restart:'):
         # "Restart Home Assistant every night at 04:00" is THE recurring homelab
@@ -43159,6 +43287,12 @@ def _fire_schedule_job(job):
                 if not _script_visible_to(_row, _script_gate_of_actor(job.get('actor'))):
                     log_command(f"scheduler({job['actor']})", dev_id, job['device_name'],
                                 command + ' (skipped: the script is not available to the owner of the job)')
+                    return
+                # 8.0.2: the text of a script of the library is shell and the agent of a Windows host runs an `exec:` body in PowerShell: the firing is skipped, the history says
+                # why, and a repeating job fires again at its next time.
+                if _library_script_block(devices[dev_id]):
+                    log_command(f"scheduler({job['actor']})", dev_id, job['device_name'],
+                                command + ' (skipped: a script of the library is shell text and this host runs Windows)')
                     return
                 queued = f'exec:{body}'
             # v6.1.2: nightly docker hygiene. The SAFE scope
@@ -43871,7 +44005,7 @@ def _resolve_alerts_for_events(events, match_rule=None, by='exposure-mute'):
     turned off, to clear the backlog in one action). Returns the count."""
     n = 0
     try:
-        with _LockedUpdate(ALERTS_FILE) as store:
+        with _LockedAlerts() as store:
             now = int(time.time())
             for a in store.get('alerts', []):
                 if a.get('resolved_at'):
@@ -49134,10 +49268,10 @@ def handle_exec_batch():
             per_device[dev_id] = {'queued': False, 'reason': 'not_found'}
         elif devices[dev_id].get('agentless'):
             per_device[dev_id] = {'queued': False, 'reason': 'agentless'}
-        elif _device_os_family(devices[dev_id]) == 'windows':
+        elif _library_script_block(devices[dev_id]):
             # 8.0.2: a script of the library is shell, and the Windows agent runs an `exec:` body in PowerShell, so the bash text was queued, run as PowerShell and failed
             # on its first line. The host is skipped with the reason the page words for every command that is for Linux hosts ("Skipped: not a Linux host").
-            per_device[dev_id] = {'queued': False, 'reason': 'unsupported', 'name': devices[dev_id].get('name', dev_id)}
+            per_device[dev_id] = {'queued': False, 'reason': _library_script_block(devices[dev_id]), 'name': devices[dev_id].get('name', dev_id)}
         else:
             queueable.append(dev_id)
     # 7.5.0: through the same gateway as every other bulk command (it takes the queue lock itself). This path used to append to the
@@ -55670,7 +55804,7 @@ def handle_custom_script_delete(script_id):
     # definition is gone so the ingest can never fire the recover. The alert
     # coalesces/matches by script_name, so clear by that.
     try:
-        with _LockedUpdate(ALERTS_FILE) as store:
+        with _LockedAlerts() as store:
             now = int(time.time())
             for a in store.get('alerts', []):
                 if (a.get('event') == 'custom_script_fail'
@@ -56484,7 +56618,7 @@ def handle_custom_checks_delete():
     # recover, and the inbox rows would linger forever. Deletion is fleet-wide
     # (the check may have been failing on many hosts), so clear by check_id.
     try:
-        with _LockedUpdate(ALERTS_FILE) as store:
+        with _LockedAlerts() as store:
             now = int(time.time())
             for a in store.get('alerts', []):
                 if (a.get('event') == 'custom_check_failed'
@@ -57378,7 +57512,7 @@ def _compute_attention():
 
     # v6.1.1: API keys past their rotate_after_days policy — surfaced, never
     # auto-rotated (see handle_apikeys_rotate; the one-click Rotate action lives
-    # in Settings -> API keys). Skips already-inactive/rotated-out keys.
+    # in Admin -> API Keys). Skips already-inactive/rotated-out keys.
     try:
         _keys_rot = load(APIKEYS_FILE) or {}
     except Exception:
@@ -67967,8 +68101,11 @@ def _fire_ack_webhooks(alert, user):
         cfg = load(CONFIG_FILE)
     except Exception:
         return
+    # 8.0.2: a ticket destination is acknowledgement-driven by what it is (the guide's "fires on alert ACK"), so it needs no tick: the live fan-out no longer feeds it, and one
+    # that was set up without the tick would otherwise open nothing at all.
     dests = [d for d in (cfg.get('webhook_urls') or [])
-             if isinstance(d, dict) and d.get('on_ack')
+             if isinstance(d, dict)
+             and (d.get('on_ack') or str(d.get('format') or _auto_detect_format(str(d.get('url') or ''))).lower() in ITSM_FORMATS)
              and d.get('enabled', True) and str(d.get('url') or '').strip()]
     if not dests:
         return
@@ -68458,7 +68595,8 @@ def handle_alert_act():
     now = int(time.time())
     found = False
     state = ''
-    with _LockedUpdate(ALERTS_FILE) as store:
+    _acked = None
+    with _LockedAlerts() as store:      # 8.0.2: a resolve by the link closes the external ticket, like the Resolve button
         a = next((x for x in store.get('alerts', []) if x.get('id') == aid), None)
         if a:
             found = True
@@ -68471,6 +68609,7 @@ def handle_alert_act():
                     a['acknowledged_by'] = 'email-link'
                     a['acknowledged_at'] = now
                     state = 'ack-done'
+                    _acked = dict(a)
             else:   # resolve
                 a['resolved_by'] = 'email-link'
                 a['resolved_at'] = now
@@ -68481,6 +68620,9 @@ def handle_alert_act():
     if not found:
         _public_action_page('Not found', 'That alert no longer exists.')
     audit_log('email-link', 'alert_' + op, f'id={aid} via=email state={state}')
+    if _acked:
+        # 8.0.2: an acknowledge by the link fires the destinations that act on an acknowledge (a ticket is opened), like the button and Ack selected do; it did not.
+        _fire_ack_webhooks(_acked, 'email-link')
     _MSG = {
         'resolved':      'This alert is already resolved.',
         'acked':         'This alert was already acknowledged.',
@@ -68636,14 +68778,14 @@ def handle_alert_resolve(alert_id):
     body = _read_valid(request_models.AlertResolveRequest)
     note = _sanitize_str(body.get('note', ''), 256)
     found = False
-    _snap = None
     _refresh = None
     denied = None   # v7.0.2: respond() raises HTTPError, an Exception — so the
                     # 404/409 guards below, raised INSIDE the try, were caught by
                     # the `except Exception` arm and rewritten to a 500. Same
                     # documented anti-pattern already fixed in handle_alert_unresolve.
     try:
-        with _LockedUpdate(ALERTS_FILE) as store:
+        # v6.4.2: tell the external ticket (after the lock: it makes an outbound call). 8.0.2: _LockedAlerts does it for every resolver, this one included.
+        with _LockedAlerts() as store:
             for a in store.get('alerts', []):
                 if a.get('id') == alert_id:
                     if not _alert_mutable_by_caller(a):
@@ -68661,8 +68803,6 @@ def handle_alert_resolve(alert_id):
                         a['resolve_note'] = note
                     found = True
                     _refresh = a.get('device_id')
-                    if a.get('ticket_ref'):
-                        _snap = dict(a)
                     break
     except Exception as e:
         respond(500, {'error': str(e)})
@@ -68671,10 +68811,6 @@ def handle_alert_resolve(alert_id):
     if not found:
         respond(404, {'error': 'alert not found'})
     _request_host_refresh([_refresh])   # v7.4.6 (#56): Needs attention and Checks follow the resolve
-    # v6.4.2: tell the external ticket. AFTER the lock — this makes an outbound
-    # HTTP call and _log_webhook takes its own lock.
-    if _snap:
-        _close_external_tickets([_snap])
     audit_log(user, 'alert_resolve', f'id={alert_id}' + (f' note={note[:80]}' if note else ''))
     respond(200, {'ok': True})
 
@@ -68865,7 +69001,7 @@ def handle_alert_mutes():
     # it sitting open in the inbox forever, since the matching recover event is
     # now muted too.
     resolved = 0
-    with _LockedUpdate(ALERTS_FILE) as store:
+    with _LockedAlerts() as store:
         now = int(time.time())
         for a in store.get('alerts', []):
             if (a.get('device_id') or '') != device_id or a.get('resolved_at'):
@@ -69038,7 +69174,7 @@ def handle_alerts_bulk_resolve():
     resolved = 0
     refresh = set()
     try:
-        with _LockedUpdate(ALERTS_FILE) as store:
+        with _LockedAlerts() as store:      # 8.0.2: closes the external tickets of what it resolves, as Resolve on one alert does
             now = int(time.time())
             for a in store.get('alerts', []):
                 if (a.get('id') in ids_set and not a.get('resolved_at')
@@ -69815,7 +69951,7 @@ def _inbound_resolve(token_id, dedup, actor):
         return 0
     now = int(time.time())
     n = 0
-    with _LockedUpdate(ALERTS_FILE) as store:
+    with _LockedAlerts() as store:
         for a in store.get('alerts', []):
             if a.get('resolved_at') or a.get('event') != 'inbound':
                 continue
@@ -70819,6 +70955,9 @@ def _mcp_execute(action, device_id, params, actor, ai_host, ai_prompt):
         body = script.get('body') or ''
         if not body.strip():
             return {'ok': False, 'error': 'script has empty body'}
+        # 8.0.2: the text of a script of the library is shell, and a Windows host runs an `exec:` body in PowerShell: it is not queued (the batch run skips such a host too).
+        if _library_script_block(dev):
+            return {'ok': False, 'error': _LIBRARY_SCRIPT_NOT_FOR_WINDOWS}
         # Queue as an exec command — same shape as the dashboard's "Run script"
         cmd_str = 'exec:' + body
         with _LockedUpdate(CMDS_FILE) as cmds:
@@ -70850,6 +70989,9 @@ def _mcp_execute(action, device_id, params, actor, ai_host, ai_prompt):
             return {'ok': False,
                     'error': 'This action changed after it was proposed — the approver '
                              'would not be approving what now runs. Re-propose it.'}
+        # 8.0.2: every action of the catalog is shell text, a script of the library and a playbook alike (see run_saved_script above).
+        if _library_script_block(dev):
+            return {'ok': False, 'error': _LIBRARY_SCRIPT_NOT_FOR_WINDOWS}
         with _LockedUpdate(CMDS_FILE) as cmds:
             cmds.setdefault(device_id, []).append(cmd_str)
         label = (params or {}).get('label') or catalog_id
@@ -72670,6 +72812,7 @@ def handle_webhook_test():
     cfg = load(CONFIG_FILE)
     legacy_url = str(cfg.get('webhook_url', '')).strip()
     multi      = cfg.get('webhook_urls') or []
+    _t0, _trace = int(time.time()), []
     if target_id:
         # Single-destination test — temporarily synthesize a config where
         # only the chosen destination is enabled and the legacy URL is
@@ -72682,10 +72825,15 @@ def handle_webhook_test():
             respond(400, {'error': 'destination has no URL'})
         synthetic = {**cfg, 'webhook_url': '', 'webhook_urls': [{**match, 'enabled': True}]}
         # Use a private dispatch wrapper that takes the synthetic config
-        _fire_webhook_with_cfg('test', {
-            'server_version': SERVER_VERSION,
-            'triggered_by': actor,
-        }, synthetic)
+        _DELIVERY.trace = []
+        try:
+            _fire_webhook_with_cfg('test', {
+                'server_version': SERVER_VERSION,
+                'triggered_by': actor,
+            }, synthetic)
+            _trace = list(_DELIVERY.trace)
+        finally:
+            _DELIVERY.trace = None
         # The address of a Slack, Discord, Teams, ntfy or Gotify destination is its credential (the secret is the path or the query), and this
         # line is read by the auditor role, shipped by the audit forwarding and carried by the export: it names the host, as the dead-letter
         # list does, and the destination by its id.
@@ -72694,16 +72842,24 @@ def handle_webhook_test():
     else:
         if not legacy_url and not multi:
             respond(400, {'error': 'No webhook destinations configured — add one in Settings first'})
-        fire_webhook('test', {
-            'server_version': SERVER_VERSION,
-            'triggered_by': actor,
-        })
+        _DELIVERY.trace = []
+        try:
+            fire_webhook('test', {
+                'server_version': SERVER_VERSION,
+                'triggered_by': actor,
+            })
+            _trace = list(_DELIVERY.trace)
+        finally:
+            _DELIVERY.trace = None
         audit_log(actor, 'webhook_test', 'fanned out to all configured destinations')
-    # Return the most recent log entry so the UI can show success/failure
+    # 8.0.2: what THIS test did. `delivered` is true only when a receiver answered with a 2xx (the same reading the failed-streak watcher and the retry of the dead-letter queue
+    # use); a test that was held back (a dry run, a quiet-hours or maintenance hold, the rate cap) or that a receiver refused is not delivered, and `result` is its last log line,
+    # never an older line that the log happened to end with.
     wl = load(WEBHOOK_LOG_FILE)
-    entries = wl.get('entries', [])
-    last = entries[-1] if entries else None
-    respond(200, {'ok': True, 'result': last})
+    entries = wl.get('entries', []) if isinstance(wl, dict) else []
+    last = next((e for e in reversed(entries) if isinstance(e, dict) and e.get('event') == 'test' and e.get('ts', 0) >= _t0), None)
+    _outcome = _delivery_outcome(_trace)
+    respond(200, {'ok': True, 'delivered': bool(_outcome and _outcome[0]), 'result': last})
 
 
 def _fire_webhook_with_cfg(event, payload, cfg):
@@ -74500,7 +74656,7 @@ def handle_secrets_host_mute():
     # filter by host).
     if not unmute:
         try:
-            with _LockedUpdate(ALERTS_FILE) as store:
+            with _LockedAlerts() as store:
                 now = int(time.time())
                 for a in store.get('alerts', []):
                     if (a.get('event') == 'secret_exposed'
@@ -84770,7 +84926,7 @@ def _autoheal_recheck(now):
     ids.discard(None)
     if not ids:
         return
-    with _LockedUpdate(ALERTS_FILE) as store:
+    with _LockedAlerts() as store:
         for a in store.get('alerts', []):
             if isinstance(a, dict) and a.get('id') in ids and not a.get('resolved_at'):
                 a['resolved_at'] = now

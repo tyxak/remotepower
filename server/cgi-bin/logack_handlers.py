@@ -283,7 +283,7 @@ def _resolve_log_alerts_for_signature(device_id, unit, sig, actor):
     n = 0
     now = int(time.time())
     try:
-        with A._LockedUpdate(A.ALERTS_FILE) as store:
+        with A._LockedAlerts() as store:
             for a in store.get('alerts') or []:
                 if not isinstance(a, dict) or a.get('event') != 'log_alert':
                     continue

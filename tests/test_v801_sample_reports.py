@@ -346,7 +346,7 @@ class TestTheExamplesInAReport(_Engine):
     """`report_samples` (default off): a report about a web attack ends with up to three of the requests the logs showed. This is the one place the
     text of a request reaches a public report, so the tests look at the exact bodies both services receive."""
 
-    WEB = dict(src={'waf': 2, 'web': 3}, tok={'waf': {'crs:942100': 2}, 'web': {'req:probe': 3}})
+    WEB = dict(src={'waf': 2, 'web': 3}, blk=2, tok={'waf': {'crs:942100': 2}, 'web': {'req:probe': 3}})   # blk: the two matches were refusals (8.0.2: only a refusal counts as one)
 
     def reported(self):
         return len(self.posts()) > 0
