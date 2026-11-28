@@ -254,9 +254,8 @@ class TestTheScanIsBounded(RequestCase):
         self.api.save(self.api.DMARC_TARGETS_FILE, targets)
         self.api.save(self.api.DMARC_RESULTS_FILE, {})
         self.api._LOAD_CACHE.clear()
-        import dmarc_handlers
         calls = []
-        real_check, real_budget = dm.check_domain, dmarc_handlers.DMARC_FETCH_BUDGET_S
+        real_check = dm.check_domain
 
         def slow(domain, selector='', pct_min=100):
             calls.append(domain)

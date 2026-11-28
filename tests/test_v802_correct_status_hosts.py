@@ -7,7 +7,6 @@
 * "Select all N matching filters" read the host ids of the last TABLE render in every layout.
 """
 import os
-import re
 import sys
 import tempfile
 import time

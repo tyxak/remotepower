@@ -10,7 +10,6 @@
     days whatever Alert parameters say; the Thresholds button was drawn for roles that are refused and titled as if it set the board sensors.
 """
 import os
-import re
 import sys
 import tempfile
 import time

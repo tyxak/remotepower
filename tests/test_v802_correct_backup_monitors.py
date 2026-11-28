@@ -17,7 +17,6 @@ import sys
 import tempfile
 import time
 import unittest
-from pathlib import Path
 
 os.environ.setdefault('RP_DATA_DIR', tempfile.mkdtemp(prefix='rp-v802-bkmon-'))
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
