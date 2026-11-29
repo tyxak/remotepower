@@ -870,8 +870,10 @@ The penetration test also tried these on its seeded copy, and they gave nothing 
 
 - The shipped nginx snippets were checked as text and against a model of nginx's location rules by the first part of the review, not on a running nginx: none is installed on the machine. The
   penetration test ran them on a real nginx (1.30, unpacked from the distribution's package and run as an ordinary user) in front of the application.
-- The full release gate was not run on this tree. The modules of the areas above, the guards that cover the whole product (the ratchets, the shape registry, the host purge,
-  the translations, the JavaScript budget) and the reproductions were.
+- The full release gate was not run on the tree that the review read. The modules of the areas above, the guards that cover the whole product (the ratchets, the shape registry, the host purge,
+  the translations, the JavaScript budget) and the reproductions were. It was run once the fixes were in, on the last tree of the release: every test module on the JSON store (30,913 tests)
+  and on SQLite (29,710 tests), with no failure. The third store, PostgreSQL, was run on an earlier tree of the same release (29 tests) and not on the last commits, none of which touch
+  storage.
 - The agents were exercised against stand-ins for the registry, the event log, `wevtutil`, plists and Homebrew, not against a Windows or macOS machine.
 - The library's own checks of a SAML response (the signature, the audience and the validity window) were not run: the machine has no `xmlsec1`, and a binary that was fetched to run it was refused. The
   parse step of the library was run on hostile XML, and the glue around it was driven with the verify step replaced.
