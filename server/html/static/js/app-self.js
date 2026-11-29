@@ -129,6 +129,16 @@ function _selfRestartUnits(sub) {
   ].filter(x => x[2]).map(x => ({ unit: x[0], what: x[1] }));
 }
 
+// 8.0.2: names joined as a list. English keeps the join the page always had ("a, b and c"). In another language each name is translated and the list is
+// joined by the browser's own list format, which knows that language's comma and its word for "and" (the sentence around the list is one text with a slot).
+function _selfJoinNames(names) {
+  const lang = (window.RPi18n && window.RPi18n.current) || 'en';
+  if (lang !== 'en' && typeof Intl !== 'undefined' && Intl.ListFormat) {
+    try { return new Intl.ListFormat(lang, { style: 'long', type: 'conjunction' }).format(names.map(n => window.RPi18n.t(n))); } catch (_) { /* a tag the browser does not know: the English join below */ }
+  }
+  return names.length > 1 ? names.slice(0, -1).join(', ') + ' and ' + names[names.length - 1] : names[0];
+}
+
 function _selfSidecarRows(s) {
   const sub = s.subsystems || {};
   const rows = [];
@@ -692,12 +702,12 @@ async function loadSelfStatus() {
   const _restartUnits = _selfRestartUnits(sub);
   const _restartCmd = 'sudo systemctl restart ' + _restartUnits.map(u => u.unit).join(' ');
   const _restartWhat = _restartUnits.map(u => u.what);
-  const _restartSaid = _restartWhat.length > 1 ? _restartWhat.slice(0, -1).join(', ') + ' and ' + _restartWhat[_restartWhat.length - 1] : _restartWhat[0];
+  const _restartSaid = _selfJoinNames(_restartWhat);
   const restartAvail = _selfRestartAvailability(ver);
   const restartCard = `
     <div class="dash-card" data-pg-tab="upkeep">
       <div class="section-title">Restart the stack</div>
-      <div class="hint mb-8">RemotePower runs as an unprivileged service, so restarting it is a host action (needs root on the server). This cleanly restarts ${_restartSaid} — workers cycle with no dropped requests behind nginx and agents reconnect on their own:</div>
+      <div class="hint mb-8"><span>RemotePower runs as an unprivileged service, so restarting it is a host action (needs root on the server).</span> <span>This cleanly restarts ${escHtml(_restartSaid)}.</span> <span>Workers cycle with no dropped requests behind nginx and agents reconnect on their own:</span></div>
       <div class="row-8-mb8"><code class="self-restart-cmd">${escHtml(_restartCmd)}</code><button class="btn-icon" data-action="copyText" data-arg="${escAttr(_restartCmd)}"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" width="14" height="14"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>Copy</button></div>
       ${restartAvail}
       <div class="hint">See <a href="docs/self-monitoring.md" class="c-accent">self-monitoring.md</a> and <a href="docs/scaling.md" class="c-accent">scaling.md</a>.</div>

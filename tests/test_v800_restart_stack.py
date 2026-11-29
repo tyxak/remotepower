@@ -120,16 +120,16 @@ class TestTheCommandNamesTheSidecarsInUse(unittest.TestCase):
         self.assertIn('<code class="self-restart-cmd">%s</code>' % cmd, html)
         self.assertIn('data-arg="%s"' % cmd, html)
         self.assertIn('This cleanly restarts the app workers, the out-of-band scheduler, the scan worker, the push daemon, the SSH gateway, the web terminal, '
-                      'the syslog receiver, the flow receiver and the KMIP key server —', html)
+                      'the syslog receiver, the flow receiver and the KMIP key server.', html)
 
     def test_the_page_of_a_server_with_nothing_else_says_the_two_it_restarts(self):
         _ctx_, html = _page({})
         self.assertIn('<code class="self-restart-cmd">sudo systemctl restart remotepower-wsgi remotepower-scheduler</code>', html)
-        self.assertIn('This cleanly restarts the app workers and the out-of-band scheduler —', html)
+        self.assertIn('This cleanly restarts the app workers and the out-of-band scheduler.', html)
 
     def test_a_single_sidecar_reads_as_a_sentence(self):
         _ctx_, html = _page({'kmip': {'unit': 'active', 'clients': 1, 'keys': 2}})
-        self.assertIn('This cleanly restarts the app workers, the out-of-band scheduler and the KMIP key server —', html)
+        self.assertIn('This cleanly restarts the app workers, the out-of-band scheduler and the KMIP key server.', html)
         self.assertIn('sudo systemctl restart remotepower-wsgi remotepower-scheduler remotepower-kmipd</code>', html)
 
     def test_a_row_for_the_web_terminal_is_ok_when_it_answers_and_muted_when_it_does_not_and_never_a_fault(self):
@@ -217,6 +217,83 @@ class TestTheServerReportsTheWebTerminal(unittest.TestCase):
         got = self.api._subsystems_status(int(time.time()))['webterm']
         self.assertEqual(got['port'], 8765)
         self.assertTrue(re.search(r"WEBTERM_PORT", daemon), "the daemon reads the same variable")
+
+
+@unittest.skipIf(MiniRacer is None, "py_mini_racer not installed")
+class TestTheListOfUnitsReadsInTheLanguageOfThePage(unittest.TestCase):
+    """8.0.2: the unit names in the Restart-the-stack sentence were joined with the English "and" in every language. In another language each name is translated and the browser's list
+    format joins them. This V8 has no Intl, so the tests give it a stand-in that shows what the page asked for."""
+
+    FAKE = """
+    var Intl = { ListFormat: function (lang, opts) {
+        if (lang === 'xx') throw new RangeError('Incorrect locale information provided');
+        this.format = function (items) { return '[' + lang + '/' + opts.type + '] ' + items.join(' + '); };
+    } };
+    """
+
+    def setUp(self):
+        self.ctx = _ctx()
+        self.names = ['the app workers', 'the scan worker', 'the KMIP key server']
+
+    def _join(self, names=None):
+        return _call(self.ctx, "_selfJoinNames(%s)" % json.dumps(names or self.names))
+
+    def test_english_keeps_its_own_join_with_no_comma_before_and(self):
+        self.assertEqual(self._join(), 'the app workers, the scan worker and the KMIP key server')
+        self.assertEqual(self._join(['the app workers']), 'the app workers')
+        self.assertEqual(self._join(['the app workers', 'the scan worker']), 'the app workers and the scan worker')
+
+    def test_without_the_translation_engine_it_is_english(self):
+        self.ctx.eval(self.FAKE)           # a browser with Intl and a page that has not loaded the engine yet
+        self.assertEqual(self._join(), 'the app workers, the scan worker and the KMIP key server')
+
+    def test_another_language_translates_each_name_and_lets_the_browser_join_them(self):
+        self.ctx.eval(self.FAKE + "window.RPi18n = { current: 'de', t: function (s) { return s.toUpperCase(); } };")
+        self.assertEqual(self._join(), '[de/conjunction] THE APP WORKERS + THE SCAN WORKER + THE KMIP KEY SERVER')
+
+    def test_english_selected_in_the_engine_is_still_the_english_join(self):
+        self.ctx.eval(self.FAKE + "window.RPi18n = { current: 'en', t: function (s) { return 'x'; } };")
+        self.assertEqual(self._join(), 'the app workers, the scan worker and the KMIP key server')
+
+    def test_a_browser_without_list_format_or_with_a_tag_it_does_not_know_falls_back_to_english(self):
+        self.ctx.eval("window.RPi18n = { current: 'de', t: function (s) { return 'x'; } };")        # no Intl at all in this V8
+        self.assertEqual(self._join(), 'the app workers, the scan worker and the KMIP key server')
+        self.ctx.eval(self.FAKE + "window.RPi18n = { current: 'xx', t: function (s) { return 'x'; } };")
+        self.assertEqual(self._join(), 'the app workers, the scan worker and the KMIP key server')
+
+    def test_every_unit_name_the_page_uses_has_a_translation_in_all_six_languages(self):
+        import i18n_engine
+        units = re.findall(r"\['remotepower-[a-z]+', '([^']+)',", (_ROOT / 'server' / 'html' / 'static' / 'js' / 'app-self.js').read_text(encoding='utf-8'))
+        self.assertGreaterEqual(len(units), 9, 'the list of units is read from app-self.js (%r)' % units)
+        rows = i18n_engine.dict_rows()
+        missing = sorted(u for u in units if set(i18n_engine.LANGS) - rows.get(u, set()))
+        self.assertEqual(missing, [], 'a unit name without a translation is read in English in the middle of a translated list')
+
+    def test_the_sentence_with_the_longest_list_is_short_enough_for_the_engine_to_translate_it(self):
+        """The engine tries a slot template only on a text of at most `cap` characters. The sentence is cut into three so that the one with the list stays under it
+        in every language, with all nine units in use (the 8.0.2 first version had the whole paragraph in one text: 330 characters, English in every language)."""
+        js = (_ROOT / 'server' / 'html' / 'static' / 'js' / 'i18n.js').read_text(encoding='utf-8')
+        cap = int(re.search(r'function _translateSlots\(src\) \{\s*if \(src\.length > (\d+)\) return null;', js).group(1))
+        units = re.findall(r"\['remotepower-[a-z]+', '([^']+)',", (_ROOT / 'server' / 'html' / 'static' / 'js' / 'app-self.js').read_text(encoding='utf-8'))
+        self.assertEqual(len(units), 9)
+        longest = {}
+        for lang in ('zh', 'hi', 'es', 'ar', 'de', 'fr'):
+            names = []
+            for u in units:
+                m = re.search(r'^\s*"%s": \{ (.*) \},$' % re.escape(u), js, re.M)
+                self.assertIsNotNone(m, 'the row of %r is one line in i18n.js' % u)
+                names.append(dict(re.findall(r'"(\w\w)": "((?:[^"\\]|\\.)*)"', m.group(1)))[lang])
+            longest[lang] = len('This cleanly restarts ' + ', '.join(names) + '.')
+        self.assertLessEqual(max(longest.values()), cap, 'the sentence with nine units must not be longer than %d characters in any language: %r' % (cap, longest))
+        self.assertGreater(cap, 150, 'the cap is read from the engine (%d)' % cap)
+
+    def test_the_other_two_sentences_are_fixed_texts_with_an_entry_in_six_languages(self):
+        import i18n_engine
+        rows = i18n_engine.dict_rows()
+        for t in ('RemotePower runs as an unprivileged service, so restarting it is a host action (needs root on the server).',
+                  'Workers cycle with no dropped requests behind nginx and agents reconnect on their own:'):
+            self.assertEqual(set(i18n_engine.LANGS) - rows.get(t, set()), set(), t)
+            self.assertIn(t, (_ROOT / 'server' / 'html' / 'static' / 'js' / 'app-self.js').read_text(encoding='utf-8'))
 
 
 if __name__ == '__main__':

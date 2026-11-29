@@ -17024,7 +17024,8 @@ async function reloadUpdateLogs() {
   const r = await api('GET', `/devices/${encodeURIComponent(_updateLogsCurrent.id)}/update-logs`);
   const body = document.getElementById('update-logs-body');
   if (!r) return;   // api() handled 401
-  document.getElementById('update-logs-capacity').textContent = r.capacity || 10;
+  // 8.0.2: the whole sentence is written at once, so a translation can put the number where its language wants it
+  document.getElementById('update-logs-subtitle').textContent = 'Last ' + (r.capacity || 10) + ' package-upgrade runs from this host. Output is captured by the agent and sent on the next heartbeat after the run completes.';
   const logs = (r.logs || []).slice().reverse();   // newest first
   if (!logs.length) {
     body.innerHTML = '<div class="empty-state">No update runs captured yet. Run "Upgrade packages" on this host — the output will land here on the next heartbeat (~60s).</div>';
@@ -31438,7 +31439,7 @@ function _renderForecastChart() {
   if (tMax > tLast) {
     projRegion = `<rect x="${X(tLast).toFixed(1)}" y="${padT}" width="${(X(tMax) - X(tLast)).toFixed(1)}" height="${plotH}" fill="var(--muted)" fill-opacity="0.05"/>`
       // at the foot of the region: the projection climbs towards the capacity line at the top and crossed the word there
-      + `<text x="${((X(tLast) + X(tMax)) / 2).toFixed(1)}" y="${(padT + plotH - 8).toFixed(1)}" fill="var(--muted)" font-size="9.5" text-anchor="middle">projected</text>`;
+      + `<text x="${((X(tLast) + X(tMax)) / 2).toFixed(1)}" y="${(padT + plotH - 8).toFixed(1)}" fill="var(--muted)" font-size="9.5" text-anchor="middle">${escHtml(window.RPi18n ? window.RPi18n.t('projected') : 'projected')}</text>`;   // 8.0.2: the engine does not read inside an svg, so the label is looked up here
   }
 
   // Observed usage: gradient area under a connected line, plus sample dots
@@ -31477,7 +31478,7 @@ function _renderForecastChart() {
   if (tMax > tLast && nowTs >= tMin && nowTs <= tMax) {
     const tx = X(nowTs).toFixed(1);
     today = `<line x1="${tx}" y1="${padT}" x2="${tx}" y2="${padT + plotH}" stroke="var(--muted)" stroke-width="1" stroke-dasharray="2 3"/>`
-      + `<text x="${tx}" y="${padT + plotH + 12}" fill="var(--muted)" font-size="9.5" text-anchor="middle">today</text>`;
+      + `<text x="${tx}" y="${padT + plotH + 12}" fill="var(--muted)" font-size="9.5" text-anchor="middle">${escHtml(window.RPi18n ? window.RPi18n.t('today') : 'today')}</text>`;
   }
 
   // Fill marker.

@@ -77,13 +77,9 @@ KEPT_FRAGMENTS = {
 }
 # Pieces that are split by a value a script writes into the middle of the sentence (a time, a count, a path): a text node cannot carry the slot, so each needs a template in the source
 # (a one-line hunk in the script that writes the value) before it can be translated. Each entry leaves this list when it is translated or gone; a new piece never joins it silently.
-RECORDED_FRAGMENTS = {
-    'ℹ Showing live data from agent (collected': 'host configuration banner: a time is written into the sentence (app-hostconfig.js, hc-info-ts)',
-    ') — no desired config saved yet. Edit any section and click': 'host configuration banner, after the time',
-    'to set it as desired.': 'host configuration banner, after the Save button name',
-    'package-upgrade runs from this host. Output is captured by the agent and sent on the next heartbeat after the run completes.': 'the upgrade log subtitle: a count is written into the sentence (update-logs-capacity)',
-    'of month, at': 'the schedule builder: the words around two selects and a time input',
-}
+# 8.0.2: the list is empty. The host configuration banner and the upgrade log subtitle are written whole by their scripts (a STRDICT and a NUMDICT template), and the monthly row of the
+# schedule builder has a label for each box, so no piece of index.html is split by a value any more.
+RECORDED_FRAGMENTS = {}
 
 VOID = {'br', 'hr', 'img', 'input', 'meta', 'link', 'wbr', 'area', 'base', 'col', 'embed', 'source', 'track'}
 SKIP_TAGS = {'script', 'style', 'code', 'pre', 'kbd', 'samp', 'textarea', 'svg', 'noscript'}
@@ -207,7 +203,6 @@ class TestMarkupProse(unittest.TestCase):
     def test_the_second_population_is_not_empty(self):
         self.assertGreater(len(self.fragments), 900, 'index.html holds about 1,100 pieces of this kind (%d)' % len(self.fragments))
         self.assertIn('Cloudflare', self.fragments)
-        self.assertIn('of month, at', self.fragments)
 
     def test_every_piece_of_a_sentence_is_translated_a_kept_name_or_recorded(self):
         new = [t for t in untranslated(self.fragments, self.rows, self.english, kept=KEPT_FRAGMENTS) if t not in RECORDED_FRAGMENTS]

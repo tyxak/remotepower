@@ -40,6 +40,7 @@ except Exception:                                    # pragma: no cover
 _STUB = r"""
 var __DOM = {};
 var document = { getElementById: function(id){ return __DOM[id] || null; } };
+var window = {};   // 8.0.2: the page code asks window.RPi18n for the language; a test that wants one sets window.RPi18n
 function __mkel(id){
   __DOM[id] = { id: id, innerHTML: '', textContent: '', className: '',
                 classList: { add: function(){}, remove: function(){} } };

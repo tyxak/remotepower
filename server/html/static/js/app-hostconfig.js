@@ -565,7 +565,9 @@ async function openHostConfigModal(devId, devName) {
     const infoBanner = document.getElementById('hc-info-banner');
     if (infoBanner) {
       infoBanner.style.display = 'block';
-      document.getElementById('hc-info-ts').textContent = ts;
+      // 8.0.2: one sentence, written whole, so the translation can put the time wherever its language wants it (a time written into the middle of a sentence cannot be moved)
+      const infoLine = document.getElementById('hc-info-line');
+      if (infoLine) infoLine.textContent = 'ℹ Showing live data from agent (collected ' + ts + ') — no desired config saved yet.';
     }
   }
 }
