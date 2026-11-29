@@ -75,7 +75,7 @@ def _notify_assignee(target, assigner, alert):
                                                              'assigned_by': assigner[:64]},
                                     message, title, 3, allow_digest=False)
         email = str(prefs.get('email') or '').strip()
-        if email and '@' in email and str(cfg.get('smtp_host') or '').strip():
+        if email and '@' in email and str(cfg.get('smtp_host') or '').strip() and A._personal_email_allowed(target, cfg):      # 8.0.2 (the eighth read)
             A.smtp_notifier.send_email(
                 cfg, [email], title, message, html_body=A.smtp_notifier.brand_html(cfg, title, message),
                 extra_headers={'Auto-Submitted': 'auto-generated'})

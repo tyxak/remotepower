@@ -14442,7 +14442,7 @@ def handle_kb_article(aid):
     respond(200, {'ok': True})
 
 
-_TICKET_EMAIL_RE = re.compile(r'[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}')
+_TICKET_EMAIL_RE = re.compile(r"[A-Za-z0-9._%+'-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}")      # the same local-part characters as the poller's reading of a From line (tickets_handlers._FROM_ADDR)
 
 
 
@@ -16008,7 +16008,7 @@ def _rule_owner_gate(rule):
     if not _tenancy_enforced():
         return None
     actor = rule.get('actor')
-    if not isinstance(actor, str) or not actor:
+    if not isinstance(actor, str) or not actor or _is_system_actor(actor):
         return None
     tid = _user_tenant(actor)
     return None if tid == DEFAULT_TENANT else tid
@@ -16504,6 +16504,16 @@ def _account_may_see(target, users, device_id, event, payload):
     return True
 
 
+def _personal_email_allowed(username, cfg=None):
+    """8.0.2 (the eighth read): whether the e-mail address in an account's personal notification settings is used. The address is whatever the account typed, and the mail leaves from the
+    operator's mail account with the names that a tenant gave its hosts and tickets in it: a tenant's account (a viewer too) could have the operator's server mail a lure to any address.
+    The operator's own accounts, and every account when there is no tenancy, keep it; an account of a tenant has it only when the platform operator has said so (`tenant_personal_email`, off
+    by default), because the address is not checked as belonging to the person."""
+    if not _tenancy_enforced() or _user_tenant(str(username or '')) == DEFAULT_TENANT:
+        return True
+    return bool((cfg if isinstance(cfg, dict) else (_config_ro() or {})).get('tenant_personal_email'))
+
+
 def _deliver_user_notifications(event, payload, message, cfg):
     """W2-20: deliver an event to every user whose personal subscription matches.
     Additive to the global channels; each user's filters (min priority, event
@@ -16559,7 +16569,7 @@ def _deliver_user_notifications(event, payload, message, cfg):
                 _log_webhook(event, url, 'error',
                              f'user {username}: {type(e).__name__}: {str(e)[:120]}')
         email = str(p.get('email') or '').strip()
-        if email and '@' in email and str(cfg.get('smtp_host') or '').strip():
+        if email and '@' in email and str(cfg.get('smtp_host') or '').strip() and _personal_email_allowed(username, cfg):
             try:
                 subj = f'{title}'[:200]
                 _sent = smtp_notifier.send_email(cfg, [email], subj, message,
@@ -18000,6 +18010,10 @@ def handle_login():
                 # Auto-provision: if user doesn't exist in users.json yet,
                 # create them with the role determined by group membership.
                 if not user:
+                    if _is_system_actor(username):
+                        # the eighth read: a name that the product writes for its own rows is not an account (see _SYSTEM_ACTORS); answered as any failed sign-in is
+                        audit_log(username, 'login_failed', 'reserved account name')
+                        respond(200, {'ok': False})
                     new_role = _ldap_eff_role
                     # v6.4.3 (SECURITY): stamp a tenant, and fail closed on
                     # the superadmin-by-omission case — see
@@ -21455,6 +21469,28 @@ def _user_tenant(username):
     return tid if isinstance(tenants, dict) and tid in tenants else DEFAULT_TENANT
 
 
+# 8.0.2 (the eighth read): the labels that the product writes as the actor, author or creator of a row that it makes itself (a mailbox, a schedule, a rule, a sweep, the portal, SCIM, an
+# agent). A stored label is read as an ACCOUNT in several places (which organisation a ticket, a task, a window, a script, a rule or a limit belongs to), so an account that took one of
+# these names owned every row the product made under it: a tenant's administrator made accounts called `email` and `schedule` and read, changed and deleted the operator's tickets. No
+# account can be made with one of these names now, and an account that has one from before is not read as the owner of such a row. `tests/test_v802_authz_eighth_read.py` holds the set
+# against the labels that the source writes, so a new one has to be added here.
+_SYSTEM_ACTORS = frozenset({'system', 'schedule', 'auto-patch', 'autopatch', 'automation', 'alert', 'email', 'auto', 'agent', 'browser', 'scim', 'ip-intel', 'enroll', 'enforce',
+                            'email-link', 'portal', 'autonomy', 'scheduler', 'device_sensor_ignores', 'news-watch'})
+
+
+def _is_system_actor(name):
+    return isinstance(name, str) and name.strip().lower() in _SYSTEM_ACTORS
+
+
+def _account_label(who, users=None):
+    """`who` when a stored label names an account of the product, else None: a label that the product writes for its own rows (`_SYSTEM_ACTORS`), a key's label (`key:<name>`) and the name of an
+    account that is gone are not accounts."""
+    if not isinstance(who, str) or not who or _is_system_actor(who):
+        return None
+    users = users if users is not None else (_load_ro(USERS_FILE) or {})
+    return who if isinstance(users.get(who), dict) else None
+
+
 def _caller_effective_tenant(username):
     """v6.1.1 (#16): the CURRENT caller's tenant -- prefers an API key's own
     stored tenant_id (_RCTX.apikey_tenant, set by verify_token from the key
@@ -21537,7 +21573,7 @@ def _org_of_row(row, hosts=None, users=None):
             return row.get(k) or DEFAULT_TENANT
     users = users if users is not None else (_load_ro(USERS_FILE) or {})
     who = row.get('created_by') or row.get('actor')
-    if isinstance(who, str) and isinstance(users.get(who), dict):
+    if _account_label(who, users):
         return _user_tenant(who)
     hosts = hosts if hosts is not None else (_load_ro(DEVICES_FILE) or {})
     named = [row.get('device_id'), row.get('target_device_id')]
@@ -21868,7 +21904,9 @@ def _ticket_tenant(t, devices=None):
     if 'tenant_gate' in t:
         # 8.0.2 (the fifth read): the stamp that the create handler writes (a ticket that names no host, opened by a key: the label of a key is not an account)
         return t.get('tenant_gate') or DEFAULT_TENANT
-    return _user_tenant(str(t.get('created_by') or ''))
+    # the eighth read: a label that the product writes for its own tickets (`email`, `schedule`) is not an account, even when an account has that name
+    who = _account_label(str(t.get('created_by') or ''))
+    return _user_tenant(who) if who else DEFAULT_TENANT
 
 
 def _ticket_in_scope(t, devices, visible):
@@ -34206,6 +34244,7 @@ def handle_config_get():
     safe.setdefault('webpush_subject', '')
     safe['vapid_keyed'] = bool(cfg.get('vapid_private_key'))
     safe.setdefault('tenancy_enforced', False)   # v3.14.0 #24 P2
+    safe.setdefault('tenant_personal_email', False)   # 8.0.2 (the eighth read): the address of a tenant's account is used for its personal notifications
     safe.setdefault('tenancy_rls', False)        # v6.1.0 Phase 6 (opt-in DB-RLS)
     safe.setdefault('trust_proxy', False)         # v3.14.0: XFF behind a load balancer
     safe.setdefault('require_agent_mtls', False)  # v5.0.0 #C1: mutual-TLS gate
@@ -36109,6 +36148,8 @@ def handle_config_save():
         cfg['tenancy_enforced'] = bool(body['tenancy_enforced'])
     if 'tenancy_rls' in body:               # v6.1.0 (Phase 6): opt-in DB-level RLS isolation (Postgres)
         cfg['tenancy_rls'] = bool(body['tenancy_rls'])
+    if 'tenant_personal_email' in body:     # 8.0.2 (the eighth read): the e-mail address of a tenant's account is used for its personal notifications (off by default, see _personal_email_allowed)
+        cfg['tenant_personal_email'] = bool(body['tenant_personal_email'])
 
     # v3.14.0: trust X-Forwarded-For (only behind a load balancer / reverse
     # proxy that sets it — otherwise clients could spoof their source IP).
@@ -39347,6 +39388,8 @@ def handle_user_create():
     _refuse_beyond_caller_scope(_resolve_role(role).get('scope'))
     if not username or not re.match(r'^[a-zA-Z0-9_\-]{2,32}$', username):
         respond(400, {'error': 'Invalid username (2-32 chars, alphanumeric/_/-)'})
+    if _is_system_actor(username):
+        respond(400, {'error': 'That name is reserved for entries that the product makes itself'})      # 8.0.2 (the eighth read): see _SYSTEM_ACTORS
     if not isinstance(password, str) or not password or len(password) > 1024:
         respond(400, {'error': 'Password required (max 1024 chars)'})
     _pp_ok, _pp_msg = _validate_password_policy(password, username)   # v5.4.1 (D1)
@@ -50076,7 +50119,7 @@ def _script_owner_tenant(s, users=None, memo=None):
         return memo[author]
     if users is None:
         users = _load_ro(USERS_FILE) or {}
-    owner = _user_tenant(author) if author in users else None
+    owner = _user_tenant(author) if _account_label(author, users) else None
     if memo is not None:
         memo[author] = owner
     return owner
@@ -50101,7 +50144,7 @@ def _script_gate_of_actor(actor):
     """The tenant that confines which saved scripts the user `actor` may use, for a sweep that has no request: None for the operator organisation's
     administrator and with tenancy off, else the tenant of the account (a job is made by an administrator, so a default-tenant account is the
     platform operator)."""
-    if not _tenancy_enforced():
+    if not _tenancy_enforced() or _is_system_actor(actor):
         return None
     tenant = _user_tenant(str(actor or ''))
     return None if tenant == DEFAULT_TENANT else tenant
@@ -73175,7 +73218,7 @@ def _sso_cap(store, ts_key):
 def _sso_username_ok(username):
     """Whether a name that a provider gave is one to make an account of: letters, digits and . _ @ + - , up to 64, not starting with a dot or an at sign (local account names may start with _ or -). A line break, a slash or a tag was
     taken as a name, and the account is then named in logs, in paths of the page and in markup."""
-    return isinstance(username, str) and _SSO_USERNAME_RE.fullmatch(username) is not None
+    return isinstance(username, str) and _SSO_USERNAME_RE.fullmatch(username) is not None and not _is_system_actor(username)      # the eighth read: not a name the product writes for its own rows
 
 
 def _oidc_endpoint_ok(url):
@@ -77072,6 +77115,7 @@ def handle_my_notify_prefs():
                       'enabled': bool(p.get('enabled')),
                       'webhook_configured': bool(str(p.get('webhook_url') or '').strip()),
                       'email': p.get('email', ''),
+                      'email_delivery': _personal_email_allowed(user),      # 8.0.2 (the eighth read): False when nothing is sent to that address (a tenant's account, until the platform operator turns it on)
                       'min_priority': int(p.get('min_priority', 0) or 0),
                       'events': p.get('events') or [],
                       'scope_filter': p.get('scope_filter') or {'type': 'all'}})
@@ -77098,7 +77142,7 @@ def handle_my_notify_prefs():
     email = str(body.get('email') or '').strip()
     if email and not smtp_notifier.is_plain_address(email):
         respond(400, {'error': 'email must be a single address'})      # 8.0.2: it goes into the RCPT command and the To header as typed
-    out['email'] = _sanitize_str(email, 200) if '@' in email else ''
+    out['email'] = _sanitize_str(email, 200) if '@' in email else ''      # kept for every account: it also says which account a mail to the ticket mailbox is from; nothing is SENT to it unless _personal_email_allowed
     try:
         out['min_priority'] = max(0, min(5, int(body.get('min_priority', 0))))
     except (TypeError, ValueError, OverflowError):
@@ -77117,7 +77161,7 @@ def handle_my_notify_prefs():
     with _LockedUpdate(USER_NOTIFY_FILE) as store:
         store[user] = out
     audit_log(user, 'notify_prefs_save', f'enabled={out["enabled"]}')
-    respond(200, {'ok': True})
+    respond(200, {'ok': True, 'email_delivery': _personal_email_allowed(user)})
 
 
 def handle_export_monitors():
@@ -78402,7 +78446,7 @@ def _window_owner_tenant(w, users=None, memo=None):
         return memo[author]
     if users is None:
         users = _load_ro(USERS_FILE) or {}
-    owner = _user_tenant(author) if author in users else None
+    owner = _user_tenant(author) if _account_label(author, users) else None
     if memo is not None:
         memo[author] = owner
     return owner
@@ -82013,8 +82057,7 @@ def _task_owner_tenant(task):
     if isinstance(task, dict) and 'tenant_gate' in task:
         return task.get('tenant_gate') or DEFAULT_TENANT
     author = (task or {}).get('created_by') if isinstance(task, dict) else None
-    users = _load_ro(USERS_FILE) or {}
-    if isinstance(author, str) and isinstance(users.get(author), dict):
+    if _account_label(author):
         return _user_tenant(author)
     return DEFAULT_TENANT
 

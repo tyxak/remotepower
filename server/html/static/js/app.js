@@ -5977,6 +5977,8 @@ async function loadSettings() {
   if (_tEn) _tEn.checked = !!data.tenancy_enforced;
   const _tRls = document.getElementById('cfg-tenancy-rls');   // v6.1.0 (Phase 6): DB-RLS
   if (_tRls) _tRls.checked = !!data.tenancy_rls;
+  const _tPe = document.getElementById('cfg-tenant-personal-email');   // 8.0.2: the address of a tenant's account is used for its personal notifications
+  if (_tPe) _tPe.checked = !!data.tenant_personal_email;
   _loadTenancyReadiness();
   // v3.14.0 #48: agentless SSH
   const _sshEn = document.getElementById('cfg-agentless-ssh-enabled');
@@ -6610,6 +6612,8 @@ async function saveSettings(btn) {
   if (_tSaveEn) payload.tenancy_enforced = _tSaveEn.checked;
   const _tSaveRls = document.getElementById('cfg-tenancy-rls');   // v6.1.0 (Phase 6): DB-RLS
   if (_tSaveRls) payload.tenancy_rls = _tSaveRls.checked;
+  const _tSavePe = document.getElementById('cfg-tenant-personal-email');   // 8.0.2: see the load above
+  if (_tSavePe) payload.tenant_personal_email = _tSavePe.checked;
   // v3.14.0 #48: agentless SSH
   const _sshSaveEn = document.getElementById('cfg-agentless-ssh-enabled');
   if (_sshSaveEn) {
@@ -10015,6 +10019,8 @@ async function loadMyNotifyPrefs() {
   document.getElementById('un-webhook').placeholder = p.webhook_configured
     ? '•••••••• (webhook set — leave blank to keep)' : 'https://… (leave blank to keep)';
   set('un-email', p.email || '');
+  // 8.0.2: an account of a tenant keeps its address, and nothing is sent to it until the platform operator turns that on: say so, as a save that does nothing is a lie
+  { const em = document.getElementById('un-result'); if (em && p.email && p.email_delivery === false) em.textContent = 'E-mail notifications are off for the accounts of a tenant. Ask the platform operator.'; }
   set('un-minprio', String(p.min_priority || 0));
   const sf = p.scope_filter || { type: 'all' };
   set('un-scope-type', sf.type || 'all');

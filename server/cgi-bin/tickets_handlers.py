@@ -585,6 +585,8 @@ def _create_scheduled_ticket(sched):
             'assignee': sched.get('assignee', ''), 'group': sched.get('group', ''),
             'created_by': 'schedule', 'created_at': now, 'updated_at': now,
             'scheduled_by': sched.get('id', ''),
+            # 8.0.2 (the eighth read): the organisation of the host it is for (the operator's when it names none), as for a ticket that a rule opens
+            'tenant_gate': A._device_tenant(devices.get(device_id) or {}),
             'messages': ([{'direction': 'note', 'author': 'schedule',
                            'ts': now, 'body': sched['body']}]
                          if sched.get('body') else []),
@@ -1364,31 +1366,61 @@ def _attachment_bytes_used():
     return total
 
 
-# 8.0.2 (the seventh read): a From line names an address when it is exactly one plain address, bare, in angle brackets, or after a name (a quoted string, or words that hold no address
-# character). It is read here by a pattern that does not depend on the Python that runs the server, from the WHOLE line. Anything else (two addresses, an address inside a name, an angle
-# bracket that does not close, a control character, a domain with a character that is not in the pattern) names none, and a line that names none does not write to a ticket.
-_FROM_ADDR = r'[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}'
-_FROM_LINE = re.compile(r'^(?:(?:"(?:[^"\\]|\\.)*"|[^<>"@\\]*)\s*<\s*(?P<a>%s)\s*>|<\s*(?P<b>%s)\s*>|(?P<c>%s))$' % (_FROM_ADDR, _FROM_ADDR, _FROM_ADDR))
-_FROM_CTRL = re.compile(r'[\x00-\x1f\x7f]')
+# 8.0.2 (the seventh and the eighth read): a From line names an address when it is exactly one plain address, bare, in angle brackets, or after a name (a quoted string, or plain words). It is
+# read here by a pattern that does not depend on the Python that runs the server, from the WHOLE line, and a line that is not exactly that names none: two addresses, an address inside a name
+# that is not quoted, a comma, a colon, a bracket or a comment in a name, an angle bracket that does not close, a control character, a domain with a character that is not in the pattern.
+# The mailbox provider's SPF, DKIM and DMARC checks hold for a sender whose domain the provider can read, and a line that a receiver cannot read is a line it cannot check, so such a line is
+# not an address that wrote. A line that names none does not write to a ticket.
+_FROM_ADDR = r"[A-Za-z0-9._%+'-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}"
+_FROM_WORD = r'[^\s<>()\[\]:;@\\,"\x00-\x1f\x7f]+'
+_FROM_NAME = r'(?:"(?:[^"\\\x00-\x1f\x7f]|\\[^\x00-\x1f\x7f])*"|%s(?: %s)*)' % (_FROM_WORD, _FROM_WORD)
+_FROM_LINE = re.compile(r'^(?:%s ?<(?P<a>%s)>|<(?P<b>%s)>|(?P<c>%s))$' % (_FROM_NAME, _FROM_ADDR, _FROM_ADDR, _FROM_ADDR))
+_FROM_CTRL = re.compile(r'[\x00-\x08\x0a-\x1f\x7f]')
+_HEADER_DEFECTS = frozenset({'MisplacedEnvelopeHeaderDefect', 'MissingHeaderBodySeparatorDefect', 'FirstHeaderLineIsContinuationDefect'})      # the defects of Python's parser that are about where the header block is
 
 
 def _sender_address(text):
-    """The one address that a From line names, lower-cased, or '' when the line names none or more than one (see `_FROM_LINE`). Read from the whole line, never from a cut of it."""
-    s = ' '.join(str(text or '').split())
-    if not s or len(s) > 1000 or _FROM_CTRL.search(s):
+    """The one address that a From line names, lower-cased, or '' when the line names none or more than one (see `_FROM_LINE`). Read from the whole line, never from a cut of it. A control
+    character refuses the line BEFORE any white space is collapsed (a vertical tab, a form feed and the file separators are white space to `str.split`, and not to a mail reader), and only
+    spaces and tabs are collapsed."""
+    s = str(text or '')
+    if len(s) > 1000 or _FROM_CTRL.search(s):
+        return ''
+    s = re.sub(r'[ \t]+', ' ', s).strip(' ')
+    if not s:
         return ''
     m = _FROM_LINE.match(s)
     return (m.group('a') or m.group('b') or m.group('c')).lower() if m else ''
 
 
+def _from_header_of(raw):
+    """The value of the one From header of a raw message, read from its bytes, or '' when the message does not have exactly one in a plain header block. The mailbox reads a message with Python's
+    parser, which is not what a mail receiver reads: it takes a first line `From : x` for the line that an mbox file starts a message with (no header, no defect), splits a header at a bare
+    carriage return, and keeps the last of two From headers apart from the first. So the header block is counted here, on the bytes, with the obsolete spelling that allows white space before the
+    colon, and a message that starts with `From ` or has a bare carriage return in its header block has no sender."""
+    if not isinstance(raw, (bytes, bytearray)):
+        return ''
+    cut = re.search(rb'\r?\n\r?\n', raw)
+    head = bytes(raw[:cut.start()] if cut else raw)
+    if len(head) > 65536 or head[:5] == b'From ' or re.search(rb'\r(?!\n)', head):
+        return ''
+    values = []
+    for line in re.sub(rb'\r?\n(?=[ \t])', b'', head).split(b'\n'):       # unfolded: a line that starts with white space continues the one before
+        line = line[:-1] if line.endswith(b'\r') else line
+        m = re.match(rb'(?i)from[ \t]*:(.*)\Z', line)
+        if m:
+            values.append(m.group(1))
+    return values[0].decode('utf-8', 'replace') if len(values) == 1 else ''
+
+
 def _message_address(m):
-    """The address that a ticket message came from. The mailbox poller records it (`from_addr`) from the whole From line. A message from before 8.0.2 has only the author text, which was cut at
-    200 characters before an address was read from it, so it counts only when it is shorter than that cut and so cannot have lost anything."""
+    """The address that a ticket message came from. The mailbox poller records it (`from_addr`, which is '' when the line named none) from the whole From line. A message from before 8.0.2 has
+    only the author text, which was cut at 200 characters before an address was read from it, so it counts only when it is shorter than that cut and so cannot have lost anything."""
     if not isinstance(m, dict):
         return ''
-    a = m.get('from_addr')
-    if isinstance(a, str) and a.strip():
-        return a.strip().lower()
+    if 'from_addr' in m:
+        a = m.get('from_addr')
+        return a.strip().lower() if isinstance(a, str) else ''
     au = str(m.get('author') or '')
     return _sender_address(au) if 0 < len(au) < 200 else ''
 
@@ -1478,11 +1510,13 @@ def _fetch_ticket_replies():
             # 8.0.2 (the seventh read): the address that wrote is read ONCE, from the whole line and by a strict reading (`_sender_address`), and is what every later decision uses. The line was cut at 200
             # characters first and an address was found in the cut text with a pattern: `"AAAA..." <x@bank.com.attacker.example>` cut right after `x@bank.com` read as an address of the bank, from a sender
             # whose own domain passes SPF, DKIM and DMARC, and a name in quotes that holds an address came out as that address. A line that does not name exactly one address names none.
-            _raw_from = ' '.join(str(msg.get('From') or '').split())
-            frm = _raw_from[:200]          # what the page shows as the author: cut AFTER the address was read
+            # The eighth read: the From header is read from the bytes of the message (`_from_header_of`: exactly one, in a plain header block), and Python's parser has to agree that there is one
+            _raw_from = _from_header_of(raw)
+            frm = ' '.join(_raw_from.split())[:200]          # what the page shows as the author: cut AFTER the address was read
             subj = (str(msg.get('Subject') or '').strip()[:200]) or '(no subject)'
             text = A._ticket_email_text(msg)[:8000]
-            frm_email = _sender_address(_raw_from) if len(msg.get_all('From') or []) == 1 else ''
+            frm_email = (_sender_address(_raw_from) if _raw_from and len(msg.get_all('From') or []) == 1 and not msg.get_unixfrom()
+                         and not any(type(_d).__name__ in _HEADER_DEFECTS for _d in msg.defects) else '')
             # which ticket the subject names, and whether this sender may write to it (read from the store as it is now; the attachments are stored before the lock)
             tk0 = (next((x for x in ((A._load_ro(A.TICKETS_FILE) or {}).get('tickets') or []) if x.get('number') == number), None)
                    if number is not None else None)
@@ -1529,6 +1563,9 @@ def _fetch_ticket_replies():
                             'to_email': frm_email, 'affected_devices': [], 'parent': '',
                             'priority': 4, 'assignee': '', 'group': '', 'new_reply': True,
                             'created_by': 'email', 'created_at': now, 'updated_at': now,
+                            # 8.0.2 (the eighth read): the operator's helpdesk. Nobody opened it, and the owner was read from the account named in `created_by`: a tenant's administrator
+                            # that made an account called `email` read, changed and deleted every ticket that came in by mail
+                            'tenant_gate': None,
                             'messages': [{'ts': now, 'author': frm, 'from_addr': frm_email, 'body': text,
                                           'channel': 'email', 'direction': 'in',
                                           'attachments': atts}],

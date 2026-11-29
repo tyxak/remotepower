@@ -15,10 +15,10 @@ It found **fourteen High issues, twenty-three Medium issues and twelve Low issue
 them is fixed.** Nothing rated Medium or higher is open. The tests written for this review fail on the code without its fix. The list of things that are not attacks and stay as
 they are is at the end.
 
-Eleven more rounds followed, each by someone who had not written what they read. They have a section each below: a last read of the newest commits and of the two newest features, a penetration test
+Twelve more rounds followed, each by someone who had not written what they read. They have a section each below: a last read of the newest commits and of the two newest features, a penetration test
 of the product as a person who holds an administrator's session and not their password, a read of every store and every route for whose data the caller may touch (the access findings), two
 passes made from the code itself (the scanners and the lists made by syntax tree, and the guides and the data checked against the code), a read of everything that changed after the penetration
-test, and six reads of the fixes of that read. Every finding of them is fixed too. This is the count of each round:
+test, and seven reads of the fixes of that read. Every finding of them is fixed too. This is the count of each round:
 
 | Round | Findings (high / medium / low) |
 |---|---|
@@ -35,7 +35,8 @@ test, and six reads of the fixes of that read. Every finding of them is fixed to
 | The fourth read of the fixes | 1 / 5 / 5 |
 | The fifth read of the fixes | 0 / 4 / 2 |
 | The sixth read of the fixes | 1 / 1 / 3 |
-| All of them | 32 / 128 / 110 |
+| The seventh read of the fixes | 1 / 2 / 2 |
+| All of them | 33 / 130 / 112 |
 
 The last read counts what each reviewer reported, and four pairs of its findings name one problem twice. One finding of the last read is rated Low to Medium and is counted as Low here. One finding of the third read of the fixes
 is rated High by one reader and Medium by the other (a tenant defines a smart group that the operator's scope names), and both readers found it: it is counted once, as Medium.
@@ -106,6 +107,8 @@ is rated High by one reader and Medium by the other (a tenant defines a smart gr
 | `GET /api/exposure`, `POST /api/exposure/mute` | the list of mutes holds the rules that name a host the caller sees; the rules for every host are the operator's, and the rules of a host go when the host is deleted; the limit is the one of the organisation that counts the rule | the platform operator |
 | every route that stores a row under a limit, and the ring of stored scans | the limit is counted over the caller's own organisation's rows (`_org_count`), and a new scan evicts that organisation's oldest finished scans | each organisation, for itself |
 | `POST /api/tickets`, `POST /api/tickets/<id>/email` | a ticket carries the tenant of the caller that opened it; a tenant mails the people who have written to the ticket by e-mail (the address that the mailbox poller read from the whole From line) and no one else, and the satisfaction survey of a tenant's ticket goes to such a person only | the operator and its staff mail anyone |
+| `POST /api/users`, and the accounts that single sign-on, SCIM and LDAP make | an account is not made with a name that the product writes for its own rows (`email`, `schedule`, `automation`, `system` and the like), and an account that has one from before is not read as the owner of such a row | no one: the names are taken |
+| `POST /api/my/notify-prefs`, and the mail that goes to the address in it | the address of a tenant's account is kept (it says which account a mail to the ticket mailbox is from), and nothing is mailed to it until the platform operator turns that on (`tenant_personal_email`, off by default); the page says so | the operator's own accounts |
 | `PUT` and `DELETE` of `/api/maintenance/<id>` | a tenant's administrator changes the windows that its tenant owns, and is shown the operator's and cannot change them (404); the text for the status page is refused with or without `public` | the owner of the window; the platform operator |
 | `GET`, `PUT` and `DELETE` of `/api/tasks`, and `POST /api/tasks` | a task that names no host belongs to the tenant of its maker (`tenant_gate`, or the maker's account for a task made before); a tenant reads and changes its own board | the owner; the platform operator reads all |
 | a smart group named by a scope, a ring or a window | a group that a tenant made holds that tenant's hosts only (`_smart_group_applies`); the operator's group matches every host that its rules match; the rings of a rollout and of an auto-patch policy count as names in use | the platform operator for a group of the operator's |
@@ -1097,6 +1100,33 @@ One more person read the batch above. They drove the real mailbox poller with a 
 - **The satisfaction survey went to any address that a tenant typed.** With `ticket_csat_enabled`, resolving a tenant's ticket mailed the survey (a fixed text, once for each ticket) to the `to_email` that the tenant had typed, or to the contact in its own host record. For a ticket of a tenant it goes to a person who
   wrote to it by mail now. In 8.0.0.
 
+## The seventh read of the fixes
+
+One more person read the batch above, with the same fake mailbox and fake mail server, the limits with the constants lowered, and every kind of caller. They found this:
+
+### High
+
+- **A tenant's administrator owned the operator's tickets that nobody had opened.** The owner of a ticket that names no host was read from the account named in `created_by`, and the mailbox and the ticket schedule write `email` and `schedule` there. Nothing reserved those names for
+  accounts, so a tenant's administrator that made two accounts called `email` and `schedule` read, changed and deleted every ticket that came in by mail (with a stranger's message in it, an IBAN included), and then mailed that stranger from the operator's server. The names that the product
+  writes for its own rows cannot be account names now (`_SYSTEM_ACTORS`: a new account, single sign-on, SCIM and LDAP refuse them), an account that has one from before is not read as the owner of such a row (`_account_label`, in every place that reads an owner from a stored label:
+  tickets, tasks, windows, scripts, rules and the limits), and the tickets that the mailbox and the schedule make carry a stamp. A test holds the reserved set against the labels that the source writes. In 8.0.0.
+
+### Medium
+
+- **The e-mail address in the personal notification settings of any account was a mail relay.** An account of a tenant, a viewer included, could set any address and be sent e-mail with the names that its tenant gave its hosts and tickets in it, from the operator's mail account, and a
+  host named "Your mailbox is full, sign in at ..." gave a "Host offline" mail with that text. Nothing is mailed to the address of a tenant's account until the platform operator turns it on (**Settings > Multi-tenancy**, `tenant_personal_email`, off by default): not the
+  notifications, and not the notice of an alert that is assigned to the account. The address is kept, as it also says which account a mail to the ticket mailbox is from, and the page tells the person that nothing is sent. In 8.0.0.
+- **The From line was read by a reader that is not a mail receiver's.** Python's parser takes a first line `From : x` for the line that starts a message in an mbox file (no header, no defect), drops a later one, and splits a header at a bare carriage return, and a control character that `str.split`
+  counts as white space was folded into a space before the check for control characters. The pattern also took names that a receiver cannot read (a comma, a colon, a bracket, a comment). A receiver that cannot read the line cannot check it against SPF, DKIM and DMARC, so such a line is not an
+  address that wrote. The header is read from the bytes (`_from_header_of`: exactly one From header in a plain header block, no bare carriage return, no first line that starts with `From `) and Python's parser has to agree with the count; a name is a quoted string or plain words with no comma,
+  colon, bracket, comment or `@`; and a control character refuses the line before any white space is folded. In the fix of the sixth read.
+
+### Low
+
+- **An empty recorded address was read as no recorded address.** A message with two From headers has no address, and the author text that was stored next to it was read in its place, so the mail rule and the survey counted the first of the two. A recorded address decides, empty or not. In the fix of the sixth read.
+- **Some senders cannot write to a ticket by mail any more.** A name with an unquoted comma, an address as the name (`jo@x.example <jo@x.example>`), a domain in raw UTF-8, a quoted local part and a line over 1,000 characters are lines that a receiver cannot be expected to read as the poller does: the
+  message opens a ticket of its own, and the sender can quote the name. A local part with an apostrophe (`o'brien@x.example`) is accepted now. In the fix of the sixth read.
+
 ## Open
 
 Nothing that is an attack. The remainders are in the next sections, and one feature gap:
@@ -1109,8 +1139,10 @@ Nothing that is an attack. The remainders are in the next sections, and one feat
 
 - **A tenant's mail goes to the addresses that the mailbox recorded, and the From line of a message is the sender's own claim.** A message that names a ticket joins it only from an address that is on the ticket, and a tenant types the contact of a
   ticket it opens. A tenant that can send mail to the ticket mailbox with a forged From line (the address is read from the whole line by a strict reading, but the line itself is what the sender wrote) can therefore name an address that is on its own ticket as a correspondent, and then
-  mail it. The SPF, DKIM and DMARC checks of the mailbox's provider are what refuse such a message, and they do for any address whose domain enforces them. A line that does not name exactly one plain address (an address inside an unquoted name, an unclosed bracket, two From lines, a comment after
+  mail it. The SPF, DKIM and DMARC checks of the mailbox's provider are what refuse such a message, and they do for any address whose domain enforces them. A line that does not name exactly one plain address (a name with a comma, a colon, a bracket or a comment in it, an address inside an unquoted name, an unclosed bracket, two From headers, a bare carriage return in the header block, a comment after
   the address) writes to no ticket. There is no setting that turns the ticket e-mail off for one tenant.
+- **A tenant's personal e-mail address is not checked, so it is off until you turn it on.** With **Use the e-mail address of a tenant's account for its personal notifications** on (**Settings > Multi-tenancy**), an account of a tenant can have this server's mail account send e-mail to
+  any address, with the names of its hosts and tickets in it. Nothing proves that an address belongs to the person who typed it (a confirmation by mail needs a page that this release does not have), and the setting is yours to turn on knowing that.
 - **User names are one namespace for the installation.** A tenant's administrator that makes an account with the name of another organisation's account is told that the name exists. Telling a taken name from a free one is what a shared namespace
   does, and a name per tenant would change every sign-in. The names of the operator's and of other tenants' accounts can be tried one by one, at the rate that the account routes allow.
 - **Each organisation has its own limit, so the store can hold more than the limit says.** 50 API keys is 50 for the operator and 50 for each tenant. The limits were there to bound the size of a store, and the number of tenants bounds it now (200 at most).

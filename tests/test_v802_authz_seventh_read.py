@@ -26,6 +26,7 @@ res = {}
 A = SESS['admin']
 SA = SESS['alice']
 add_key('LIM', 'svc', scope={'type': 'groups', 'values': ['prod']})
+add_key('ALICEKEY', 'key:api', tenant='acme')
 devs = get('DEVICES_FILE')
 for hid in ('acme2', 'acme3', 'acme4'):
     devs[hid] = {'name': hid, 'hostname': hid, 'group': 'prod', 'os': 'Debian 12', 'last_seen': now, 'monitored': True, 'tenant': 'acme'}
@@ -117,7 +118,7 @@ th = api._fetch_ticket_replies.__globals__
 unit = {}
 for label, line in (('bare', 'hans@acme.example'), ('angle', '<hans@acme.example>'), ('name', 'Hans <Hans@Acme.example>'), ('quoted_comma', '"Mueller, Hans" <hans@acme.example>'),
                     ('unquoted_comma', 'Mueller, Hans <hans@acme.example>'), ('encoded_word', '=?UTF-8?B?TcO8bGxlcg==?= <hans@acme.example>'),
-                    ('folded', '"Hans\r\n Mueller" <hans@acme.example>'),
+                    ('quoted_name_with_a_space', '"Hans   Mueller" <hans@acme.example>'),
                     ('name_holds_an_address', '"x@bank.com" <me@attacker.example>'), ('unquoted_name_holds_an_address', 'x@bank.com <me@attacker.example>'),
                     ('two_addresses', 'a@b.example, c@d.example'), ('unclosed_angle', 'Hans <hans@acme.example'), ('unclosed_quote', '"Hans <hans@acme.example>'),
                     ('zero_width_in_the_domain', 'x@bank.com​.attacker.example'), ('control_character', 'hans@acme.example\x00'),
@@ -158,7 +159,7 @@ mm['long_name_mail'] = mail(SA, tk['id'], 'customer2@acme.example')
 
 forms = {}
 for label, frm, addr in (('plain', 'p@acme.example', 'p@acme.example'), ('quoted', '"Q, Name" <q@acme.example>', 'q@acme.example'),
-                         ('encoded', '=?UTF-8?B?TcO8bGxlcg==?= <e@acme.example>', 'e@acme.example'), ('unquoted_comma', 'Mueller, Hans <hans@acme.example>', 'hans@acme.example'),
+                         ('encoded', '=?UTF-8?B?TcO8bGxlcg==?= <e@acme.example>', 'e@acme.example'),
                          ('folded', '"Hans\r\n Mueller" <f@acme.example>', 'f@acme.example')):
     t_f = new_ticket('form ' + label, addr)
     poll(raw_mail(frm, '#RP%06d hi' % t_f['number']))
@@ -180,7 +181,8 @@ op_t = call('POST', '/api/tickets', A, {'subject': 'operator ticket', 'device_id
 tk_op = [x for x in tickets() if x['subject'] == 'operator ticket'][0]
 mm['staff'] = {'admin_anyone': mail(A, tk_op['id'], 'anyone@example.org')[0], 'olga_anyone': mail(SESS['olga'], tk_op['id'], 'anyone@example.org')[0],
                'olga_contact': mail(SESS['olga'], tk_op['id'], 'cust@op-customer.example')[0],
-               'alice_the_operators': mail(SA, tk_op['id'], 'cust@op-customer.example')[0], 'alice_unheard': mail(SA, tk['id'], 'anyone@example.org')[0]}
+               'alice_the_operators': mail(SA, tk_op['id'], 'cust@op-customer.example')[0], 'alice_unheard': mail(SA, tk['id'], 'anyone@example.org')[0],
+               'alicekey_unheard': mail('ALICEKEY', t_s['id'], 'anyone@example.org')[0], 'alicekey_heard': mail('ALICEKEY', t_s['id'], 'customer@acme.example')[0]}
 res['mail'] = mm
 
 # ═══ 3. the satisfaction survey goes to a person who wrote in, for a tenant's ticket ═════════
@@ -261,12 +263,12 @@ class TestTheAddressThatWroteIsReadFromTheWholeLine(unittest.TestCase):
 
     def test_a_line_that_names_one_plain_address_gives_it(self):
         u = self.u
-        for label in ('bare', 'angle', 'name', 'quoted_comma', 'unquoted_comma', 'encoded_word', 'folded'):
+        for label in ('bare', 'angle', 'name', 'quoted_comma', 'encoded_word', 'quoted_name_with_a_space'):
             self.assertEqual(u[label], 'hans@acme.example', label)
 
     def test_a_line_that_names_none_or_two_gives_none(self):
         u = self.u
-        for label in ('unquoted_name_holds_an_address', 'two_addresses', 'unclosed_angle', 'unclosed_quote', 'zero_width_in_the_domain',
+        for label in ('unquoted_comma', 'unquoted_name_holds_an_address', 'two_addresses', 'unclosed_angle', 'unclosed_quote', 'zero_width_in_the_domain',
                       'control_character', 'comment_form', 'empty', 'too_long'):
             self.assertEqual(u[label], '', label)
 
@@ -325,6 +327,7 @@ class TestATenantMailsOnlyAnAddressThatWroteByMail(unittest.TestCase):
         self.assertEqual((s['admin_anyone'], s['olga_anyone'], s['olga_contact']), (200, 200, 200), 'a role of the operator\'s that may patch and command was refused as if it were a tenant')
         self.assertEqual(s['alice_the_operators'], 404, 'a tenant does not see the operator\'s ticket')
         self.assertEqual(s['alice_unheard'], 403)
+        self.assertEqual((s['alicekey_unheard'], s['alicekey_heard']), (403, 200), 'a tenant\'s own API key is a tenant: it mails the people who wrote in and no one else')
 
 
 class TestTheSurveyGoesToAPersonWhoWroteInForATenantsTicket(unittest.TestCase):
