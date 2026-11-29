@@ -306,7 +306,7 @@ def handle_tickets():
             _seed_msgs = [{'direction': 'note', 'author': 'alert', 'ts': now, 'body': _detail}]
     with A._LockedUpdate(A.TICKETS_FILE) as store:
         tickets = store.setdefault('tickets', [])
-        if len(tickets) >= A.MAX_TICKETS:
+        if A._org_count(tickets) >= A.MAX_TICKETS:      # 8.0.2 (the fifth read): per organisation
             A.respond(400, {'error': f'ticket limit reached (max {A.MAX_TICKETS})'})
         if number is None:
             seq = int(store.get('ticket_seq') or 0) + 1
@@ -322,6 +322,9 @@ def handle_tickets():
             'group': A._sanitize_str(str(body.get('group') or _route_group), 64),
             'created_by': actor, 'created_at': now, 'updated_at': now,
             'messages': _seed_msgs,
+            # 8.0.2 (the fifth read): whose ticket it is when it names no host: the tenant of the caller (None for the operator). The store reads the owner from the host, then from the account that opened
+            # it, and a key is no account: a ticket that a tenant's key opened with no host belonged to the operator, which read the tenant's text as its own and left the tenant without its ticket.
+            'tenant_gate': A._tenant_gate(),
         })
     # Link the ticket number back onto the source alert (collect-then-write, no nesting)
     if alert_internal:
@@ -564,7 +567,7 @@ def _create_scheduled_ticket(sched):
     rec = None
     with A._LockedUpdate(A.TICKETS_FILE) as store:
         tickets = store.setdefault('tickets', [])
-        if len(tickets) >= A.MAX_TICKETS:
+        if A._org_count(tickets, A._device_tenant(devices.get(device_id) or {})) >= A.MAX_TICKETS:      # 8.0.2 (the fifth read): the organisation of the host that the schedule is for
             return None
         seq = int(store.get('ticket_seq') or 0) + 1
         store['ticket_seq'] = seq
@@ -1069,6 +1072,17 @@ def handle_ticket_send_email(tid):
           or t.get('to_email') or A._ticket_contact_email(t.get('device_id')))
     if '@' not in to:
         A.respond(400, {'error': 'no recipient — set a To: or add a contact email to the CMDB record'})
+    # 8.0.2 (the fifth read): the mail leaves through the operator's mail server, from its address, with any body and attachments, and the recipient was free text. A tenant's administrator sent it
+    # to anyone ("your account will be closed, sign in at ..." under the operator's name). A tenant mails the people who wrote to the ticket and the contact of its host, as the operator's helpdesk does for it, and no
+    # one else (a `to_email` that the tenant typed when it opened the ticket is not an address that the ticket has heard from). The operator mails anyone, as before.
+    if A._tenant_gate() is not None:
+        import email.utils as _eu
+        _heard = {_eu.parseaddr(str(m.get('author') or ''))[1].strip().lower()
+                  for m in (t.get('messages') or []) if isinstance(m, dict) and m.get('direction') == 'in'}
+        _heard.add(str(A._ticket_contact_email(t.get('device_id')) or '').strip().lower())
+        _heard.discard('')
+        if _eu.parseaddr(to)[1].strip().lower() not in _heard:
+            A.respond(403, {'error': 'A tenant mails the people who wrote to this ticket and the contact of its host. Ask the platform operator to mail anyone else.'})
     # Per-user signature is stored as HTML (rich vCard-style block). The plain
     # part strips tags; an HTML alternative carries the rich signature.
     sig = (((A.load(A.USERS_FILE) or {}).get(actor) or {}).get('ui_prefs') or {}).get('signature', '')
@@ -1453,7 +1467,7 @@ def _fetch_ticket_replies():
                     # above already skipped auto-submitted/bulk/our own (X-RP-Ticket)
                     # mail, so we never create a ticket from our own outbound.
                     tickets = st.setdefault('tickets', [])
-                    if len(tickets) < A.MAX_TICKETS:
+                    if A._org_count(tickets, A.DEFAULT_TENANT) < A.MAX_TICKETS:      # 8.0.2 (the fifth read): a ticket that comes in by mail is the operator's helpdesk's
                         seq = int(st.get('ticket_seq') or 0) + 1
                         st['ticket_seq'] = seq
                         tickets.append({

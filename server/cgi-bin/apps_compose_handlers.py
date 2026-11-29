@@ -302,15 +302,24 @@ def handle_compose_stacks_list():
     A.respond(200, {'stacks': items})
 
 
+def _stack_is_the_callers(s):
+    """8.0.2 (the fifth read): whether a stack is one that the caller may see: the host it is made for is one the caller sees. A caller that nothing confines sees every stack. A stack whose host is gone
+    belongs to nobody that a tenant or a scope confines (the check that asked the host fell through for an id that no host has, so a tenant read and deleted the operator's stack, YAML included, once its
+    host was removed), and one that is not the caller's answers as an id that does not exist, so the answer says nothing about other organisations' stacks."""
+    if A._tenant_gate() is None and A._caller_scope() is None:
+        return True
+    did = (s or {}).get('device_id') or ''
+    return bool(did) and did in A._scope_filter_devices(A._load_ro(A.DEVICES_FILE) or {})
+
+
 def handle_compose_stack_get(stack_id):
     """GET /api/compose/stacks/<id> — full stack incl. YAML + last output."""
     A.require_admin_auth()
     s = (A.load(A.COMPOSE_STACKS_FILE) or {}).get(stack_id)
-    if not s:
-        A.respond(404, {'error': 'stack not found'})
     # v6.2.2: require_admin_auth early-returns for a tenant admin — block a
     # cross-tenant read of the full compose YAML (which can carry secrets).
-    A._scope_block_device(s.get('device_id') or '')
+    if not s or not _stack_is_the_callers(s):
+        A.respond(404, {'error': 'stack not found'})
     out = dict(s)
     out['id'] = stack_id
     A.respond(200, out)
@@ -359,9 +368,9 @@ def handle_compose_stack_delete(stack_id):
     actor = A.require_admin_auth()
     name = None
     with A._LockedUpdate(A.COMPOSE_STACKS_FILE) as stacks:
-        if stack_id in stacks:
-            # v6.2.2: block a tenant admin from deleting another tenant's stack.
-            A._scope_block_device(stacks[stack_id].get('device_id') or '')
+        # v6.2.2: block a tenant admin from deleting another tenant's stack. 8.0.2 (the fifth read): the stack of another organisation is treated as an id that does not exist (the delete answers 200 for that,
+        # and removes nothing), so the answer does not tell a foreign stack from an unknown id
+        if stack_id in stacks and _stack_is_the_callers(stacks[stack_id]):
             name = stacks[stack_id].get('name', '')
             del stacks[stack_id]
     if name is not None:
@@ -397,10 +406,10 @@ def handle_compose_stack_action(stack_id):
         A.respond(400, {'error': f'action must be one of {_COMPOSE_ACTIONS}'})
     stacks = A.load(A.COMPOSE_STACKS_FILE) or {}
     s = stacks.get(stack_id)
-    if not s:
+    if not s or not _stack_is_the_callers(s):       # 8.0.2 (the fifth read): a stack of another organisation answers as an id that does not exist
         A.respond(404, {'error': 'stack not found'})
     device_id = s.get('device_id')
-    A._scope_block_device(device_id)       # a scoped role can't act on a foreign device's stack
+    A._scope_block_device(device_id, strict=True)       # a scoped role can't act on a foreign device's stack
     dev = A.device_get(device_id)
     if not dev:
         A.respond(404, {'error': 'target host not found'})

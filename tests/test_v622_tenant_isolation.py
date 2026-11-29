@@ -83,13 +83,15 @@ class TestComposeStackTenantGated(unittest.TestCase):
         self.assertIn("_scope_filter_devices", _body("def handle_compose_stacks_list"))
 
     def test_get_blocks_cross_tenant(self):
-        self.assertIn("_scope_block_device", _body("def handle_compose_stack_get"))
+        # 8.0.2 (the fifth read): the host check fell through for a stack whose host was gone; the stack is judged by `_stack_is_the_callers` (the host has to be one the caller sees)
+        self.assertIn("_stack_is_the_callers", _body("def handle_compose_stack_get"))
+        self.assertIn("_scope_filter_devices", _body("def _stack_is_the_callers"))
 
     def test_create_blocks_cross_tenant(self):
         self.assertIn("_scope_block_device", _body("def handle_compose_stack_create"))
 
     def test_delete_blocks_cross_tenant(self):
-        self.assertIn("_scope_block_device", _body("def handle_compose_stack_delete"))
+        self.assertIn("_stack_is_the_callers", _body("def handle_compose_stack_delete"))
 
 
 class TestSecretScrubGaps(unittest.TestCase):

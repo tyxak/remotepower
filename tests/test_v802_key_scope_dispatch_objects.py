@@ -484,6 +484,7 @@ _STAMPS_NO_SCOPE = {
     # confine what a key limited to one group writes into a script that a person's rule runs on every host. The script carries the scope of its author, and its edit and delete ask it
     # (tests/test_v802_authz_limited_key_instance_state.py).
     'handle_custom_script_create': 'a check script runs on the hosts it is assigned to, which the route filters by the caller\'s tenant and scope (`_scope_filter_devices`); the stamp names the owner, for who may read, change and delete it',
+    'handle_tickets': 'a ticket is a helpdesk row: nothing dispatches it later, it runs nothing and reaches no host; the stamp says whose it is when it names no host (8.0.2, the fifth read: a ticket that a tenant\'s key opened belonged to the operator)',
     'handle_tasks_add': 'a task is a row of the board and nothing dispatches it later: it runs nothing and reaches no host, so the stamp only says whose board it is (8.0.2, the fourth read); a task that names a host is judged by the host, and the key\'s own scope is asked on the host and on whoever made a task that names none',
 }
 

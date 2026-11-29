@@ -63,9 +63,6 @@ def tearDownModule():
 # A call that takes its id from a stored record and not from the caller: a record whose host was removed must still be reachable (to delete it), so the id that no host has is let through.
 EXEMPT = {
     ('api.py', 'handle_scan_delete'): 'the host is read from the stored scan, not from the request',
-    ('apps_compose_handlers.py', 'handle_compose_stack_get'): 'the host is read from the stored stack',
-    ('apps_compose_handlers.py', 'handle_compose_stack_action'): 'the host is read from the stored stack',
-    ('apps_compose_handlers.py', 'handle_compose_stack_delete'): 'the host is read from the stored stack',
 }
 
 

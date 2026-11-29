@@ -92,6 +92,9 @@ class TestTheHandler(unittest.TestCase):
             {'id': 'c-globex', 'scope_type': 'tag', 'scope_value': 'web',
              'label': 'globex core switch', 'username': 'gxroot',
              'note': 'globex only', 'nonce': 'n', 'ct': 'y', 'tenant': 'globex'},
+            # 8.0.2 (the fifth read): one of the operator's, which applies to every host that carries the tag
+            {'id': 'c-op', 'scope_type': 'tag', 'scope_value': 'web',
+             'label': 'operator switch', 'username': 'oproot', 'note': 'operator', 'nonce': 'n', 'ct': 'w', 'tenant': None},
         ]})
         self.cap = {}
         self._resp = api.respond
@@ -140,9 +143,11 @@ class TestTheHandler(unittest.TestCase):
         for secret in ('globex core switch', 'gxroot', 'globex only'):
             self.assertNotIn(secret, blob)
 
-    def test_a_superadmin_sees_both(self):
+    def test_a_superadmin_sees_the_credentials_that_apply_to_the_host(self):
+        # 8.0.2 (the fifth read): a credential that a tenant made applies to that tenant's hosts only (it was listed on every host that carried the tag, the operator's included);
+        # the operator's own applies to every host that carries the tag
         got = self._get(None)
-        self.assertEqual({'c-acme', 'c-globex'},
+        self.assertEqual({'c-acme', 'c-op'},
                          {c.get('id') for c in got.get('credentials', [])})
 
     def test_a_credential_with_no_tenant_belongs_to_the_default_tenant(self):

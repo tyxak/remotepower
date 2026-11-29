@@ -15,10 +15,10 @@ It found **fourteen High issues, twenty-three Medium issues and twelve Low issue
 them is fixed.** Nothing rated Medium or higher is open. The tests written for this review fail on the code without its fix. The list of things that are not attacks and stay as
 they are is at the end.
 
-Eight more rounds followed, each by someone who had not written what they read. They have a section each below: a last read of the newest commits and of the two newest features, a penetration test
+Nine more rounds followed, each by someone who had not written what they read. They have a section each below: a last read of the newest commits and of the two newest features, a penetration test
 of the product as a person who holds an administrator's session and not their password, a read of every store and every route for whose data the caller may touch (the access findings), two
 passes made from the code itself (the scanners and the lists made by syntax tree, and the guides and the data checked against the code), a read of everything that changed after the penetration
-test, and three reads of the fixes of that read. Every finding of them is fixed too. This is the count of each round:
+test, and four reads of the fixes of that read. Every finding of them is fixed too. This is the count of each round:
 
 | Round | Findings (high / medium / low) |
 |---|---|
@@ -32,7 +32,8 @@ test, and three reads of the fixes of that read. Every finding of them is fixed 
 | The read of the fixes | 5 / 11 / 5 |
 | The second read of the fixes | 1 / 6 / 6 |
 | The third read of the fixes | 2 / 3 / 1 |
-| All of them | 30 / 118 / 100 |
+| The fourth read of the fixes | 1 / 5 / 5 |
+| All of them | 31 / 123 / 105 |
 
 The last read counts what each reviewer reported, and four pairs of its findings name one problem twice. One finding of the last read is rated Low to Medium and is counted as Low here. One finding of the third read of the fixes
 is rated High by one reader and Medium by the other (a tenant defines a smart group that the operator's scope names), and both readers found it: it is counted once, as Medium.
@@ -99,6 +100,10 @@ is rated High by one reader and Medium by the other (a tenant defines a smart gr
 | `POST` and `PUT` of `/api/maintenance` with `public: true` | refused likewise; the public status page announces only a window that the operator owns, one made before included | the platform operator |
 | `POST` and `PUT` of `/api/automation/rules` with a `run_script` action, and the rule when it fires | the script has to be one that the caller may see (`script_id not found`), and a rule runs only a script that the tenant that owns it may use | the scripts of the owner of the rule |
 | `POST /api/smart-groups` | a caller with a scope does not make a group of a name that a role, a key, a rule, a policy, a rollout or a window names (answered as a name that is taken) | an administrator with no limit; a tenant's administrator |
+| `POST /api/itsm/in/<token>` | a tenant's token (pinned to one of its hosts) closes the alerts of that tenant's hosts only, and counts only those | the operator's token closes any |
+| `GET /api/exposure`, `POST /api/exposure/mute` | the list of mutes holds the rules that name a host the caller sees; the rules for every host are the operator's | the platform operator |
+| every route that stores a row under a limit, and the ring of stored scans | the limit is counted over the caller's own organisation's rows (`_org_count`), and a new scan evicts that organisation's oldest finished scans | each organisation, for itself |
+| `POST /api/tickets`, `POST /api/tickets/<id>/email` | a ticket carries the tenant of the caller that opened it; a tenant mails the people who wrote to the ticket and the contact of its host | the operator mails anyone |
 | `PUT` and `DELETE` of `/api/maintenance/<id>` | a tenant's administrator changes the windows that its tenant owns, and is shown the operator's and cannot change them (404); the text for the status page is refused with or without `public` | the owner of the window; the platform operator |
 | `GET`, `PUT` and `DELETE` of `/api/tasks`, and `POST /api/tasks` | a task that names no host belongs to the tenant of its maker (`tenant_gate`, or the maker's account for a task made before); a tenant reads and changes its own board | the owner; the platform operator reads all |
 | a smart group named by a scope, a ring or a window | a group that a tenant made holds that tenant's hosts only (`_smart_group_applies`); the operator's group matches every host that its rules match; the rings of a rollout and of an auto-patch policy count as names in use | the platform operator for a group of the operator's |
@@ -1000,6 +1005,48 @@ for this round are in the same module as the last one, and 13 of its 40 tests fa
 
 - **A tenant's administrator deleted the operator's scans of an address, and the scans of a host that is gone, by id.** The list and the detail hide them; the delete asked only about a host that exists. It answers 404 as the detail does. In 8.0.0.
 
+## The fourth read of the fixes
+
+Three more people each took a third of the 128 write handlers that a tenant's administrator reaches (a listing of the route table with the stores each one writes, not a sample), and drove every one of them as the administrator of one
+tenant, with its session and with a key that it had made, against rows made by the operator and by another tenant. The rule they held it to: **a tenant's administrator reads and changes what its own tenant owns, and nothing of the
+operator's or of another tenant.** The three shapes of the two rounds before came back in other stores, and one more: **a limit that is counted over the whole store**, so that one tenant fills it and nobody else can make one. The tests for
+this round are in `tests/test_v802_authz_fifth_read.py`, and 17 of its 20 tests fail on the code before.
+
+### High
+
+- **The ITSM callback token of a tenant closed the alerts of the operator and of every other tenant.** An inbound token of the kind `itsm` is how Jira or ServiceNow tells RemotePower that a ticket is closed. The token is pinned to a host of
+  the tenant, and the callback ignored the pin: it closed every open alert that carried the posted ticket reference, whatever host or tenant it was on, and answered how many it had closed, so it also told the caller which ticket numbers exist
+  (Jira keys and ServiceNow numbers run in sequence). A tenant's token closes the alerts of its own tenant's hosts now, and the operator's token closes any. In 8.0.0.
+
+### Medium
+
+- **The list of exposure mutes was the whole installation's.** Each rule names a host, a daemon and a port. A tenant's administrator read the operator's rules and another tenant's in the overview and in the answer to its own add. A caller that a tenant
+  or a scope confines reads the rules of the hosts it sees; the rules for every host are the operator's. In 8.0.0.
+- **One tenant could fill a limit and leave the operator and every other tenant unable to make one.** The limits on how many of a thing may be stored (50 API keys, 200 automation rules, 100 host profiles, 100 smart groups, 100 auto-patch
+  policies, 200 backup jobs, 500 scripts, 50 monitoring scripts, 200 saved queries, 100 scan schedules, 100 network-scan schedules, 200 tunnels, 500 tasks, 5,000 tickets and the others of the same kind) were counted over the whole store. The
+  administrator of one tenant filled the 50 API keys with its own, and the operator could not make a key; the same for each of the others. Each organisation has the limit to itself now (`_org_count`), by the stamp the row carries, the host it names or the
+  account that made it. In 8.0.0.
+- **A tenant's scans deleted the operator's scan history.** The 500 stored scans were one ring, and a new scan evicted the oldest finished ones whoever owned them: six scans of its own host by one tenant's administrator removed 23 of the operator's, with their
+  findings, and the same again removed the rest. The ring is kept per organisation, and an organisation evicts its own. In 8.0.0.
+- **A ticket that a tenant's key opened with no host belonged to the operator.** The ticket store reads a ticket's owner from its host, and then from the account that opened it, and a key is not an account: the tenant's text landed in the operator's
+  helpdesk as an operator ticket, and the tenant could not read its own ticket. A ticket carries the tenant of the caller that opened it now, and the owner is read from that when there is no host. In 8.0.0.
+- **A tenant's administrator sent any mail from the operator's mail server.** The ticket's e-mail went through the operator's SMTP, from its address, with a body, attachments and a recipient of the caller's choosing ("your account will be closed, sign in at
+  ..." under the operator's name). A tenant mails the people who wrote to the ticket and the contact of its host now, and no one else (a `to_email` that the tenant typed when it opened the ticket is not an address that the ticket has heard from).
+  The operator mails anyone, as before. In 8.0.0.
+
+### Low
+
+- **A credential that a tenant made was listed on the operator's hosts.** A group, a tag or a site is a label, and tenants and the operator use the same words. A credential that a tenant made for the group `prod` applied to the operator's hosts of that
+  group, and the operator could reveal it (a "root" login that a tenant chose to plant). A tenant's credential applies to that tenant's hosts only. In 8.0.0.
+- **A tenant's auto-patch policy was an entry of the operator's calendar.** The policy's name is free text, and the mirror into the calendar (which tenants cannot read) wrote it as the entry's title with no owner. The calendar entry is made for the operator's
+  own policies only; the maintenance window of the policy carries the policy's stamps as before. In 8.0.0.
+- **A tenant read and deleted the operator's compose stack once its host was gone.** The check that asks the host fell through for an id that no host has, and the stack's YAML can carry secrets. A stack is the caller's when the host it is made for is
+  one the caller sees. In 8.0.0.
+- **A tenant ran the operator's backup job on its own host.** The list, the edit and the delete show a caller the jobs whose targets it all sees. The run asked only which of the targets the caller can manage, so the operator's job for one of its hosts and
+  one of the tenant's ran the operator's command on the tenant's host, off its schedule. The run asks the same test as the list. In 8.0.0.
+- **Answers that told another organisation's id from one that does not exist.** A foreign scan schedule answered 403 where an unknown id answered 200 or 404; a foreign compose stack, a backup job and an alert (for a mute) answered with another text; and the image
+  scan, the PII scan and the secrets scan answered 200 for a host of another tenant and 404 for an id that does not exist. They answer alike now. The ids are random, so this was hardening. In 8.0.0.
+
 ## Open
 
 Nothing that is an attack. The remainders are in the next sections, and one feature gap:
@@ -1010,6 +1057,9 @@ Nothing that is an attack. The remainders are in the next sections, and one feat
 
 ## Known and unchanged
 
+- **User names are one namespace for the installation.** A tenant's administrator that makes an account with the name of another organisation's account is told that the name exists. Telling a taken name from a free one is what a shared namespace
+  does, and a name per tenant would change every sign-in. The names of the operator's and of other tenants' accounts can be tried one by one, at the rate that the account routes allow.
+- **Each organisation has its own limit, so the store can hold more than the limit says.** 50 API keys is 50 for the operator and 50 for each tenant. The limits were there to bound the size of a store, and the number of tenants bounds it now (200 at most).
 - **Two keys with one label share one name for what they make.** A key that a limited caller makes is labelled `key:<name>`, and a key that a scope limits is given the same form when its label is an account's name, so two keys of
   different tenants that were both called `svc` own things under `key:svc`. The readers found no case where that gave more than the tenant and the scope already allow (a task, a saved query and a vault checkout are
   all judged by the tenant first). A label with the key's id in it would remove the sharing and would change every name in the audit log. What a key made before the label rule owns carries its old label.

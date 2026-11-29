@@ -633,7 +633,7 @@ def handle_backup_job_create():
            'created_by': actor, 'last_run': 0, 'last_fired_minute': int(time.time()) // 60 - 1}
     with A._LockedUpdate(A.BACKUP_JOBS_FILE) as data:       # 8.0.2: the jobs are read and written under the lock (the cron sweep saves the same document)
         jobs = data.setdefault('jobs', [])
-        if len(jobs) >= A.MAX_BACKUP_JOBS:
+        if A._org_count(jobs) >= A.MAX_BACKUP_JOBS:      # 8.0.2 (the fifth read): per organisation
             A.respond(400, {'error': f'job limit reached (max {A.MAX_BACKUP_JOBS})'})
         jobs.append(job)
     A.audit_log(actor, 'backup_job_create',
@@ -852,7 +852,9 @@ def handle_backup_job_run(job_id):
     A.require_auth()      # before the lookup: a 404 first would say which jobs exist
     data = A._backup_jobs_load()
     job = next((j for j in data['jobs'] if j['id'] == job_id), None)
-    if not job:
+    # 8.0.2 (the fifth read): the list, the edit and the delete show a caller the jobs whose targets it all sees, and the run asked only "which of the targets can the caller manage". A tenant's administrator ran the operator's
+    # job (the one that targets one of the operator's hosts and one of the tenant's) on its own host, off its schedule, and a job that was not its own answered 400 where an id that does not exist answered 404.
+    if not job or not _backup_job_visible(job):
         A.respond(404, {'error': 'job not found'})
     # v6.3.0 baseline: fan out to every device the job targets, re-filtered to the
     # caller's scope/tenant at run time (device set can change after creation).

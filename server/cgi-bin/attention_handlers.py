@@ -779,10 +779,24 @@ def handle_itsm_callback(token_str):
         A.respond(200, {'ok': True, 'resolved': 0, 'reason': 'not a closing status'})
     now = int(A.time.time())
     n = 0
+    # 8.0.2 (the fifth read): a token belongs to the tenant of the host it is pinned to (and an unpinned one is the operator's), as `_inbound_token_visible` reads it. The callback resolved every open alert that
+    # carries the posted reference, whoever's host it was on, and answered how many it had closed: the token of one tenant closed the operator's alerts and another tenant's by their ticket numbers
+    # (Jira keys and ServiceNow numbers are guessable), and the count told it which numbers exist. A tenant's token closes the alerts of its own tenant's hosts. The operator's token closes any.
+    _pin = str(match.get('scope_device_id') or '')
+    _tok_tenant = None
+    if A._tenancy_enforced():
+        _tok_tenant = A._device_tenant(A.device_get(_pin) or {}) if _pin else A.DEFAULT_TENANT
+        if _tok_tenant == A.DEFAULT_TENANT:
+            _tok_tenant = None
+    _devices = (A._load_ro(A.DEVICES_FILE) or {}) if _tok_tenant is not None else {}
     with A._LockedUpdate(A.ALERTS_FILE) as store:
         for a in store.get('alerts', []):
             if a.get('resolved_at') or str(a.get('ticket_ref') or '') != ref:
                 continue
+            if _tok_tenant is not None:
+                _did = str(a.get('device_id') or '')
+                if not _did or A._device_tenant(_devices.get(_did) or {}) != _tok_tenant:
+                    continue
             a['resolved_at'] = now
             a['resolved_by'] = f'itsm:{ref}'[:64]
             n += 1

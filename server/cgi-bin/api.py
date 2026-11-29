@@ -9247,7 +9247,7 @@ def _scope_names_smart_group(scope, name):
                and re.sub(r'[^a-z0-9_-]', '', v[6:].lower())[:48] == name for v in vals)
 
 
-_SMART_REFERENCE = re.compile(r'smart:([^"\\\s]{1,80})', re.I)
+_SMART_REFERENCE = re.compile(r'smart:(\S{1,80})', re.I)
 
 
 def _smart_group_names_in_use():
@@ -14106,7 +14106,7 @@ def _create_portal_ticket(contact, site, subject, message):
     tid = 'tk_' + secrets.token_hex(5)
     with _LockedUpdate(TICKETS_FILE) as store:
         tickets = store.setdefault('tickets', [])
-        if len(tickets) >= MAX_TICKETS:
+        if _org_count(tickets, DEFAULT_TENANT) >= MAX_TICKETS:      # 8.0.2 (the fifth read): the portal's tickets are the operator's helpdesk, and the tenants' rows do not count against its limit
             respond(400, {'error': 'ticket limit reached'})
         seq = int(store.get('ticket_seq') or 0) + 1
         store['ticket_seq'] = seq
@@ -15785,7 +15785,7 @@ def _run_automation_action(action, event, payload, dev_id, cfg, rule):
         tid = 'tk_' + secrets.token_hex(5)
         with _LockedUpdate(TICKETS_FILE) as store:
             tickets = store.setdefault('tickets', [])
-            if len(tickets) >= MAX_TICKETS:
+            if _org_count(tickets, _device_tenant(dev)) >= MAX_TICKETS:      # 8.0.2 (the fifth read): the organisation of the host that the rule opens it for
                 return
             seq = int(store.get('ticket_seq') or 0) + 1
             store['ticket_seq'] = seq
@@ -15831,7 +15831,7 @@ def _run_automation_action(action, event, payload, dev_id, cfg, rule):
         with _LockedUpdate(ALERT_MUTES_FILE) as data:
             mutes = data.setdefault('mutes', [])
             if not any(m.get('device_id') == dev_id and m.get('event') == event
-                       for m in mutes) and len(mutes) < MAX_ALERT_MUTES:
+                       for m in mutes) and _org_count(mutes, _device_tenant((load(DEVICES_FILE) or {}).get(dev_id) or {})) < MAX_ALERT_MUTES:      # 8.0.2 (the fifth read): per organisation
                 dev = (load(DEVICES_FILE) or {}).get(dev_id) or {}
                 mutes.append({'id': secrets.token_urlsafe(8), 'device_id': dev_id,
                               'device_name': dev.get('name', dev_id), 'event': event,
@@ -16088,7 +16088,7 @@ def handle_automation_rule_create():
                  'scope_gate': _caller_scope_stamp()})
     with _LockedUpdate(RULES_FILE) as st:
         rules = st.setdefault('rules', [])
-        if len(rules) >= 200:
+        if _org_count(rules) >= 200:      # 8.0.2 (the fifth read): per organisation
             respond(400, {'error': 'too many rules (max 200)'})
         rules.append(rule)
     audit_log(actor, 'automation_rule_create', f"id={rule['id']} name={rule['name']!r}")
@@ -19512,7 +19512,7 @@ def handle_device_profiles():
     fields = _validate_device_profile(body)
     pid = secrets.token_hex(8)
     with _LockedUpdate(DEVICE_PROFILES_FILE) as profs:
-        if len(profs) >= 100:
+        if _org_count(profs.values()) >= 100:      # 8.0.2 (the fifth read): per organisation
             respond(400, {'error': 'profile limit reached (max 100)'})
         profs[pid] = dict(fields, name=name, created=int(time.time()),
                           tenant=_caller_effective_tenant(actor))
@@ -19733,7 +19733,7 @@ def handle_smart_groups():
         real = [k for k in store if k != '_meta']
         if name in store:
             respond(400, {'error': 'a smart group with that name already exists'})
-        if len(real) >= 100:
+        if _org_count(store[k] for k in real) >= 100:      # 8.0.2 (the fifth read): per organisation
             respond(400, {'error': 'smart group limit reached (max 100)'})
         store[name] = {'rules': rules,
                        'members': _materialize_smart_group(rules, devices, tenant),
@@ -21519,6 +21519,43 @@ def _device_tenant(dev):
     return (dev.get('tenant') if isinstance(dev, dict) else None) or DEFAULT_TENANT
 
 
+def _org_of_row(row, hosts=None, users=None):
+    """8.0.2 (the fifth read): the organisation that a stored row belongs to, for a limit that is counted per organisation (`_org_count`). The stamp that the row carries (`tenant_gate`, `tenant`,
+    `tenant_id`), else the tenant of the host it names (`device_id`, `target_device_id`, `device_ids`, `endpoints`), else the tenant of the account that made it (`created_by`, `actor`), else the
+    operator's. DEFAULT_TENANT is the operator's."""
+    if not isinstance(row, dict):
+        return DEFAULT_TENANT
+    for k in ('tenant_gate', 'tenant', 'tenant_id'):
+        if k in row:
+            return row.get(k) or DEFAULT_TENANT
+    hosts = hosts if hosts is not None else (_load_ro(DEVICES_FILE) or {})
+    named = [row.get('device_id'), row.get('target_device_id')]
+    for k in ('device_ids', 'endpoints'):
+        if isinstance(row.get(k), (list, tuple)):
+            named += list(row[k])
+    for did in named:
+        if isinstance(did, str) and did and isinstance(hosts.get(did), dict):
+            return _device_tenant(hosts[did])
+    who = row.get('created_by') or row.get('actor')
+    users = users if users is not None else (_load_ro(USERS_FILE) or {})
+    if isinstance(who, str) and isinstance(users.get(who), dict):
+        return _user_tenant(who)
+    return DEFAULT_TENANT
+
+
+def _org_count(rows, org=None):
+    """How many of `rows` an organisation holds: the caller's own, or `org` for a row that nobody's request makes (a ticket that a rule opens for a host, one that comes in by mail). 8.0.2 (the fifth read):
+    the limits on how many of something may be stored (50 API keys, 100 profiles, 200 rules, 500 scans, ...) were counted over the whole store, so one tenant filled a limit and the operator and every
+    other tenant were refused, with the API keys the worst: the operator could not make a key. Each organisation has the limit to itself now (the rows of the others do not count against it). With no
+    tenants every row is the caller's."""
+    rows = list(rows)
+    if not _tenancy_enforced():
+        return len(rows)
+    me = org or _tenant_gate() or DEFAULT_TENANT
+    hosts, users = _load_ro(DEVICES_FILE) or {}, _load_ro(USERS_FILE) or {}
+    return sum(1 for r in rows if _org_of_row(r, hosts, users) == me)
+
+
 def _caller_is_superadmin():
     """Platform operator: an admin in the built-in default tenant — sees every
     tenant. Tenant admins are confined to their own tenant."""
@@ -21807,6 +21844,9 @@ def _ticket_tenant(t, devices=None):
         dev = hosts.get(did) if did and isinstance(did, str) else None
         if isinstance(dev, dict):
             return _device_tenant(dev)
+    if 'tenant_gate' in t:
+        # 8.0.2 (the fifth read): the stamp that the create handler writes (a ticket that names no host, opened by a key: the label of a key is not an account)
+        return t.get('tenant_gate') or DEFAULT_TENANT
     return _user_tenant(str(t.get('created_by') or ''))
 
 
@@ -23471,7 +23511,10 @@ def _autopatch_sync(pol, remove=False):
             evs = cal.setdefault('events', [])
             evs[:] = [e for e in evs
                       if not (isinstance(e, dict) and e.get('autopatch_id') == pid)]
-            if active:
+            # 8.0.2 (the fifth read): the calendar is the operator's (a tenant answers 403 on it, and its events carry no tenant), and the title of the event is the policy's name, which is free text: a tenant's
+            # policy named "URGENT from RemotePower: sign in again at ..." read as the product's own entry in the operator's calendar. The window above carries the policy's stamps; the calendar entry is
+            # made for the operator's own policies only (a policy that a key limited to part of the fleet made, included).
+            if active and not pol.get('tenant_gate') and not pol.get('scope_gate'):
                 nxt = _cron_next(pol['cron'], int(time.time()))
                 if nxt:
                     import datetime as _dt
@@ -23578,7 +23621,7 @@ def handle_autopatch_create():
             pol['verify_minutes'] = 15
     with _LockedUpdate(AUTOPATCH_FILE) as data:     # 8.0.2: the policies are read and written under the lock (a cron sweep saves the same document)
         pols = data.setdefault('policies', [])
-        if len(pols) >= MAX_AUTOPATCH:
+        if _org_count(pols) >= MAX_AUTOPATCH:      # 8.0.2 (the fifth read): per organisation
             respond(400, {'error': f'policy limit reached (max {MAX_AUTOPATCH})'})
         pols.append(pol)
     _autopatch_sync(pol)   # v3.13.0: mirror into maintenance window + calendar
@@ -38689,8 +38732,8 @@ def handle_query_template_create():
         # v6.4.2: the cap counts SAME-KIND rows. Three producers sharing one
         # limit would let a busy metric-explorer user crowd the Data Explorer
         # out of its own store.
-        if sum(1 for t in templates.values()
-               if (t.get('kind') or 'predicate') == kind) >= 200:
+        if _org_count(t for t in templates.values()
+                      if (t.get('kind') or 'predicate') == kind) >= 200:      # 8.0.2 (the fifth read): per organisation
             respond(400, {'error': f'template limit reached for {kind} (max 200)'})
         templates[tid] = {'id': tid, 'name': name, 'kind': kind,
                           'entity': entity, 'where': where, 'params': params,
@@ -45198,6 +45241,8 @@ def handle_image_cve_scan():
     if not _config_ro().get('image_scan_enabled'):
         respond(400, {'error': 'Container image CVE scanning is off — enable it in '
                                'Settings → Security first.'})
+    if target:
+        _scope_block_device(target, strict=True)   # 8.0.2 (the fifth read): a host of another tenant answered 200 {queued: 0} and an id that does not exist 404: one answer for both
     queued = []
     with _LockedUpdate(DEVICES_FILE) as devices:
         if target:
@@ -45306,6 +45351,8 @@ def handle_secrets_scan_now():
     if not _config_ro().get('secrets_scan_enabled'):
         respond(400, {'error': 'Secrets-on-disk scanning is off — enable it in '
                                'Settings → Security first.'})
+    if target:
+        _scope_block_device(target, strict=True)   # 8.0.2 (the fifth read): one answer for a host of another tenant and an id that does not exist (the same as the image scan and the PII scan)
     queued = []
     with _LockedUpdate(DEVICES_FILE) as devices:
         if target:
@@ -45450,6 +45497,8 @@ def handle_pii_scan_now():
     if not _config_ro().get('pii_scan_enabled'):
         respond(400, {'error': 'PII scanning is off — enable it in Settings → '
                                'Security first.'})
+    if target:
+        _scope_block_device(target, strict=True)   # 8.0.2 (the fifth read): as the image scan, one answer for a host of another tenant and an id that does not exist
     queued = []
     with _LockedUpdate(DEVICES_FILE) as devices:
         if target:
@@ -48477,7 +48526,7 @@ def handle_deadman_jobs():
         respond(400, {'error': 'period_minutes / grace_minutes must be numbers'})
     with _LockedUpdate(DEADMAN_FILE) as store:
         jobs = store.setdefault('jobs', [])
-        if len(jobs) >= MAX_DEADMAN_JOBS:
+        if _org_count(jobs) >= MAX_DEADMAN_JOBS:      # 8.0.2 (the fifth read): per organisation
             respond(400, {'error': f'job limit reached (max {MAX_DEADMAN_JOBS})'})
         job = {
             # 'dm-' prefix is load-bearing, not cosmetic: the frontend's data-arg
@@ -49593,7 +49642,7 @@ def handle_tunnel_add() -> None:
     # of which end the user clicked first.
     canonical = sorted([a, b])
     with _LockedUpdate(TUNNELS_FILE) as raw:     # 8.0.2: read and written under the lock
-        if len(raw) >= MAX_TUNNELS:
+        if _org_count(raw.values()) >= MAX_TUNNELS:      # 8.0.2 (the fifth read): per organisation
             respond(400, {'error': f'max {MAX_TUNNELS} tunnels'})
         for t in raw.values():
             existing = sorted(t.get('endpoints') or [])
@@ -50143,7 +50192,7 @@ def handle_scripts_add():
     }
     with _LockedUpdate(SCRIPTS_FILE) as data:
         scripts = data.get('scripts', [])
-        if len(scripts) >= MAX_SCRIPTS:
+        if _org_count(scripts) >= MAX_SCRIPTS:      # 8.0.2 (the fifth read): per organisation
             respond(400, {'error': f'Script library limit reached (max {MAX_SCRIPTS} scripts)'})
         scripts.append(new)
         data['scripts'] = scripts
@@ -52883,7 +52932,7 @@ def handle_netscan_schedules():
         respond(400, {'error': 'interval_minutes must be an integer (minutes, 15..10080)'})
     sid = secrets.token_hex(8)
     with _LockedUpdate(NETSCAN_SCHEDULES_FILE) as scheds:
-        if len(scheds) >= MAX_NETSCAN_SCHEDULES:
+        if _org_count(scheds.values()) >= MAX_NETSCAN_SCHEDULES:      # 8.0.2 (the fifth read): per organisation
             respond(400, {'error': f'schedule limit reached (max {MAX_NETSCAN_SCHEDULES})'})
         scheds[sid] = {'id': sid, 'device_id': dev_id, 'subnet': subnet,
                        'interval_minutes': interval, 'enabled': True,
@@ -56701,7 +56750,7 @@ def handle_monitoring_profiles():
     pid = 'mp_' + secrets.token_hex(4)
     with _LockedUpdate(CONFIG_FILE) as cfg:
         profs = cfg.setdefault('monitoring_profiles', [])
-        if len(profs) >= MAX_MONITORING_PROFILES:
+        if _org_count(profs) >= MAX_MONITORING_PROFILES:      # 8.0.2 (the fifth read): per organisation
             respond(400, {'error': f'profile limit reached (max {MAX_MONITORING_PROFILES})'})
         profs.append({'id': pid, 'name': name, 'script_ids': script_ids,
                       'created': int(time.time()), 'created_by': actor})
@@ -56883,7 +56932,7 @@ def handle_custom_script_create():
     # 8.0.2: a script is code the agents run as root, so the store that says which exist is read and written under the lock: a script that was
     # deleted or edited while another request saved the whole document came back as it had been.
     with _LockedUpdate(CUSTOM_SCRIPTS_FILE) as scripts:
-        if len(scripts) >= MAX_CUSTOM_SCRIPTS:
+        if _org_count(scripts.values()) >= MAX_CUSTOM_SCRIPTS:      # 8.0.2 (the fifth read): per organisation
             respond(400, {'error': f'Fleet limit of {MAX_CUSTOM_SCRIPTS} scripts reached'})
         _full = _cs_host_over_cap(scripts, {h: 1 for h in assigned}, devices)
         if _full:
@@ -64345,15 +64394,8 @@ def handle_scans_create():
     now = int(time.time())
     created = []
     with _LockedUpdate(SCANS_FILE) as scans:
-        # ring-buffer: make room for the whole batch
-        need = len(tools_to_run)
-        if len(scans) + need > MAX_SCANS:
-            terminal = sorted(
-                [k for k, v in scans.items()
-                 if isinstance(v, dict) and v.get('status') in ('done', 'failed', 'cancelled')],
-                key=lambda k: scans[k].get('created') or 0)
-            for k in terminal[:max(0, len(scans) + need - MAX_SCANS)]:
-                del scans[k]
+        # ring-buffer: make room for the whole batch (8.0.2: the caller's own organisation's ring)
+        _make_room_for_scans(scans, len(tools_to_run))
         for tl in tools_to_run:
             sid = secrets.token_hex(8)
             rec = {
@@ -64803,17 +64845,29 @@ def handle_scan_target_delete(tid):
 # the scan(s) when due — they're ordinary scan records, so the existing
 # scan_finding alert fires automatically on high/critical results.
 
+def _make_room_for_scans(scans, need, org=None):
+    """Trim the ring of stored scans to make room for `need` more. 8.0.2 (the fifth read): the ring is kept per organisation. It was one ring of 500 for the installation, and the oldest finished scans
+    were evicted whoever owned them: the administrator of one tenant, running six scans of its own host, deleted the history of the operator's scans (each with its findings), and could repeat it until
+    nothing of the operator's was left. An organisation now evicts its own oldest finished scans, and only those. `org` names the organisation for a scan that nobody's request makes."""
+    if _tenancy_enforced():
+        me = org or _tenant_gate() or DEFAULT_TENANT
+        hosts, users = _load_ro(DEVICES_FILE) or {}, _load_ro(USERS_FILE) or {}
+        mine = [k for k, v in scans.items() if _org_of_row(v, hosts, users) == me]
+    else:
+        mine = list(scans)
+    if len(mine) + need > MAX_SCANS:
+        terminal = sorted(
+            [k for k in mine
+             if isinstance(scans[k], dict) and scans[k].get('status') in ('done', 'failed', 'cancelled')],
+            key=lambda k: scans[k].get('created') or 0)
+        for k in terminal[:max(0, len(mine) + need - MAX_SCANS)]:
+            del scans[k]
+
+
 def _store_scan_records(recs):
     """Insert built scan records under the SCANS lock, with ring-buffer trim."""
     with _LockedUpdate(SCANS_FILE) as scans:
-        need = len(recs)
-        if len(scans) + need > MAX_SCANS:
-            terminal = sorted(
-                [k for k, v in scans.items()
-                 if isinstance(v, dict) and v.get('status') in ('done', 'failed', 'cancelled')],
-                key=lambda k: scans[k].get('created') or 0)
-            for k in terminal[:max(0, len(scans) + need - MAX_SCANS)]:
-                del scans[k]
+        _make_room_for_scans(scans, len(recs), _org_of_row(recs[0]) if recs else None)
         for r in recs:
             scans[r['id']] = r
 
@@ -65044,7 +65098,7 @@ def handle_scan_schedules_create():
         if sat_id not in _sats or not _sats[sat_id].get('scanner'):
             respond(400, {'error': 'unknown or non-scanner satellite'})
     scheds = load(SCAN_SCHEDULES_FILE) or {}
-    if len(scheds) >= 100:
+    if _org_count(scheds.values()) >= 100:      # 8.0.2 (the fifth read): per organisation
         respond(400, {'error': 'schedule limit reached (max 100)'})
     now = int(time.time())
     sid = secrets.token_hex(8)
@@ -65068,9 +65122,9 @@ def handle_scan_schedule_delete(sid):
     sid = _sanitize_str(sid, 32)
     deleted = False
     with _LockedUpdate(SCAN_SCHEDULES_FILE) as scheds:
-        if sid in scheds:
-            if not _scan_sched_in_scope(scheds[sid], _caller_scope()):
-                respond(403, {'error': 'This schedule is outside your role scope'})
+        # 8.0.2 (the fifth read): a schedule outside the caller's reach is treated as an id that does not exist (the delete answers 200 for that, and removes nothing): a 403 for a foreign schedule and a 200 for an unknown id told
+        # a tenant which schedule ids exist in other organisations
+        if sid in scheds and _scan_sched_in_scope(scheds[sid], _caller_scope()):
             del scheds[sid]
             deleted = True
     if deleted:
@@ -65086,10 +65140,8 @@ def handle_scan_schedule_run(sid):
     actor = require_perm('scan')
     sid = _sanitize_str(sid, 32)
     sched = (load(SCAN_SCHEDULES_FILE) or {}).get(sid)
-    if not isinstance(sched, dict):
-        respond(404, {'error': 'Schedule not found'})
-    if not _scan_sched_in_scope(sched, _caller_scope()):
-        respond(403, {'error': 'This schedule is outside your role scope'})
+    if not isinstance(sched, dict) or not _scan_sched_in_scope(sched, _caller_scope()):
+        respond(404, {'error': 'Schedule not found'})      # 8.0.2 (the fifth read): the same answer for a schedule that is not the caller's and for one that does not exist
     _create_scheduled_scan(sched)
     with _LockedUpdate(SCAN_SCHEDULES_FILE) as st:
         if sid in st:
@@ -65109,10 +65161,8 @@ def handle_scan_schedule_toggle(sid):
     new_state = None
     with _LockedUpdate(SCAN_SCHEDULES_FILE) as st:
         sched = st.get(sid)
-        if not isinstance(sched, dict):
-            respond(404, {'error': 'Schedule not found'})
-        if not _scan_sched_in_scope(sched, _caller_scope()):
-            respond(403, {'error': 'This schedule is outside your role scope'})
+        if not isinstance(sched, dict) or not _scan_sched_in_scope(sched, _caller_scope()):
+            respond(404, {'error': 'Schedule not found'})      # 8.0.2 (the fifth read): as the run
         sched['enabled'] = not sched.get('enabled', True)
         if sched['enabled']:
             sched['next_run'] = _cron_next(sched.get('cron', ''), int(time.time())) or 0
@@ -65297,7 +65347,7 @@ def handle_apikeys_create():
         respond(400, {'error': 'rotate_after_days must be an integer'})
     if rotate_after_days < 0 or rotate_after_days > 3650:
         respond(400, {'error': 'rotate_after_days must be 0..3650 (0 = no policy)'})
-    if len(load(APIKEYS_FILE)) >= 50: respond(400, {'error': 'API key limit reached (max 50)'})
+    if _org_count((load(APIKEYS_FILE) or {}).values()) >= 50: respond(400, {'error': 'API key limit reached (max 50)'})      # 8.0.2 (the fifth read): per organisation
     key_value = secrets.token_urlsafe(40)
     kid       = secrets.token_hex(8)
     expires_at = body.get('expires_at')
@@ -65356,7 +65406,7 @@ def handle_apikeys_create():
     # Under the keys' lock, as delete and rotate have taken it since 7.0.2: a bare load and save lost a key that another request made at
     # the same moment, and the limit is counted on the store that is written.
     with _LockedUpdate(APIKEYS_FILE) as apikeys:
-        if len(apikeys) >= 50: respond(400, {'error': 'API key limit reached (max 50)'})
+        if _org_count(apikeys.values()) >= 50: respond(400, {'error': 'API key limit reached (max 50)'})
         apikeys[kid] = rec
     audit_log(actor, 'apikey_create', detail=f'id={kid} name={name} role={role}')     # 8.0.2: a key was minted and the audit log said nothing (the secret is never in the detail)
     if role == 'admin':
@@ -70288,8 +70338,8 @@ def handle_alert_mutes():
     elif alert_id and not (device_id and event):
         a = next((x for x in (load(ALERTS_FILE) or {}).get('alerts', [])
                   if x.get('id') == alert_id), None)
-        if not a:
-            respond(404, {'error': 'alert not found'})
+        if not a or (a.get('device_id') and not _alert_mutable_by_caller(a)):
+            respond(404, {'error': 'alert not found'})      # 8.0.2 (the fifth read): the alert of a host the caller does not see answers as an id that does not exist ('Host not found' told the two apart)
         device_id = device_id or (a.get('device_id') or '')
         event = event or (a.get('event') or '')
         device_name = device_name or (a.get('device_name') or '')
@@ -70349,7 +70399,7 @@ def handle_alert_mutes():
                               (not m.get('container') and m.get('event') == event))), None)
         if existing:
             mute_id = existing['id']     # idempotent — already muted
-        elif len(mutes) >= MAX_ALERT_MUTES:
+        elif _org_count(mutes) >= MAX_ALERT_MUTES:      # 8.0.2 (the fifth read): per organisation
             respond(400, {'error': 'alert-mute limit reached'})
         else:
             mute = {'id': secrets.token_urlsafe(8), 'device_id': device_id,
@@ -75481,6 +75531,16 @@ def handle_software_policy_violations():
 
 # ─── v3.11.0: attack-surface exposure + storage health rollups ───────────────
 
+def _visible_exposure_mutes(mutes):
+    """8.0.2 (the fifth read): the exposure mutes that the caller may read. Each names a host, a process and a port, and the list was the whole installation's: a tenant's administrator read the
+    operator's rules and another tenant's (the host ids, the daemons and the ports of hosts it cannot see anywhere else), in the overview and in the answer to its own add. A caller that a tenant or a
+    scope confines reads the rules that name a host it sees; the rules for every host are the operator's. The effect of every rule on a host's own rows is unchanged."""
+    vis = _confined_host_ids()
+    if vis is None:
+        return list(mutes or [])
+    return [m for m in (mutes or []) if isinstance(m, dict) and m.get('device_id') and m['device_id'] in vis]
+
+
 def handle_exposure_overview():
     """GET /api/exposure — fleet-wide listening-socket inventory with the
     bind-scope each agent reported. ?scope=world filters to world-reachable."""
@@ -75529,7 +75589,7 @@ def handle_exposure_overview():
     rows.sort(key=lambda r: ({'world': 0, 'lan': 1, 'local': 2}.get(r['scope'], 3),
                              r['device'], r['port'] or 0))
     respond(200, {'ports': rows, 'counts': counts, 'count': len(rows),
-                  'audit_enabled': audit_enabled, 'mutes': mutes, 'hosts': hosts})
+                  'audit_enabled': audit_enabled, 'mutes': _visible_exposure_mutes(mutes), 'hosts': hosts})
 
 
 def handle_exposure_mute():
@@ -75577,7 +75637,7 @@ def handle_exposure_mute():
     if action == 'add':
         resolved = _resolve_alerts_for_events(_EXPOSURE_ALERT_EVENTS, match_rule=rule)
     audit_log(actor, 'exposure_mute', detail=f'{action} {rule}')
-    respond(200, {'ok': True, 'mutes': mutes, 'resolved': resolved})
+    respond(200, {'ok': True, 'mutes': _visible_exposure_mutes(mutes), 'resolved': resolved})
 
 
 def handle_storage_overview():
@@ -82018,7 +82078,7 @@ def handle_tasks_add():
 
     with _LockedUpdate(TASKS_FILE) as store:
         tasks = store.get('tasks') or []
-        if len(tasks) >= MAX_TASKS:
+        if _org_count(tasks) >= MAX_TASKS:      # 8.0.2 (the fifth read): per organisation
             respond(400, {'error': f'max {MAX_TASKS} tasks — close some first'})
 
         # v7.0.2 (SECURITY): the same guard handle_tasks_update carries on a
@@ -82587,7 +82647,14 @@ def _scoped_cred_meta(c: dict) -> dict:
 
 
 def _scoped_cred_applies(c: dict, dev: dict) -> bool:
-    """Does a scoped credential apply to a device (by its site/group/tags)?"""
+    """Does a scoped credential apply to a device (by its site/group/tags)?
+
+    8.0.2 (the fifth read): a credential that a tenant made applies to that tenant's hosts only. A group, a tag or a site is a label, and tenants and the operator use the same words ("prod"): a credential
+    that a tenant's administrator made for the group `prod` was listed on the operator's hosts of that group as one of the installation's inherited credentials, and the operator could reveal it
+    (a "root" login that a tenant chose to plant). The operator's own credentials (no tenant, or the default tenant) apply to every host that carries the label, as they did."""
+    _ct = c.get('tenant') or DEFAULT_TENANT
+    if _ct != DEFAULT_TENANT and _device_tenant(dev) != _ct:
+        return False
     st, sv = c.get('scope_type'), str(c.get('scope_value') or '')
     if st == 'site':
         return (dev.get('site') or '') == sv

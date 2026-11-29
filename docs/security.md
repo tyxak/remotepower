@@ -334,6 +334,8 @@ unless the function is listed with the reason. [security-review-8.0.2.md](securi
   A tenant is shown the operator's maintenance windows and changes only its own; a task that names no host belongs to the tenant of its maker; a smart group that a tenant made holds that tenant's hosts only,
   wherever a scope, a ring or a window names it. Where two people must sign, a key with the administrator role stands for the person who made it (`created_by_person`), so that person is not "a different admin"
   for what the key asked; a key made before 8.0.2 has no person on record.
+  The limits on how many rows a store holds (50 API keys, 200 rules, 100 profiles, 500 scans, and the others) are counted per organisation, and the ring of stored scans is kept per organisation, so a tenant that fills its own limit
+  does not stop you or another tenant from making one. A tenant's ITSM callback token closes the alerts of its own tenant's hosts only. A credential that a tenant made applies to that tenant's hosts.
 - **The text of stored code goes to those who may run it** (8.0.2). The body of a saved script, the text of a monitoring script and a command snippet go to an administrator and to a role that holds
   the permission to run them, as the playbook list has done since 7.5.0. A viewer, an auditor, a finance account and an `mcp` key get the record without the text.
 - **A key made before 6.1.1 is tied to a tenant the first time it is used** (8.0.2). Its tenant used to be worked out from the account its label named at every request, so deleting that account, or
