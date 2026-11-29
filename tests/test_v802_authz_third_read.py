@@ -352,6 +352,146 @@ lb['unlimited_key_made'] = call('POST', '/api/tasks', 'OPLABEL', {'title': 'by t
 lb['unlimited_created_by'] = {t['title']: t for t in get('TASKS_FILE')['tasks']}['by the unlimited key']['created_by']
 lb['unlimited_edits_operators_task'] = call('PUT', '/api/tasks/' + tasks['the operators todo'], 'OPLABEL', {'title': 'edited by the operators own key'})[0]
 res['labels'] = lb
+
+
+# ═══ 11. the operator's maintenance windows are the operator's (they are shown to a tenant; they are not its to change) ═══
+put('MAINT_FILE', {'windows': []})
+op_w = call('POST', '/api/maintenance', A, {'scope': 'group', 'target': 'dev', 'start': iso(now - 3600), 'end': iso(now + 3600), 'reason': 'patching dev', 'public': True,
+                                              'public_title': 'Planned maintenance of the shop'})
+wid = op_w[1]['window']['id']
+wn = {}
+shown = call('GET', '/api/maintenance', SESS['alice'])[1]
+wn['alice_sees_it'] = wid in [w['id'] for w in (shown.get('windows') if isinstance(shown, dict) else shown) or []]
+rewrite = {'scope': 'global', 'target': '', 'start': iso(now - 3600), 'end': iso(now + 86400 * 30), 'reason': 'x', 'gate_exec': True, 'suppress': 'alerts'}
+wn['alice_rewrites'] = call('PUT', '/api/maintenance/' + wid, SESS['alice'], rewrite)[0]
+wn['alice_title_only'] = call('PUT', '/api/maintenance/' + wid, SESS['alice'], dict(rewrite, public_title='ALICE: everything is down, call +1 555 0100', scope='group', target='dev'))[0]
+wn['stored'] = {k: [w for w in get('MAINT_FILE')['windows'] if w['id'] == wid][0].get(k) for k in ('scope', 'target', 'gate_exec', 'suppress', 'public_title', 'updated_by')}
+wn['announced'] = sorted(a['title'] for a in api._status_page_maintenance({'show_maintenance': True}, get('DEVICES_FILE'), now)[1])
+wn['alice_deletes'] = call('DELETE', '/api/maintenance/' + wid, SESS['alice'])[0]
+wn['still_there'] = wid in [w['id'] for w in get('MAINT_FILE')['windows']]
+own = call('POST', '/api/maintenance', SESS['alice'], {'scope': 'device', 'target': 'acme1', 'start': iso(now - 3600), 'end': iso(now + 3600), 'reason': 'acme patching'})
+own_id = own[1]['window']['id']
+wn['alice_edits_her_own'] = call('PUT', '/api/maintenance/' + own_id, SESS['alice'], {'scope': 'device', 'target': 'acme1', 'start': iso(now - 3600), 'end': iso(now + 7200), 'reason': 'acme patching, longer'})[0]
+wn['alice_own_with_title_only'] = call('PUT', '/api/maintenance/' + own_id, SESS['alice'], {'scope': 'device', 'target': 'acme1', 'start': iso(now - 3600), 'end': iso(now + 7200), 'reason': 'x', 'public_title': 'ALICE text'})[0]
+wn['alice_deletes_her_own'] = call('DELETE', '/api/maintenance/' + own_id, SESS['alice'])[0]
+wn['operator_edits_theirs'] = call('PUT', '/api/maintenance/' + wid, A, {'scope': 'group', 'target': 'dev', 'start': iso(now - 3600), 'end': iso(now + 7200), 'reason': 'patching dev, longer'})[0]
+wn['operator_deletes_theirs'] = call('DELETE', '/api/maintenance/' + wid, A)[0]
+res['windows'] = wn
+
+
+# ═══ 12. a task that names no host belongs to whoever made it, and to that tenant ═════════════
+put('TASKS_FILE', {'tasks': []})
+call('POST', '/api/tasks', A, {'title': 'operator: renew the wildcard cert'})
+call('POST', '/api/tasks', SESS['bob'], {'title': 'globex: private todo'})
+call('POST', '/api/tasks', SESS['alice'], {'title': 'acme: own todo'})
+tk = {}
+tids = {t['title']: t['id'] for t in get('TASKS_FILE')['tasks']}
+list_titles = lambda tok: sorted(t['title'] for t in (call('GET', '/api/tasks', tok)[1] or {}).get('tasks', []))
+tk['alice_lists'] = list_titles(SESS['alice'])
+tk['bob_lists'] = list_titles(SESS['bob'])
+tk['operator_lists'] = list_titles(A)
+tk['alice_edits_the_operators'] = call('PUT', '/api/tasks/' + tids['operator: renew the wildcard cert'], SESS['alice'], {'title': 'rewritten by alice'})[0]
+tk['alice_deletes_globexs'] = call('DELETE', '/api/tasks/' + tids['globex: private todo'], SESS['alice'])[0]
+tk['alice_edits_her_own'] = call('PUT', '/api/tasks/' + tids['acme: own todo'], SESS['alice'], {'title': 'acme: own todo, edited'})[0]
+tk['store_after'] = sorted(t['title'] for t in get('TASKS_FILE')['tasks'])
+# the tasks that were made before the stamp: the owner is the tenant of the account that made it, and the operator's when there is none
+put('TASKS_FILE', {'tasks': [
+    {'id': 'old_bob', 'title': 'legacy globex', 'description': '', 'state': 'upcoming', 'device_id': '', 'created_by': 'bob', 'created_at': now, 'updated_at': now},
+    {'id': 'old_admin', 'title': 'legacy operator', 'description': '', 'state': 'upcoming', 'device_id': '', 'created_by': 'admin', 'created_at': now, 'updated_at': now},
+    {'id': 'old_gone', 'title': 'legacy of an account that is gone', 'description': '', 'state': 'upcoming', 'device_id': '', 'created_by': 'nobody', 'created_at': now, 'updated_at': now},
+    {'id': 'old_key', 'title': 'legacy of a key', 'description': '', 'state': 'upcoming', 'device_id': '', 'created_by': 'api', 'created_at': now, 'updated_at': now},
+    {'id': 'old_dev', 'title': 'legacy about acme1', 'description': '', 'state': 'upcoming', 'device_id': 'acme1', 'created_by': 'admin', 'created_at': now, 'updated_at': now}]})
+tk['legacy_alice'] = list_titles(SESS['alice'])
+tk['legacy_bob'] = list_titles(SESS['bob'])
+tk['legacy_operator'] = list_titles(A)
+res['tasks'] = tk
+
+
+# ═══ 13. a smart group of a tenant holds that tenant's hosts, wherever it is named ═══════════
+roles = get('ROLES_FILE')
+roles['roles'].append({'name': 'birds-ops', 'permissions': [], 'scope': {'type': 'groups', 'values': ['smart:birds']}})
+put('ROLES_FILE', roles)
+add_user('dora', 'birds-ops')
+session('dora')
+sg2 = {}
+sg2['alice_makes_birds'] = call('POST', '/api/smart-groups', SESS['alice'], {'name': 'birds', 'rules': {'monitored': True}})[0]
+sg2['dora_hosts'] = hosts_of(SESS['dora'])
+devs_now = get('DEVICES_FILE')
+role_scope = {'type': 'groups', 'values': ['smart:birds']}
+sg2['in_scope'] = {d: bool(api._device_in_scope(role_scope, devs_now[d])) for d in ('web1', 'db1', 'acme1')}
+sg2['ring_ids'] = api._smart_group_device_ids('birds', devs_now)
+quiet = call('POST', '/api/smart-groups', SESS['alice'], {'name': 'quiet', 'rules': {'monitored': True}})[0]
+window = {'id': 'w-smart', 'scope': 'smart', 'target': 'quiet', 'start': iso(now - 3600), 'end': iso(now + 3600), 'suppress': 'notifications', 'tenant_gate': None, 'scope_gate': None}
+sg2['window_covers'] = {d: bool(api._window_applies(window, d, dev=devs_now[d], owner=None)) for d in ('web1', 'db1', 'acme1')}
+op_group = call('POST', '/api/smart-groups', A, {'name': 'webbies', 'rules': {'tag': 'web'}})[0]
+sg2['operators_group_in_scope'] = {d: bool(api._device_in_scope({'type': 'groups', 'values': ['smart:webbies']}, devs_now[d])) for d in ('web1', 'db1', 'acme1')}
+sg2['operators_ring_ids'] = api._smart_group_device_ids('webbies', devs_now)
+res['tenantgroups'] = sg2
+
+
+# ═══ 14. the names that a ring of a rollout or of an auto-patch policy uses ═════════════════
+put('ROLLOUTS_FILE', {'rollouts': [{'id': 'ro-x', 'name': 'reboot', 'rings': [{'name': 'canary', 'selector': {'type': 'smart', 'value': 'ringgrp'}}]}]})
+put('AUTOPATCH_FILE', {'policies': [{'id': 'ap-x', 'name': 'p', 'rings': [{'name': 'first', 'selector': {'type': 'smart', 'value': 'patchring'}}]}]})
+rn = {}
+rn['in_use'] = sorted(n for n in api._smart_group_names_in_use() if n in ('ringgrp', 'patchring', 'canary', 'birds', 'quiet'))
+rn['lim_ringgrp'] = call('POST', '/api/smart-groups', 'LIM', {'name': 'ringgrp', 'rules': {'group': 'dev'}})[0]
+rn['lim_patchring'] = call('POST', '/api/smart-groups', 'LIM', {'name': 'patchring', 'rules': {'group': 'dev'}})[0]
+res['rings'] = rn
+
+
+# ═══ 15. a person does not give both signatures through a key of their own ═══════════════════
+put('CONFIG_FILE', dict(get('CONFIG_FILE'), change_approval_enabled=True))
+put('CONFIRMATIONS_FILE', {'confirmations': []})
+st_alice = session('alice', stepped_up=True)
+mk = call('POST', '/api/apikeys', st_alice, {'name': 'alice-ci', 'role': 'admin', 'user': 'ci'})
+tp = {}
+tp['key_made'] = mk[0]
+ci_key = (mk[1] or {}).get('key')
+tp['key_record'] = [{'user': v.get('user'), 'person': v.get('created_by_person')} for v in get('APIKEYS_FILE').values() if v.get('name') == 'alice-ci']
+rq = call('POST', '/api/reboot', ci_key, {'device_id': 'acme1'})
+tp['key_requests'] = [rq[0], (rq[1] or {}).get('approval_required')]
+cid = (rq[1] or {}).get('confirmation_id')
+tp['entry'] = [{'by': c.get('requested_by'), 'person': c.get('requested_by_person')} for c in get('CONFIRMATIONS_FILE')['confirmations']]
+tp['alice_approves_her_keys_request'] = call('POST', '/api/confirmations/%s/approve' % cid, SESS['alice'])[0]
+tp['status_after_alice'] = [c['status'] for c in get('CONFIRMATIONS_FILE')['confirmations']]
+tp['amy_approves'] = call('POST', '/api/confirmations/%s/approve' % cid, SESS['amy'])[0]
+tp['status_after_amy'] = [c['status'] for c in get('CONFIRMATIONS_FILE')['confirmations']]
+# an MCP key is the AI host asking, and the person who set it up is the one who approves what it asks: only a key with the administrator role stands for the person who made it
+mm = call('POST', '/api/apikeys', st_alice, {'name': 'alice-mcp', 'role': 'mcp', 'user': 'claude'})
+mcp_key = (mm[1] or {}).get('key')
+tp['mcp_key_made'] = mm[0]
+tp['mcp_record'] = [v.get('created_by_person') for v in get('APIKEYS_FILE').values() if v.get('name') == 'alice-mcp']
+api.verify_token(mcp_key)
+tp['mcp_person_in_the_request'] = getattr(api._RCTX, 'auth_key_person', None)
+api.verify_token(ci_key)
+tp['admin_key_person_in_the_request'] = getattr(api._RCTX, 'auth_key_person', None)
+# the same for the break-glass reveal: a request that a key of alice's made (the store as the handler writes it), approved by alice and by amy
+bg2 = 'bg_aaaaaaaaaaaaaaaa'
+put('BREAKGLASS_FILE', {bg2: {'id': bg2, 'device_id': 'acme1', 'cred_id': 'c9', 'label': 'root', 'reason': 'disk full', 'requester': 'key:ci', 'requester_person': 'alice', 'created': now,
+                              'status': 'pending', 'approved_by': None, 'approved_at': None}})
+tp['bg_alice_approves'] = call('POST', '/api/cmdb/break-glass/%s/approve' % bg2, SESS['alice'])[0]
+tp['bg_status_after_alice'] = get('BREAKGLASS_FILE')[bg2]['status']
+tp['bg_amy_approves'] = call('POST', '/api/cmdb/break-glass/%s/approve' % bg2, SESS['amy'])[0]
+tp['bg_check_after_amy'] = list(api._breakglass_check(bg2, 'acme1', 'c9', 'key:ci'))
+st = get('BREAKGLASS_FILE')
+st[bg2]['approved_by'] = 'alice'          # as if it had been approved by her (an approval made before this rule existed)
+put('BREAKGLASS_FILE', st)
+tp['bg_check_approved_by_the_person_behind_the_key'] = list(api._breakglass_check(bg2, 'acme1', 'c9', 'key:ci'))
+res['twoperson'] = tp
+
+
+# ═══ 16. the scans that name no host are the operator's ══════════════════════════════════════
+scan = lambda sid, dev: {'id': sid, 'target': '10.0.0.5', 'target_device_id': dev, 'status': 'done', 'created_at': now, 'findings': []}
+put('SCANS_FILE', {'s_ip': scan('s_ip', ''), 's_gone': scan('s_gone', 'ghosthost'), 's_acme': scan('s_acme', 'acme1')})
+sc = {}
+sc['alice_deletes_the_ip_scan'] = call('DELETE', '/api/scans/s_ip', SESS['alice'])[0]
+sc['alice_deletes_the_scan_of_a_gone_host'] = call('DELETE', '/api/scans/s_gone', SESS['alice'])[0]
+sc['lim_deletes_the_ip_scan'] = call('DELETE', '/api/scans/s_ip', 'LIM')[0]
+sc['after_refusals'] = sorted(get('SCANS_FILE'))
+sc['alice_deletes_her_hosts_scan'] = call('DELETE', '/api/scans/s_acme', SESS['alice'])[0]
+sc['operator_deletes_the_others'] = [call('DELETE', '/api/scans/s_ip', A)[0], call('DELETE', '/api/scans/s_gone', A)[0]]
+sc['after_all'] = sorted(get('SCANS_FILE'))
+res['scans'] = sc
 out['res'] = res
 '''
 
@@ -613,6 +753,145 @@ class TestALimitedKeyDoesNotCarryTheNameOfAnAccount(unittest.TestCase):
         self.assertEqual(r['unlimited_key_made'], 200)
         self.assertEqual(r['unlimited_created_by'], 'admin')
         self.assertEqual(r['unlimited_edits_operators_task'], 200)
+
+
+class TestTheOperatorsMaintenanceWindowsAreNotATenantsToChange(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.r = _results()['windows']
+
+    def test_a_tenant_sees_the_operators_window_and_does_not_rewrite_or_delete_it(self):
+        r = self.r
+        self.assertTrue(r['alice_sees_it'], 'control: the window is shown to a tenant (it covers hosts that the tenant may care about)')
+        self.assertEqual(r['alice_rewrites'], 404, 'the operator\'s window was rewritten to cover every host, with commands held and alerts silenced')
+        self.assertEqual(r['alice_title_only'], 403, 'the text is refused before the window is looked up')
+        self.assertEqual(r['alice_deletes'], 404)
+        self.assertTrue(r['still_there'])
+        self.assertEqual(r['stored']['scope'], 'group')
+        self.assertEqual(r['stored']['target'], 'dev')
+        self.assertFalse(r['stored']['gate_exec'])
+        self.assertEqual(r['stored']['public_title'], 'Planned maintenance of the shop')
+        self.assertIsNone(r['stored']['updated_by'])
+        self.assertEqual(r['announced'], ['Planned maintenance of the shop'])
+
+    def test_a_tenant_changes_its_own_window_and_not_the_text_of_the_page(self):
+        r = self.r
+        self.assertEqual(r['alice_edits_her_own'], 200)
+        self.assertEqual(r['alice_own_with_title_only'], 403, 'the text of a window on the status page is the operator\'s, with or without the flag')
+        self.assertEqual(r['alice_deletes_her_own'], 200)
+        self.assertEqual(r['operator_edits_theirs'], 200)
+        self.assertEqual(r['operator_deletes_theirs'], 200)
+
+
+class TestATaskThatNamesNoHostIsItsMakersAndItsTenants(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.r = _results()['tasks']
+
+    def test_a_tenant_reads_its_own_and_not_the_operators_or_another_tenants(self):
+        r = self.r
+        self.assertEqual(r['alice_lists'], ['acme: own todo'])
+        self.assertEqual(r['bob_lists'], ['globex: private todo'])
+        self.assertEqual(r['operator_lists'], ['acme: own todo', 'globex: private todo', 'operator: renew the wildcard cert'], 'the operator reads every tenant\'s board')
+
+    def test_a_tenant_changes_only_its_own(self):
+        r = self.r
+        self.assertEqual(r['alice_edits_the_operators'], 404)
+        self.assertEqual(r['alice_deletes_globexs'], 404)
+        self.assertEqual(r['alice_edits_her_own'], 200)
+        self.assertEqual(r['store_after'], ['acme: own todo, edited', 'globex: private todo', 'operator: renew the wildcard cert'])
+
+    def test_a_task_made_before_the_stamp_belongs_to_the_tenant_of_its_maker(self):
+        r = self.r
+        self.assertEqual(r['legacy_alice'], ['legacy about acme1'], 'a task about a host of its tenant, and nothing that names no host and is not its own')
+        self.assertEqual(r['legacy_bob'], ['legacy globex'])
+        self.assertEqual(r['legacy_operator'], ['legacy about acme1', 'legacy globex', 'legacy of a key', 'legacy of an account that is gone', 'legacy operator'])
+
+
+class TestASmartGroupOfATenantHoldsThatTenantsHostsWhereverItIsNamed(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.r = _results()['tenantgroups']
+
+    def test_a_role_that_names_it_reaches_the_tenants_hosts_and_not_the_operators(self):
+        r = self.r
+        self.assertEqual(r['alice_makes_birds'], 201)
+        self.assertEqual(r['in_scope'], {'web1': False, 'db1': False, 'acme1': True}, 'the rules of a tenant\'s group were run over the operator\'s hosts')
+        self.assertEqual(r['dora_hosts'], [], 'a user of the operator\'s organisation who is not an administrator reads the operator\'s own hosts, and the tenant\'s group holds none of them')
+        self.assertEqual(r['ring_ids'], ['acme1'], 'a ring of a rollout that names it')
+
+    def test_a_window_that_names_it_covers_the_tenants_hosts_and_not_the_operators(self):
+        r = self.r
+        self.assertEqual(r['window_covers'], {'web1': False, 'db1': False, 'acme1': True}, 'a tenant chose which of the operator\'s hosts the operator\'s window silences')
+
+    def test_the_operators_own_group_reaches_as_it_did(self):
+        r = self.r
+        self.assertEqual(r['operators_group_in_scope'], {'web1': True, 'db1': False, 'acme1': False})
+        self.assertEqual(r['operators_ring_ids'], ['web1'])
+
+
+class TestTheNamesThatARingUses(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.r = _results()['rings']
+
+    def test_the_selector_of_a_ring_is_a_name_in_use(self):
+        r = self.r
+        self.assertIn('ringgrp', r['in_use'])
+        self.assertIn('patchring', r['in_use'])
+        self.assertEqual(r['lim_ringgrp'], 400, 'a key limited to one group chose which hosts the operator\'s rollout reaches')
+        self.assertEqual(r['lim_patchring'], 400)
+
+
+class TestAPersonDoesNotGiveBothSignaturesThroughAKeyOfTheirOwn(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.r = _results()['twoperson']
+
+    def test_the_key_is_attributed_to_the_person_who_made_it(self):
+        r = self.r
+        self.assertEqual(r['key_made'], 201)
+        self.assertEqual(r['key_record'], [{'user': 'key:ci', 'person': 'alice'}])
+        self.assertEqual(r['key_requests'], [202, True])
+        self.assertEqual(r['entry'], [{'by': 'key:ci', 'person': 'alice'}])
+
+    def test_that_person_does_not_approve_what_their_key_asked(self):
+        r = self.r
+        self.assertEqual(r['alice_approves_her_keys_request'], 403)
+        self.assertEqual(r['status_after_alice'], ['pending'])
+        self.assertNotEqual(r['amy_approves'], 403, 'another administrator of the tenant gives the second signature')
+        self.assertNotEqual(r['status_after_amy'], ['pending'])
+
+    def test_the_same_holds_for_a_break_glass_reveal(self):
+        r = self.r
+        self.assertEqual(r['bg_alice_approves'], 403)
+        self.assertEqual(r['bg_status_after_alice'], 'pending')
+        self.assertEqual(r['bg_amy_approves'], 200)
+        self.assertEqual(r['bg_check_after_amy'], [True, ''], 'the requester that approved by another person reveals')
+        self.assertEqual(r['bg_check_approved_by_the_person_behind_the_key'], [False, 'self-approval is not allowed'])
+
+    def test_only_a_key_with_the_administrator_role_stands_for_the_person(self):
+        r = self.r
+        self.assertEqual(r['mcp_key_made'], 201)
+        self.assertEqual(r['mcp_record'], ['alice'])
+        self.assertEqual(r['mcp_person_in_the_request'], '', 'an MCP key is the AI host that asks, and the person who set it up approves what it asks')
+        self.assertEqual(r['admin_key_person_in_the_request'], 'alice')
+
+
+class TestAScanThatNamesNoHostIsTheOperators(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.r = _results()['scans']
+
+    def test_a_tenant_and_a_limited_key_do_not_delete_it_and_the_operator_does(self):
+        r = self.r
+        self.assertEqual(r['alice_deletes_the_ip_scan'], 404, 'the list and the detail do not show it, and the delete removed it')
+        self.assertEqual(r['alice_deletes_the_scan_of_a_gone_host'], 404)
+        self.assertIn(r['lim_deletes_the_ip_scan'], (403, 404))
+        self.assertEqual(r['after_refusals'], ['s_acme', 's_gone', 's_ip'])
+        self.assertEqual(r['alice_deletes_her_hosts_scan'], 200)
+        self.assertEqual(r['operator_deletes_the_others'], [200, 200])
+        self.assertEqual(r['after_all'], [])
 
 
 if __name__ == '__main__':

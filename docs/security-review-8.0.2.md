@@ -15,10 +15,10 @@ It found **fourteen High issues, twenty-three Medium issues and twelve Low issue
 them is fixed.** Nothing rated Medium or higher is open. The tests written for this review fail on the code without its fix. The list of things that are not attacks and stay as
 they are is at the end.
 
-Seven more rounds followed, each by someone who had not written what they read. They have a section each below: a last read of the newest commits and of the two newest features, a penetration test
+Eight more rounds followed, each by someone who had not written what they read. They have a section each below: a last read of the newest commits and of the two newest features, a penetration test
 of the product as a person who holds an administrator's session and not their password, a read of every store and every route for whose data the caller may touch (the access findings), two
 passes made from the code itself (the scanners and the lists made by syntax tree, and the guides and the data checked against the code), a read of everything that changed after the penetration
-test, and two reads of the fixes of that read. Every finding of them is fixed too. This is the count of each round:
+test, and three reads of the fixes of that read. Every finding of them is fixed too. This is the count of each round:
 
 | Round | Findings (high / medium / low) |
 |---|---|
@@ -31,9 +31,11 @@ test, and two reads of the fixes of that read. Every finding of them is fixed to
 | The read after the penetration test | 1 / 12 / 9 |
 | The read of the fixes | 5 / 11 / 5 |
 | The second read of the fixes | 1 / 6 / 6 |
-| All of them | 28 / 115 / 99 |
+| The third read of the fixes | 2 / 3 / 1 |
+| All of them | 30 / 118 / 100 |
 
-The last read counts what each reviewer reported, and four pairs of its findings name one problem twice. One finding of the last read is rated Low to Medium and is counted as Low here.
+The last read counts what each reviewer reported, and four pairs of its findings name one problem twice. One finding of the last read is rated Low to Medium and is counted as Low here. One finding of the third read of the fixes
+is rated High by one reader and Medium by the other (a tenant defines a smart group that the operator's scope names), and both readers found it: it is counted once, as Medium.
 
 ## What changed that a reviewer should look at
 
@@ -97,6 +99,11 @@ The last read counts what each reviewer reported, and four pairs of its findings
 | `POST` and `PUT` of `/api/maintenance` with `public: true` | refused likewise; the public status page announces only a window that the operator owns, one made before included | the platform operator |
 | `POST` and `PUT` of `/api/automation/rules` with a `run_script` action, and the rule when it fires | the script has to be one that the caller may see (`script_id not found`), and a rule runs only a script that the tenant that owns it may use | the scripts of the owner of the rule |
 | `POST /api/smart-groups` | a caller with a scope does not make a group of a name that a role, a key, a rule, a policy, a rollout or a window names (answered as a name that is taken) | an administrator with no limit; a tenant's administrator |
+| `PUT` and `DELETE` of `/api/maintenance/<id>` | a tenant's administrator changes the windows that its tenant owns, and is shown the operator's and cannot change them (404); the text for the status page is refused with or without `public` | the owner of the window; the platform operator |
+| `GET`, `PUT` and `DELETE` of `/api/tasks`, and `POST /api/tasks` | a task that names no host belongs to the tenant of its maker (`tenant_gate`, or the maker's account for a task made before); a tenant reads and changes its own board | the owner; the platform operator reads all |
+| a smart group named by a scope, a ring or a window | a group that a tenant made holds that tenant's hosts only (`_smart_group_applies`); the operator's group matches every host that its rules match; the rings of a rollout and of an auto-patch policy count as names in use | the platform operator for a group of the operator's |
+| `POST /api/apikeys`, `POST /api/confirmations/<id>/approve`, `POST /api/cmdb/break-glass/<id>/approve` | a key with the administrator role stands for the person who made it (`created_by_person`): that person does not approve what the key asked | a different person; an `mcp` key stands for nobody |
+| `DELETE /api/scans/<id>` | a caller that a tenant or a scope confines deletes only a scan of a host it sees (404 for an address and for a host that is gone) | the platform operator |
 | `POST /api/cmdb/vault/checkout`, `POST /api/alerts/<id>/ai-triage` and its `/feedback` | the credential has to be the host's; an alert that names no host is not rated or re-triaged by a caller with a scope | an administrator; an alert in the caller's reach |
 | writes to the operator's own records, the calendar among them | refused to every caller with a scope, a role that is not an administrator included (time entries are the person's own) | an administrator with no limit |
 
@@ -961,6 +968,38 @@ And **an id that nothing has is not "outside the scope"**: a check that refused 
 - **The restore under `/api/v1/` was not the restore for the rule of the large body.** `/api/v1/*` is the same route as `/api/*`, and the worker read the versioned path as another route: a body of 3 MiB from a viewer was read before the
   refusal. The shipped nginx files take 2 MB there, so this reached only a worker served without them. In code new in this release.
 
+## The third read of the fixes
+
+Two more people read the batch above, in the same two ways: one attacked the four files that had changed (about a hundred lines), and the other listed from the code the classes that the last two reads had each found again, and drove the
+suspects. Most of what they found is **not in the new code**. It is in code that had been read and not driven for one question, what a tenant's administrator may change, because the rounds before drove a key limited to one group, and
+a tenant's administrator was in the first list as the same kind of caller. The lesson: **when a list shows a tenant the operator's rows so that it can read them, the edit and the delete must not use the list's test.** The tests
+for this round are in the same module as the last one, and 13 of its 40 tests fail on the code before.
+
+### High
+
+- **A tenant's administrator rewrote and deleted the operator's maintenance windows.** A tenant is shown the operator's windows (they cover hosts it may care about), and the update and the delete took "may see" for "owns". The
+  administrator of one tenant made the operator's window cover every host of every tenant with commands held and alerts silenced, put a title of its own on the public status page (the check of the last round refused the flag
+  `public` and let the text through when the stored flag was already on), and deleted it. A tenant changes the windows that its tenant owns, and the operator changes all of them; the text is the operator's with or without the flag. In 8.0.0.
+- **A task that names no host was shown to every tenant, and any tenant could change it.** The store treated such a task as "fleet-level", on the ground that nothing tenant-specific is in it. The text is free text of its maker: the
+  administrator of one tenant listed the operator's board and every other tenant's, and rewrote and deleted those rows. A task belongs to the tenant of its maker now (a stamp, `tenant_gate`, written when it is made; for a task made
+  before, the tenant of the account that made it, and the operator's when that account is gone or the task came from a key). The operator reads and changes every board. **Behaviour that changed for the operator:** a tenant no
+  longer sees the operator's tasks that name no host. In 8.0.0.
+
+### Medium
+
+- **The smart group of a tenant decided what an operator's role, rollout or window reaches.** The names of the groups are one namespace and the rules of a group were run over every host: the administrator of a tenant made `birds`, a role of
+  the operator limited to `smart:birds` then reached the operator's hosts that the tenant's rule chose, and a window of the operator that targets a group of that name silenced the hosts that the tenant chose. A group that a tenant
+  made holds that tenant's hosts only now, wherever it is named (a scope, a ring, a window), as its stored member list always did. The operator's group matches every host that its rules match, as before. Both readers found this. In 8.0.0.
+- **The names that a ring uses were not names in use.** A rollout and an auto-patch policy name a smart group in a ring as a selector (`type: smart`), which the list of names read by the last round did not read: a key limited to one group made
+  the group `canary` that the operator's rollout named, and the rollout rebooted the hosts that the key's rule chose. The list reads the stores by their structure now (a ring's selector, a scope's text, a window's target). In 8.0.0.
+- **One person gave both signatures with a key of their own and their session.** The key that the requester made asks (`key:alice`), and the person approves from their session (`alice`): two names and one person. A key with the
+  administrator role stands for the person who made it now (`created_by_person`, written when the key is made and handed on to the keys it makes), and the approval of a change and of a break-glass reveal compare that person with the
+  approver. The key of an AI host (`mcp`) stands for nobody: the person who set it up approves what it asks. A key made before has no person on record and is not compared; make it again to have it counted. In 8.0.0.
+
+### Low
+
+- **A tenant's administrator deleted the operator's scans of an address, and the scans of a host that is gone, by id.** The list and the detail hide them; the delete asked only about a host that exists. It answers 404 as the detail does. In 8.0.0.
+
 ## Open
 
 Nothing that is an attack. The remainders are in the next sections, and one feature gap:
@@ -971,6 +1010,11 @@ Nothing that is an attack. The remainders are in the next sections, and one feat
 
 ## Known and unchanged
 
+- **Two keys with one label share one name for what they make.** A key that a limited caller makes is labelled `key:<name>`, and a key that a scope limits is given the same form when its label is an account's name, so two keys of
+  different tenants that were both called `svc` own things under `key:svc`. The readers found no case where that gave more than the tenant and the scope already allow (a task, a saved query and a vault checkout are
+  all judged by the tenant first). A label with the key's id in it would remove the sharing and would change every name in the audit log. What a key made before the label rule owns carries its old label.
+- **A key made before 8.0.2 is not attributed to a person.** The two-person rules compare the person behind a key with the approver, and a key that was made before the field was written has none. A person who has such a key can ask with
+  it and approve with their session. Make the key again.
 - **A key or a role of your own organisation that is limited by a group, a tag, a site or a smart group reaches the hosts of every tenant that carry that label.** A tenant names the groups, tags and site of its own hosts, and the operator
   sees all tenants, so a scope narrows what the operator could reach to what carries the label, wherever the host is. Every route answers the same (rollouts, auto-patch, playbooks, windows, links). Advice: do not read such a scope as
   a wall around a tenant. A key that must stay inside one tenant is made by that tenant's administrator.

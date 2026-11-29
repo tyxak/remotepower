@@ -26,6 +26,7 @@ ROUNDS = {
     "The read after the penetration test": "The read after the penetration test",
     "The read of the fixes": "The read of the fixes",
     "The second read of the fixes": "The second read of the fixes",
+    "The third read of the fixes": "The third read of the fixes",
 }
 
 

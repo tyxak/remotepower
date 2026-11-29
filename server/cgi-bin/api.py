@@ -7417,6 +7417,7 @@ def verify_token(token):
     _RCTX.key_scope = None   # v5.4.1 (D6): cleared each call; set only on an API-key match
     _RCTX.apikey_tenant = None   # v6.1.1 (#16): ditto, for the key's own stored tenant_id
     _RCTX.auth_by_key = False    # 8.0.2: ditto: whether the caller is a key (its `user` is a label, and no account is that caller)
+    _RCTX.auth_key_person = ''   # 8.0.2 (the fourth read): ditto: the person that an administrator's key stands for (`_key_person_of_this_request`)
     if not token:
         return None, None
 
@@ -7608,6 +7609,8 @@ def verify_token(token):
             _RCTX.apikey_tenant = _kt
         _rls_narrow(matched_user, matched_role)   # v6.1.0 (Phase 6): DB-RLS tenant GUC
         _RCTX.auth_by_key = True
+        if matched_role == 'admin' and isinstance(matched_kdata, dict):
+            _RCTX.auth_key_person = str(matched_kdata.get('created_by_person') or '')
         # 8.0.2 (the third read): a key that something limits (a scope, or a tenant of its own) does not carry the name of an account. The label is free text that whoever made the key typed, and every
         # test that compares "the caller" with the owner of an object compares with it (a task with no host is changed by whoever made it, a saved query by its owner): a key limited to one group,
         # labelled `svc`, edited and deleted the tasks of the account `svc`, and one labelled `admin` those of the operator. The key made by a limited caller is labelled `key:<name>` since the last
@@ -8965,8 +8968,23 @@ def _smart_group_rules(name):
 
     A shared read-only view: _device_in_scope asks once per device for a role scoped to a smart group, and
     each load() copied the whole store, members lists included. Both callers only read the rules."""
+    g = _smart_group_record(name)
+    return g.get('rules') if g else None
+
+
+def _smart_group_record(name):
+    """The stored smart group `name` (a shared read-only view, as `_smart_group_rules`), or None."""
     g = (_load_ro(SMART_GROUPS_FILE) or {}).get(name)
-    return g.get('rules') if isinstance(g, dict) else None
+    return g if isinstance(g, dict) else None
+
+
+def _smart_group_applies(group, dev):
+    """8.0.2 (the fourth read): whether a smart group may match this host at all. The names of the groups are one namespace for the installation, and a scope, a ring or a window names a group by
+    its name, so whoever made the group decided which hosts those objects reach: a tenant's administrator made `birds`, an operator's role was limited to `smart:birds`, and the rules of the tenant's
+    group were run over the operator's hosts. A group that a tenant made holds that tenant's hosts only, as its stored member list does (`_materialize_smart_group`). The operator's group (no tenant, or
+    the default tenant) matches every host that its rules match, as it did: a rollout ring and a role of the operator's organisation reach across tenants by it."""
+    tenant = (group.get('tenant') if isinstance(group, dict) else None) or DEFAULT_TENANT
+    return tenant == DEFAULT_TENANT or _device_tenant(dev) == tenant
 
 
 def _smart_group_device_ids(name, devices):
@@ -8984,12 +9002,14 @@ def _smart_group_device_ids(name, devices):
     Returns [] for an unknown name, so a deleted smart group targets nothing
     rather than everything.
     """
-    rules = _smart_group_rules(str(name or '').lstrip())
+    group = _smart_group_record(str(name or '').lstrip())
+    rules = group.get('rules') if group else None
     if not rules:
         return []
     _drift_ids = _drifted_device_ids() if rules.get('drift') else None
     return sorted(did for did, dev in (devices or {}).items()
                   if isinstance(dev, dict)
+                  and _smart_group_applies(group, dev)
                   and _smart_group_match(dev, rules, did, _drift_ids))
 
 
@@ -9006,8 +9026,9 @@ def _device_in_scope(scope, dev):
         # predicate (re-evaluated on the device), so it targets like a group.
         for v in vals:
             if isinstance(v, str) and v.startswith('smart:'):
-                rules = _smart_group_rules(v[6:])
-                if rules is not None and _smart_group_match(dev, rules):
+                _g = _smart_group_record(v[6:])
+                rules = _g.get('rules') if _g else None
+                if rules is not None and _smart_group_applies(_g, dev) and _smart_group_match(dev, rules):
                     return True
         return (dev.get('group') or '') in vals
     if t == 'tags':
@@ -9226,7 +9247,7 @@ def _scope_names_smart_group(scope, name):
                and re.sub(r'[^a-z0-9_-]', '', v[6:].lower())[:48] == name for v in vals)
 
 
-_SMART_REFERENCE = re.compile(r'smart:([^"\\]{1,80})', re.I)
+_SMART_REFERENCE = re.compile(r'smart:([^"\\\s]{1,80})', re.I)
 
 
 def _smart_group_names_in_use():
@@ -9237,13 +9258,32 @@ def _smart_group_names_in_use():
     their name, so whoever makes a group of that name then decides what those roles reach: a key limited to one group made `canary` with the rule "every monitored host" and the user of a role
     limited to `smart:canary` reached hosts outside the key's own scope."""
     names = set()
+
+    def _name(raw):
+        return re.sub(r'[^a-z0-9_-]', '', str(raw).lower())[:48]
+
+    def walk(obj, depth=0):
+        # A scope names a group as the text `smart:<name>`; a ring of a rollout or of an auto-patch policy names it as a selector, {'type': 'smart', 'value': '<name>'} (the fourth read: a key made
+        # the group that the operator's rollout was going to reboot, and the rollout then reached the hosts that the key's rules chose)
+        if depth > 12:
+            return
+        if isinstance(obj, dict):
+            if obj.get('type') == 'smart' and isinstance(obj.get('value'), str):
+                names.add(_name(obj['value']))
+            for v in obj.values():
+                walk(v, depth + 1)
+        elif isinstance(obj, (list, tuple)):
+            for v in obj:
+                walk(v, depth + 1)
+        elif isinstance(obj, str):
+            for m in _SMART_REFERENCE.finditer(obj):
+                names.add(_name(m.group(1)))
+
     for store in (ROLES_FILE, APIKEYS_FILE, RULES_FILE, AUTOPATCH_FILE, MAINT_FILE, ROLLOUTS_FILE):
         try:
-            blob = json.dumps(_load_ro(store) or {})
+            walk(_load_ro(store) or {})
         except Exception:
             continue
-        for m in _SMART_REFERENCE.finditer(blob):
-            names.add(re.sub(r'[^a-z0-9_-]', '', m.group(1).lower())[:48])
     try:
         for w in ((_load_ro(MAINT_FILE) or {}).get('windows') or []):
             if isinstance(w, dict) and w.get('scope') == 'smart' and w.get('target'):
@@ -13787,6 +13827,15 @@ _PERSON_ONLY_PREFIXES = ('/api/me/', '/api/my/', '/api/ui-prefs', '/api/push/', 
 # not the name of the person who asked, so it passed "a different admin": `alice` made a key, asked for the reveal of a credential, approved her own request with it and read the credential; the same for a change.
 # (prefix, suffix) of the route, as the dispatcher reads it.
 _SECOND_SIGNATURE_ROUTES = (('/api/confirmations/', '/approve'), ('/api/cmdb/break-glass/', '/approve'))
+
+
+def _key_person_of_this_request():
+    """8.0.2 (the fourth read): the account of the person that the key of this request stands for, or '' (a request that a session signs, a key that is not an administrator's, a key made before the field
+    was stored). Only a key with the administrator role stands for the person who made it: it acts with that person's rights through the API (the key that `alice` made and used to ask for a break-glass
+    reveal, and she approved it from her session, which was two signatures from one person). The `mcp` key is the AI host that asks, and the person who set it up approves what it asks."""
+    if not getattr(_RCTX, 'auth_by_key', False):
+        return ''
+    return str(getattr(_RCTX, 'auth_key_person', '') or '')
 
 
 def _enforce_shared_definitions(pi, m=None):
@@ -64349,6 +64398,11 @@ def handle_scan_delete(scan_id):
     # device-less IP-only scan).
     if _tdid:
         _scope_block_device(_tdid)
+    # 8.0.2 (the fourth read): the list and the detail show a caller that a tenant or a scope confines the scans of the hosts it sees, and no other. The delete asked only about a host that exists, so a
+    # tenant's administrator removed the scans of an address (they name no host) and the scans of a host that is gone, by their id, which are the operator's.
+    if _caller_scope() is not None or _tenant_gate() is not None:
+        if not _tdid or _tdid not in _scope_filter_devices(_load_ro(DEVICES_FILE) or {}):
+            respond(404, {'error': 'scan not found'})
     removed = False
     with _LockedUpdate(SCANS_FILE) as scans:
         if scan_id in scans:
@@ -65288,6 +65342,11 @@ def handle_apikeys_create():
                     # would stamp it DEFAULT_TENANT (superadmin). See
                     # _caller_effective_tenant's docstring for the full story.
                     'tenant_id': _caller_effective_tenant(actor)}
+    # 8.0.2 (the fourth read): the person who made the key. A session is its own person; a key with the administrator role hands on the person it stands for. It is what the rules of two people compare
+    # (`_key_person_of_this_request`): the key stands for the person, so the person is not "a different admin" for what the key asks.
+    _maker = _key_person_of_this_request() if getattr(_RCTX, 'auth_by_key', False) else (actor if isinstance(actor, str) else '')
+    if _maker:
+        rec['created_by_person'] = _maker
     if key_scope:                                        # v5.4.1 (D6)
         rec['scope'] = key_scope
     if key_ipallow:                                      # v5.4.1 (D7)
@@ -72227,6 +72286,10 @@ def _create_confirmation(action, device_id, params, actor, ai_host, ai_prompt,
         'decided_by':    None,
         'decided_at':    None,
     }
+    # 8.0.2 (the fourth read): the person that the requesting key stands for, so that person does not approve it (`handle_confirmation_approve`)
+    _rp = _key_person_of_this_request()
+    if _rp:
+        entry['requested_by_person'] = _rp
     with _LockedUpdate(CONFIRMATIONS_FILE) as store:
         _expired = _prune_confirmations(store)
         store.setdefault('confirmations', []).append(entry)
@@ -72828,6 +72891,10 @@ def handle_confirmation_approve(conf_id):
         _requester = re.sub(r'^scheduler\((.+)\)$', r'\1', str(entry.get('requested_by') or ''))
         if _cfg_app.get('change_approval_no_self', True) and _requester == actor:
             respond(403, {'error': 'You requested this change; a different admin must approve it.'})
+        # 8.0.2 (the fourth read): and the person behind a key that asked is the one who asked
+        _rp = str(entry.get('requested_by_person') or '')
+        if _cfg_app.get('change_approval_no_self', True) and _rp and _rp == actor:
+            respond(403, {'error': 'A key of yours requested this change; a different admin must approve it.'})
         entry['status'] = 'approved'
         entry['decided_by'] = actor
         entry['decided_at'] = int(time.time())
@@ -78276,6 +78343,16 @@ def _visible_windows(windows):
             and not names_a_host_out_of_sight(w)]
 
 
+def _window_owned_by_caller(w, users=None, memo=None):
+    """8.0.2 (the fourth read): whether the caller may CHANGE this window. A tenant is shown the operator's windows (they cover hosts that the tenant cares about), and that is all it is: the update and the
+    delete took "visible" for "its own", so a tenant's administrator rewrote the operator's window to cover every host with commands held and alerts silenced, and put its own text on the
+    public status page. A tenant changes the windows that its tenant owns; the operator changes every one. True when nothing confines the caller."""
+    gate = _tenant_gate()
+    if gate is None:
+        return True
+    return (_window_owner_tenant(w, users, memo) or DEFAULT_TENANT) == gate
+
+
 _OWNER_UNKNOWN = object()
 
 
@@ -78353,6 +78430,8 @@ def _window_applies(w, dev_id, dev=None, dev_group=None, owner=_OWNER_UNKNOWN):
         sg = (_load_ro(SMART_GROUPS_FILE) or {}).get(_t)
         if not isinstance(sg, dict):
             return False        # a deleted smart group covers nothing
+        if not _smart_group_applies(sg, dev or {}):
+            return False        # 8.0.2 (the fourth read): a tenant's group holds that tenant's hosts only
         try:
             # `rules` is a DICT of facets ANDed together, not a list —
             # _materialize_smart_group reads it as `g.get('rules') or {}`.
@@ -78711,8 +78790,9 @@ def _validate_maintenance_body(body):
     if not isinstance(events, list):
         events = []
     events = [e for e in events if e in SUPPRESSIBLE_EVENTS][:10]
-    # 8.0.2 (the third read): putting a window's title on the public status page is the platform operator's, as the page is (a tenant's administrator and a key limited to part of the fleet wrote text on it)
-    if body.get('public'):
+    # 8.0.2 (the third read): putting a window's title on the public status page is the platform operator's, as the page is (a tenant's administrator and a key limited to part of the fleet wrote text on it).
+    # The fourth read: the text with no flag was the same write (the flag that is stored stays, so a title sent alone changed what the page says)
+    if body.get('public') or str(body.get('public_title') or '').strip():
         _require_platform_operator('Announcements on the public status page')
     if scope not in _MAINTENANCE_SCOPES:
         respond(400, {'error': 'scope must be one of: '
@@ -78797,7 +78877,7 @@ def handle_maintenance_update(window_id):
         windows = maint.get('windows') or []
         target_win = next((w for w in _visible_windows(windows)
                            if w.get('id') == window_id), None)
-        if not target_win:
+        if not target_win or not _window_owned_by_caller(target_win):
             respond(404, {'error': 'maintenance window not found'})
         _refuse_object_beyond_scope(target_win, mine)   # a key limited to part of the fleet changes only a window inside that part
         new_win = dict(target_win)  # preserve id/created_by/created_at/tenant_gate/scope_gate
@@ -78818,7 +78898,7 @@ def handle_maintenance_delete(window_id):
     with _LockedUpdate(MAINT_FILE) as maint:
         windows = maint.get('windows') or []
         _win = next((w for w in _visible_windows(windows) if w.get('id') == window_id), None)
-        if _win is None:
+        if _win is None or not _window_owned_by_caller(_win):
             respond(404, {'error': 'Window not found'})
         _refuse_object_beyond_scope(_win, mine)      # 8.0.2: a key limited to part of the fleet removes only a window inside that part (update asked)
         remaining = [w for w in windows if w.get('id') != window_id]
@@ -81837,19 +81917,32 @@ def _sanitize_task(body, require_all=True):
     return out, None
 
 
+def _task_owner_tenant(task):
+    """8.0.2 (the fourth read): the tenant that a task which names no host belongs to. The stamp (`tenant_gate`, written when the task is made) when it has one; otherwise the tenant of the account that
+    made it, which the store already holds; the operator's when that account is gone or the task was made through a key (a key's label is not an account). DEFAULT_TENANT is the operator's."""
+    if isinstance(task, dict) and 'tenant_gate' in task:
+        return task.get('tenant_gate') or DEFAULT_TENANT
+    author = (task or {}).get('created_by') if isinstance(task, dict) else None
+    users = _load_ro(USERS_FILE) or {}
+    if isinstance(author, str) and isinstance(users.get(author), dict):
+        return _user_tenant(author)
+    return DEFAULT_TENANT
+
+
 def _task_tenant_visible(task):
     """v6.4.3 (SECURITY): whether the CALLER's tenant may see/act on this task.
 
-    A task carries a device_id, not a tenant, so visibility is resolved through
-    the device — the same shape as every other device-keyed store here. A task
-    with NO device is fleet-level and stays visible, matching the documented
-    convention for these stores; there is nothing tenant-specific in it to leak.
-    No-op when tenancy is off or the caller is a platform operator.
+    A task that names a host is judged through the host, the same shape as every other device-keyed store here.
+
+    8.0.2 (the fourth read): a task that names none was "fleet-level and visible to everyone", on the ground that nothing tenant-specific is in it. The text is free text, and it is the
+    maker's: a tenant's administrator listed the operator's board and every other tenant's, and edited and deleted those rows. It belongs to the tenant of its maker (`_task_owner_tenant`), and the
+    operator reads and changes all of them. No-op when tenancy is off or the caller is a platform operator.
     """
     dev_id = (task or {}).get('device_id')
-    if not dev_id:
-        return True
-    return _tenant_visible(device_get(dev_id) or {})
+    if dev_id:
+        return _tenant_visible(device_get(dev_id) or {})
+    gate = _tenant_gate()
+    return gate is None or _task_owner_tenant(task) == gate
 
 
 def _task_in_caller_scope(task, actor):
@@ -81948,6 +82041,8 @@ def handle_tasks_add():
             'created_by':  actor,
             'created_at':  now,
             'updated_at':  now,
+            # 8.0.2 (the fourth read): whose board it is, for a task that names no host (None for the operator, as on the other stamped stores)
+            'tenant_gate': _tenant_gate(),
         }
         tasks.append(task)
         store['tasks'] = tasks
@@ -82333,6 +82428,10 @@ def _breakglass_open(actor: str, dev_id: str, cred_id: str, label: str, reason: 
             'created': now, 'status': 'pending',
             'approved_by': None, 'approved_at': None,
         }
+        # 8.0.2 (the fourth read): the person that the requesting key stands for is the requester for the rule of two people
+        _rp = _key_person_of_this_request()
+        if _rp:
+            store[req_id]['requester_person'] = _rp
     audit_log(actor, 'cmdb_break_glass_requested',
               detail=f'device={dev_id} cred={cred_id} req={req_id} label={label[:40]}',
               source_ip=_get_client_ip())
@@ -82356,7 +82455,7 @@ def _breakglass_check(req_id: str, dev_id: str, cred_id: str, actor: str) -> 'tu
         return (False, 'break-glass request is not approved yet')
     if int(time.time()) - int(r.get('approved_at') or 0) > _BREAKGLASS_TTL:
         return (False, 'approval expired — open a new break-glass request')
-    if r.get('approved_by') == r.get('requester'):
+    if r.get('approved_by') == r.get('requester') or (r.get('requester_person') and r.get('requester_person') == r.get('approved_by')):
         return (False, 'self-approval is not allowed')
     if r.get('requester') != actor:
         return (False, 'only the original requester may reveal this credential')
@@ -82429,7 +82528,7 @@ def handle_breakglass_approve(req_id: str) -> None:
         respond(404, {'error': 'break-glass request not found or expired'})
     if r.get('status') == 'consumed':
         respond(400, {'error': 'this break-glass request was already used'})
-    if r.get('requester') == actor:
+    if r.get('requester') == actor or (r.get('requester_person') and r.get('requester_person') == actor):
         respond(403, {'error': 'you cannot approve your own break-glass request'})
     missing = False
     with _LockedUpdate(BREAKGLASS_FILE) as store:

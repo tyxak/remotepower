@@ -177,11 +177,14 @@ class TestTaskBoardIsTenantScoped(_Base):
              'state': 'upcoming', 'created_at': 100, 'updated_at': 100},
             {'id': 'tB', 'title': 'tenantB thing', 'device_id': 'devB',
              'state': 'upcoming', 'created_at': 100, 'updated_at': 100},
-            {'id': 'tFleet', 'title': 'no device', 'device_id': '',
+            # 8.0.2 (the fourth read): a task that names no host belongs to the tenant of its maker, and to the operator when nobody made it
+            {'id': 'tFleetA', 'title': 'no device, tenant A', 'device_id': '', 'created_by': 'aadmin',
+             'state': 'upcoming', 'created_at': 100, 'updated_at': 100},
+            {'id': 'tFleetOp', 'title': 'no device, the operator', 'device_id': '',
              'state': 'upcoming', 'created_at': 100, 'updated_at': 100},
         ]})
 
-    def test_list_shows_only_own_tenant_plus_fleet_level(self):
+    def test_list_shows_only_own_tenant(self):
         self._seed_tasks()
         self.as_user('badmin')
         api.method = lambda: 'GET'
@@ -189,8 +192,8 @@ class TestTaskBoardIsTenantScoped(_Base):
         st, body = self.call(api.handle_tasks_list)
         self.assertEqual(st, 200)
         ids = sorted(t['id'] for t in body['tasks'])
-        self.assertEqual(ids, ['tB', 'tFleet'],
-                         f"tenant B saw tenant A's task board: {ids}")
+        self.assertEqual(ids, ['tB'],
+                         f"tenant B saw tenant A's task board, or the operator's: {ids}")
 
     def test_list_positive_control_owning_tenant_sees_its_task(self):
         self._seed_tasks()
@@ -199,7 +202,7 @@ class TestTaskBoardIsTenantScoped(_Base):
         api._env = lambda k, d='': ''
         st, body = self.call(api.handle_tasks_list)
         ids = sorted(t['id'] for t in body['tasks'])
-        self.assertEqual(ids, ['tA', 'tFleet'],
+        self.assertEqual(ids, ['tA', 'tFleetA'],
                          'the owning tenant must still see its own task')
 
     def test_cannot_edit_foreign_task(self):
