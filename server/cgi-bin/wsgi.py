@@ -170,6 +170,22 @@ _ensure_stdout_proxy()
 application = Flask(__name__, static_folder=None)
 
 
+# What the shipped nginx files let a request body carry on every route but one (`client_max_body_size 2m`). The upload of an archive to POST /api/backup/restore is given 64m, and the
+# whole body is read into memory below before the handler asks who is calling, so a caller with no sign-in made a worker hold up to 64 MB for each request it sent (8.0.2). A body
+# over this size is read only when the request carries a session or a key that belongs to an administrator; any other caller gets the handler's own answer (401 or 403) without it.
+_PRE_AUTH_BODY_LIMIT = 2 * 1024 * 1024
+
+
+def _may_send_a_large_body(environ):
+    """True when the request's token is an administrator's. Sets the request context from `environ` (the caller sets it again)."""
+    api._RCTX.environ = _cgi_env_from_wsgi(environ)
+    try:
+        user, role = api.verify_token(api.get_token_from_request())
+        return bool(user) and bool(api._resolve_role(role).get('admin'))
+    except Exception:
+        return False
+
+
 def _run_request(environ):
     """Run api.main() against a WSGI environ, exactly as the pre-Flask bridge
     did, and return (status, headers, body) — the CGI-response triple."""
@@ -179,6 +195,8 @@ def _run_request(environ):
         n = int(environ.get('CONTENT_LENGTH') or 0)
     except (TypeError, ValueError):
         n = 0
+    if n > _PRE_AUTH_BODY_LIMIT and not _may_send_a_large_body(environ):
+        n = 0                          # the handler answers without it; the rest of the stream is never read
     body_in = environ['wsgi.input'].read(n) if n > 0 else b''
 
     out = io.BytesIO()
