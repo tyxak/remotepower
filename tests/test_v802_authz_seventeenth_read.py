@@ -248,7 +248,7 @@ put('CONTAINERS_FILE', {
     'web1': {'ts': now, 'items': [box('op-p-v1', PRIVATE, 'v1', LOCAL_D, '/opt/op')]},
 })
 put('IMAGE_UPDATES_FILE', {})
-res['policy'] = call('POST', '/api/image-updates/auto', adm, {'mode': 'shadow', 'include': ['ghcr.io/public-org/*', 'ghcr.io/operator-org/*']})[0]
+res['policy'] = call('POST', '/api/image-updates/auto', adm, {'mode': 'shadow', 'include': ['ghcr.io/public-org/*', 'ghcr.io/operator-org/*'], 'max_hosts_per_run': 5})[0]      # room for both projects of the tenant's host: the receipt of the public one is the control
 fleet = api._collect_fleet_images()
 api._scan_images(list(fleet.keys()), fleet, api.load(api.CONFIG_FILE), force=True)
 st = get('IMAGE_UPDATES_FILE')

@@ -51,7 +51,7 @@ range, which the form above will not take: write that one as separate jobs.
 
 - Pending jobs are listed with Host, Command, Scheduled for and By (the admin who
   queued it). Edit a job from its row, or delete it, any time before it fires. A
-  repeating job keeps running until you delete it. You can keep up to 200 jobs.
+  repeating job keeps running until you delete it. Each organisation can keep up to 200 jobs (a key limited to part of the fleet 40).
 - At the scheduled moment the command is placed on the host's normal
   [command queue](agent-commands.md) and delivered on the agent's next
   heartbeat, so it rides the same audit log, quarantine and approval controls as

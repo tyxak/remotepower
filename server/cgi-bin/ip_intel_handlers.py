@@ -688,6 +688,7 @@ def _add_spend(st, today, spent):
 
 MAX_MANUAL_BLOCKS_PER_HOST = 200     # 8.0.2 (the seventeenth read): the blocks that people make by hand, for one host ...
 MAX_MANUAL_BLOCKS_PER_ORG = 2000      # ... and for one organisation (`handle_ip_intel_block`)
+MAX_MANUAL_BLOCKS_PER_SCOPE = 400     # ... and the share of a key or role limited to part of the fleet, over the hosts of its scope (a fifth of the organisation's, as for the host limit)
 HOST_SHARE_MIN = 5   # the least of a day's lookups, and of its reports to one service, a host can count on; a fleet bigger than the limit cannot give every host more
 
 
@@ -2414,6 +2415,11 @@ def handle_ip_intel_block():
         org = A._device_tenant(dev)
         manual = lambda per: sum(1 for r in (per or {}).values() if isinstance(r, dict) and r.get('kind') == 'manual')       # noqa: E731
         if manual(mine) >= MAX_MANUAL_BLOCKS_PER_HOST or sum(manual(per) for d, per in held.items() if isinstance(per, dict) and A._device_tenant(hosts.get(d) or {}) == org) >= MAX_MANUAL_BLOCKS_PER_ORG:
+            A.respond(400, {'error': 'block limit reached'})
+        # the share of a caller that a scope limits: a key limited to a group filled the pool of the operator's organisation, host after host, and the operator was refused (with the limits
+        # lowered to 3 and 5 it blocked on three hosts of its group and the operator's own block on another host answered "block limit reached")
+        scope = A._caller_scope()
+        if scope is not None and sum(manual(per) for d, per in held.items() if isinstance(per, dict) and A._device_in_scope(scope, hosts.get(d) or {})) >= MAX_MANUAL_BLOCKS_PER_SCOPE:
             A.respond(400, {'error': 'block limit reached'})
     res = (A._queue_command_batch([dev_id], 'exec:' + ip_intel.block_command(ip), actor)
            or {}).get(dev_id) or {}

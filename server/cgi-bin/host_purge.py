@@ -12,6 +12,7 @@ A rule says where a host id can sit in a store and what to do about it. The rule
   pop_edge    a map keyed "<a>:<b>" (a link between two hosts): a key that names the host on either side goes
   drop        records (a list, or a map of records) whose `field` is the host, or a list that holds it, go
   unlist      a list of host ids: the host goes, the rest stays
+  unlist_edge a list of "<a>:<b>" strings (a link between two hosts): an element that names the host on either side goes
   put         records whose `field` is the host get the values in `to` (switched off, unbound); `NOW` in a value is the time of the purge
 
 `where` narrows a rule to records with those values. `path` walks into the store, one name for each level, and "*" stands for every value of a map or every element of a list.
@@ -53,6 +54,10 @@ def drop(*path: str, field: str, where: dict[str, Any] | None = None) -> Rule:
 
 def unlist(*path: str) -> Rule:
     return Rule("unlist", path)
+
+
+def unlist_edge(*path: str) -> Rule:
+    return Rule("unlist_edge", path)
 
 
 def put(*path: str, field: str, to: dict[str, Any], where: dict[str, Any] | None = None) -> Rule:
@@ -117,6 +122,11 @@ RULES: dict[str, tuple[Rule, ...]] = {
     "thermal_rollup.json": (pop(),),
     "backup_state.json": (pop_prefix(),),  # "<host id>:<repository>"
     "flow_deps.json": (pop_edge("edges"),),
+    # 8.0.2 (the eighteenth read): four stores that kept a row for a host that was gone. A dismissed suggestion names both hosts; the live window and the log sweep are keyed by the host
+    "dep_dismissed.json": (unlist_edge("pairs"),),
+    "lldp_dismissed.json": (unlist_edge("pairs"),),
+    "live_mode.json": (pop(),),
+    "log_sweep.json": (pop(),),
     # what was set up to act on the host, or to be quiet about it, and means nothing without it
     "alert_mutes.json": (drop("mutes", field="device_id"),),
     "backup_jobs.json": (drop("jobs", field="device_id"),),
@@ -154,7 +164,11 @@ RULES: dict[str, tuple[Rule, ...]] = {
     "custom_scripts.json": (unlist("*", "assigned_devices"),),
     "kb.json": (unlist("articles", "*", "linked_devices"),),
     "smart_groups.json": (unlist("*", "members"),),
-    "devices.json": (put(field="connected_to", to={"connected_to": ""}), unlist("*", "depends_on")),
+    "devices.json": (
+        put(field="connected_to", to={"connected_to": ""}),
+        unlist("*", "depends_on"),
+        put(field="ups_dependency.source_device_id", to={"ups_dependency": {}}),  # 8.0.2: a host that was told to shut down with a UPS host that is gone
+    ),
     "config.json": (
         put("integrations", field="device_id", to={"device_id": ""}),
         drop("exposure_mutes", field="device_id"),
@@ -258,6 +272,15 @@ def _unlist(c: Any, rule: Rule, host: str, now: int, dry: bool) -> int:
     return n
 
 
+def _unlist_edge(c: Any, rule: Rule, host: str, now: int, dry: bool) -> int:
+    if not isinstance(c, list):
+        return 0
+    gone = [x for x in c if isinstance(x, str) and host in x.split(":")]
+    if gone and not dry:
+        c[:] = [x for x in c if not (isinstance(x, str) and host in x.split(":"))]
+    return len(gone)
+
+
 def _put(c: Any, rule: Rule, host: str, now: int, dry: bool) -> int:
     n = 0
     to = rule.to or {}
@@ -282,6 +305,7 @@ _APPLY = {
     "pop_edge": _pop_edge,
     "drop": _drop,
     "unlist": _unlist,
+    "unlist_edge": _unlist_edge,
     "put": _put,
 }
 

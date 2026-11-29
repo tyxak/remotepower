@@ -14170,7 +14170,6 @@ def _create_portal_ticket(contact, site, subject, message):
     (approval not required) path and the queue-approval path below so both
     produce byte-identical tickets. Returns (tid, number)."""
     now = int(time.time())
-    tid = 'tk_' + secrets.token_hex(5)
     with _LockedUpdate(TICKETS_FILE) as store:
         tickets = store.setdefault('tickets', [])
         if _org_count(tickets, DEFAULT_TENANT, owner_of=_ticket_tenant) >= MAX_TICKETS:      # 8.0.2 (the fifth read): the portal's tickets are the operator's helpdesk, and the tenants' rows do not count against its limit
@@ -14179,6 +14178,7 @@ def _create_portal_ticket(contact, site, subject, message):
         store['ticket_seq'] = seq
         number = TICKET_STANDALONE_BASE + seq
         msgs = [{'author': f'portal:{contact["id"]}', 'body': message, 'at': now}] if message else []
+        tid = _fresh_id('tk_', 5, tickets)      # 8.0.2 (the eighteenth read): asked of the store that the ticket goes into, under its lock
         tickets.append({
             'id': tid, 'number': number, 'subject': subject, 'type': 'request',
             'status': 'ongoing', 'device_id': '', 'device_name': '',
@@ -14227,13 +14227,13 @@ def handle_portal_tickets():
         respond(429, {'error': 'Too many tickets — please try again later.'})
 
     if _config_ro().get('portal_ticket_approval_required'):
-        qid = 'ptq_' + secrets.token_hex(5)
         now = int(time.time())
         with _LockedUpdate(PORTAL_TICKET_QUEUE_FILE) as q:
             pending = q.setdefault('pending', [])
             if len(pending) >= MAX_PORTAL_TICKET_QUEUE:
                 respond(400, {'error': 'approval queue is full — an operator needs to clear it first'})
-            pending.append({'id': qid, 'subject': subject, 'message': message,
+            # 8.0.2 (the eighteenth read): the id is one that no waiting request carries
+            pending.append({'id': _fresh_id('ptq_', 5, pending), 'subject': subject, 'message': message,
                             'site': site, 'contact_id': contact['id'],
                             'contact_name': contact.get('name') or '',
                             'contact_email': contact.get('email') or '',
@@ -15015,7 +15015,7 @@ def _record_alert(event, payload):
                 summary[key] = v
     _fired_at = int(time.time())
     alert = {
-        'id':              'a-' + os.urandom(6).hex(),
+        'id':              'a-' + os.urandom(8).hex(),      # 8.0.2 (the eighteenth read): 64 bits (it was 48); not looked up in the store at every ingest
         # v4.1.0 (#54): stable operator-facing id, stamped under the lock below.
         'alertid':         None,
         'ts':              _fired_at,
@@ -15849,7 +15849,6 @@ def _run_automation_action(action, event, payload, dev_id, cfg, rule):
         subj = (_sanitize_str(str(action.get('subject') or ''), 200).strip()
                 or f"{_webhook_title(event)}: {dev.get('name', dev_id)}")
         now = int(time.time())
-        tid = 'tk_' + secrets.token_hex(5)
         with _LockedUpdate(TICKETS_FILE) as store:
             tickets = store.setdefault('tickets', [])
             if _org_count(tickets, _device_tenant(dev), owner_of=_ticket_tenant) >= MAX_TICKETS:      # 8.0.2 (the fifth read): the organisation of the host that the rule opens it for
@@ -15857,6 +15856,7 @@ def _run_automation_action(action, event, payload, dev_id, cfg, rule):
             seq = int(store.get('ticket_seq') or 0) + 1
             store['ticket_seq'] = seq
             number = TICKET_STANDALONE_BASE + seq
+            tid = _fresh_id('tk_', 5, tickets)      # 8.0.2 (the eighteenth read): asked of the store that the ticket goes into, under its lock
             tickets.append({
                 'id': tid, 'number': number, 'subject': subj, 'type': 'incident',
                 'status': 'ongoing', 'device_id': dev_id,
@@ -16158,8 +16158,9 @@ def handle_automation_rule_create():
                  'scope_gate': _caller_scope_stamp()})
     with _LockedUpdate(RULES_FILE) as st:
         rules = st.setdefault('rules', [])
-        if _org_count(rules) >= 200:      # 8.0.2 (the fifth read): per organisation
+        if _org_count(rules) >= 200 or _scope_share_reached(rules, 200):      # 8.0.2 (the fifth read): per organisation (and the eighteenth: a fifth for a caller that a scope limits)
             respond(400, {'error': 'too many rules (max 200)'})
+        rule['id'] = _fresh_id('r-', 6, rules)      # 8.0.2 (the eighteenth read): drawn again where it is taken
         rules.append(rule)
     audit_log(actor, 'automation_rule_create', f"id={rule['id']} name={rule['name']!r}")
     respond(201, rule)
@@ -16874,17 +16875,18 @@ def _ip_is_private(ip_str):
         return False
 
 
-def _url_resolves_private(parsed_url):
+def _url_resolves_private(parsed_url, fail_closed=False):
     """True when any address the host of this URL resolves to is not on the public internet (see _ip_is_private). A host that does not resolve answers False: the
-    request fails later on its own."""
+    request fails later on its own. `fail_closed` turns that answer round for the caller that must not take a name it could not look up to be public (8.0.2, the eighteenth read:
+    the digest of an image on a registry whose name did not resolve at the second look was marked as readable by everybody): a name that does not resolve is then taken to be private."""
     import socket
     host = parsed_url.hostname or ''
     if not host:
-        return False
+        return bool(fail_closed)
     try:
         addrs = socket.getaddrinfo(host, None)
     except (socket.gaierror, UnicodeError):
-        return False
+        return bool(fail_closed)
     return any(_ip_is_private(sockaddr[0]) for _f, _t, _p, _c, sockaddr in addrs)
 
 
@@ -20189,11 +20191,15 @@ def _te_store(entry):
     out = None
     with _LockedUpdate(TIME_ENTRIES_FILE) as store:
         entries = store.setdefault('entries', [])
-        if len(entries) >= MAX_TIME_ENTRIES:
+        # 8.0.2 (the eighteenth read): a key limited to part of the fleet holds a fifth of the ledger, as it does of every pool that the operator's own administrators share
+        if len(entries) >= MAX_TIME_ENTRIES or _scope_share_reached(entries, MAX_TIME_ENTRIES):
             respond(400, {'error': f'time-entry limit reached (max {MAX_TIME_ENTRIES})'})
         seq = int(store.get('seq') or 0) + 1
         store['seq'] = seq
         out = dict(entry, id=eid, number=seq)
+        _stamp = _caller_scope_stamp()
+        if _stamp is not None:
+            out['scope_gate'] = _stamp       # whose share the row counts against
         entries.append(out)
     return out
 
@@ -21696,6 +21702,31 @@ def _org_of_row(row, hosts=None, users=None):
         if isinstance(did, str) and did and isinstance(hosts.get(did), dict):
             return _device_tenant(hosts[did])
     return DEFAULT_TENANT
+
+
+def _fresh_id(prefix, nbytes, rows, field='id'):
+    """A new random id (`prefix` and `nbytes` random bytes in hex) that no row of `rows` carries. `rows` is the store as the caller holds it under the lock that the row is added under: a map
+    of id to row (the keys are the ids) or a list of rows (the `field` of each). 8.0.2 (the eighteenth read): an id of 32 to 48 bits was drawn and stored without asking whether it was taken, in
+    stores that the operator and every tenant write to. Where the id is the key a second row replaced the first (a tenant's agentless host, tunnel or stack took the place of the operator's); where it
+    is a field of a row, the table held two rows with one id, and edit and revoke acted on the first. A tenant's administrator makes about 100 rows a second, which is 0.4 expected hits a day
+    against 200 inbound tokens. The id is drawn again while it is taken, and after eight draws a longer one is used, which cannot be: so the answer is always an id that is free."""
+    taken = set(rows) if isinstance(rows, dict) else {r.get(field) for r in rows if isinstance(r, dict)}
+    for _ in range(8):
+        new = prefix + secrets.token_hex(nbytes)
+        if new not in taken:
+            return new
+    return prefix + secrets.token_hex(nbytes + 8)
+
+
+def _scope_share_reached(rows, limit):
+    """Whether a caller that a scope limits (a key, or a role, limited to part of the fleet) already holds a fifth of `limit` (never fewer than 10), counted in the rows that carry the same scope
+    (`scope_gate`, the stamp that an object made by such a caller keeps). 8.0.2 (the eighteenth read): the limit of an organisation was the whole of it for every caller of that organisation, so a
+    key limited to one group filled the pool that the operator's own administrators share (200 inbound tokens, 200 rules, the schedule): the operator was then refused, and the intake read every one
+    of the rows. The host limit and the blocks made by hand had the same share since the seventeenth read. False for a caller that nothing limits."""
+    stamp = _caller_scope_stamp()
+    if stamp is None:
+        return False
+    return sum(1 for r in rows if isinstance(r, dict) and r.get('scope_gate') == stamp) >= max(10, limit // 5)
 
 
 def _org_count(rows, org=None, owner_of=None):
@@ -23830,7 +23861,7 @@ def handle_autopatch_create():
             pol['verify_minutes'] = 15
     with _LockedUpdate(AUTOPATCH_FILE) as data:     # 8.0.2: the policies are read and written under the lock (a cron sweep saves the same document)
         pols = data.setdefault('policies', [])
-        if _org_count(pols) >= MAX_AUTOPATCH:      # 8.0.2 (the fifth read): per organisation
+        if _org_count(pols) >= MAX_AUTOPATCH or _scope_share_reached(pols, MAX_AUTOPATCH):      # 8.0.2 (the fifth read): per organisation (and the eighteenth: a fifth for a caller that a scope limits)
             respond(400, {'error': f'policy limit reached (max {MAX_AUTOPATCH})'})
         pols.append(pol)
     _autopatch_sync(pol)   # v3.13.0: mirror into maintenance window + calendar
@@ -24019,8 +24050,15 @@ def _autopatch_spawn_rollout(pol, actor):
                            f'{plural(len(roll["rings"]), "ring", "rings")}, '
                            f'{"reboot, " if roll["reboot"] else ""}'
                            f'{"health-gated" if roll["health_gate"]["enabled"] else "no gate"}')
-        if len(rolls) >= 100:
-            rolls.pop(0)                     # cap; drop the oldest
+        # 8.0.2 (the eighteenth read): the cap of 100 was the whole store's and the oldest rollout of ANY organisation went to make room, so a tenant whose policies spawned rollouts (a cron of every
+        # minute does) pushed the operator's out of the store, running ones included. The cap is the organisation's own, and what goes is its oldest rollout that has finished; when it has none
+        # the policy waits for the next minute.
+        _org = _org_of_row(roll)
+        while _org_count(rolls, org=_org) >= 100:
+            _victim = next((i for i, r in enumerate(rolls) if _org_of_row(r) == _org and r.get('state') not in ('running', 'paused')), None)
+            if _victim is None:
+                return None
+            rolls.pop(_victim)
         rolls.append(roll)
     return roll['id']
 
@@ -44433,8 +44471,11 @@ def handle_schedule_add():
     # job added while it ran was written over: the operator saw the 201 and the job never ran.
     with _LockedUpdate(SCHEDULE_FILE) as schedule:
         jobs = schedule.get('jobs', [])
-        if len(jobs) >= MAX_SCHEDULE_JOBS:
+        # 8.0.2 (the eighteenth read): the limit counted the jobs of every organisation, so a tenant's administrator filled the schedule and the operator could not add a job (and its id was drawn
+        # without asking whether it was taken: a delete took the first job with the id). It is the organisation's own, a caller that a scope limits holds a fifth of it, and the id is free.
+        if _org_count_new(jobs, job) >= MAX_SCHEDULE_JOBS or _scope_share_reached(jobs, MAX_SCHEDULE_JOBS):
             respond(400, {'error': f'Schedule limit reached (max {MAX_SCHEDULE_JOBS} jobs)'})
+        job['id'] = _fresh_id('', 6, jobs)
         jobs.append(job)
         schedule['jobs'] = jobs
     audit_log(actor, 'schedule_add', detail=f'job={job["id"]} device={dev_id} command={command[:60]} cron={cron or "-"}')
@@ -49035,7 +49076,7 @@ def handle_agentless_create() -> None:
         if _refusal:
             respond(403, {'error': 'host limit of your organisation reached'})
 
-        new_id = 'al_' + secrets.token_hex(6)
+        new_id = _fresh_id('al_', 6, devices)      # 8.0.2 (the eighteenth read): the store is the one place that knows which ids are taken
         devices[new_id] = {
             'name':          name,
             'hostname':      hostname,
@@ -49220,6 +49261,14 @@ def _redact_sudo_command(cmd):
     return out
 
 
+def _live_window_over(row, now):
+    """Whether a row of the live-mode store has run out (or is not a row at all)."""
+    try:
+        return int((row or {}).get('until') or 0) < now
+    except (TypeError, ValueError, AttributeError, OverflowError):
+        return True
+
+
 def handle_device_live_start(dev_id):
     """POST /api/devices/{id}/live — arm live high-res mode for a device (admin).
     The next heartbeat learns of it and the agent bursts 1 s samples for a short
@@ -49233,6 +49282,11 @@ def handle_device_live_start(dev_id):
         respond(404, {'error': 'Host not found'})
     now = int(time.time())
     with _LockedUpdate(LIVE_FILE) as store:
+        # 8.0.2 (the eighteenth read): a window that has run out is dropped when the next one is written. The store was only ever added to, and the heartbeat of every host
+        # reads it whole: one tenant that made a host, armed it and deleted it 33 times a second left 2.8 million rows a day, and a heartbeat went from 2 to 100 milliseconds
+        # for every host of every tenant. A deleted host takes its row with it (host_purge.RULES), so what is left is the windows that are still open.
+        for _gone in [k for k, v in store.items() if _live_window_over(v, now)]:
+            store.pop(_gone, None)
         store[dev_id] = {'until': now + LIVE_WINDOW_SECONDS + 30}
     respond(200, {'ok': True, 'until': now + LIVE_WINDOW_SECONDS + 30,
                   'poll_hint': dev_id and (devices.get(dev_id) or {}).get('poll_interval', 60)})
@@ -49963,7 +50017,7 @@ def handle_tunnel_add() -> None:
             existing = sorted(t.get('endpoints') or [])
             if existing == canonical:
                 respond(409, {'error': 'tunnel already exists between these hosts'})
-        new_id = 'tun_' + secrets.token_hex(6)
+        new_id = _fresh_id('tun_', 6, raw)      # 8.0.2 (the eighteenth read): an id that is not taken (a second tunnel with the id of the first replaced it)
         raw[new_id] = {'endpoints': canonical, 'created_at': int(time.time()), 'created_by': actor,
                        'tenant_gate': _tenant_gate()}      # 8.0.2 (the sixth read): whose tunnel it is, for the per-organisation limit
     audit_log(actor, 'tunnel_add', detail=f'{canonical[0]} ↔ {canonical[1]}')
@@ -50771,8 +50825,9 @@ def handle_scripts_add():
     }
     with _LockedUpdate(SCRIPTS_FILE) as data:
         scripts = data.get('scripts', [])
-        if _org_count(scripts) >= MAX_SCRIPTS:      # 8.0.2 (the fifth read): per organisation
+        if _org_count(scripts) >= MAX_SCRIPTS or _scope_share_reached(scripts, MAX_SCRIPTS):      # 8.0.2 (the fifth read): per organisation (and the eighteenth: a fifth for a caller that a scope limits)
             respond(400, {'error': f'Script library limit reached (max {MAX_SCRIPTS} scripts)'})
+        new['id'] = _fresh_id('', 6, scripts)      # 8.0.2 (the eighteenth read): drawn again where it is taken
         scripts.append(new)
         data['scripts'] = scripts
     audit_log(actor, 'script_create', detail=f'name={name!r} id={new["id"]} '
@@ -54960,25 +55015,59 @@ def _device_id_for_record(dev):
     if not isinstance(dev, dict):
         return None
     # the agent's credential is the one thing of a host that is its own: the hash of its token (the plaintext `token` of a record from before 5.4.1 stands for it)
-    token, name, host, org = dev.get('token_hash') or dev.get('token'), dev.get('name'), dev.get('hostname'), _device_tenant(dev)
-    hits = []
-    for did, rec in (_load_ro(DEVICES_FILE) or {}).items():
-        if rec is dev:
-            return did
-        if not isinstance(rec, dict):
-            continue
-        if token:
-            if (rec.get('token_hash') or rec.get('token')) == token:
-                hits.append(did)
-        elif (name or host) and rec.get('name') == name and rec.get('hostname') == host and _device_tenant(rec) == org:
-            hits.append(did)
+    by_obj, by_token, by_name = _fleet_index()
+    did = by_obj.get(id(dev))
+    if did is not None:
+        return did
+    token, name, host = dev.get('token_hash') or dev.get('token'), dev.get('name'), dev.get('hostname')
+    if token:
+        hits = by_token.get(token, ())
+    elif name or host:
+        hits = by_name.get((name, host, _device_tenant(dev)), ())
+    else:
+        hits = ()
     return hits[0] if len(hits) == 1 else None
 
 
+_FLEET_INDEX_KEY = ('memo', 'fleet-index')
+_DRIFTED_IDS_KEY = ('memo', 'drifted-ids')
+
+
+def _fleet_index():
+    """The hosts of the store, as this request reads it, indexed three ways for `_device_id_for_record`: by the very object, by the agent's credential and by name, host name and
+    organisation. 8.0.2 (the eighteenth read): that lookup walked the whole store for every host it was asked about, and a scope that names a smart group with the drift facet asks it
+    for every host of every request that the scope reads (one agentless host made by such a key took 92 ms at 1,205 hosts and 278 ms at 2,408: the square of the fleet, under the lock of
+    the host store). The index is built once per request and kept with the load cache, which is cleared at the end of every request; it is tied to the store object it was built from, so a
+    store that was loaded again is indexed again."""
+    store = _load_ro(DEVICES_FILE) or {}
+    memo = _LOAD_CACHE.get(_FLEET_INDEX_KEY)
+    if memo is not None and memo[0] is store:
+        return memo[1]
+    by_obj, by_token, by_name = {}, {}, {}
+    for did, rec in store.items():
+        if not isinstance(rec, dict):
+            continue
+        by_obj[id(rec)] = did
+        tok = rec.get('token_hash') or rec.get('token')
+        if tok:
+            by_token.setdefault(tok, []).append(did)
+        by_name.setdefault((rec.get('name'), rec.get('hostname'), _device_tenant(rec)), []).append(did)
+    index = (by_obj, by_token, by_name)
+    _LOAD_CACHE[_FLEET_INDEX_KEY] = (store, index)
+    return index
+
+
 def _drifted_device_ids(drift_state=None):
-    """Ids of devices with at least one drifted file (set, for membership tests)."""
+    """Ids of devices with at least one drifted file (set, for membership tests). Read from the store, it is worked out once for each request (the scope of a role that names a smart
+    group with the drift facet asks it for every host): the answer is a frozenset, because it is shared."""
     if drift_state is None:
         drift_state = _drift_state_ro()
+        memo = _LOAD_CACHE.get(_DRIFTED_IDS_KEY)
+        if memo is not None and memo[0] is drift_state:
+            return memo[1]
+        ids = frozenset(did for did in (drift_state or {}) if drifted_files((drift_state or {}).get(did) or {}))
+        _LOAD_CACHE[_DRIFTED_IDS_KEY] = (drift_state, ids)
+        return ids
     return {did for did in (drift_state or {})
             if drifted_files((drift_state or {}).get(did) or {})}
 
@@ -72141,7 +72230,7 @@ def handle_inbound_webhook(token_str):
             summary['links'] = safe_links
 
     alert = {
-        'id':              'a-' + os.urandom(6).hex(),
+        'id':              'a-' + os.urandom(8).hex(),      # 8.0.2 (the eighteenth read): 64 bits (it was 48); not looked up in the store at every ingest
         # v4.1.0 (#54): stable operator-facing id, stamped under the lock below.
         'alertid':         None,
         'ts':              int(time.time()),
@@ -72281,11 +72370,18 @@ def _inbound_token_visible(t, scope=False):
     return owner is None or owner == gate
 
 
+def _inbound_token_key(t):
+    """What tells one row of the table of tokens from another: its id and its secret. 8.0.2 (the eighteenth read): the id was 32 bits, drawn without asking whether it was taken, and the
+    edit and the revoke asked whether the ID was one the caller may manage and then took the first row that carried it: with a second row of the same id, a tenant's administrator
+    disabled, re-pinned and deleted the operator's token (and had its alerts in its own inbox). A row is now found by both."""
+    return (t.get('id'), t.get('token'))
+
+
 def _inbound_tokens_visible_ids():
-    """Ids of the inbound tokens the caller may manage, read before any store
+    """The keys (id and secret, see _inbound_token_key) of the inbound tokens the caller may manage, read before any store
     lock is taken (visibility reads the device store)."""
     scope = _caller_scope()
-    return {t.get('id') for t in ((_load_ro(INBOUND_WEBHOOKS_FILE) or {}).get('tokens') or [])
+    return {_inbound_token_key(t) for t in ((_load_ro(INBOUND_WEBHOOKS_FILE) or {}).get('tokens') or [])
             if isinstance(t, dict) and _inbound_token_visible(t, scope)}
 
 
@@ -72356,7 +72452,7 @@ def handle_inbound_webhooks_create():
                                + ', '.join(_INBOUND_FORMATS)})
     token = _generate_inbound_token()
     entry = {
-        'id':                'iwh_' + os.urandom(4).hex(),
+        'id':                '',      # 8.0.2 (the eighteenth read): made under the lock, 64 bits and not taken
         'label':             label,
         'token':             token,
         'kind':              kind,
@@ -72380,7 +72476,10 @@ def handle_inbound_webhooks_create():
             # the operator's own alert token then took 55 milliseconds in place of 8. The refusal is answered below, outside the try: respond() raises, and the handler below would turn it into a 500.
             if _org_count_new(tokens, entry) >= MAX_INBOUND_TOKENS_PER_ORG:
                 over = True
+            elif _scope_share_reached(tokens, MAX_INBOUND_TOKENS_PER_ORG):
+                over = True      # a key limited to a group made 200 of them and the operator's own create was refused: such a key holds a fifth
             else:
+                entry['id'] = _fresh_id('iwh_', 8, tokens)
                 tokens.append(entry)
     except Exception as e:
         respond(500, {'error': str(e)})
@@ -72403,7 +72502,7 @@ def handle_inbound_webhook_revoke(token_id):
         with _LockedUpdate(INBOUND_WEBHOOKS_FILE) as store:
             arr = store.get('tokens', [])
             for i, t in enumerate(arr):
-                if t.get('id') == token_id and token_id in _visible_ids:
+                if t.get('id') == token_id and _inbound_token_key(t) in _visible_ids:
                     arr.pop(i)
                     found = True
                     break
@@ -72452,7 +72551,7 @@ def handle_inbound_webhook_toggle(token_id):
     try:
         with _LockedUpdate(INBOUND_WEBHOOKS_FILE) as store:
             for t in store.get('tokens', []):
-                if t.get('id') == token_id and token_id in _visible_ids:
+                if t.get('id') == token_id and _inbound_token_key(t) in _visible_ids:
                     if 'enabled' in body:
                         t['enabled'] = bool(body['enabled'])
                         changes.append(f'enabled={t["enabled"]}')
@@ -72987,9 +73086,8 @@ def _create_confirmation(action, device_id, params, actor, ai_host, ai_prompt,
     Both optional and both additive: an AI-originated confirmation already
     carried its justification in `ai_prompt`, and every existing call site keeps
     working unchanged."""
-    conf_id = 'cf_' + os.urandom(6).hex()
     entry = {
-        'id':            conf_id,
+        'id':            '',      # 8.0.2 (the eighteenth read): made under the lock below, from the ids that are not taken
         'action':        action,
         'device_id':     device_id,
         'params':        params or {},
@@ -73009,7 +73107,9 @@ def _create_confirmation(action, device_id, params, actor, ai_host, ai_prompt,
         entry['requested_by_person'] = _rp
     with _LockedUpdate(CONFIRMATIONS_FILE) as store:
         _expired = _prune_confirmations(store)
-        store.setdefault('confirmations', []).append(entry)
+        _held = store.setdefault('confirmations', [])
+        conf_id = entry['id'] = _fresh_id('cf_', 6, _held)
+        _held.append(entry)
     _fire_expired_confirmations(_expired)   # fire AFTER the lock (nesting-safe)
     audit_log(actor, 'mcp_confirmation_requested',
               f'action={action} device={device_id} id={conf_id}',
@@ -74697,9 +74797,9 @@ def _scan_images(refs, fleet, cfg, force=False):
                 # 8.0.2 (the seventeenth read): a registry on a private network answers the server and nobody else, so what it says about an image is the operator's to read whether or not the request carried
                 # credentials (an anonymous answer from 10.9.8.7 told a tenant which of the operator's images the operator runs)
                 try:
-                    authed = bool(_url_resolves_private(urllib.parse.urlparse(url)))
+                    authed = bool(_url_resolves_private(urllib.parse.urlparse(url), fail_closed=True))
                 except Exception:
-                    authed = True       # a name that does not resolve now is not taken to be public
+                    authed = True       # a name that cannot be looked up now is not taken to be public (the lookup answers True for it with fail_closed)
             entry['registry'] = registry
             entry['registry_digest'] = dig or ''
             entry['authed'] = authed

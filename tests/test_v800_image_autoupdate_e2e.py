@@ -378,10 +378,10 @@ class TestTheAutomaticUpdatesCard(unittest.TestCase):
         devices = read("devices.json")
         dev_id = sorted(d for d in devices if not devices[d].get("agentless"))[0]          # an agentless host is held back, and the preview says so
         items = [{"name": "web", "image": ref_image, "tag": tag, "status": "Up 2 hours", "repo_digest": OLD, "compose_dir": "/srv/web", "restart_count": 0}]
-        cache = {"%s:%s" % (ref_image, tag): {"registry_digest": REG, "last_checked": int(time.time()), "registry": "ghcr.io"}}
+        cache = {"%s:%s" % (ref_image, tag): {"registry_digest": REG, "last_checked": int(time.time()), "registry": "ghcr.io", "authed": False}}
         if other:
             items.append({"name": "cache", "image": other, "tag": "7", "status": "Up 2 hours", "repo_digest": OLD, "compose_dir": "/srv/web", "restart_count": 0})
-            cache["%s:7" % other] = {"registry_digest": REG, "last_checked": int(time.time()), "registry": "docker.io"}
+            cache["%s:7" % other] = {"registry_digest": REG, "last_checked": int(time.time()), "registry": "docker.io", "authed": False}
         containers = read("containers.json")
         containers[dev_id] = {"reported_at": int(time.time()), "items": items}
         write("containers.json", containers)

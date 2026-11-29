@@ -417,8 +417,9 @@ def _seed(config=None, containers=None, devices=None):
     api.save(api.CONTAINERS_FILE, containers if containers is not None else {
         "d1": {"reported_at": now, "items": [box(digest=OLD)]},
         "d2": {"reported_at": now, "items": [box(name="db", digest=OLD2, image="docker.io/other/db", tag="2", cdir="/srv/db")]}})
-    api.save(api.IMAGE_UPDATES_FILE, {"images": {"ghcr.io/acme/web:1": {"registry_digest": REG, "last_checked": now, "registry": "ghcr.io"},
-                                                 "docker.io/other/db:2": {"registry_digest": REG, "last_checked": now, "registry": "docker.io"}}, "last_full_scan": now})
+    # 8.0.2: the scan marks each row `authed` (True: only the operator's credentials could look the image up, so a tenant does not read it); the images here are public ones
+    api.save(api.IMAGE_UPDATES_FILE, {"images": {"ghcr.io/acme/web:1": {"registry_digest": REG, "last_checked": now, "registry": "ghcr.io", "authed": False},
+                                                 "docker.io/other/db:2": {"registry_digest": REG, "last_checked": now, "registry": "docker.io", "authed": False}}, "last_full_scan": now})
     api.save(api.CMDS_FILE, {})
     api.save(api.CONFIRMATIONS_FILE, {"confirmations": []})
     api._LOAD_CACHE.clear()

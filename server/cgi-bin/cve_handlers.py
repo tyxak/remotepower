@@ -386,6 +386,7 @@ def handle_cve_campaigns():
         held = sum(1 for c in camps if isinstance(c, dict) and c.get('tenant') == camp['tenant'])
         if held >= MAX_CAMPAIGNS_PER_OWNER:
             A.respond(400, {'error': 'campaign limit reached'})
+        camp['id'] = A._fresh_id('camp_', 5, camps)      # 8.0.2 (the eighteenth read): drawn again where it is taken
         camps.append(camp)
     A.audit_log(actor, 'cve_campaign_create', f'id={camp["id"]} {name}')
     A.respond(200, {'ok': True, 'id': camp['id']})

@@ -1157,7 +1157,7 @@ def handle_rollouts_create():
                        f'{"auto" if roll["auto_promote"] else "manual"} promote')
     with A._LockedUpdate(A.ROLLOUTS_FILE) as store:
         rl = store.setdefault('rollouts', [])
-        if len(rl) >= 100:
+        if A._org_count_new(rl, roll) >= 100 or A._scope_share_reached(rl, 100):      # 8.0.2 (the eighteenth read): the organisation's own count (it was the whole store's), and a fifth for a caller that a scope limits
             A.respond(400, {'error': 'too many rollouts (max 100) — delete old ones'})
         rl.append(roll)
     A.audit_log(actor, 'rollout_create', f'id={roll["id"]} action={action} rings={len(rings)}')

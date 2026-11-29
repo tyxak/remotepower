@@ -405,6 +405,9 @@ class TestPortalTicketApproval(_Base):
         self.assertEqual(len(pending), 1)
         self.assertEqual(pending[0]['site'], 's1')
         self.assertEqual(pending[0]['contact_id'], 'ct_a')
+        # 8.0.2 (the eighteenth read): what the contact asked is what waits for approval (a comment once swallowed the two keys that follow the id), under an id that is not taken
+        self.assertEqual((pending[0]['subject'], pending[0]['message']), ('help', 'hi'))
+        self.assertTrue(pending[0]['id'].startswith('ptq_'))
 
     def test_approve_creates_the_real_ticket(self):
         self._contact('ct_a', 'a@x.io', 's1')

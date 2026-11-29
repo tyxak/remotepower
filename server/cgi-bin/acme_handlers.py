@@ -662,6 +662,10 @@ def handle_acme_issue(dev_id):
     # tenant's root account (acme.sh saves it in account.conf on first use), and the tenant could then edit the operator's zones.
     if cred_prefix and A._tenancy_enforced() and A._device_tenant(A.device_get(dev_id) or {}) != A.DEFAULT_TENANT:
         cred_prefix = ''
+    # 8.0.2 (the eighteenth read): and not for a key or a role that is limited to part of the fleet. It writes the domain, the command carries the operator's token for any zone that the token
+    # reaches, and acme.sh keeps the token in account.conf on the host, where the exec that such a key may run on its hosts reads it. It issues with what acme.sh finds on the host, as a tenant does.
+    if cred_prefix and A._caller_scope() is not None:
+        cred_prefix = ''
     acme_bin = shlex.quote(f'{home}/acme.sh')   # v4.4.0: quote agent-reported home
     cmd = (cred_prefix
            + f"{acme_bin} --issue --dns {dns_provider} "

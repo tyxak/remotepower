@@ -503,6 +503,12 @@ SHAPES: dict = {
     # `done` holds the completed pairs [first_seen, cleared_at, kind] the mean time to patch is read from; a row that is not a list is left out.
     # They are a store of their own, apart from the stamps above, so that the small store every request reads does not grow with the history
     'patch_done.json': dict_of(fields(done=list_of(LIST))),
+    # 8.0.2 (the eighteenth read): three stores that named hosts and had no shape. A host id -> when its live window ends; the dismissed dependency and topology suggestions as "<host>:<upstream>" texts (`set()` of the list
+    # raises on an element that is a list)
+    'live_mode.json': dict_of(fields(until=NUM)),
+    'log_sweep.json': dict_of(fields(requested_at=OPT_NUM, ts=OPT_NUM, ai=OPT_DICT)),      # a host id -> its latest /var/log sweep (the readers take `int()` of the two stamps)
+    'dep_dismissed.json': fields(pairs=list_of(STR)),
+    'lldp_dismissed.json': fields(pairs=list_of(STR)),
     'signin_sources.json': dict_of(dict_of(NUM)),     # 8.0.2: an organisation -> an address -> when someone of that organisation last signed in from it
     'enrollment_tokens.json': dict_of(fields(max_uses=OPT_NUM, uses=OPT_NUM)),     # 8.0.2: a row that is not a map is left out, and the list of tokens no longer answers 500
     # 8.0.2: the four stores a host's own data sits in that the purge had no rule for; read by the dependency map, the custom-metrics page, the SBOM diff and the drift viewer

@@ -295,7 +295,6 @@ def handle_tickets():
     # #81: type-based auto-routing default group/assignee -- only fills in
     # what the operator didn't already specify; an explicit choice always wins.
     _route_group, _route_assignee = _ticket_auto_route(ttype)
-    tid = 'tk_' + secrets.token_hex(5)
     # Seed the ticket with the FULL alert detail as an internal note — the alert
     # title (→ subject) only kept the first item + a "(+N more)" count; this
     # expands it from the live source so the ticket stands on its own.
@@ -315,6 +314,7 @@ def handle_tickets():
             seq = int(store.get('ticket_seq') or 0) + 1
             store['ticket_seq'] = seq
             number = A.TICKET_STANDALONE_BASE + seq
+        tid = A._fresh_id('tk_', 5, tickets)      # 8.0.2 (the eighteenth read): asked of the store that the ticket goes into, under its lock
         tickets.append({
             'id': tid, 'number': number, 'subject': subject, 'type': ttype,
             'status': 'ongoing', 'device_id': device_id, 'device_name': dev_name,
@@ -566,7 +566,6 @@ def _create_scheduled_ticket(sched):
     devices = A.load(A.DEVICES_FILE) or {}
     device_id = sched.get('device_id') or ''
     dev_name = (devices.get(device_id) or {}).get('name', '') if device_id else ''
-    tid = 'tk_' + secrets.token_hex(5)
     rec = None
     with A._LockedUpdate(A.TICKETS_FILE) as store:
         tickets = store.setdefault('tickets', [])
@@ -575,6 +574,7 @@ def _create_scheduled_ticket(sched):
         seq = int(store.get('ticket_seq') or 0) + 1
         store['ticket_seq'] = seq
         number = A.TICKET_STANDALONE_BASE + seq
+        tid = A._fresh_id('tk_', 5, tickets)      # 8.0.2 (the eighteenth read): asked of the store that the ticket goes into, under its lock
         rec = {
             'id': tid, 'number': number, 'subject': sched.get('subject', ''),
             'type': sched.get('type', 'request'), 'status': 'ongoing',
@@ -1571,7 +1571,7 @@ def _fetch_ticket_replies():
                         seq = int(st.get('ticket_seq') or 0) + 1
                         st['ticket_seq'] = seq
                         tickets.append({
-                            'id': 'tk_' + secrets.token_hex(5),
+                            'id': A._fresh_id('tk_', 5, tickets),      # 8.0.2 (the eighteenth read): not one that is taken
                             'number': A.TICKET_STANDALONE_BASE + seq,
                             'subject': re.sub(r'\s*#RP0*\d+\s*', ' ', subj).strip() or subj,
                             'type': 'request', 'status': 'ongoing',

@@ -262,11 +262,18 @@ def handle_image_autoupdate_get():
     visible = A._confined_host_ids()                  # None: no confinement; else the ids of the caller's own hosts
     seen = (lambda dev_id: True) if visible is None else (lambda dev_id: dev_id in visible)
     active, note = _period_state(policy, now)
+    # 8.0.2 (the eighteenth read, the second look): a row of the preview exists because the registry's digest of an image is not the one the host runs, so a row for an image that only the
+    # operator's credentials could look up told a tenant that the image exists (a missing tag or repository gave no row, and the container list had been closed for the same answer). The
+    # rows are those of the images the caller may know the digest of; what is held back is decided by the row of the cache, as for the digests below.
+    images = store.get('images') if isinstance(store.get('images'), dict) else {}
+    hidden = lambda ref: ref in images and A._registry_digest_hidden_from_caller(images.get(ref))     # an image that was never looked up has no digest to tell     # noqa: E731
+    holds_hidden = lambda row: any(hidden(ref) for ref in (row.get('refs') or []) if isinstance(ref, str))     # noqa: E731
     preview = []
     if policy['mode'] in ('shadow', 'on'):
-        decisions = IA.plan(A._image_update_view(), A._load_ro(A.DEVICES_FILE) or {}, policy, _receipts(store), period_active=active, online=_online(now))
+        view = [r for r in A._image_update_view() if not hidden(r.get('ref'))]
+        decisions = IA.plan(view, A._load_ro(A.DEVICES_FILE) or {}, policy, _receipts(store), period_active=active, online=_online(now))
         preview = [d for d in decisions if seen(d['device_id'])][:50]
-    receipts = [r for r in reversed(_receipts(store)) if seen(r.get('device_id'))][:50]
+    receipts = [r for r in reversed(_receipts(store)) if seen(r.get('device_id')) and not holds_hidden(r)][:50]
     preview, receipts = _readable_digests(preview), _readable_digests(receipts)
     block = store.get('autoupdate') if isinstance(store.get('autoupdate'), dict) else {}
     last_run = block.get('last_run') if isinstance(block.get('last_run'), dict) else None
@@ -276,7 +283,7 @@ def handle_image_autoupdate_get():
         if visible is not None:
             # by host id, not by name: two tenants can each have a host called web01. A row with no id (from before the ids were kept) is not shown to a confined caller
             last_run['made'] = len([i for i in made_ids if i in visible])
-            last_run['held'] = [h for h in last_run.get('held') or [] if isinstance(h, dict) and h.get('device_id') in visible]
+            last_run['held'] = [h for h in last_run.get('held') or [] if isinstance(h, dict) and h.get('device_id') in visible and not holds_hidden(h)]
     periods = [{'id': p.get('id'), 'name': p.get('name') or p.get('id')} for p in (cfg.get('time_periods') or []) if isinstance(p, dict) and p.get('id')]
     A.respond(200, {'policy': policy, 'receipts': receipts, 'preview': preview, 'last_run': last_run, 'periods': periods,
                     'period_active': active, 'period_note': note, 'cadence_s': CADENCE_S})

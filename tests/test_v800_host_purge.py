@@ -102,6 +102,11 @@ NOT_IN_THE_SEED = {
     ('ip_intel.json', 2): 'the demo has no address that two hosts added evidence to; tests/test_v802_ipintel_evidence_scope.py drives the rule with the real sweep',
     ('ip_intel.json', 3): 'the demo has no address that two hosts added evidence to; tests/test_v802_ipintel_evidence_scope.py drives the rule with the real sweep',
     ('config.json', 1): 'the demo seed has no exposure mute that names a host; tests/test_v802_authz_seventh_read.py deletes a host through the real purge with rules for two hosts and reads what is left',
+    ('dep_dismissed.json', 0): 'the demo seed has none of it (8.0.2, the seventeenth read); tests/test_v802_authz_eighteenth_read.py deletes a host through the real purge and reads the store',
+    ('lldp_dismissed.json', 0): 'the demo seed has none of it (8.0.2, the seventeenth read); tests/test_v802_authz_eighteenth_read.py deletes a host through the real purge and reads the store',
+    ('live_mode.json', 0): 'the demo seed has none of it (8.0.2, the seventeenth read); tests/test_v802_authz_eighteenth_read.py deletes a host through the real purge and reads the store',
+    ('log_sweep.json', 0): 'the demo seed has none of it (8.0.2, the seventeenth read); tests/test_v802_authz_eighteenth_read.py deletes a host through the real purge and reads the store',
+    ('devices.json', 2): 'the demo seed has none of it (8.0.2, the seventeenth read); tests/test_v802_authz_eighteenth_read.py deletes a host through the real purge and reads the store',
     ('metrics_rollup.json', 0):'the demo seed builds no metric roll-ups (the sweep makes them from the samples); test_fleet_read_failed_prunes deletes a host that has them through the real purge and reads the store back',
 }
 
@@ -496,7 +501,7 @@ class TestTheRules(unittest.TestCase):
                 HP.apply(name, copy.deepcopy(junk), 'h1', 1)
 
     def test_every_rule_is_well_formed(self):
-        kinds = {'pop', 'pop_prefix', 'pop_edge', 'drop', 'unlist', 'put'}
+        kinds = {'pop', 'pop_prefix', 'pop_edge', 'drop', 'unlist', 'unlist_edge', 'put'}
         for name, rules in HP.RULES.items():
             self.assertTrue(name.endswith('.json'), name)
             self.assertTrue(rules, name)

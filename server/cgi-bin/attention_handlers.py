@@ -250,6 +250,14 @@ def handle_ignored_add():
             A.respond(400, {'error': 'key required'}); return
         na_item = _live_item_of_key(key)
         ok_entry = _ignored_visible()
+    # 8.0.2 (the eighteenth read): an ignore of a container stands for a container that the host reports, as one of a Needs Attention item stands for an item that was there. Any text
+    # was accepted (a tenant added 1,500 rows of it, 633 KB, and every page that lists the ignores reads them all), so the list had no bound but the patience of the caller. A host
+    # reports at most MAX_CONTAINERS_PER_DEVICE containers, which is the bound now; an empty name (the host as a whole) is as before.
+    reported = None
+    if cat == 'stale_containers':
+        _cd = (A.load(A.CONTAINERS_FILE) or {}).get(A._sanitize_str(str(body.get('device_id', '')), 64))
+        _items = _cd.get('items') if isinstance(_cd, dict) else None
+        reported = {str(i.get('name') or '') for i in (_items if isinstance(_items, list) else []) if isinstance(i, dict)}
     with A._LockedUpdate(A.IGNORED_ITEMS_FILE) as data:
         for k in ('needs_attention', 'stale_containers', 'devices'):
             if not isinstance(data.get(k), list):
@@ -312,6 +320,8 @@ def handle_ignored_add():
             ctr = A._sanitize_str(str(body.get('container', '')), 200)
             if not did:
                 A.respond(400, {'error': 'device_id required'}); return
+            if ctr and ctr not in reported:
+                A.respond(404, {'error': 'Not found'}); return
             # v3.0.1: empty container = ignore the device entirely on the
             # Containers page (regardless of stale state). Non-empty container
             # = ignore that specific container row only.

@@ -15,10 +15,10 @@ It found **fourteen High issues, twenty-three Medium issues and twelve Low issue
 them is fixed.** Nothing rated Medium or higher is open. The tests written for this review fail on the code without its fix. The list of things that are not attacks and stay as
 they are is at the end.
 
-Twenty-one more rounds followed, each by someone who had not written what they read. They have a section each below: a last read of the newest commits and of the two newest features, a penetration test
+Twenty-two more rounds followed, each by someone who had not written what they read. They have a section each below: a last read of the newest commits and of the two newest features, a penetration test
 of the product as a person who holds an administrator's session and not their password, a read of every store and every route for whose data the caller may touch (the access findings), two
 passes made from the code itself (the scanners and the lists made by syntax tree, and the guides and the data checked against the code), a read of everything that changed after the penetration
-test, and sixteen reads of the fixes of that read. Every finding of them is fixed too. This is the count of each round:
+test, and seventeen reads of the fixes of that read. Every finding of them is fixed too. This is the count of each round:
 
 | Round | Findings (high / medium / low) |
 |---|---|
@@ -45,7 +45,8 @@ test, and sixteen reads of the fixes of that read. Every finding of them is fixe
 | The fourteenth read of the fixes | 0 / 6 / 1 |
 | The fifteenth read of the fixes | 0 / 3 / 5 |
 | The sixteenth read of the fixes | 1 / 5 / 3 |
-| All of them | 39 / 165 / 133 |
+| The seventeenth read of the fixes | 0 / 6 / 3 |
+| All of them | 39 / 171 / 136 |
 
 The last read counts what each reviewer reported, and four pairs of its findings name one problem twice. One finding of the last read is rated Low to Medium and is counted as Low here. One finding of the third read of the fixes
 is rated High by one reader and Medium by the other (a tenant defines a smart group that the operator's scope names), and both readers found it: it is counted once, as Medium.
@@ -1318,6 +1319,25 @@ One more person read the batch above. It listed the routes that add a row with n
 - **A host of a tenant named like one of yours was measured against your target for that name.** The service-level target that you set for a host name was matched by name, and a tenant writes the name of its hosts: its page showed your number. A host of a tenant is matched by its id, its tags, its group and the default. In 8.0.0.
 - **A tenant that named its hosts to sort first took the slots of the automatic updates.** The plan is in the order of the host names, and each run updates a few hosts: one that sorted first every time left yours no turn. Your own hosts come first now. In 8.0.0.
 
+## The seventeenth read of the fixes
+
+One more person read the batch above. It listed the stores that only grow, the places that make an id from fewer than 64 bits and the saved secrets that a command carries to a host, and it drove each one as a tenant's administrator and as a key limited to one group. A sixth Medium came from reading the limits beside the ones it named.
+
+### Medium
+
+- **The table of live windows only grew, a deleted host left rows in four more stores, and an ignore took any text.** The window that tells a host its live view is open was written for any host that an administrator sees and never cleaned, and the heartbeat of every host reads the whole table (2 ms with none, 78 to 107 ms with 100,000 rows). A tenant that made a host, opened its live view and deleted it 33 times a second left 2.8 million rows a day. The log sweep of a host and a dismissed dependency or link suggestion (it names two hosts) stayed after the host was deleted, and an ignore of a container took any text (one tenant added 1,500 rows, 633 KB, which every page that lists the ignores reads). A window that has run out goes at the next write, a deleted host takes its rows with it (the purge has a rule for each of the four stores and for the UPS link), the four stores that had no declared shape have one, and an ignore of a container must name one that the host reports (a host reports 100 at most). In 8.0.0.
+- **An id that a request makes could be taken over.** The id of an inbound token was 32 bits, drawn without asking whether it was taken, and edit and revoke asked whether the id is one the caller may manage and then took the first row that carries it. A tenant's administrator that drew the id of one of your tokens disabled it, pinned it to its own host (so your alert appeared in its inbox) and deleted it. A tenant makes 99 tokens a second, so that is 0.4 expected hits a day against 200 of your tokens. The id of an agentless host (48 bits) took the place of the record of another host the same way, and so did the id of a tunnel and of a compose stack. Every id that a request makes for a store that more than one organisation writes to is drawn again while it is taken, an inbound token id is 64 bits, a row of a token is found by its id and its secret, and the alert id is 64 bits. In 8.0.0.
+- **A key limited to one group filled the pools that you share.** A key that you limit to a group made 200 inbound tokens (every intake request reads them all) and your own next one was refused; the same held for the blocks that people make by hand and, by the same reading, for rules, scripts, schedule jobs, rollouts, auto-patch policies and time entries. Such a key holds a fifth of an organisation's limit (never fewer than 10) in each of them. In 8.0.0.
+- **The schedule and the rollouts counted every organisation together, and a policy of a tenant pushed your rollouts out.** A tenant's administrator that filled the 200 jobs of the schedule, or the 100 rollouts, left you and every other tenant unable to add one. A policy of a tenant that spawns a rollout (a cron of every minute does) took the oldest rollout of any organisation out of the store once there were 100, yours included and running ones too. Each organisation has the limits to itself, and a rollout makes room only by removing the oldest finished rollout of its own organisation. In 8.0.0.
+- **The preview of the automatic updates told a tenant which of your private images exist.** The digest values were hidden in the last batch, and the row stayed: a project of the tenant's host is listed only when the registry's digest of an image differs from the one the host runs, so a tag that exists gave a row and a tag or a repository that does not exist gave none. The preview, the receipts and the held rows leave out a project that rests on a digest that only your credentials could fetch. In 8.0.0.
+- **The ACME issue route put your saved DNS token into a command for a key limited to part of the fleet.** The command carried the token for a domain that the key writes, to a host that the key may run commands on, and acme.sh keeps the token in `account.conf` on that host. A key limited to part of the fleet issues with what acme.sh finds on the host, as a tenant does. In 8.0.0.
+
+### Low
+
+- **A private registry whose name did not resolve at the second look was read as public.** The check answered "public" for a name that failed, so the digest of an image on a registry of your own network was readable by a tenant for as long as the lookup failed. It answers "private" for a name it cannot look up. In 8.0.0.
+- **The check of the host limit cost the square of the fleet for a scope that names a smart group with the drift facet.** One agentless host made by such a key took 92 ms at 1,205 hosts and 278 ms at 2,408, under the lock of the host store, and every request that such a scope reads cost the same. The index of the hosts and the set of drifted hosts are worked out once for a request. In 8.0.0.
+- **A host that was told to shut down with a UPS host that is gone kept the link.** It could not act (the ids are random), and it is gone with the UPS host now. In 8.0.0.
+
 ## Open
 
 Nothing that is an attack. The remainders are in the next sections, and three feature gaps:
@@ -1331,6 +1351,7 @@ Nothing that is an attack. The remainders are in the next sections, and three fe
 
 ## Known and unchanged
 
+- **A monitor of yours that runs through a host goes on running through it when you hand the host to a tenant.** A monitor that names a host (`via_host`) is sent to that host's agent, and the tenant's agent then receives the target and the port and reports the result. That is the setting working as intended when you watch a customer's network from the customer's own host, so a hand-over does not change it. Move or pause the monitors that run through a host before you give it away if you do not want the tenant to see what they probe.
 - **The playbooks that you store are a shared library.** Every administrator of a tenant reads the YAML of your playbooks and can run one against its own hosts; the writes are yours alone. A playbook is where addresses and variables live, so do not write a password or a token into one: it is read by every administrator of a tenant and by every role that may run playbooks.
 - **The machines that enrol with a token that a key limited to part of the fleet made count against the limit of the installation and the share of their tenant, not against a share of that key.** The key's own share (a fifth of the limit, inside its scope) applies to the hosts that it makes through the API.
 - **A dependency that you declare between one of your hosts and a tenant's host shows as "unverifiable".** The flow check reads the conversations of one organisation at a time, because the address of a host is text that its administrator writes: matching what your router exports to a tenant's host would let a tenant that wrote one of your addresses learn that your hosts talk. The edge you declared stays, the map draws it, and it is not confirmed by traffic. Declare it for the note, not for the check.

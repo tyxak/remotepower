@@ -25,7 +25,6 @@ chokepoint does NOT cover them — each keeps its explicit `A._scope_block_devic
 not remove them. The scope-gate guardrail (test_body_device_scope_guard) scans
 this module too (it auto-globs *_handlers.py, stripping the A. prefix).
 """
-import os
 import re
 import time
 
@@ -220,7 +219,7 @@ def handle_app_catalog_deploy():
             stacks[stack_id].update({'yaml': yaml, 'status': 'deploying',
                                      'last_action': action, 'last_action_ts': stamp})
         else:
-            stack_id, action, created = 's-' + os.urandom(6).hex(), 'up', True
+            stack_id, action, created = A._fresh_id('s-', 6, stacks), 'up', True
             before = {'status': 'created', 'last_action': '', 'last_action_ts': 0}     # what a stack that was made and not deployed looks like
             stacks[stack_id] = {
                 'name': name, 'device_id': device_id, 'yaml': yaml, 'app_id': app_id,
@@ -346,11 +345,11 @@ def handle_compose_stack_create():
     devices = A.load(A.DEVICES_FILE)
     if device_id not in devices:
         A.respond(404, {'error': 'Host not found'})
-    stack_id = 's-' + os.urandom(6).hex()
     with A._LockedUpdate(A.COMPOSE_STACKS_FILE) as stacks:      # 8.0.2: read and written under the lock
         for s in stacks.values():
             if s.get('device_id') == device_id and s.get('name') == name:
                 A.respond(409, {'error': f'a stack named "{name}" already exists on this host'})
+        stack_id = A._fresh_id('s-', 6, stacks)      # 8.0.2 (the eighteenth read): a stack with the id of another replaced it
         stacks[stack_id] = {
             'name': name, 'device_id': device_id, 'yaml': yaml,
             'status': 'created', 'created_by': actor, 'created_ts': int(time.time()),

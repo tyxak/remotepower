@@ -148,6 +148,9 @@ class TestChangesKeepToTheTenant(_Base):
 
     def test_hiding_its_own_host_still_works(self):
         self._as('tenantA')
+        # 8.0.2: an ignore of a container stands for a container the host reports
+        self.api.save(self.api.CONTAINERS_FILE, {'devA': {'ts': 1, 'items': [{'name': 'cache'}]}})
+        self.api._LOAD_CACHE.clear()
         status, _ = self._call(self.api.handle_ignored_add, 'POST',
                                {'category': 'stale_containers', 'device_id': 'devA', 'container': 'cache'})
         self.assertEqual(status, 200)

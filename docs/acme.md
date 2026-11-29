@@ -87,7 +87,8 @@ when it first issued the certificate.
 Saving credentials needs an instance admin. On an install with tenants, tenant admins
 cannot change them, and the central credentials go only into commands for hosts of the
 default tenant. A tenant's host keeps its token in its own `account.conf`, because the
-saved token would otherwise end up in `account.conf` on that host. If you saved central
+saved token would otherwise end up in `account.conf` on that host. A key or role limited to part of the fleet does
+not send them either: it issues with what `acme.sh` finds on the host. If you saved central
 credentials before 7.4.9 and have tenants, rotate the token.
 
 You can also pull credentials the other way. On the **DNS** page, **Import from agent**
