@@ -15,10 +15,10 @@ It found **fourteen High issues, twenty-three Medium issues and twelve Low issue
 them is fixed.** Nothing rated Medium or higher is open. The tests written for this review fail on the code without its fix. The list of things that are not attacks and stay as
 they are is at the end.
 
-Five more rounds followed, each by someone who had not written what they read. They have a section each below: a last read of the newest commits and of the two newest features, a penetration test
+Seven more rounds followed, each by someone who had not written what they read. They have a section each below: a last read of the newest commits and of the two newest features, a penetration test
 of the product as a person who holds an administrator's session and not their password, a read of every store and every route for whose data the caller may touch (the access findings), two
-passes made from the code itself (the scanners and the lists made by syntax tree, and the guides and the data checked against the code), and, last, a read of everything that changed after the penetration
-test. Every finding of them is fixed too. This is the count of each round:
+passes made from the code itself (the scanners and the lists made by syntax tree, and the guides and the data checked against the code), a read of everything that changed after the penetration
+test, and two reads of the fixes of that read. Every finding of them is fixed too. This is the count of each round:
 
 | Round | Findings (high / medium / low) |
 |---|---|
@@ -30,7 +30,8 @@ test. Every finding of them is fixed too. This is the count of each round:
 | The guides and the data checked against the code | 0 / 1 / 10 |
 | The read after the penetration test | 1 / 12 / 9 |
 | The read of the fixes | 5 / 11 / 5 |
-| All of them | 27 / 109 / 93 |
+| The second read of the fixes | 1 / 6 / 6 |
+| All of them | 28 / 115 / 99 |
 
 The last read counts what each reviewer reported, and four pairs of its findings name one problem twice. One finding of the last read is rated Low to Medium and is counted as Low here.
 
@@ -84,12 +85,19 @@ The last read counts what each reviewer reported, and four pairs of its findings
 | `POST /api/scans` and `POST /api/scan-schedules` with `scan_target_id`, and `POST /api/scans` with `vhost` | a verified external target is the platform operator's: a tenant's account and a key limited to part of the fleet answer 403, before the name is looked up | the platform operator |
 | a body over 2 MiB on any route (in practice `POST /api/backup/restore`) | read into memory only for a request with a session or a key; on the restore, only for the administrator of the installation; a folder's archive that the agent sends in pieces is the one body over 2 MiB that needs no header | the administrator of the installation on the restore, a signed-in caller elsewhere |
 | the typed site of a rollout ring, the bulk edit and the other boxes that take a site | a tenant's box takes no site (the operator's sites are not its to name) | the operator's organisation |
-| `/api/me/...`, `/api/my/...`, `/api/ui-prefs`, `/api/push/...`, `/api/webauthn/...`, `/api/fav`, and `POST /api/apikeys` | a request authenticated by an API key answers 403 `account_routes_need_a_person`; the label of a key that a tenant's administrator or a caller with a scope makes starts with `key:`; `GET /api/me` reads no account for a key | a signed-in person; the operator names its keys as it likes |
+| `/api/me/...`, `/api/my/...`, `/api/ui-prefs`, `/api/push/...`, `/api/webauthn/...`, `/api/favorites`, `/api/activity/clear`, and `POST /api/apikeys` | a request authenticated by an API key answers 403 `account_routes_need_a_person`; the label of a key that a tenant's administrator or a caller with a scope makes starts with `key:`, and so does the label of a key that a scope or a tenant limits when it is the name of an account; `GET /api/me` reads no account for a key | a signed-in person; the operator names its keys as it likes |
 | `PATCH` and `DELETE` of `/api/smart-groups/<name>`, `POST`, `PUT` and `DELETE` of `/api/custom-scripts`, `PATCH` and `DELETE` of `/api/device-profiles`, every route of `/api/patch-snapshots`, `PUT /api/roles/<name>` | refused to a key or a role with a scope (the role: unless its stored scope is inside the key's); applying a profile to hosts of its own stays open | an administrator with no limit |
 | `POST` and `DELETE` of `/api/cve/ignore` with a `global` record or a host beyond the scope, the list of accepted risks, `POST /api/logs/ack` with `scope: fleet` and its delete | the operator's records are not made, lifted or listed beyond the key's scope | an administrator with no limit |
 | the alerts that name no host, `DELETE /api/alerts`, `DELETE /api/ai/incident-memory`, `DELETE /api/autonomy/receipts`, `POST /api/ignored` and `/api/ignored/remove` of an item that names no host | read, not changed, by a caller with a scope | an administrator with no limit |
 | `POST /api/rollouts/<id>/pause` and `/cancel`, `POST`, `PUT` and `DELETE` of `/api/tasks` | the rollout must be inside the key's scope; the host of a task is in the caller's reach, and a task with no host is changed by whoever made it | an administrator with no limit; a signed-in role for its own hosts |
 | `POST /api/enroll/pin`, `POST /api/enrollment-tokens`, `POST /api/devices/agentless`, the list and the revoke of enrolment tokens, the list, edit and delete of inbound tokens, `GET` and `DELETE` of a saved query | a PIN is refused; a token or a host needs labels inside the scope and a token places its host without the operator's rules; a caller with a scope lists and revokes the tokens that such a caller made and sees the inbound tokens pinned to its own hosts; the private queries of others are not an administrator's | an administrator with no limit |
+| `POST /api/confirmations/<id>/approve`, `POST /api/cmdb/break-glass/<id>/approve` | refused to a request that an API key authenticates (403 `second_signature_needs_a_person`): a key that the requester made was "a different admin"; rejecting stays open | a signed-in person other than the requester |
+| `POST /api/logs/ack` with `scope: fleet` or `device_id: "*"`, and the delete of such an acknowledgement | the platform operator's: a tenant's administrator and a caller with a scope are refused, and a caller with a scope names only a host that exists (`strict` host check, 404) | the platform operator |
+| `PATCH /api/devices/<id>/pdu` | which smart plug a host is wired to: refused to a tenant's administrator and to a caller with a scope; switching a host through it is as before | the platform operator |
+| `POST` and `PUT` of `/api/maintenance` with `public: true` | refused likewise; the public status page announces only a window that the operator owns, one made before included | the platform operator |
+| `POST` and `PUT` of `/api/automation/rules` with a `run_script` action, and the rule when it fires | the script has to be one that the caller may see (`script_id not found`), and a rule runs only a script that the tenant that owns it may use | the scripts of the owner of the rule |
+| `POST /api/smart-groups` | a caller with a scope does not make a group of a name that a role, a key, a rule, a policy, a rollout or a window names (answered as a name that is taken) | an administrator with no limit; a tenant's administrator |
+| `POST /api/cmdb/vault/checkout`, `POST /api/alerts/<id>/ai-triage` and its `/feedback` | the credential has to be the host's; an alert that names no host is not rated or re-triaged by a caller with a scope | an administrator; an alert in the caller's reach |
 | writes to the operator's own records, the calendar among them | refused to every caller with a scope, a role that is not an administrator included (time entries are the person's own) | an administrator with no limit |
 
 ## How it was done
@@ -846,7 +854,7 @@ is the readers' findings, with the gap in the Windows one-line installer that on
 - **A key's label made it the owner of an account.** A key has a free-text `user` that `verify_token` hands back as the name of the caller, and every route that works on "the caller's own" found the account of that
   name. A viewer key made by a key limited to one group, or by a tenant's administrator, with `user: admin` listed the operator's sessions, deleted its passkey, signed it out and put its own address on the
   operator's notifications, so the alerts of the whole fleet went there. A key that is not made by the operator now gets a label that starts with `key:`, which no account name can, and the routes that act on an
-  account (`/api/me/...`, `/api/my/...`, `/api/ui-prefs`, `/api/push/...`, `/api/webauthn/...`, `/api/fav`) answer 403 to any key, whatever it is called. `GET /api/me` is still answered and no longer reads an
+  account (`/api/me/...`, `/api/my/...`, `/api/ui-prefs`, `/api/push/...`, `/api/webauthn/...`, `/api/favorites`, `/api/activity/clear`) answer 403 to any key, whatever it is called. `GET /api/me` is still answered and no longer reads an
   account by the label. In 8.0.0.
 - **A key limited to one group rewrote the rules of a smart group that other scopes name.** A role, a key, a rollout or an auto-patch policy can name `smart:<name>`, which means whatever the rules match now. The
   key changed the rules of the operator's group, and a role limited to it then ran a command on a host outside the group; deleting the group took the reach away. Changing and deleting a smart group is the
@@ -903,6 +911,56 @@ is the readers' findings, with the gap in the Windows one-line installer that on
 - **The secret scanner skipped the translation file by path.** A token pasted into `i18n.js` went unseen. The path stays (the dictionary holds the label of an OpenSSH key six times, which reads as a key),
   and a test scans the file for everything else without it and finds the label and nothing more. In 8.0.0.
 
+## The second read of the fixes
+
+The fixes of the round above had been read by nobody else either, so two more people read them. One tried to get round each of them as every kind of caller (a key limited by a group, by a tag or by two things at
+once, a role, a tenant's administrator, a key that the operator labelled with the name of an account) and looked for what they broke. The other drove, with real bodies, the write handlers that the earlier readers had read
+and not run (rules, windows, policies, schedules, backup jobs, stacks, playbooks, rollouts, scripts, the CMDB, the settings, and every route of a host that takes a second host or a free label). Each finding had to come with a
+script that ran against a seeded copy, and the scripts were run again here. Two lessons came back. **A fix that asks for "an administrator that no scope limits" lets a tenant's administrator through, because that is one.**
+And **an id that nothing has is not "outside the scope"**: a check that refused a host beyond the scope let a host that does not exist pass, and the id `*` is the key of a fleet-wide acknowledgement.
+
+### High
+
+- **A tenant's administrator made and lifted the fleet-wide acknowledgement of a log line.** The fix of the round above refused a caller with a scope, and a tenant's administrator has none. The acknowledgement is stored under a key
+  that every host of every tenant matches, so the administrator of one tenant silenced a line on every tenant's hosts, closed four open alerts of three tenants in its name, and lifted the operator's own acknowledgement.
+  Both routes are the platform operator's now: a tenant and a scope are both refused. In 8.0.0.
+
+### Medium
+
+- **A key limited to one group made the same acknowledgement by naming the host `*`.** The check that refuses a host beyond the scope answered 404 for an id that no host has to a caller that a tenant confines, and let it through
+  for one that a scope confines, so `device_id: "*"` stored the key of the fleet. The check answers the same to both now, which also closes the same shape in the other 61 places that ask it: an inbound token pinned to
+  an id that names nothing, a switch of the checks of a host that does not exist (the Low below). In 8.0.0.
+- **One person gave both signatures of a rule of two people with a key she made herself.** A break-glass reveal of a credential, and a change that waits for "a different admin", compare the names of the person who asked and
+  the one who approved, and the name of a key is its label (`key:alice`, which is not `alice`). With the key the requester approved her own request and read the credential, and a reboot ran on a tenant's host as
+  `mcp:alice (approved by key:alice)`. Both approvals answer 403 `second_signature_needs_a_person` to a request that a key authenticates, before the handler. Rejecting is not a signature and stays open. In 8.0.0.
+- **A key limited to one group chose what another principal's scope reaches, by making a smart group of the name that scope uses.** A role limited to `smart:canary` reaches nothing while no group has that name (the operator had
+  deleted it, or had set the role up first). The key made `canary` with the rule "every monitored host", and the user of the role reached hosts outside the key's own scope. A caller with a scope does not make a group of a
+  name that a role, a key, a rule, a policy, a rollout or a window names; the answer is the one for a name that is taken. In 8.0.0.
+- **A tenant's administrator and a key limited to one group put text of their own on the operator's public status page.** A maintenance window can be marked public with a title, and the title is announced on the page that anyone with the
+  status token reads ("all services down, call ..."). Writing the text is the platform operator's now, and the page announces only the windows that the operator owns, which also takes the text of the windows that were made
+  before off it. The status of the hosts under a window is corrected for every window, as it was. In 8.0.0.
+- **An automation rule ran a script that its owner could not see.** This release made the script library the operator's and a test says that every reader of the stores asks. One reader was excused by a line in its list of exceptions
+  that said only the platform operator saves a rule, which is not so, and the rule took any script id. A tenant's administrator who knew the id of one of the operator's scripts (it is never listed to it) made a rule, and the body was
+  queued as root on its own host with the output coming back to it. The create and the edit refuse a script that the caller may not see, the action looks the script up for the tenant that owns the rule, and the exception is off the
+  list (the test fails on the code before). **Behaviour that changed for the operator:** a rule of a tenant that names one of your scripts stops running it. In 8.0.0.
+- **A key limited to one group, or a tenant's administrator, cut the power of a host that it does not reach.** The mapping of a host to a smart plug stored any address and outlet, and switching a host off is the key's own `command`.
+  The key mapped its own host to the plug of another host, switched its own host off, and the server sent the request that cut the power of the other one (private addresses are allowed here, as plugs are on the LAN). Which plug a
+  host is wired to is the platform operator's now; switching a host on or off through that wiring is as before. In 8.0.0.
+
+### Low
+
+- **A key labelled with the name of an account acted as that account on what it owns.** A key limited to a group that the operator had labelled `svc` edited and deleted the host-less tasks of the account `svc`, and one labelled `admin` those of
+  the operator. A key that a scope limits (or a tenant, while tenancy is on) is labelled `key:<label>` when the label is the name of an account; a key that nothing limits keeps its label. In 8.0.0.
+- **Two routes of a person's own record were not on the list of routes that refuse a key.** The list named `/api/fav`, which no route has (it is `/api/favorites`), and the stamp that hides a person's activity was not on it. A key labelled with
+  the operator's name set its favourites and hid its activity feed. Both are on the list, and a test derives the class from the code: every handler that writes a person's own record and asks for nothing but a signed-in caller is driven through
+  a key labelled `admin`. In 8.0.0.
+- **A key limited to one group rated and rewrote the AI verdict of an alert that names no host.** The acknowledge and the resolve of such an alert were closed to it, and the rating of the verdict and a new triage run (which calls the provider and
+  replaces the verdict) were not. In 8.0.0.
+- **A key limited to one group switched the checks of a host that does not exist.** It wrote `host_checks_disabled["<id>"]` into the settings of the installation. Closed by the same change as `device_id: "*"`. In 8.0.0.
+- **A vault checkout could name the credential of another host.** The reveal answers 404 for that pair, so nothing was granted, and the page of live access showed a row that names a host and a credential that do not belong together. In 8.0.0.
+- **The restore under `/api/v1/` was not the restore for the rule of the large body.** `/api/v1/*` is the same route as `/api/*`, and the worker read the versioned path as another route: a body of 3 MiB from a viewer was read before the
+  refusal. The shipped nginx files take 2 MB there, so this reached only a worker served without them. In code new in this release.
+
 ## Open
 
 Nothing that is an attack. The remainders are in the next sections, and one feature gap:
@@ -913,6 +971,10 @@ Nothing that is an attack. The remainders are in the next sections, and one feat
 
 ## Known and unchanged
 
+- **A key or a role of your own organisation that is limited by a group, a tag, a site or a smart group reaches the hosts of every tenant that carry that label.** A tenant names the groups, tags and site of its own hosts, and the operator
+  sees all tenants, so a scope narrows what the operator could reach to what carries the label, wherever the host is. Every route answers the same (rollouts, auto-patch, playbooks, windows, links). Advice: do not read such a scope as
+  a wall around a tenant. A key that must stay inside one tenant is made by that tenant's administrator.
+- **A key limited to part of the fleet makes a smart group and cannot change or delete the one it made.** A role or a rollout can name any group, so the change is the operator's. The key makes a group of a new name; the operator, or a key with no scope, edits it.
 - **A key limited to part of the fleet cannot make a monitoring script, edit a host profile or read a patch snapshot.** The three have no scope stamp, and a stamp would let a key keep the ones it made. The
   closed families cost a delegated key two things: monitoring scripts for its own hosts, and the baseline of a snapshot. A key with no scope does that work. A stamp on each object is the way to give them back,
   and it is a change to the stores that this release does not make.

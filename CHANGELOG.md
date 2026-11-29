@@ -678,7 +678,7 @@ what it can see and reports the kernel it runs. The release page is [docs/v8.0.2
   agent drops its enrolment token from its environment, and the demo's two units cannot reach `/var/lib/remotepower` (`tests/test_v802_small_findings_of_the_read.py`).
 - **A key's label could make it the owner of an account.** The `user` of an API key is free text, and `verify_token` handed it back as the name of the caller, so a viewer key made with `user: admin` by a key with a
   scope or by a tenant's administrator listed the operator's sessions, deleted its passkey, signed it out and put its own address on the operator's notifications. A key that such a caller makes is labelled `key:<name>`
-  (account names have no colon), the routes of a person's own account (`/api/me/...`, `/api/my/...`, `/api/ui-prefs`, `/api/push/...`, `/api/webauthn/...`, `/api/fav`) answer 403 `account_routes_need_a_person` to any key, and
+  (account names have no colon), the routes of a person's own account (`/api/me/...`, `/api/my/...`, `/api/ui-prefs`, `/api/push/...`, `/api/webauthn/...`, `/api/favorites`, `/api/activity/clear`) answer 403 `account_routes_need_a_person` to any key, and
   `GET /api/me` does not read the account that the label names. In 8.0.0. **Held by** `tests/test_v802_authz_limited_key_readers_round.py`.
 - **A key limited to part of the fleet changed what other people's reach and findings are made of.** The rules of a smart group that a role or a rollout names, a monitoring script (root on every host it is assigned to), a
   host profile, a patch snapshot (read too), the operator's private saved queries, the operator's role, an inbound token with no host, the tokens of enrolment that other callers made, the operator's `global` accepted
@@ -691,6 +691,28 @@ what it can see and reports the kernel it runs. The release page is [docs/v8.0.2
   the data folder and did not take the inherited rights off it before the enrolment, as `install-windows.ps1` has since 7.5.0 (`tests/test_v802_win_installer_data_folder_owner.py`). The pre-push hook compared its stamp with
   HEAD and not with the commits that are pushed, a tag included, and a test scans the translation file, which the secret scanner skips by path, for everything but the label of an OpenSSH key
   (`tests/test_v802_gitleaks_stops_a_private_key.py`).
+- **A tenant's administrator made and lifted the fleet-wide acknowledgement of a log line, and a key limited to one group made it by naming the host `*`.** The fix of the read above refused a caller with a scope, and a tenant's
+  administrator has none; the acknowledgement is stored under `*|<unit>|<signature>`, which every host of every tenant matches, so one tenant's administrator silenced a line on every tenant's hosts, closed the open alerts of
+  all of them in its name and lifted the operator's own. Both routes ask `_require_platform_operator` now. `device_id: "*"` is the same key (`ack_key` writes an empty id as `*`), and `_scope_block_device(..., strict=True)`
+  answered 404 for an id that no host has to a caller that a tenant confines and let it through for one that a scope confines; it answers 404 to both, which also closes the other 61 places that ask it (a switch of the checks of a
+  host that does not exist, an inbound token pinned to an id that names nothing). In 8.0.0. **Held by** `tests/test_v802_authz_third_read.py`.
+- **One person gave both signatures of a rule of two people with a key she made herself.** The break-glass reveal and a change that waits for "a different admin" compare the names of the requester and the approver, and a
+  key's name is its label (`key:alice`). With a key the requester approved her own request, read the credential, and ran a reboot on a tenant's host as `mcp:alice (approved by key:alice)`. Both approvals answer 403
+  `second_signature_needs_a_person` to a request that a key authenticates (`_SECOND_SIGNATURE_ROUTES`, in the gate that runs before every handler); rejecting is not a signature and stays open. In 8.0.0. **Held by** the same module.
+- **A key limited to one group chose what another role reaches by making a smart group of the name that the role uses.** A scope that names `smart:<name>` reaches nothing while no group has the name, and the key made the group with the
+  rule "every monitored host". A caller with a scope does not make a group of a name that a role, a key, a rule, a policy, a rollout or a window names (`_smart_group_names_in_use`; the answer is the one for a taken name). In 8.0.0.
+- **A tenant's administrator and a key limited to one group put text of their own on the operator's public status page.** The text of a maintenance window (`public`, `public_title`) is the platform operator's, and the page announces only the
+  windows that the operator owns, which also takes the ones made before off it. In 8.0.0.
+- **An automation rule ran a script that its owner could not see.** `_run_automation_action` read the script store with a plain `load` and the list of exceptions of the script ratchet excused it with "only the platform operator saves a
+  rule", which is not so. The create and the edit refuse a script that the caller may not see (`script_id not found`; a script that the stored rule already names stays), the action looks the script up for the tenant that owns the rule
+  (`_rule_owner_gate`, `_script_visible_to`), and the exception is off the list, so the ratchet fails on the code before. A rule of a tenant that named a script of the operator stops running it. In 8.0.0.
+- **A key limited to one group, or a tenant's administrator, cut the power of a host that it does not reach.** `PATCH /api/devices/<id>/pdu` stored any address and outlet, and the key switched its own host off through the plug of another. Which
+  plug a host is wired to is the platform operator's (`_require_platform_operator`); switching a host through it is as before. In 8.0.0.
+- **Smaller ones, of the third read.** A key that a scope limits (or a tenant, with tenancy on) is labelled `key:<label>` when the label is the name of an account, so it does not change the host-less tasks of that account; the list of
+  routes that refuse a key (`_PERSON_ONLY_PREFIXES`) named `/api/fav`, which no route has, and missed `/api/activity/clear`, and a test derives the writers of a person's own record from the code and drives each through a key; the rating of an AI verdict
+  and a new triage run for an alert that names no host are closed to a caller with a scope; a vault checkout names a credential of the host; a key limited to one group no longer writes the checks of a host that does not exist; the
+  restore under `/api/v1/` is the restore for the rule of the large body (`wsgi._route_of` strips the version as `api.path_info` does). **Held by** `tests/test_v802_authz_third_read.py`, `tests/test_v802_large_body_needs_an_administrator.py`
+  and `tests/test_v802_authz_scripts.py`.
 
 ### Enrolment and sign-in
 

@@ -25,6 +25,7 @@ ROUNDS = {
     "The guides and the data checked against the code": "Found while the guides and the data were checked against the code",
     "The read after the penetration test": "The read after the penetration test",
     "The read of the fixes": "The read of the fixes",
+    "The second read of the fixes": "The second read of the fixes",
 }
 
 
