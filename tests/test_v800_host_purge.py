@@ -101,7 +101,8 @@ NOT_IN_THE_SEED = {
     ('ip_intel_intake.json', 2): 'the seeded intake queue is empty (the pass drains it every minute); test_what_a_sensor_queued_for_the_host_goes_with_it drives the real producer',
     ('ip_intel.json', 2): 'the demo has no address that two hosts added evidence to; tests/test_v802_ipintel_evidence_scope.py drives the rule with the real sweep',
     ('ip_intel.json', 3): 'the demo has no address that two hosts added evidence to; tests/test_v802_ipintel_evidence_scope.py drives the rule with the real sweep',
-    ('metrics_rollup.json', 0): 'the demo seed builds no metric roll-ups (the sweep makes them from the samples); test_fleet_read_failed_prunes deletes a host that has them through the real purge and reads the store back',
+    ('config.json', 1): 'the demo seed has no exposure mute that names a host; tests/test_v802_authz_seventh_read.py deletes a host through the real purge with rules for two hosts and reads what is left',
+    ('metrics_rollup.json', 0):'the demo seed builds no metric roll-ups (the sweep makes them from the samples); test_fleet_read_failed_prunes deletes a host that has them through the real purge and reads the store back',
 }
 
 

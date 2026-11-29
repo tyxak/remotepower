@@ -157,7 +157,8 @@ RULES: dict[str, tuple[Rule, ...]] = {
     "devices.json": (put(field="connected_to", to={"connected_to": ""}), unlist("*", "depends_on")),
     "config.json": (
         put("integrations", field="device_id", to={"device_id": ""}),
-    ),  # an integration that ran on the host is unbound
+        drop("exposure_mutes", field="device_id"),
+    ),  # an integration that ran on the host is unbound; a rule that muted a port of the host goes with it (it counted against the limit of the organisation that the host belonged to)
 }
 
 STORES = tuple(RULES)

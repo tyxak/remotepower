@@ -15799,6 +15799,9 @@ def _run_automation_action(action, event, payload, dev_id, cfg, rule):
                 'assignee': '', 'group': _sanitize_str(str(action.get('group', '')), 64),
                 'created_by': 'automation', 'auto_rule': rule.get('id'),
                 'created_at': now, 'updated_at': now, 'messages': [],
+                # 8.0.2 (the seventh read): whose ticket it is when its host is gone. The owner is read from the host while it exists, and a ticket that nobody opened and no host names was the operator's:
+                # a tenant that deleted the hosts of the tickets its rules had opened moved them into the operator's limit, and out of its own sight
+                'tenant_gate': _device_tenant(dev),
             })
         audit_log('automation', 'rule_open_ticket',
                   f"rule={rule.get('id')} dev={dev_id} #{number} on {event}")
@@ -21560,6 +21563,18 @@ def _org_count(rows, org=None, owner_of=None):
     if owner_of is not None:
         return sum(1 for r in rows if (owner_of(r, hosts) or DEFAULT_TENANT) == me)
     return sum(1 for r in rows if _org_of_row(r, hosts, users) == me)
+
+
+def _org_count_new(rows, candidate, owner_of=None):
+    """How many of `rows` the organisation holds that will count the row about to be made (`candidate`, the dict it will be stored as). 8.0.2 (the seventh read): a limit was checked
+    against the caller's organisation and the row was counted in the organisation of the host it names, so a key of the operator that is limited to a label that a tenant's hosts carry
+    was never stopped (the tenant's limit filled and the tenant was refused). The row is counted where it will be read, and that is the one limit it has to fit under."""
+    rows = list(rows)
+    if not _tenancy_enforced():
+        return len(rows)
+    hosts, users = _load_ro(DEVICES_FILE) or {}, _load_ro(USERS_FILE) or {}
+    org = (owner_of(candidate, hosts) if owner_of is not None else _org_of_row(candidate, hosts, users)) or DEFAULT_TENANT
+    return _org_count(rows, org=org, owner_of=owner_of)
 
 
 def _caller_is_superadmin():
@@ -52939,7 +52954,7 @@ def handle_netscan_schedules():
         respond(400, {'error': 'interval_minutes must be an integer (minutes, 15..10080)'})
     sid = secrets.token_hex(8)
     with _LockedUpdate(NETSCAN_SCHEDULES_FILE) as scheds:
-        if _org_count(scheds.values()) >= MAX_NETSCAN_SCHEDULES:      # 8.0.2 (the fifth read): per organisation
+        if _org_count_new(scheds.values(), {'device_id': dev_id, 'created_by': actor}) >= MAX_NETSCAN_SCHEDULES:      # 8.0.2 (the fifth read): per organisation, the one that will count the schedule
             respond(400, {'error': f'schedule limit reached (max {MAX_NETSCAN_SCHEDULES})'})
         scheds[sid] = {'id': sid, 'device_id': dev_id, 'subnet': subnet,
                        'interval_minutes': interval, 'enabled': True,
@@ -65105,7 +65120,7 @@ def handle_scan_schedules_create():
         if sat_id not in _sats or not _sats[sat_id].get('scanner'):
             respond(400, {'error': 'unknown or non-scanner satellite'})
     scheds = load(SCAN_SCHEDULES_FILE) or {}
-    if _org_count(scheds.values()) >= 100:      # 8.0.2 (the fifth read): per organisation
+    if _org_count_new(scheds.values(), {'device_id': dev_id, 'actor': actor}) >= 100:      # 8.0.2 (the fifth read): per organisation, the one that will count the schedule
         respond(400, {'error': 'schedule limit reached (max 100)'})
     now = int(time.time())
     sid = secrets.token_hex(8)
@@ -70406,7 +70421,7 @@ def handle_alert_mutes():
                               (not m.get('container') and m.get('event') == event))), None)
         if existing:
             mute_id = existing['id']     # idempotent — already muted
-        elif _org_count(mutes) >= MAX_ALERT_MUTES:      # 8.0.2 (the fifth read): per organisation
+        elif _org_count_new(mutes, {'device_id': device_id, 'created_by': actor}) >= MAX_ALERT_MUTES:      # 8.0.2 (the fifth read): per organisation, the one that will count the mute
             respond(400, {'error': 'alert-mute limit reached'})
         else:
             mute = {'id': secrets.token_urlsafe(8), 'device_id': device_id,
@@ -75644,8 +75659,8 @@ def handle_exposure_mute():
         elif rule not in mutes:
             # 8.0.2 (the sixth read): the 200 were one list for the installation, cut with `[:200]` after the answer was built: a tenant that added 205 rules left the operator's and the others' new rules
             # dropped, and the answer said they were stored. The limit is the organisation's own, and it is refused instead of cut.
-            if _org_count(mutes) >= MAX_EXPOSURE_MUTES:
-                respond(400, {'error': f'exposure mute limit reached (max {MAX_EXPOSURE_MUTES})'})
+            if _org_count_new(mutes, rule) >= MAX_EXPOSURE_MUTES:      # the organisation of the host that the rule names (the operator's for a rule for every host)
+                respond(400, {'error': 'exposure mute limit reached', 'max': MAX_EXPOSURE_MUTES})
             mutes.append(rule)
         cfg['exposure_mutes'] = mutes
     resolved = 0

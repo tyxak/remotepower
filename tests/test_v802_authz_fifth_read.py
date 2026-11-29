@@ -470,7 +470,7 @@ class TestMailFromTheOperatorsServer(unittest.TestCase):
     def test_the_operator_mails_anyone(self):
         r = self.r
         self.assertEqual(r['operator_to_anyone'], 200)
-        self.assertEqual(r['sent'], [['boss@acme.example'], ['Boss@ACME.example'], ['anyone@example.org']])
+        self.assertEqual(r['sent'], [['boss@acme.example'], ['boss@acme.example'], ['anyone@example.org']], 'a tenant\'s mail goes to the address that wrote, in the form the mailbox recorded it')
 
 
 class TestACredentialThatATenantMadeAppliesToThatTenantsHosts(unittest.TestCase):

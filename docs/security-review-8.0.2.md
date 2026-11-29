@@ -15,10 +15,10 @@ It found **fourteen High issues, twenty-three Medium issues and twelve Low issue
 them is fixed.** Nothing rated Medium or higher is open. The tests written for this review fail on the code without its fix. The list of things that are not attacks and stay as
 they are is at the end.
 
-Ten more rounds followed, each by someone who had not written what they read. They have a section each below: a last read of the newest commits and of the two newest features, a penetration test
+Eleven more rounds followed, each by someone who had not written what they read. They have a section each below: a last read of the newest commits and of the two newest features, a penetration test
 of the product as a person who holds an administrator's session and not their password, a read of every store and every route for whose data the caller may touch (the access findings), two
 passes made from the code itself (the scanners and the lists made by syntax tree, and the guides and the data checked against the code), a read of everything that changed after the penetration
-test, and five reads of the fixes of that read. Every finding of them is fixed too. This is the count of each round:
+test, and six reads of the fixes of that read. Every finding of them is fixed too. This is the count of each round:
 
 | Round | Findings (high / medium / low) |
 |---|---|
@@ -34,7 +34,8 @@ test, and five reads of the fixes of that read. Every finding of them is fixed t
 | The third read of the fixes | 2 / 3 / 1 |
 | The fourth read of the fixes | 1 / 5 / 5 |
 | The fifth read of the fixes | 0 / 4 / 2 |
-| All of them | 31 / 127 / 107 |
+| The sixth read of the fixes | 1 / 1 / 3 |
+| All of them | 32 / 128 / 110 |
 
 The last read counts what each reviewer reported, and four pairs of its findings name one problem twice. One finding of the last read is rated Low to Medium and is counted as Low here. One finding of the third read of the fixes
 is rated High by one reader and Medium by the other (a tenant defines a smart group that the operator's scope names), and both readers found it: it is counted once, as Medium.
@@ -102,9 +103,9 @@ is rated High by one reader and Medium by the other (a tenant defines a smart gr
 | `POST` and `PUT` of `/api/automation/rules` with a `run_script` action, and the rule when it fires | the script has to be one that the caller may see (`script_id not found`), and a rule runs only a script that the tenant that owns it may use | the scripts of the owner of the rule |
 | `POST /api/smart-groups` | a caller with a scope does not make a group of a name that a role, a key, a rule, a policy, a rollout or a window names (answered as a name that is taken) | an administrator with no limit; a tenant's administrator |
 | `POST /api/itsm/in/<token>` | a tenant's token (pinned to one of its hosts) closes the alerts of that tenant's hosts only, and counts only those | the operator's token closes any |
-| `GET /api/exposure`, `POST /api/exposure/mute` | the list of mutes holds the rules that name a host the caller sees; the rules for every host are the operator's | the platform operator |
+| `GET /api/exposure`, `POST /api/exposure/mute` | the list of mutes holds the rules that name a host the caller sees; the rules for every host are the operator's, and the rules of a host go when the host is deleted; the limit is the one of the organisation that counts the rule | the platform operator |
 | every route that stores a row under a limit, and the ring of stored scans | the limit is counted over the caller's own organisation's rows (`_org_count`), and a new scan evicts that organisation's oldest finished scans | each organisation, for itself |
-| `POST /api/tickets`, `POST /api/tickets/<id>/email` | a ticket carries the tenant of the caller that opened it; a tenant mails the people who have written to the ticket by e-mail (what the mailbox poller recorded) and no one else | the operator mails anyone |
+| `POST /api/tickets`, `POST /api/tickets/<id>/email` | a ticket carries the tenant of the caller that opened it; a tenant mails the people who have written to the ticket by e-mail (the address that the mailbox poller read from the whole From line) and no one else, and the satisfaction survey of a tenant's ticket goes to such a person only | the operator and its staff mail anyone |
 | `PUT` and `DELETE` of `/api/maintenance/<id>` | a tenant's administrator changes the windows that its tenant owns, and is shown the operator's and cannot change them (404); the text for the status page is refused with or without `public` | the owner of the window; the platform operator |
 | `GET`, `PUT` and `DELETE` of `/api/tasks`, and `POST /api/tasks` | a task that names no host belongs to the tenant of its maker (`tenant_gate`, or the maker's account for a task made before); a tenant reads and changes its own board | the owner; the platform operator reads all |
 | a smart group named by a scope, a ring or a window | a group that a tenant made holds that tenant's hosts only (`_smart_group_applies`); the operator's group matches every host that its rules match; the rings of a rollout and of an auto-patch policy count as names in use | the platform operator for a group of the operator's |
@@ -1070,6 +1071,32 @@ another organisation. The second found one Low and said that no list showed a ro
 - **A ticket was counted for one organisation and read by another.** The count read the stamp and the visibility read the host first, so the operator's tickets about a tenant's host were the tenant's to read and the operator's to count. One function decides both now. In the new limits of this round.
 - **The list of exposure mutes left out the operator's own rules for the operator's other users.** A viewer of the operator's organisation, and a role limited to part of the fleet, read the rules that name a host and not the rules for every host. They read both now. A caller that a role or a key limits to part of the fleet, like a tenant, reads the rules that name its own hosts. In the first version of this round's fix.
 
+## The sixth read of the fixes
+
+One more person read the batch above. They drove the real mailbox poller with a fake mailbox and a fake mail server, drove the limits with the constants lowered, and drove each route as every kind of caller that the earlier reads had used. They found this:
+
+### High
+
+- **A tenant mailed any address from the operator's server again, with no forged mail.** The mailbox poller cut the From line to 200 characters and then found an address in the cut text with a pattern. A sender with a domain of its own, whose mail passes SPF, DKIM and DMARC, wrote
+  `"AAAA..." <x@bank.com.attacker.example>` with the cut right after `x@bank.com`: the message joined the tenant's ticket as `x@bank.com`, and the tenant could mail that address from the operator's server. A name in quotes that held an address was read as that address too. The address is
+  read once now, from the whole line, by a strict reading (exactly one plain address: bare, in angle brackets or after a name; anything else names none), is recorded on the message (`from_addr`), and every later decision uses it: who may write to a ticket, whom a tenant may mail, whom a survey goes to.
+  A message from before the fix counts only when its author text was too short to have been cut. In the fix of the fifth read.
+
+### Medium
+
+- **A limit was checked against one organisation and the row was counted in another.** Three shapes. The exposure rules of a host that a tenant had deleted stayed in the store and were counted in the operator's limit: a tenant moved its rules into the operator's count by making a host, adding 200
+  rules and deleting the host, and the store grew by 200 rows each time until the operator was refused. A ticket that a tenant's rule had opened for a host that was deleted later became the operator's, because the owner is read from the host and nothing else named the tenant. And a key of the operator that is
+  limited to a label that a tenant's hosts carry was checked against the operator's count while its rows were counted for the tenant, so nothing stopped it (exposure rules, tickets and network scan schedules). The rules of a deleted host go with it, a ticket that a rule opens carries the organisation of
+  its host, and a limit is checked against the organisation that will count the row (`_org_count_new`). In 8.0.0 for the rules of a deleted host, and in the limits of the fifth read for the rest.
+
+### Low
+
+- **The operator's own staff were refused mail as if they were customers.** The rule for a tenant's mail applied to every caller that has a tenant, and the operator's staff have one (the default tenant): a role that may patch and command, and an administrator who is not the superadmin, could mail only addresses
+  that had written in. A tenant is a caller outside the operator's organisation now. In the fix of the fifth read.
+- **A reply to a person who wrote in was refused when the name in the From line held an unquoted comma** (`Mueller, Hans <hans@acme.example>`). The strict reading accepts it. In the fix of the fifth read.
+- **The satisfaction survey went to any address that a tenant typed.** With `ticket_csat_enabled`, resolving a tenant's ticket mailed the survey (a fixed text, once for each ticket) to the `to_email` that the tenant had typed, or to the contact in its own host record. For a ticket of a tenant it goes to a person who
+  wrote to it by mail now. In 8.0.0.
+
 ## Open
 
 Nothing that is an attack. The remainders are in the next sections, and one feature gap:
@@ -1081,8 +1108,9 @@ Nothing that is an attack. The remainders are in the next sections, and one feat
 ## Known and unchanged
 
 - **A tenant's mail goes to the addresses that the mailbox recorded, and the From line of a message is the sender's own claim.** A message that names a ticket joins it only from an address that is on the ticket, and a tenant types the contact of a
-  ticket it opens. A tenant that can send mail to the ticket mailbox with a forged From line can therefore name an address that is on its own ticket as a correspondent, and then mail it. The SPF, DKIM and DMARC checks of the mailbox's provider are what refuse
-  such a message, and they do for any address whose domain enforces them. There is no setting that turns the ticket e-mail off for one tenant.
+  ticket it opens. A tenant that can send mail to the ticket mailbox with a forged From line (the address is read from the whole line by a strict reading, but the line itself is what the sender wrote) can therefore name an address that is on its own ticket as a correspondent, and then
+  mail it. The SPF, DKIM and DMARC checks of the mailbox's provider are what refuse such a message, and they do for any address whose domain enforces them. A line that does not name exactly one plain address (an address inside an unquoted name, an unclosed bracket, two From lines, a comment after
+  the address) writes to no ticket. There is no setting that turns the ticket e-mail off for one tenant.
 - **User names are one namespace for the installation.** A tenant's administrator that makes an account with the name of another organisation's account is told that the name exists. Telling a taken name from a free one is what a shared namespace
   does, and a name per tenant would change every sign-in. The names of the operator's and of other tenants' accounts can be tried one by one, at the rate that the account routes allow.
 - **Each organisation has its own limit, so the store can hold more than the limit says.** 50 API keys is 50 for the operator and 50 for each tenant. The limits were there to bound the size of a store, and the number of tenants bounds it now (200 at most).

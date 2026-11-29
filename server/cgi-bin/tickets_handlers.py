@@ -306,7 +306,10 @@ def handle_tickets():
             _seed_msgs = [{'direction': 'note', 'author': 'alert', 'ts': now, 'body': _detail}]
     with A._LockedUpdate(A.TICKETS_FILE) as store:
         tickets = store.setdefault('tickets', [])
-        if A._org_count(tickets, owner_of=A._ticket_tenant) >= A.MAX_TICKETS:      # 8.0.2 (the fifth read): per organisation
+        # 8.0.2 (the fifth read): per organisation, and (the seventh) the one that will read the ticket: a key of the operator that is limited to a label that a tenant's hosts carry opens a ticket for a
+        # host of the tenant, which counts it, and it was checked against the operator's count and never stopped
+        if A._org_count_new(tickets, {'device_id': device_id, 'affected_devices': affected, 'created_by': actor, 'tenant_gate': A._tenant_gate()},
+                            owner_of=A._ticket_tenant) >= A.MAX_TICKETS:
             A.respond(400, {'error': f'ticket limit reached (max {A.MAX_TICKETS})'})
         if number is None:
             seq = int(store.get('ticket_seq') or 0) + 1
@@ -694,6 +697,10 @@ def handle_ticket_update(tid):
                         and _csat_enabled() and not t.get('csat_sent')):
                     _to = (t.get('to_email') or ''
                            or _ticket_contact_email(t.get('device_id')))
+                    # The seventh read: the survey is mail from the operator's server, and for a ticket of a tenant the address is text that the tenant typed (`to_email`) or wrote in its own
+                    # host record. It goes to a person who wrote to the ticket by mail, as the tenant's own mail does, and to nobody else.
+                    if A._tenancy_enforced() and A._ticket_tenant(t) != A.DEFAULT_TENANT:
+                        _to = next(iter(_heard_addresses(t)), '')
                     if _to and '@' in _to:
                         t['csat_sent'] = True
                         csat_target = (_to, {'id': t.get('id'), 'number': t.get('number')})
@@ -1077,14 +1084,14 @@ def handle_ticket_send_email(tid):
     # poller wrote counts as having heard from an address (`channel: email`, `direction: in`): a message that a person adds to the ticket from the page is `web`, with the author the caller's name (a key
     # labelled `victim@evil.example` is `key:victim@evil.example`, which parses as that address), and the contact of the host is text that the tenant writes in its own CMDB record, so neither is an address
     # that the ticket has heard from. The operator mails anyone, as before.
-    if A._tenant_gate() is not None:
-        import email.utils as _eu
-        _heard = {_eu.parseaddr(str(m.get('author') or ''))[1].strip().lower()
-                  for m in (t.get('messages') or [])
-                  if isinstance(m, dict) and m.get('direction') == 'in' and m.get('channel') == 'email'}
-        _heard.discard('')
-        if _eu.parseaddr(to)[1].strip().lower() not in _heard:
+    # The seventh read: "a tenant" is a caller outside the operator's organisation. The test was that the caller has a tenant at all, and the operator's own staff (a role that may patch and
+    # command, an administrator who is not the superadmin) have one too, the default tenant: they were refused as if they were a customer. The recipient is read by the same strict reading
+    # as the address that wrote (`_sender_address`), and the message goes to that address and to nothing else that the typed text might also name.
+    if not A._caller_in_operator_org():
+        _to_addr = _sender_address(to)
+        if not _to_addr or _to_addr not in set(_heard_addresses(t)):
             A.respond(403, {'error': 'A tenant mails the people who have written to this ticket by e-mail. Ask the platform operator to mail anyone else.'})
+        to = _to_addr
     # Per-user signature is stored as HTML (rich vCard-style block). The plain
     # part strips tags; an HTML alternative carries the rich signature.
     sig = (((A.load(A.USERS_FILE) or {}).get(actor) or {}).get('ui_prefs') or {}).get('signature', '')
@@ -1357,6 +1364,47 @@ def _attachment_bytes_used():
     return total
 
 
+# 8.0.2 (the seventh read): a From line names an address when it is exactly one plain address, bare, in angle brackets, or after a name (a quoted string, or words that hold no address
+# character). It is read here by a pattern that does not depend on the Python that runs the server, from the WHOLE line. Anything else (two addresses, an address inside a name, an angle
+# bracket that does not close, a control character, a domain with a character that is not in the pattern) names none, and a line that names none does not write to a ticket.
+_FROM_ADDR = r'[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}'
+_FROM_LINE = re.compile(r'^(?:(?:"(?:[^"\\]|\\.)*"|[^<>"@\\]*)\s*<\s*(?P<a>%s)\s*>|<\s*(?P<b>%s)\s*>|(?P<c>%s))$' % (_FROM_ADDR, _FROM_ADDR, _FROM_ADDR))
+_FROM_CTRL = re.compile(r'[\x00-\x1f\x7f]')
+
+
+def _sender_address(text):
+    """The one address that a From line names, lower-cased, or '' when the line names none or more than one (see `_FROM_LINE`). Read from the whole line, never from a cut of it."""
+    s = ' '.join(str(text or '').split())
+    if not s or len(s) > 1000 or _FROM_CTRL.search(s):
+        return ''
+    m = _FROM_LINE.match(s)
+    return (m.group('a') or m.group('b') or m.group('c')).lower() if m else ''
+
+
+def _message_address(m):
+    """The address that a ticket message came from. The mailbox poller records it (`from_addr`) from the whole From line. A message from before 8.0.2 has only the author text, which was cut at
+    200 characters before an address was read from it, so it counts only when it is shorter than that cut and so cannot have lost anything."""
+    if not isinstance(m, dict):
+        return ''
+    a = m.get('from_addr')
+    if isinstance(a, str) and a.strip():
+        return a.strip().lower()
+    au = str(m.get('author') or '')
+    return _sender_address(au) if 0 < len(au) < 200 else ''
+
+
+def _heard_addresses(t):
+    """The addresses that have written to a ticket BY MAIL, in the order they did, as the mailbox poller recorded them. A message that a person adds from the page is `web`, with the caller's
+    name as its author, whatever its direction: a key called `victim@evil.example` is `key:victim@evil.example`, and the text of a host's own record is the tenant's to write, so neither counts."""
+    out = []
+    for m in (t.get('messages') or []) if isinstance(t, dict) else []:
+        if isinstance(m, dict) and m.get('direction') == 'in' and m.get('channel') == 'email':
+            a = _message_address(m)
+            if a and a not in out:
+                out.append(a)
+    return out
+
+
 def _reply_may_join(tk, frm_email, staff, tk_tenant):
     """Whether a message from `frm_email` that names ticket `tk` in its subject is added to that ticket. The number is in every mail the ticket sent and is a counter, so it is no
     secret: the sender has to be the requester, an address that has already written to the ticket by mail, or the address of an enabled account of the product (`staff`, address ->
@@ -1365,11 +1413,7 @@ def _reply_may_join(tk, frm_email, staff, tk_tenant):
     if not who:
         return False
     ok = set(m.group(0).lower() for m in A._TICKET_EMAIL_RE.finditer(str(tk.get('to_email') or '')))
-    for m in tk.get('messages') or []:
-        if isinstance(m, dict) and m.get('direction') == 'in':
-            fm = A._TICKET_EMAIL_RE.search(str(m.get('author') or ''))
-            if fm:
-                ok.add(fm.group(0).lower())
+    ok.update(_heard_addresses(tk))
     return who in ok or staff.get(who) in (A.DEFAULT_TENANT, tk_tenant)
 
 
@@ -1431,11 +1475,14 @@ def _fetch_ticket_replies():
                 continue
             mt = re.search(r'#RP0*(\d+)', str(msg.get('Subject') or ''))
             number = int(mt.group(1)) if mt else None
-            frm = str(msg.get('From') or '')[:200]
+            # 8.0.2 (the seventh read): the address that wrote is read ONCE, from the whole line and by a strict reading (`_sender_address`), and is what every later decision uses. The line was cut at 200
+            # characters first and an address was found in the cut text with a pattern: `"AAAA..." <x@bank.com.attacker.example>` cut right after `x@bank.com` read as an address of the bank, from a sender
+            # whose own domain passes SPF, DKIM and DMARC, and a name in quotes that holds an address came out as that address. A line that does not name exactly one address names none.
+            _raw_from = ' '.join(str(msg.get('From') or '').split())
+            frm = _raw_from[:200]          # what the page shows as the author: cut AFTER the address was read
             subj = (str(msg.get('Subject') or '').strip()[:200]) or '(no subject)'
             text = A._ticket_email_text(msg)[:8000]
-            _fm = A._TICKET_EMAIL_RE.search(frm)
-            frm_email = _fm.group(0) if _fm else ''
+            frm_email = _sender_address(_raw_from) if len(msg.get_all('From') or []) == 1 else ''
             # which ticket the subject names, and whether this sender may write to it (read from the store as it is now; the attachments are stored before the lock)
             tk0 = (next((x for x in ((A._load_ro(A.TICKETS_FILE) or {}).get('tickets') or []) if x.get('number') == number), None)
                    if number is not None else None)
@@ -1455,7 +1502,7 @@ def _fetch_ticket_replies():
                 tk = (next((x for x in (st.get('tickets') or []) if x.get('number') == number), None)
                       if number is not None else None)
                 if tk and joins:
-                    tk.setdefault('messages', []).append({'ts': now, 'author': frm,
+                    tk.setdefault('messages', []).append({'ts': now, 'author': frm, 'from_addr': frm_email,
                         'body': text, 'channel': 'email', 'direction': 'in',
                         'attachments': atts})
                     if tk.get('status') == 'pending_customer':
@@ -1482,7 +1529,7 @@ def _fetch_ticket_replies():
                             'to_email': frm_email, 'affected_devices': [], 'parent': '',
                             'priority': 4, 'assignee': '', 'group': '', 'new_reply': True,
                             'created_by': 'email', 'created_at': now, 'updated_at': now,
-                            'messages': [{'ts': now, 'author': frm, 'body': text,
+                            'messages': [{'ts': now, 'author': frm, 'from_addr': frm_email, 'body': text,
                                           'channel': 'email', 'direction': 'in',
                                           'attachments': atts}],
                         })
