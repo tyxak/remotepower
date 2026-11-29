@@ -190,7 +190,7 @@ Every route is also reachable under the permanent `/api/v1/...` alias.
 | `GET` | `/api/diagnostics` | admin | Download a JSON support bundle (versions, backend, fleet, cadence-job staleness, audit/chain status, optional-dep presence; secrets scrubbed) |
 | `GET` | `/api/security-posture` | admin/auditor | Graded secure-defaults self-check (each warn names its fix tab) |
 | `GET` | `/api/scans` | scan | List security scans |
-| `POST` | `/api/scans` | scan | Queue a scan (tool, profile, intensity, target) |
+| `POST` | `/api/scans` | scan | Queue a scan (tool, profile, intensity, target). A verified external target, or a vhost on a host, is for the platform operator |
 | `GET` | `/api/scans/:id` | scan | Scan detail + findings |
 | `DELETE` | `/api/scans/:id` | scan | Delete a scan record |
 | `POST` | `/api/scans/clear` | scan | Clear finished scans |
@@ -199,7 +199,7 @@ Every route is also reachable under the permanent `/api/v1/...` alias.
 | `POST` | `/api/scan-targets/:id/verify` | admin | Verify ownership (DNS TXT or /.well-known) |
 | `DELETE` | `/api/scan-targets/:id` | admin | Remove a scan target |
 | `GET` | `/api/scan-schedules` | scan | List scheduled scans |
-| `POST` | `/api/scan-schedules` | scan | Create a recurring (cron) scan |
+| `POST` | `/api/scan-schedules` | scan | Create a recurring (cron) scan. A verified external target is for the platform operator |
 | `POST` | `/api/scan-schedules/:id/run` | scan | Run a scheduled scan now |
 | `DELETE` | `/api/scan-schedules/:id` | scan | Delete a schedule |
 

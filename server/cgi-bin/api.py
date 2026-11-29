@@ -63960,6 +63960,9 @@ def handle_scans_create():
         # to scan an arbitrary third-party host via a device you happen to own.
         vhost = _sanitize_str(str(body.get('vhost', '')), 253).lower()
         if vhost and not is_host:
+            # 8.0.2: the verified targets belong to the platform operator, so an account of a tenant, or a key limited to part of the fleet, may not name one as the vhost of its own host
+            # (a scan of the operator's domain, with an attestation of ownership the caller cannot make). The refusal comes before the lookup: the lookup's answer says which names are verified.
+            _require_platform_operator('Scans of an external name (vhost)')
             vt = next((t for t in (load(SCAN_TARGETS_FILE) or {}).values()
                        if isinstance(t, dict) and t.get('verified') and t.get('target') == vhost), None)
             if not vt:
@@ -63979,6 +63982,9 @@ def handle_scans_create():
         actor = require_perm('scan')
         if _caller_scope() is not None:
             respond(403, {'error': 'scoped roles can only scan enrolled hosts in their scope'})
+        # 8.0.2: a tenant's administrator has no role scope, so the line above let it through: the verified targets are the operator's (the list and the
+        # verification are refused to a tenant already, and the scan of one was not).
+        _require_platform_operator('Scans of an external target')
         t = (load(SCAN_TARGETS_FILE) or {}).get(st_id)
         if not isinstance(t, dict) or not t.get('verified'):
             respond(400, {'error': 'scan target not found or not ownership-verified'})
@@ -64705,6 +64711,7 @@ def handle_scan_schedules_create():
         actor = require_perm('scan')
         if _caller_scope() is not None:
             respond(403, {'error': 'scoped roles can only schedule scans on enrolled hosts in their scope'})
+        _require_platform_operator('Scheduled scans of an external target')   # 8.0.2: the same rule as the one-off scan above
         t = (load(SCAN_TARGETS_FILE) or {}).get(st_id)
         if not isinstance(t, dict) or not t.get('verified'):
             respond(400, {'error': 'scan target not found or not ownership-verified'})

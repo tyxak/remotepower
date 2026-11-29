@@ -34,6 +34,9 @@ ACCEPTED = {
     ('POST', '/api/totp/confirm'): ('', 'require_step_up_session', 'Asks for the step-up'),
     ('POST', '/api/webauthn/register/begin'): ('', 'require_step_up_session', 'Asks for the step-up'),
     ('POST', '/api/alerts/:id/assign'): ('ack policy', 'require_admin_auth', 'ack policy'),
+    # 8.0.2: a scan of a host asks for `scan`; a scan of a verified external target (or a vhost on a host) is the platform operator's, which the row says in words
+    ('POST', '/api/scans'): ('scan', '_require_platform_operator', 'platform operator'),
+    ('POST', '/api/scan-schedules'): ('scan', '_require_platform_operator', 'platform operator'),
 }
 # documented as needing no sign-in or a token of its own, and the handler has no authorization call because it checks that token itself
 OPEN_BY_DESIGN = {

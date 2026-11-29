@@ -133,7 +133,9 @@ the oldest finished ones to make room.
 Domains that are not enrolled hosts need a **one-time ownership check** first,
 the same idea as proving a domain to a certificate authority. Only an admin can
 add and verify targets, and only a role that is not limited to certain hosts can
-scan them.
+scan them. On an install with tenants, a verified target belongs to the platform
+operator: the account of a tenant cannot scan it, schedule it, or name it as the
+vhost of its own host.
 
 1. On the **Pentest** page, open the **Targets** tab and find the **Verified
    web targets** box.
