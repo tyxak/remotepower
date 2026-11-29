@@ -47,7 +47,6 @@ READ = {
     'api.py:_queue_command_batch': 'keyed by host id: the callers resolve the targets, and the name that it reads is a label (R20)',
     'api.py:_queue_command_map': 'keyed by host id: the callers resolve the targets, and the name that it reads is a label (R20)',
     'api.py:_record_batch_job': 'keyed by host id: the callers resolve the targets, and the name that it reads is a label (R20)',
-    'api.py:_prune_confirmations': 'keyed by host id (R20)',
     'winapp_cve_handlers.py:windows_lists': 'keyed by host id (R20)',
     'api.py:_reeval_software_policy_all': 'keyed by host id (R20)',
     'api.py:_metrics_device_uptime': 'keyed by host id (R20)',

@@ -15,10 +15,10 @@ It found **fourteen High issues, twenty-three Medium issues and twelve Low issue
 them is fixed.** Nothing rated Medium or higher is open. The tests written for this review fail on the code without its fix. The list of things that are not attacks and stay as
 they are is at the end.
 
-Twenty-two more rounds followed, each by someone who had not written what they read. They have a section each below: a last read of the newest commits and of the two newest features, a penetration test
+Twenty-three more rounds followed, each by someone who had not written what they read. They have a section each below: a last read of the newest commits and of the two newest features, a penetration test
 of the product as a person who holds an administrator's session and not their password, a read of every store and every route for whose data the caller may touch (the access findings), two
 passes made from the code itself (the scanners and the lists made by syntax tree, and the guides and the data checked against the code), a read of everything that changed after the penetration
-test, and seventeen reads of the fixes of that read. Every finding of them is fixed too. This is the count of each round:
+test, and eighteen reads of the fixes of that read. Every finding of them is fixed too. This is the count of each round:
 
 | Round | Findings (high / medium / low) |
 |---|---|
@@ -46,7 +46,8 @@ test, and seventeen reads of the fixes of that read. Every finding of them is fi
 | The fifteenth read of the fixes | 0 / 3 / 5 |
 | The sixteenth read of the fixes | 1 / 5 / 3 |
 | The seventeenth read of the fixes | 0 / 6 / 3 |
-| All of them | 39 / 171 / 136 |
+| The eighteenth read of the fixes | 0 / 4 / 1 |
+| All of them | 39 / 175 / 137 |
 
 The last read counts what each reviewer reported, and four pairs of its findings name one problem twice. One finding of the last read is rated Low to Medium and is counted as Low here. One finding of the third read of the fixes
 is rated High by one reader and Medium by the other (a tenant defines a smart group that the operator's scope names), and both readers found it: it is counted once, as Medium.
@@ -1337,6 +1338,21 @@ One more person read the batch above. It listed the stores that only grow, the p
 - **A private registry whose name did not resolve at the second look was read as public.** The check answered "public" for a name that failed, so the digest of an image on a registry of your own network was readable by a tenant for as long as the lookup failed. It answers "private" for a name it cannot look up. In 8.0.0.
 - **The check of the host limit cost the square of the fleet for a scope that names a smart group with the drift facet.** One agentless host made by such a key took 92 ms at 1,205 hosts and 278 ms at 2,408, under the lock of the host store, and every request that such a scope reads cost the same. The index of the hosts and the set of drifted hosts are worked out once for a request. In 8.0.0.
 - **A host that was told to shut down with a UPS host that is gone kept the link.** It could not act (the ids are random), and it is gone with the UPS host now. In 8.0.0.
+
+## The eighteenth read of the fixes
+
+One more person read the batch above. It drove the share that a key limited to part of the fleet holds, against a tenant's key with the same scope and against every pool that such a key reaches; it read the trims of the stores that several organisations write to; and it ran two processes against the enrolment PIN, which held (20 for each organisation, 60 PINs of 240 mints, all different, on JSON and on SQLite).
+
+### Medium
+
+- **A tenant's administrator could erase your pending approvals.** The ledger of parked changes (the four-eyes approvals) was cut to the newest 200 rows of every organisation together, pending ones included. A tenant that parked 230 reboots of its own host (every one answered 202) pushed your pending request out of the ledger: your list no longer showed it, a second administrator's approve answered 404, and nothing said it had gone. The ledger is cut for each organisation now. What goes is the organisation's own oldest rows that nobody waits on, and when every row of its is waiting, its own oldest waiting ones, which expire and are told as expired like any request that nobody answers in an hour. In 8.0.0.
+- **The share of a key limited to part of the fleet counted the rows of every organisation.** The rows were counted by the stamp of the scope over the whole store, so a tenant's key limited to a group called prod and your key limited to prod refused each other (ten tokens, ten jobs and ten scripts of the one key left the other none). The rows that count are those of the caller's own organisation. In 8.0.0.
+- **Nine more pools had no share, and so did the saved query templates.** A key limited to a group made 49 viewer API keys and your own next one was refused (the limit is 50); the same held for backup jobs, the two kinds of schedule, tasks, alert mutes, tickets, smart groups and host profiles, and for the tunnels and the exposure mutes. A viewer of your organisation saves private queries and 200 of them left no room for anybody else's. Every limit that is counted for an organisation asks one helper now, which asks for the organisation's own rows and for a caller's share of them (a fifth, never fewer than 10); a viewer holds a fifth of the templates. In 8.0.0.
+- **An ignore of a container outlived the container.** The bound of the last batch was what a host reports at one moment (100), and the list of containers is overwritten by every heartbeat, so a host that reports other names each time left one row for every name ever ignored: 1,000 rows (204 KB) after ten rounds, and 100,000 rows cost half a second on every read of the ignores and of the container list. An ignore of a container drops the ignores of the host's containers that it no longer reports. In 8.0.0.
+
+### Low
+
+- **A policy that found no room for its rollout skipped the run without a word, and a draft could be removed to make room.** The audit log says `autopatch_rollout_skipped` now, and only a rollout that has finished is removed. In 8.0.0.
 
 ## Open
 

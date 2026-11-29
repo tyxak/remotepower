@@ -307,8 +307,8 @@ def handle_tickets():
         tickets = store.setdefault('tickets', [])
         # 8.0.2 (the fifth read): per organisation, and (the seventh) the one that will read the ticket: a key of the operator that is limited to a label that a tenant's hosts carry opens a ticket for a
         # host of the tenant, which counts it, and it was checked against the operator's count and never stopped
-        if A._org_count_new(tickets, {'device_id': device_id, 'affected_devices': affected, 'created_by': actor, 'tenant_gate': A._tenant_gate()},
-                            owner_of=A._ticket_tenant) >= A.MAX_TICKETS:
+        if A._pool_full(tickets, A.MAX_TICKETS, {'device_id': device_id, 'affected_devices': affected, 'created_by': actor, 'tenant_gate': A._tenant_gate()},
+                        owner_of=A._ticket_tenant):
             A.respond(400, {'error': f'ticket limit reached (max {A.MAX_TICKETS})'})
         if number is None:
             seq = int(store.get('ticket_seq') or 0) + 1
@@ -328,6 +328,7 @@ def handle_tickets():
             # 8.0.2 (the fifth read): whose ticket it is when it names no host: the tenant of the caller (None for the operator). The store reads the owner from the host, then from the account that opened
             # it, and a key is no account: a ticket that a tenant's key opened with no host belonged to the operator, which read the tenant's text as its own and left the tenant without its ticket.
             'tenant_gate': A._tenant_gate(),
+            'scope_gate': A._caller_scope_stamp(),      # 8.0.2 (the nineteenth read): whose share the ticket counts against, when a scope limits its maker
         })
     # Link the ticket number back onto the source alert (collect-then-write, no nesting)
     if alert_internal:
@@ -569,7 +570,7 @@ def _create_scheduled_ticket(sched):
     rec = None
     with A._LockedUpdate(A.TICKETS_FILE) as store:
         tickets = store.setdefault('tickets', [])
-        if A._org_count(tickets, A._device_tenant(devices.get(device_id) or {}), owner_of=A._ticket_tenant) >= A.MAX_TICKETS:      # 8.0.2 (the fifth read): the organisation of the host that the schedule is for
+        if A._pool_full(tickets, A.MAX_TICKETS, owner_of=A._ticket_tenant, org=A._device_tenant(devices.get(device_id) or {})):      # 8.0.2 (the fifth read): the organisation of the host that the schedule is for
             return None
         seq = int(store.get('ticket_seq') or 0) + 1
         store['ticket_seq'] = seq
@@ -1567,7 +1568,7 @@ def _fetch_ticket_replies():
                     # above already skipped auto-submitted/bulk/our own (X-RP-Ticket)
                     # mail, so we never create a ticket from our own outbound.
                     tickets = st.setdefault('tickets', [])
-                    if A._org_count(tickets, A.DEFAULT_TENANT, owner_of=A._ticket_tenant) < A.MAX_TICKETS:      # 8.0.2 (the fifth read): a ticket that comes in by mail is the operator's helpdesk's
+                    if not A._pool_full(tickets, A.MAX_TICKETS, owner_of=A._ticket_tenant, org=A.DEFAULT_TENANT):      # 8.0.2 (the fifth read): a ticket that comes in by mail is the operator's helpdesk's
                         seq = int(st.get('ticket_seq') or 0) + 1
                         st['ticket_seq'] = seq
                         tickets.append({

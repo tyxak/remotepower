@@ -14172,7 +14172,7 @@ def _create_portal_ticket(contact, site, subject, message):
     now = int(time.time())
     with _LockedUpdate(TICKETS_FILE) as store:
         tickets = store.setdefault('tickets', [])
-        if _org_count(tickets, DEFAULT_TENANT, owner_of=_ticket_tenant) >= MAX_TICKETS:      # 8.0.2 (the fifth read): the portal's tickets are the operator's helpdesk, and the tenants' rows do not count against its limit
+        if _pool_full(tickets, MAX_TICKETS, owner_of=_ticket_tenant, org=DEFAULT_TENANT):      # 8.0.2 (the fifth read): the portal's tickets are the operator's helpdesk, and the tenants' rows do not count against its limit
             respond(400, {'error': 'ticket limit reached'})
         seq = int(store.get('ticket_seq') or 0) + 1
         store['ticket_seq'] = seq
@@ -15851,7 +15851,7 @@ def _run_automation_action(action, event, payload, dev_id, cfg, rule):
         now = int(time.time())
         with _LockedUpdate(TICKETS_FILE) as store:
             tickets = store.setdefault('tickets', [])
-            if _org_count(tickets, _device_tenant(dev), owner_of=_ticket_tenant) >= MAX_TICKETS:      # 8.0.2 (the fifth read): the organisation of the host that the rule opens it for
+            if _pool_full(tickets, MAX_TICKETS, owner_of=_ticket_tenant, org=_device_tenant(dev)):      # 8.0.2 (the fifth read): the organisation of the host that the rule opens it for
                 return
             seq = int(store.get('ticket_seq') or 0) + 1
             store['ticket_seq'] = seq
@@ -15901,7 +15901,7 @@ def _run_automation_action(action, event, payload, dev_id, cfg, rule):
         with _LockedUpdate(ALERT_MUTES_FILE) as data:
             mutes = data.setdefault('mutes', [])
             if not any(m.get('device_id') == dev_id and m.get('event') == event
-                       for m in mutes) and _org_count(mutes, _device_tenant((load(DEVICES_FILE) or {}).get(dev_id) or {})) < MAX_ALERT_MUTES:      # 8.0.2 (the fifth read): per organisation
+                       for m in mutes) and not _pool_full(mutes, MAX_ALERT_MUTES, org=_device_tenant((load(DEVICES_FILE) or {}).get(dev_id) or {})):      # 8.0.2 (the fifth read): per organisation
                 dev = (load(DEVICES_FILE) or {}).get(dev_id) or {}
                 mutes.append({'id': secrets.token_urlsafe(8), 'device_id': dev_id,
                               'device_name': dev.get('name', dev_id), 'event': event,
@@ -16158,7 +16158,7 @@ def handle_automation_rule_create():
                  'scope_gate': _caller_scope_stamp()})
     with _LockedUpdate(RULES_FILE) as st:
         rules = st.setdefault('rules', [])
-        if _org_count(rules) >= 200 or _scope_share_reached(rules, 200):      # 8.0.2 (the fifth read): per organisation (and the eighteenth: a fifth for a caller that a scope limits)
+        if _pool_full(rules, 200):      # 8.0.2 (the fifth read): per organisation (and the eighteenth: a fifth for a caller that a scope limits)
             respond(400, {'error': 'too many rules (max 200)'})
         rule['id'] = _fresh_id('r-', 6, rules)      # 8.0.2 (the eighteenth read): drawn again where it is taken
         rules.append(rule)
@@ -19609,10 +19609,10 @@ def handle_device_profiles():
     fields = _validate_device_profile(body)
     pid = secrets.token_hex(8)
     with _LockedUpdate(DEVICE_PROFILES_FILE) as profs:
-        if _org_count(profs.values()) >= 100:      # 8.0.2 (the fifth read): per organisation
+        if _pool_full(profs.values(), 100):      # 8.0.2 (the fifth read): per organisation
             respond(400, {'error': 'profile limit reached (max 100)'})
-        profs[pid] = dict(fields, name=name, created=int(time.time()),
-                          tenant=_caller_effective_tenant(actor))
+        profs[pid] = _stamp_scope(dict(fields, name=name, created=int(time.time()),
+                                       tenant=_caller_effective_tenant(actor)))
     audit_log(actor, 'device_profile_create', detail=f'name={name} id={pid}')
     respond(201, {'ok': True, 'id': pid})
 
@@ -19830,12 +19830,13 @@ def handle_smart_groups():
         real = [k for k in store if k != '_meta']
         if name in store:
             respond(400, {'error': 'a smart group with that name already exists'})
-        if _org_count(store[k] for k in real) >= 100:      # 8.0.2 (the fifth read): per organisation
+        if _pool_full((store[k] for k in real), 100):      # 8.0.2 (the fifth read): per organisation
             respond(400, {'error': 'smart group limit reached (max 100)'})
         store[name] = {'rules': rules,
                        'members': _materialize_smart_group(rules, devices, tenant),
                        'tenant': tenant,
                        'evaluated_ts': int(time.time()), 'created': int(time.time())}
+        _stamp_scope(store[name])
     audit_log(actor, 'smart_group_create', detail=f'name={name}')
     respond(201, {'ok': True, 'name': name, 'scope_value': f'smart:{name}'})
 
@@ -21718,15 +21719,53 @@ def _fresh_id(prefix, nbytes, rows, field='id'):
     return prefix + secrets.token_hex(nbytes + 8)
 
 
-def _scope_share_reached(rows, limit):
-    """Whether a caller that a scope limits (a key, or a role, limited to part of the fleet) already holds a fifth of `limit` (never fewer than 10), counted in the rows that carry the same scope
-    (`scope_gate`, the stamp that an object made by such a caller keeps). 8.0.2 (the eighteenth read): the limit of an organisation was the whole of it for every caller of that organisation, so a
-    key limited to one group filled the pool that the operator's own administrators share (200 inbound tokens, 200 rules, the schedule): the operator was then refused, and the intake read every one
-    of the rows. The host limit and the blocks made by hand had the same share since the seventeenth read. False for a caller that nothing limits."""
+def _stamp_scope(row):
+    """Put the stamp of the caller's scope on `row` (`scope_gate`) when a scope limits the caller, for the stores whose limit counts what a limited caller made (`_scope_share_reached`). Returns the row."""
+    stamp = _caller_scope_stamp()
+    if stamp is not None and isinstance(row, dict):
+        row['scope_gate'] = stamp
+    return row
+
+
+def _scope_share_reached(rows, limit, org=None, owner_of=None, by_host=False):
+    """Whether a caller that a scope limits (a key, or a role, limited to part of the fleet) already holds a fifth of `limit` (never fewer than 10) of the pool of its own organisation. 8.0.2 (the
+    eighteenth read): the limit of an organisation was the whole of it for every caller of that organisation, so a key limited to one group filled the pool that the operator's own administrators
+    share (200 inbound tokens, 200 rules, the schedule): the operator was then refused, and the intake read every one of the rows. The host limit and the blocks made by hand had the same share since
+    the seventeenth read. The nineteenth: the rows that count are those of the caller's own organisation that carry the stamp of its scope (`scope_gate`), or, with `by_host`, those that name a host
+    inside the scope (`device_id`; for a store whose rows are compared as they are and cannot carry a stamp). The first version compared the stamp over the whole store, so a tenant's key limited to a
+    group called prod and the operator's key limited to prod counted each other's rows and refused each other. `org` is the organisation that the new row is counted in (the caller's by default) and
+    `owner_of(row, hosts)` the store's own rule for whose a row is. False for a caller that nothing limits."""
     stamp = _caller_scope_stamp()
     if stamp is None:
         return False
-    return sum(1 for r in rows if isinstance(r, dict) and r.get('scope_gate') == stamp) >= max(10, limit // 5)
+    rows = [r for r in rows if isinstance(r, dict)]
+    if by_host:
+        scope = _caller_scope()
+        hosts_now = _load_ro(DEVICES_FILE) or {}
+        mine = [r for r in rows if isinstance(r.get('device_id'), str) and isinstance(hosts_now.get(r['device_id']), dict) and _device_in_scope(scope, hosts_now[r['device_id']])]
+    else:
+        mine = [r for r in rows if r.get('scope_gate') == stamp]
+    if mine and _tenancy_enforced():
+        me = org or _tenant_gate() or DEFAULT_TENANT
+        hosts, users = _load_ro(DEVICES_FILE) or {}, _load_ro(USERS_FILE) or {}
+        mine = [r for r in mine if ((owner_of(r, hosts) if owner_of is not None else _org_of_row(r, hosts, users)) or DEFAULT_TENANT) == me]
+    return len(mine) >= max(10, limit // 5)
+
+
+def _pool_full(rows, limit, candidate=None, owner_of=None, org=None, by_host=False):
+    """Whether the pool of `rows` has no room for the row that the caller is about to add. 8.0.2 (the nineteenth read): every limit that is counted for an organisation asks this one question and not
+    two: the organisation's own rows (`_org_count`, or `_org_count_new` for the organisation that the new `candidate` will be counted in), and for a caller that a scope limits a fifth of the limit
+    inside the organisation (`_scope_share_reached`). Nine pools asked only the first, and a key limited to one group filled each of them. tests/test_v802_pools_ratchet.py holds that no limit is
+    counted any other way."""
+    rows = list(rows)
+    if candidate is not None:
+        count = _org_count_new(rows, candidate, owner_of)
+        if org is None and _tenancy_enforced():
+            hosts, users = _load_ro(DEVICES_FILE) or {}, _load_ro(USERS_FILE) or {}
+            org = (owner_of(candidate, hosts) if owner_of is not None else _org_of_row(candidate, hosts, users)) or DEFAULT_TENANT
+    else:
+        count = _org_count(rows, org=org, owner_of=owner_of)
+    return count >= limit or _scope_share_reached(rows, limit, org=org, owner_of=owner_of, by_host=by_host)
 
 
 def _org_count(rows, org=None, owner_of=None):
@@ -23861,7 +23900,7 @@ def handle_autopatch_create():
             pol['verify_minutes'] = 15
     with _LockedUpdate(AUTOPATCH_FILE) as data:     # 8.0.2: the policies are read and written under the lock (a cron sweep saves the same document)
         pols = data.setdefault('policies', [])
-        if _org_count(pols) >= MAX_AUTOPATCH or _scope_share_reached(pols, MAX_AUTOPATCH):      # 8.0.2 (the fifth read): per organisation (and the eighteenth: a fifth for a caller that a scope limits)
+        if _pool_full(pols, MAX_AUTOPATCH):      # 8.0.2 (the fifth read): per organisation (and the eighteenth: a fifth for a caller that a scope limits)
             respond(400, {'error': f'policy limit reached (max {MAX_AUTOPATCH})'})
         pols.append(pol)
     _autopatch_sync(pol)   # v3.13.0: mirror into maintenance window + calendar
@@ -24055,8 +24094,10 @@ def _autopatch_spawn_rollout(pol, actor):
         # the policy waits for the next minute.
         _org = _org_of_row(roll)
         while _org_count(rolls, org=_org) >= 100:
-            _victim = next((i for i, r in enumerate(rolls) if _org_of_row(r) == _org and r.get('state') not in ('running', 'paused')), None)
+            _victim = next((i for i, r in enumerate(rolls) if _org_of_row(r) == _org and r.get('state') not in ('draft', 'running', 'paused')), None)
             if _victim is None:
+                # nothing that has finished to make room (a draft is somebody's work and is not removed): the next minute asks again, and the audit log says why nothing was spawned
+                audit_log('autopatch', 'autopatch_rollout_skipped', f'policy={pol.get("id")}: the organisation holds 100 rollouts that are drafts or have not finished')
                 return None
             rolls.pop(_victim)
         rolls.append(roll)
@@ -39022,8 +39063,10 @@ def handle_query_template_create():
         # v6.4.2: the cap counts SAME-KIND rows. Three producers sharing one
         # limit would let a busy metric-explorer user crowd the Data Explorer
         # out of its own store.
-        if _org_count(t for t in templates.values()
-                      if (t.get('kind') or 'predicate') == kind) >= 200:      # 8.0.2 (the fifth read): per organisation
+        _same_kind = [t for t in templates.values() if (t.get('kind') or 'predicate') == kind]
+        # 8.0.2 (the fifth read): per organisation. The nineteenth: a caller that is not an administrator (a viewer saves private queries) holds a fifth of the pool in templates of its own, and a
+        # caller that a scope limits holds a fifth too (one viewer made 200 and the administrators of its organisation could save none)
+        if _pool_full(_same_kind, 200) or (not _caller_is_admin() and sum(1 for t in _same_kind if t.get('owner') == actor) >= max(10, 200 // 5)):
             respond(400, {'error': f'template limit reached for {kind} (max 200)'})
         templates[tid] = {'id': tid, 'name': name, 'kind': kind,
                           'entity': entity, 'where': where, 'params': params,
@@ -44473,7 +44516,7 @@ def handle_schedule_add():
         jobs = schedule.get('jobs', [])
         # 8.0.2 (the eighteenth read): the limit counted the jobs of every organisation, so a tenant's administrator filled the schedule and the operator could not add a job (and its id was drawn
         # without asking whether it was taken: a delete took the first job with the id). It is the organisation's own, a caller that a scope limits holds a fifth of it, and the id is free.
-        if _org_count_new(jobs, job) >= MAX_SCHEDULE_JOBS or _scope_share_reached(jobs, MAX_SCHEDULE_JOBS):
+        if _pool_full(jobs, MAX_SCHEDULE_JOBS, job):
             respond(400, {'error': f'Schedule limit reached (max {MAX_SCHEDULE_JOBS} jobs)'})
         job['id'] = _fresh_id('', 6, jobs)
         jobs.append(job)
@@ -48863,7 +48906,7 @@ def handle_deadman_jobs():
         respond(400, {'error': 'period_minutes / grace_minutes must be numbers'})
     with _LockedUpdate(DEADMAN_FILE) as store:
         jobs = store.setdefault('jobs', [])
-        if _org_count(jobs) >= MAX_DEADMAN_JOBS:      # 8.0.2 (the fifth read): per organisation
+        if _pool_full(jobs, MAX_DEADMAN_JOBS):      # 8.0.2 (the fifth read): per organisation
             respond(400, {'error': f'job limit reached (max {MAX_DEADMAN_JOBS})'})
         job = {
             # 'dm-' prefix is load-bearing, not cosmetic: the frontend's data-arg
@@ -50011,7 +50054,7 @@ def handle_tunnel_add() -> None:
     # of which end the user clicked first.
     canonical = sorted([a, b])
     with _LockedUpdate(TUNNELS_FILE) as raw:     # 8.0.2: read and written under the lock
-        if _org_count(raw.values()) >= MAX_TUNNELS:      # 8.0.2 (the fifth read): per organisation
+        if _pool_full(raw.values(), MAX_TUNNELS):      # 8.0.2 (the fifth read): per organisation
             respond(400, {'error': f'max {MAX_TUNNELS} tunnels'})
         for t in raw.values():
             existing = sorted(t.get('endpoints') or [])
@@ -50020,6 +50063,7 @@ def handle_tunnel_add() -> None:
         new_id = _fresh_id('tun_', 6, raw)      # 8.0.2 (the eighteenth read): an id that is not taken (a second tunnel with the id of the first replaced it)
         raw[new_id] = {'endpoints': canonical, 'created_at': int(time.time()), 'created_by': actor,
                        'tenant_gate': _tenant_gate()}      # 8.0.2 (the sixth read): whose tunnel it is, for the per-organisation limit
+        _stamp_scope(raw[new_id])
     audit_log(actor, 'tunnel_add', detail=f'{canonical[0]} ↔ {canonical[1]}')
     respond(200, {'ok': True, 'id': new_id, 'endpoints': canonical})
 
@@ -50825,7 +50869,7 @@ def handle_scripts_add():
     }
     with _LockedUpdate(SCRIPTS_FILE) as data:
         scripts = data.get('scripts', [])
-        if _org_count(scripts) >= MAX_SCRIPTS or _scope_share_reached(scripts, MAX_SCRIPTS):      # 8.0.2 (the fifth read): per organisation (and the eighteenth: a fifth for a caller that a scope limits)
+        if _pool_full(scripts, MAX_SCRIPTS):      # 8.0.2 (the fifth read): per organisation (and the eighteenth: a fifth for a caller that a scope limits)
             respond(400, {'error': f'Script library limit reached (max {MAX_SCRIPTS} scripts)'})
         new['id'] = _fresh_id('', 6, scripts)      # 8.0.2 (the eighteenth read): drawn again where it is taken
         scripts.append(new)
@@ -53571,7 +53615,7 @@ def handle_netscan_schedules():
         respond(400, {'error': 'interval_minutes must be an integer (minutes, 15..10080)'})
     sid = secrets.token_hex(8)
     with _LockedUpdate(NETSCAN_SCHEDULES_FILE) as scheds:
-        if _org_count_new(scheds.values(), {'device_id': dev_id, 'created_by': actor, 'tenant_gate': _tenant_gate()}) >= MAX_NETSCAN_SCHEDULES:      # 8.0.2 (the fifth read): per organisation, the one that will count the schedule (the creator's, as it is stamped)
+        if _pool_full(scheds.values(), MAX_NETSCAN_SCHEDULES, {'device_id': dev_id, 'created_by': actor, 'tenant_gate': _tenant_gate()}):      # 8.0.2 (the fifth read): per organisation, the one that will count the schedule (the creator's, as it is stamped)
             respond(400, {'error': f'schedule limit reached (max {MAX_NETSCAN_SCHEDULES})'})
         scheds[sid] = {'id': sid, 'device_id': dev_id, 'subnet': subnet,
                        'interval_minutes': interval, 'enabled': True,
@@ -57454,7 +57498,7 @@ def handle_monitoring_profiles():
     pid = 'mp_' + secrets.token_hex(4)
     with _LockedUpdate(CONFIG_FILE) as cfg:
         profs = cfg.setdefault('monitoring_profiles', [])
-        if _org_count(profs) >= MAX_MONITORING_PROFILES:      # 8.0.2 (the fifth read): per organisation
+        if _pool_full(profs, MAX_MONITORING_PROFILES):      # 8.0.2 (the fifth read): per organisation
             respond(400, {'error': f'profile limit reached (max {MAX_MONITORING_PROFILES})'})
         profs.append({'id': pid, 'name': name, 'script_ids': script_ids,
                       'created': int(time.time()), 'created_by': actor})
@@ -57637,7 +57681,7 @@ def handle_custom_script_create():
     # 8.0.2: a script is code the agents run as root, so the store that says which exist is read and written under the lock: a script that was
     # deleted or edited while another request saved the whole document came back as it had been.
     with _LockedUpdate(CUSTOM_SCRIPTS_FILE) as scripts:
-        if _org_count(scripts.values()) >= MAX_CUSTOM_SCRIPTS:      # 8.0.2 (the fifth read): per organisation
+        if _pool_full(scripts.values(), MAX_CUSTOM_SCRIPTS):      # 8.0.2 (the fifth read): per organisation
             respond(400, {'error': f'Fleet limit of {MAX_CUSTOM_SCRIPTS} scripts reached'})
         _full = _cs_host_over_cap(scripts, {h: 1 for h in assigned}, devices)
         if _full:
@@ -65812,7 +65856,7 @@ def handle_scan_schedules_create():
         if sat_id not in _sats or not _sats[sat_id].get('scanner'):
             respond(400, {'error': 'unknown or non-scanner satellite'})
     scheds = load(SCAN_SCHEDULES_FILE) or {}
-    if _org_count_new(scheds.values(), {'device_id': dev_id, 'actor': actor, 'tenant_gate': _tenant_gate()}) >= 100:      # 8.0.2 (the fifth read): per organisation, the one that will count the schedule (the creator's, as it is stamped)
+    if _pool_full(scheds.values(), 100, {'device_id': dev_id, 'actor': actor, 'tenant_gate': _tenant_gate()}):      # 8.0.2 (the fifth read): per organisation, the one that will count the schedule (the creator's, as it is stamped)
         respond(400, {'error': 'schedule limit reached (max 100)'})
     now = int(time.time())
     sid = secrets.token_hex(8)
@@ -66061,7 +66105,7 @@ def handle_apikeys_create():
         respond(400, {'error': 'rotate_after_days must be an integer'})
     if rotate_after_days < 0 or rotate_after_days > 3650:
         respond(400, {'error': 'rotate_after_days must be 0..3650 (0 = no policy)'})
-    if _org_count((load(APIKEYS_FILE) or {}).values()) >= 50: respond(400, {'error': 'API key limit reached (max 50)'})      # 8.0.2 (the fifth read): per organisation
+    if _pool_full((load(APIKEYS_FILE) or {}).values(), 50): respond(400, {'error': 'API key limit reached (max 50)'})      # 8.0.2 (the fifth read): per organisation
     key_value = secrets.token_urlsafe(40)
     kid       = secrets.token_hex(8)
     expires_at = body.get('expires_at')
@@ -66119,8 +66163,9 @@ def handle_apikeys_create():
         rec['rotate_after_days'] = rotate_after_days
     # Under the keys' lock, as delete and rotate have taken it since 7.0.2: a bare load and save lost a key that another request made at
     # the same moment, and the limit is counted on the store that is written.
+    _stamp_scope(rec)       # 8.0.2 (the nineteenth read): whose share the key counts against, when a scope limits its maker
     with _LockedUpdate(APIKEYS_FILE) as apikeys:
-        if _org_count(apikeys.values()) >= 50: respond(400, {'error': 'API key limit reached (max 50)'})
+        if _pool_full(apikeys.values(), 50): respond(400, {'error': 'API key limit reached (max 50)'})
         apikeys[kid] = rec
     audit_log(actor, 'apikey_create', detail=f'id={kid} name={name} role={role}')     # 8.0.2: a key was minted and the audit log said nothing (the secret is never in the detail)
     if role == 'admin':
@@ -71113,7 +71158,7 @@ def handle_alert_mutes():
                               (not m.get('container') and m.get('event') == event))), None)
         if existing:
             mute_id = existing['id']     # idempotent — already muted
-        elif _org_count_new(mutes, {'device_id': device_id, 'created_by': actor}) >= MAX_ALERT_MUTES:      # 8.0.2 (the fifth read): per organisation, the one that will count the mute
+        elif _pool_full(mutes, MAX_ALERT_MUTES, {'device_id': device_id, 'created_by': actor}, by_host=True):      # 8.0.2 (the fifth read): per organisation, the one that will count the mute
             respond(400, {'error': 'alert-mute limit reached'})
         else:
             mute = {'id': secrets.token_urlsafe(8), 'device_id': device_id,
@@ -72474,10 +72519,8 @@ def handle_inbound_webhooks_create():
             tokens = store.setdefault('tokens', [])
             # 8.0.2 (the seventeenth read): a limit for each organisation. A tenant's administrator (and a key limited to a group) made 5,900 of them, and the store is read whole by every intake request:
             # the operator's own alert token then took 55 milliseconds in place of 8. The refusal is answered below, outside the try: respond() raises, and the handler below would turn it into a 500.
-            if _org_count_new(tokens, entry) >= MAX_INBOUND_TOKENS_PER_ORG:
-                over = True
-            elif _scope_share_reached(tokens, MAX_INBOUND_TOKENS_PER_ORG):
-                over = True      # a key limited to a group made 200 of them and the operator's own create was refused: such a key holds a fifth
+            if _pool_full(tokens, MAX_INBOUND_TOKENS_PER_ORG, entry):
+                over = True      # a key limited to a group made 200 of them and the operator's own create was refused: such a key holds a fifth, counted in its own organisation
             else:
                 entry['id'] = _fresh_id('iwh_', 8, tokens)
                 tokens.append(entry)
@@ -73035,9 +73078,42 @@ def _prune_confirmations(store):
                 'ai_prompt':       c.get('ai_prompt'),
             })
         keep.append(c)
-    # Count-bound trim
+    # Count-bound trim. 8.0.2 (the nineteenth read): the ledger is cut for each organisation and not as one list. It kept the newest 200 rows of everybody's, pending ones included, so a tenant's
+    # administrator that parked 230 changes on its own host (each answered 202) pushed the operator's pending request out of the ledger: the list no longer showed it, a second administrator's
+    # approve answered 404, and nothing said it had gone. What goes now is the organisation's own: its oldest rows that nobody is waiting on, and, when every row of its is waiting, its oldest
+    # waiting ones, which are expired and told as expired (mcp_confirmation_expired) like any request that was not answered in time.
     if len(keep) > MAX_CONFIRMATIONS:
-        keep = keep[-MAX_CONFIRMATIONS:]
+        _hosts, _users = _load_ro(DEVICES_FILE) or {}, _load_ro(USERS_FILE) or {}
+        _by_org = {}
+        for i, c in enumerate(keep):
+            _by_org.setdefault((_org_of_row(c, _hosts, _users) if _tenancy_enforced() else DEFAULT_TENANT), []).append(i)
+        _drop = set()
+        for _idx in _by_org.values():
+            _excess = len(_idx) - MAX_CONFIRMATIONS
+            for i in _idx:
+                if _excess <= 0:
+                    break
+                if keep[i].get('status') != 'pending':
+                    _drop.add(i)
+                    _excess -= 1
+            for i in _idx:
+                if _excess <= 0:
+                    break
+                if i not in _drop:
+                    c = keep[i]
+                    c['status'] = 'expired'
+                    c['decided_at'] = now
+                    expired_payloads.append({
+                        'confirmation_id': c.get('id'),
+                        'action':          c.get('action'),
+                        'device_id':       c.get('device_id'),
+                        'requested_by':    c.get('requested_by'),
+                        'ai_host':         c.get('ai_host'),
+                        'ai_prompt':       c.get('ai_prompt'),
+                    })
+                    _drop.add(i)
+                    _excess -= 1
+        keep = [c for i, c in enumerate(keep) if i not in _drop]
     store['confirmations'] = keep
     if expired_payloads:
         devs = load(DEVICES_FILE) or {}
@@ -76455,7 +76531,7 @@ def handle_exposure_mute():
         elif rule not in mutes:
             # 8.0.2 (the sixth read): the 200 were one list for the installation, cut with `[:200]` after the answer was built: a tenant that added 205 rules left the operator's and the others' new rules
             # dropped, and the answer said they were stored. The limit is the organisation's own, and it is refused instead of cut.
-            if _org_count_new(mutes, rule) >= MAX_EXPOSURE_MUTES:      # the organisation of the host that the rule names (the operator's for a rule for every host)
+            if _pool_full(mutes, MAX_EXPOSURE_MUTES, rule, by_host=True):      # the organisation of the host that the rule names (the operator's for a rule for every host)
                 respond(400, {'error': 'exposure mute limit reached', 'max': MAX_EXPOSURE_MUTES})
             mutes.append(rule)
         cfg['exposure_mutes'] = mutes
@@ -82905,7 +82981,7 @@ def handle_tasks_add():
 
     with _LockedUpdate(TASKS_FILE) as store:
         tasks = store.get('tasks') or []
-        if _org_count(tasks) >= MAX_TASKS:      # 8.0.2 (the fifth read): per organisation
+        if _pool_full(tasks, MAX_TASKS):      # 8.0.2 (the fifth read): per organisation
             respond(400, {'error': f'max {MAX_TASKS} tasks — close some first'})
 
         # v7.0.2 (SECURITY): the same guard handle_tasks_update carries on a
@@ -82931,6 +83007,7 @@ def handle_tasks_add():
             # 8.0.2 (the fourth read): whose board it is, for a task that names no host (None for the operator, as on the other stamped stores)
             'tenant_gate': _tenant_gate(),
         }
+        _stamp_scope(task)
         tasks.append(task)
         store['tasks'] = tasks
     audit_log(actor, 'task_add', detail=f'id={task["id"]} title={task["title"][:60]}')

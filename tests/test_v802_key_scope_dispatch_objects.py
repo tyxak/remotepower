@@ -487,7 +487,6 @@ _STAMPS_NO_SCOPE = {
     '_create_scheduled_ticket':'the ticket that a schedule of an instance administrator opens names a host (or none) and dispatches nothing; the stamp is the organisation of that host, so the ticket stays there when the host is deleted (8.0.2, the eighth read)',
     '_run_automation_action':'the only stamp here is on the ticket that an open_ticket action opens: it names the host that the event is about and dispatches nothing; the stamp keeps the ticket with the organisation of that host once the host is deleted (8.0.2, the seventh read)',
     'handle_tunnel_add': 'a tunnel is a line of the network map between two hosts that the caller sees: nothing dispatches it and it reaches no host; the stamp says whose it is, for the limit that is counted per organisation (8.0.2, the sixth read)',
-    'handle_tickets': 'a ticket is a helpdesk row: nothing dispatches it later, it runs nothing and reaches no host; the stamp says whose it is when it names no host (8.0.2, the fifth read: a ticket that a tenant\'s key opened belonged to the operator)',
     'handle_tasks_add': 'a task is a row of the board and nothing dispatches it later: it runs nothing and reaches no host, so the stamp only says whose board it is (8.0.2, the fourth read); a task that names a host is judged by the host, and the key\'s own scope is asked on the host and on whoever made a task that names none',
 }
 

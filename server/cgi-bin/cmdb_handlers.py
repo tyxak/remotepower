@@ -1767,7 +1767,7 @@ def handle_scoped_credentials_add() -> None:
     with A._LockedUpdate(A.SCOPED_VAULT_FILE) as store:
         if not isinstance(store.get('creds'), list):
             store['creds'] = []
-        if A._org_count(store['creds']) >= A.MAX_SCOPED_CREDS:      # 8.0.2 (the fifth read): per organisation
+        if A._pool_full(store['creds'], A.MAX_SCOPED_CREDS):      # 8.0.2 (the fifth read): per organisation
             A.respond(400, {'error': f'max {A.MAX_SCOPED_CREDS} scoped credentials'})
         try:
             blob = A.cmdb_vault.encrypt(key, password)
@@ -1784,6 +1784,7 @@ def handle_scoped_credentials_add() -> None:
             # that check passes for everything. A tenant admin could therefore
             # REVEAL THE PLAINTEXT of any other tenant's scoped credential.
             'tenant': A._caller_effective_tenant(actor),
+            'scope_gate': A._caller_scope_stamp(),      # 8.0.2 (the nineteenth read): whose share the credential counts against, when a scope limits its maker
         })
     A.audit_log(actor, 'scoped_credential_add',
               detail=f'{scope_type}={scope_value} cred={new_id} label={label[:40]}')

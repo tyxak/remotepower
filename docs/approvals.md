@@ -93,8 +93,9 @@ came from an AI. Only administrators see the page.
   can approve it again later. Any other failure marks the request **failed**.
 - A request that nobody decides within one hour becomes **expired** and raises the
   *MCP confirmation expired without operator decision* event.
-- The page keeps at most 200 requests. **Clear resolved** removes the approved,
-  rejected, failed and expired ones and leaves the pending ones.
+- The page keeps at most 200 requests for each organisation. When an organisation holds more, its oldest requests that nobody waits on go first, and then its
+  oldest waiting ones, which expire like any request that nobody answers. Another organisation's requests are never removed to make room. **Clear resolved**
+  removes the approved, rejected, failed and expired ones and leaves the pending ones.
 
 You see only the requests for hosts you may see. A tenant administrator decides on the
 hosts of their own tenant, and an API key with a host scope on the hosts of its scope.

@@ -636,7 +636,7 @@ def handle_backup_job_create():
            'tenant_gate': A._tenant_gate(), 'scope_gate': A._caller_scope_stamp()}      # the twelfth read: and the scope of the key that made it
     with A._LockedUpdate(A.BACKUP_JOBS_FILE) as data:       # 8.0.2: the jobs are read and written under the lock (the cron sweep saves the same document)
         jobs = data.setdefault('jobs', [])
-        if A._org_count(jobs) >= A.MAX_BACKUP_JOBS:      # 8.0.2 (the fifth read): per organisation
+        if A._pool_full(jobs, A.MAX_BACKUP_JOBS):      # 8.0.2 (the fifth read): per organisation
             A.respond(400, {'error': f'job limit reached (max {A.MAX_BACKUP_JOBS})'})
         jobs.append(job)
     A.audit_log(actor, 'backup_job_create',

@@ -322,6 +322,11 @@ def handle_ignored_add():
                 A.respond(400, {'error': 'device_id required'}); return
             if ctr and ctr not in reported:
                 A.respond(404, {'error': 'Not found'}); return
+            # 8.0.2 (the nineteenth read): the ignores of this host's containers that it no longer reports go now. The bound of the last batch was "a host reports at most 100", and a host that reports
+            # other names each time (every heartbeat may) left one row for each name that was ever ignored: 1,000 rows after ten rounds, and 100,000 rows cost 0.5 s on every read of the ignores
+            # and of the container list. What stays is what the host reports now (100 at most) and the host as a whole.
+            data['stale_containers'] = [e for e in data['stale_containers']
+                                        if not (isinstance(e, dict) and e.get('device_id') == did and e.get('container') and e.get('container') not in reported)]
             # v3.0.1: empty container = ignore the device entirely on the
             # Containers page (regardless of stale state). Non-empty container
             # = ignore that specific container row only.
