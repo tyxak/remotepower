@@ -216,6 +216,7 @@ EXEMPT = {
     'handle_scripts_add': 'creates a script and stamps the tenant of its author on it; it reads nothing of another tenant',
     'handle_custom_script_create': 'creates a script; it reads nothing of another tenant',
     '_rollout_tick': 'asks the rule through `_rollout_script_body(script_id, tenant_gate)`, with the tenant the rollout was made for',
+    '_host_changed_hands': 'takes a host off the scripts of another organisation when the operator hands it to a tenant: it reads the owner of each script itself (`_script_owner_tenant`) and returns no body',
     '_batch_job_progress': 'looks up the script a batch job stored by its id, to recognise the job\'s own outputs; the body is never returned',
     'handle_exec_batch_status': 'looks up the script a batch job stored by its id, to recognise the job\'s own outputs; the body is never returned',
     '_declarative_collections': 'the configuration-as-code export: /api/config/declarative is a route of the operator organisation',

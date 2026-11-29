@@ -451,6 +451,7 @@ class TestEveryWriterOfTheCommandQueue(unittest.TestCase):
     EXEMPT = {
         "handle_heartbeat": "dispatch: takes the next command for the agent out of the queue, nothing is added",
         "_purge_device": "removes the queue of a deleted host",
+        "_host_changed_hands": "removes the queue of a host that the operator handed to another tenant: it adds nothing",
         "handle_command_queue_clear": "removes queued commands",
         "handle_command_queue_clear_all": "removes queued commands",
         "handle_acme_cancel": "removes queued certificate commands",

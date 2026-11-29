@@ -25,7 +25,7 @@ A = SESS['admin']
 devs = get('DEVICES_FILE')
 devs['glx1'] = {'name': 'globex-one', 'hostname': 'globex-one', 'group': 'prod', 'os': 'Debian 12', 'last_seen': now, 'monitored': True, 'tenant': 'globex'}
 devs['acme2'] = {'name': 'acme-two', 'hostname': 'acme-two', 'group': 'prod', 'os': 'Debian 12', 'last_seen': now, 'monitored': True, 'tenant': 'acme'}
-devs['acme1']['ip'] = '10.1.1.5'          # a host that a scan can name
+devs['acme1']['ip'] = '93.184.216.34'        # a host that a scan can name
 put('DEVICES_FILE', devs)
 cfg = get('CONFIG_FILE')
 cfg.update({'image_scan_enabled': True, 'pii_scan_enabled': True, 'secrets_scan_enabled': True})

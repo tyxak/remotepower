@@ -110,9 +110,9 @@ class _TenantBase(unittest.TestCase):
     def devices(self):
         return {
             "devA": {"name": "A1", "tenant": "tenantA", "site": "hq",
-                     "ip": "10.0.0.1"},
+                     "ip": "8.8.8.8"},      # a public address: a host of a tenant is reached at a public address only (8.0.2, the twelfth read)
             "devB": {"name": "B1", "tenant": "tenantB", "site": "hq",
-                     "ip": "10.0.0.9"},
+                     "ip": "8.8.4.4"},
             "devQ": {"name": "Q1", "tenant": "tenantA", "quarantined": True},
             "devR": {"name": "R1", "tenant": "tenantA",
                      "sysinfo": {"audit_mode": True}},

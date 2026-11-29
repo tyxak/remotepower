@@ -179,6 +179,9 @@ def handle_device_snmp(dev_id):
                 if not (dev.get('ip') or dev.get('hostname') or dev.get('host')):
                     A.respond(400, {
                         'error': 'host has no ip/hostname; cannot poll'})
+                # the twelfth read: a host of a tenant is reached at a public address only (the poll would silently never run)
+                if A._tenant_confined_host(dev) and not A._agentless_host(dev):
+                    A.respond(400, {'error': A._TENANT_HOST_PRIVATE})
             dev['snmp'] = snmp_cfg
             store[dev_id] = dev
         A.audit_log(actor, 'device_snmp_config',

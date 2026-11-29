@@ -633,7 +633,7 @@ def handle_backup_job_create():
            'created_by': actor, 'last_run': 0, 'last_fired_minute': int(time.time()) // 60 - 1,
            # 8.0.2 (the sixth read): whose job it is (None for the operator), for the limit that is counted per organisation: a job that names a host of its own and a host of a tenant is the
            # operator's, and read by its first host it was charged to the tenant
-           'tenant_gate': A._tenant_gate()}
+           'tenant_gate': A._tenant_gate(), 'scope_gate': A._caller_scope_stamp()}      # the twelfth read: and the scope of the key that made it
     with A._LockedUpdate(A.BACKUP_JOBS_FILE) as data:       # 8.0.2: the jobs are read and written under the lock (the cron sweep saves the same document)
         jobs = data.setdefault('jobs', [])
         if A._org_count(jobs) >= A.MAX_BACKUP_JOBS:      # 8.0.2 (the fifth read): per organisation

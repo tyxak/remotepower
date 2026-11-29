@@ -318,6 +318,7 @@ EXEMPT = {
     'handle_acme_cancel': 'removes queued certificate commands',
     'handle_acme_ignore': 'removes queued certificate commands',
     '_drop_unrun_block': 'removes the block command Threat Intel queued for an address whose time ran out; it queues nothing',
+    '_host_changed_hands': 'removes the queue of a host that the operator handed to another tenant: it adds nothing',
     'handle_device_poll_interval': 'poll_interval only changes the agent\'s local timer and is exempt from every gate (the predicate says so itself)',
     '_rollout_tick': 'writes what _rollout_dispatch_ring and _rollout_advance decided; they ask (the second test below holds that)',
 }

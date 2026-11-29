@@ -3841,7 +3841,9 @@ AGENTLESS_PING_WORKERS = 32
 
 
 def _agentless_host(dev):
-    return dev.get('ip') or dev.get('hostname') or dev.get('host')
+    """The address the server connects to for this host's own probes, or '' when there is none or the server may not use it (8.0.2, the twelfth read: a host of a tenant is reached at a public
+    address only, see `_tenant_probe_address`). Every probe of the host reads its address here."""
+    return _tenant_probe_address(dev, dev.get('ip') or dev.get('hostname') or dev.get('host'))
 
 
 def _ping_hosts(probes):
@@ -17606,7 +17608,7 @@ def check_offline_webhooks(skip_dev_id=None):
         # candidate, so the per-sweep ping cost is bounded to -quiet
         # devices. A non-reachable result is inconclusive (ICMP may be filtered)
         # and falls through to firing offline as before.
-        if _icmp_reachable(ip):
+        if _icmp_reachable(_tenant_probe_address(devices.get(dev_id), ip)):      # 8.0.2 (the twelfth read): a host of a tenant is pinged at a public address only; the address is what its agent reports
             sys.stderr.write(
                 f"[remotepower] offline suppressed (ICMP reachable) "
                 f"dev={dev_id} ip={ip} last_seen={last_seen}\n")
@@ -18753,6 +18755,7 @@ def handle_device_save_bulk(dev_id):
     if not _validate_id(dev_id):
         respond(404, {'error': 'Host not found'})
     mine = _caller_scope()                      # 8.0.2: read before the lock is taken: it checks the token
+    _handover = None                            # (the tenant the host had, the tenant it has now) when this save hands it to another
     with _LockedUpdate(DEVICES_FILE) as devices:
         if dev_id not in devices:
             respond(404, {'error': 'Host not found'})
@@ -18868,8 +18871,10 @@ def handle_device_save_bulk(dev_id):
         if 'tenant' in body and _caller_is_superadmin():
             _t = _sanitize_str(str(body.get('tenant') or ''), 64)
             if _t in _load_tenants():
-                if _t != (dev.get('tenant') or DEFAULT_TENANT):
+                _was = dev.get('tenant') or DEFAULT_TENANT
+                if _t != _was:
                     _refuse_beyond_scope({'type': 'all'}, mine)      # 8.0.2: no scope names a tenant, so a key limited to part of the fleet does not hand a host to one
+                    _handover = (_was, _t)
                 updates['tenant'] = _t
 
         # v3.3.4: agentless reachability mode + manual up/down. 'icmp' pings
@@ -18970,6 +18975,9 @@ def handle_device_save_bulk(dev_id):
         dev.update(updates)
         for _k in drop:
             dev.pop(_k, None)
+        if _handover:
+            dev['tenant_since'] = int(time.time())      # 8.0.2 (the twelfth read): when the host went to the tenant that has it now (`_host_changed_hands_since`)
+    _handed = _host_changed_hands(dev_id, *_handover) if _handover else {}
     if updates.get('monitored') is False:
         # v6.4.2: locked RMW. An unlocked load/mutate/save of the WHOLE config
         # blob races every other config writer — the loser's keys are silently
@@ -18984,7 +18992,8 @@ def handle_device_save_bulk(dev_id):
     # Audit the bulk save with the field list (not values — keeps the
     # audit log compact and avoids logging long allowlists unchanged)
     audit_log(actor, 'device_save_bulk',
-              f'dev={dev_id} fields={",".join(sorted(list(updates.keys()) + drop))}')
+              f'dev={dev_id} fields={",".join(sorted(list(updates.keys()) + drop))}'
+              + (f' handed_over={_handover[0]}>{_handover[1]} cleared={",".join(f"{k}:{v}" for k, v in sorted(_handed.items())) or "nothing"}' if _handover else ''))
 
     respond(200, {'ok': True, 'updated': sorted(list(updates.keys()) + drop)})
 
@@ -21956,6 +21965,12 @@ def _ticket_tenant(t, devices=None):
     """
     if not isinstance(t, dict):
         return DEFAULT_TENANT
+    # 8.0.2 (the twelfth read): a ticket that a tenant made (its administrator, or a rule for one of its hosts) is that tenant's, whichever tenant the host it names belongs to now. Read from the host alone, the
+    # ticket of the first customer was the second customer's after the operator handed the host over, notes and all, and the first could no longer read its own. A ticket with no tenant stamp, or the
+    # operator's, still follows its host: the operator opens tickets about hosts of tenants, and the tenant that has the host reads them.
+    _stamp = t.get('tenant_gate')
+    if _stamp and _stamp != DEFAULT_TENANT:
+        return _stamp
     hosts = devices if devices is not None else (_load_ro(DEVICES_FILE) or {})
     named = [t.get('device_id')] + list(t.get('affected_devices') or [])
     for did in named:
@@ -24229,7 +24244,7 @@ def handle_ansible_playbook_run(pb_id):
         ids = [d for d, dev in _visible.items() if dev.get('site', '') in _tsites]
     # v3.8.0: honour device quarantine — the runner reaches hosts over SSH
     # directly (not the agent queue), so the quarantine gate must be applied here.
-    ids = [i for i in ids if i in devices and devices[i].get('ip')
+    ids = [i for i in ids if i in devices and _tenant_probe_address(devices[i], devices[i].get('ip'))      # 8.0.2 (the twelfth read): a host of a tenant at a public address only
            and not _device_quarantined(devices[i])]
     if not ids:
         respond(400, {'error': 'No target hosts with a known IP.'})
@@ -25426,6 +25441,10 @@ _HEARTBEAT_PASSTHROUGH_FIELDS = {
     # v6.4.2: the sensors an operator ignored, read the same indirect way by _sensor_ignores(dev) in
     # _ingest_hardware. It was missing from this table, so an ignored sensor still fired temp_high.
     'sensor_ignores':   list,
+    # 8.0.2 (the twelfth read): the tenant that has the host, and when it came to it, read AFTER the lock by `_get_custom_scripts_for_device(dev_id, saved_dev)` -> `_job_may_act_on_host`
+    # (the indirect read again): without them every script of a tenant looked like one for a host of the operator's, and none was handed to the host of the tenant that wrote it.
+    'tenant':           str,
+    'tenant_since':     lambda: None,
 }
 
 
@@ -28178,7 +28197,7 @@ def handle_heartbeat():
         except Exception as e:
             sys.stderr.write(f"[remotepower] host config ingest failed dev={dev_id}: {e}\n")
 
-    custom_scripts_for_device = _get_custom_scripts_for_device(dev_id)
+    custom_scripts_for_device = _get_custom_scripts_for_device(dev_id, saved_dev)
 
     # v2.6.0: push desired host config to the agent so it can APPLY it.
     # v3.4.0: gated behind a per-device opt-in. Applying host config mutates
@@ -30920,6 +30939,10 @@ def _send_wol(dev):
             return ''
 
     device_ip = _v4(dev.get('ip', ''))
+    # 8.0.2 (the twelfth read): a magic packet goes to the address in the host's record, or to the broadcast of the server's own network when there is none: for a host of a tenant, either one is the platform's
+    # network. A host of a tenant is woken at a public address only.
+    if _tenant_confined_host(dev) and not _tenant_probe_address(dev, device_ip):
+        return False, _TENANT_HOST_PRIVATE
     target = device_ip or _v4(cfg.get('wol_broadcast', '')) or '255.255.255.255'
     try:
         with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
@@ -39549,8 +39572,11 @@ def handle_user_delete(username):
     # 8.0.2 (the eleventh read): the keys that this account made go on working (a key can stand for a service, and is the operator's to revoke), and the answer used to say nothing of them. They are
     # named, so that the person who deletes the account decides about each (Settings > API keys).
     try:
+        # the twelfth read: only the keys of the caller's own organisation (a name can be registered again after it is deleted, and the answer named the keys that the earlier holder of the name had made, in another tenant)
+        _gate = _tenant_gate()
         _kept_keys = sorted(str(k.get('name') or '')[:64] for k in (_load_ro(APIKEYS_FILE) or {}).values()
-                            if isinstance(k, dict) and k.get('created_by_person') == username and k.get('active', True))
+                            if isinstance(k, dict) and k.get('created_by_person') == username and k.get('active', True)
+                            and (_gate is None or (k.get('tenant_id') or DEFAULT_TENANT) == _gate))
     except Exception:                                        # pragma: no cover
         _kept_keys = []
     audit_log(requester, 'user_delete',
@@ -44293,6 +44319,7 @@ def handle_schedule_add():
         'created':     int(time.time()),
         'recurring':   bool(cron),
         'tenant_gate': _tenant_gate(),      # 8.0.2 (the tenth read): whose job it is; read when the job fires (see _script_gate_of_job)
+        'scope_gate': _caller_scope_stamp(),      # the twelfth read: and the scope of the key that made it (_job_may_act_on_host)
     }
     # 8.0.2: under the lock. The sweep that fires due jobs (process_schedule) runs on every request and saves the whole list, and a
     # job added while it ran was written over: the operator saw the 201 and the job never ran.
@@ -45119,6 +45146,10 @@ def run_warranty_lookup_if_due():
                 store[dev_id] = rec
 
 
+_SSH_KEY_NOT_FOR_TENANTS = 'The server SSH key belongs to the operator organisation and is not used for the host of a tenant.'
+_TENANT_HOST_PRIVATE = 'A host of a tenant is reached at a public address only: the server does not connect to a private network on its behalf.'
+
+
 def _ssh_preflight(dev_id):
     """Shared gate for the agentless-SSH endpoints: admin + global opt-in + a
     configured key + RBAC/tenant scope + the device's connection details.
@@ -45135,6 +45166,11 @@ def _ssh_preflight(dev_id):
         respond(404, {'error': 'Host not found'})
     if dev_id not in _scope_filter_devices(devs):
         respond(403, {'error': 'out of scope'})
+    # 8.0.2 (the twelfth read): the key is the operator's credential, and the host, the user and the port come from the host record, which an administrator of a tenant writes (`ssh_host`, `ssh_user`,
+    # `ssh_port`): with the key set, that administrator ran commands as any user on any host that trusts the key, the operator's own among them. A host of a tenant is not reached with the
+    # server's key at all.
+    if _tenant_confined_host(dev):
+        respond(403, {'error': _SSH_KEY_NOT_FOR_TENANTS})
     host = dev.get('ssh_host') or dev.get('ip') or dev.get('hostname') or ''
     user = dev.get('ssh_user') or ''
     if not (host and user):
@@ -50244,12 +50280,198 @@ def _script_gate_of_job(job):
     return None if tenant == DEFAULT_TENANT else tenant
 
 
+def _row_owner_unknown(row, label):
+    """8.0.2 (the twelfth read): whether a stored row does not say whose it is. Tenancy is on, the row carries no `tenant_gate`, and `label` (its actor, author or creator) is neither a name that the product
+    writes for its own rows nor an account that existed when the row was written: the account was deleted since, or the row was made by an API key, whose label is free text. A row like that is read as the
+    operator's (`_label_tenant`), which is right for what the operator's own key made and wrong for what a tenant's key made before the rows carried a stamp."""
+    if not _tenancy_enforced() or not isinstance(row, dict) or 'tenant_gate' in row:
+        return False
+    if not isinstance(label, str) or not label.strip() or _is_system_actor(label):
+        return False
+    return _account_label(label, None, _row_ts(row)) is None
+
+
+def _host_changed_hands_since(row, dev):
+    """Whether the host went to the tenant that has it now (`tenant_since`, which the move writes) at or after the time `row` was written, or `row` holds no time to say otherwise."""
+    since = dev.get('tenant_since') if isinstance(dev, dict) else None
+    if isinstance(since, bool) or not isinstance(since, (int, float)):
+        return False
+    ts = _row_ts(row)
+    return ts is None or ts <= since
+
+
 def _job_may_act_on_host(job, dev):
-    """8.0.2 (the eleventh read): whether a stored job (a schedule, a backup job, a scan or a network scan schedule) of its maker may act on this host NOW. A job names its host by id, and checked the
-    maker's tenant and scope only when it was made: the operator moves a host from one customer to another (`POST /api/devices/<id>` with a tenant), and the jobs of the first customer went on queueing
-    their commands on it, as root, for the second. The operator's own jobs act on any host; a tenant's job acts on a host that is that tenant's."""
+    """8.0.2 (the eleventh and twelfth reads): whether a stored object that names a host (a schedule job, a backup job, a scan or a network scan schedule, an inbound token pinned to a host) may act on that host
+    NOW. The object names its host by id, and checked the tenant and the scope of its maker only when it was made: the operator moves a host from one customer to another (`POST /api/devices/<id>` with a tenant),
+    or changes the group that a key's scope names, and what the first customer or the key had made went on queueing commands on the host, as root, or writing to it.
+
+    The operator's own object acts on any host. An object of a tenant acts on a host of that tenant; an object that a key limited to part of the fleet made (`scope_gate`) acts on a host that is still inside that
+    scope. An object from before the rows carried a stamp, whose maker the row does not name (`_row_owner_unknown`), is read as the operator's unless the host has changed hands since the row was written."""
+    if not isinstance(job, dict):
+        return False
     gate = _script_gate_of_job(job)
-    return gate is None or (isinstance(dev, dict) and _device_tenant(dev) == gate)
+    if gate is not None:
+        if not (isinstance(dev, dict) and _device_tenant(dev) == gate):
+            return False
+    elif _row_owner_unknown(job, job.get('actor') or job.get('created_by')) and _host_changed_hands_since(job, dev):
+        return False
+    stamp = job.get('scope_gate')
+    return not stamp or _host_in_stamped_scope(stamp, dev)
+
+
+def _tenant_confined_host(dev):
+    """8.0.2 (the twelfth read): whether the addresses that this host record carries (`ip`, `hostname`, `host`, `ssh_host`) are a tenant's to write, so that what the server does with them has to be held to the
+    tenant's rules: tenancy is on and the host does not belong to the operator's own organisation. The record is written by the host's own agent or by an administrator of its tenant."""
+    return bool(_tenancy_enforced()) and isinstance(dev, dict) and _device_tenant(dev) != DEFAULT_TENANT
+
+
+def _ip_is_public(addr):
+    """Whether an `ipaddress` object is an address on the public internet: global once an IPv4 inside an IPv6 wrapper is read as the IPv4 it is, and not one of the classes that the connection guards refuse
+    whatever the setting (loopback, link-local, metadata, unspecified, multicast, reserved: a multicast address is `is_global` for the standard library)."""
+    inner = ssrf_ip.unwrap(addr)
+    return bool(inner.is_global) and not ssrf_ip.blocked(str(inner))
+
+
+_TENANT_ADDR_CACHE = {}          # name -> (expires, the public address it resolves to, or '')
+
+
+def _tenant_probe_address(dev, address):
+    """The address that the server may connect to for `address`, one of the address fields of the host `dev`, or '' when it may not.
+
+    The server connects out for a host's own probes (a ping, SNMP, the RouterOS and OPNsense clients, SSH, a scan, a playbook, wake-on-LAN, the offline check), and the address is the host's. For a host of the
+    operator's own organisation that is what the product is for (a switch on the LAN). For a host of a TENANT it is the tenant's text (an administrator writes it, an agent reports it): the platform's own
+    network is not the tenant's, so a loopback, link-local, metadata, private, unique-local or shared address is refused, as it is for a tenant's personal webhook (`_personal_destination_refusal`). A name is resolved
+    now and the answer that passed is what is returned, so the connection goes to the address that was checked (a name that answers a public address now and a private one at the connection is not followed); a
+    name that does not resolve is not probed. Resolved names are kept for 60 seconds, which is also what keeps the sweep that asks twice from asking the resolver twice."""
+    address = str(address or '').strip()
+    if not address:
+        return ''
+    if not _tenant_confined_host(dev):
+        return address
+    bare = address[1:-1] if address.startswith('[') and address.endswith(']') else address
+    try:
+        literal = ipaddress.ip_address(bare)
+    except ValueError:
+        literal = None
+    if literal is not None:
+        return address if _ip_is_public(literal) else ''
+    now = time.time()
+    hit = _TENANT_ADDR_CACHE.get(bare.lower())
+    if hit and hit[0] > now:
+        return hit[1]
+    answer = ''
+    try:
+        infos = socket.getaddrinfo(bare, None, type=socket.SOCK_STREAM)
+        found = []
+        for _f, _t, _p, _c, sockaddr in infos:
+            addr = ipaddress.ip_address(str(sockaddr[0]).split('%')[0])
+            if not _ip_is_public(addr):
+                found = []
+                break
+            found.append(str(addr))
+        if found:
+            answer = next((a for a in found if ':' not in a), found[0])
+    except (socket.gaierror, UnicodeError, OSError, ValueError):
+        answer = ''
+    if len(_TENANT_ADDR_CACHE) > 1024:
+        _TENANT_ADDR_CACHE.clear()
+    _TENANT_ADDR_CACHE[bare.lower()] = (now + 60, answer)
+    return answer
+
+
+def _host_changed_hands(dev_id, old_tenant, new_tenant):
+    """8.0.2 (the twelfth read): what the first owner of a host leaves behind when the operator hands the host to another tenant, and what ends with the move. Returns what it cleared (for the audit line).
+
+    The host keeps its own record (notes, tags, history, the CMDB entry): it is the same machine. What does not go with it is what the first owner set up to act on it, or to be quiet about it:
+    the commands that are queued for it (queued for the first owner, and delivered by the next heartbeat), the alert and exposure mutes that name it (they silenced the second owner's alerts and could not be
+    lifted by the first), and the custom scripts of any other organisation that are assigned to it (the agent ran them as root, the second owner could read, change and delete them, and they counted against its 10
+    scripts per host), and the links (`depends_on`, `connected_to`) between the host and the hosts of any other organisation (one host's outage held back the other's alerts). The jobs and tokens that name the
+    host stay where they are and are held to their maker at every firing (`_job_may_act_on_host`). A script of the operator's goes on running.
+
+    Called after the lock of the host store is released: it takes the locks of the other stores. A step that fails is reported and the next one still runs; the checks at the point of use are the second line."""
+    done = {}
+    if not _tenancy_enforced():
+        return done
+    try:
+        with _LockedUpdate(CMDS_FILE) as cmds:
+            queued = cmds.pop(dev_id, None)
+        if queued:
+            done['queued_commands'] = len(queued) if isinstance(queued, (list, tuple)) else 1
+    except Exception as e:                                       # pragma: no cover
+        sys.stderr.write(f'[remotepower] hand-over of {dev_id}: the command queue was not cleared: {e}\n')
+    try:
+        with _LockedUpdate(ALERT_MUTES_FILE) as data:
+            mutes = data.get('mutes') if isinstance(data.get('mutes'), list) else []
+            kept = [m for m in mutes if not (isinstance(m, dict) and m.get('device_id') == dev_id)]
+            if len(kept) != len(mutes):
+                data['mutes'] = kept
+                done['alert_mutes'] = len(mutes) - len(kept)
+    except Exception as e:                                       # pragma: no cover
+        sys.stderr.write(f'[remotepower] hand-over of {dev_id}: the alert mutes were not cleared: {e}\n')
+    try:
+        with _LockedUpdate(CONFIG_FILE) as cfg:
+            rules = cfg.get('exposure_mutes') if isinstance(cfg.get('exposure_mutes'), list) else []
+            kept = [m for m in rules if not (isinstance(m, dict) and m.get('device_id') == dev_id)]
+            if len(kept) != len(rules):
+                cfg['exposure_mutes'] = kept
+                done['exposure_mutes'] = len(rules) - len(kept)
+    except Exception as e:                                       # pragma: no cover
+        sys.stderr.write(f'[remotepower] hand-over of {dev_id}: the exposure mutes were not cleared: {e}\n')
+    freed = []
+    try:
+        users = _load_ro(USERS_FILE) or {}
+        memo = {}
+        with _LockedUpdate(CUSTOM_SCRIPTS_FILE) as scripts:
+            for sid, s in scripts.items():
+                if not isinstance(s, dict) or dev_id not in (s.get('assigned_devices') or []):
+                    continue
+                owner = _script_owner_tenant(s, users=users, memo=memo)
+                mine = owner in (None, DEFAULT_TENANT) or owner == new_tenant
+                if mine and not _row_owner_unknown(s, s.get('created_by')):
+                    continue
+                s['assigned_devices'] = [d for d in s['assigned_devices'] if d != dev_id]
+                freed.append(sid)
+        if freed:
+            done['scripts'] = len(freed)
+    except Exception as e:                                       # pragma: no cover
+        sys.stderr.write(f'[remotepower] hand-over of {dev_id}: the script assignments were not cleared: {e}\n')
+    try:
+        # the stored results of the scripts that left, and the links between this host and the hosts of other organisations: a host that depends on another is held back while that one is down, and a host
+        # that another one is `connected_to` is drawn beside it. Left in place, the first owner took a host of its own down to silence the second owner's alerts for the moved host, and the second owner's
+        # host going down silenced the first owner's. Links to the operator's hosts and to the new owner's stay; so do the operator's own links to the host.
+        with _LockedUpdate(DEVICES_FILE) as devices:
+            rec = devices.get(dev_id)
+            results = rec.get('custom_script_results') if isinstance(rec, dict) else None
+            if isinstance(results, dict):
+                for sid in freed:
+                    results.pop(sid, None)
+            fine = (DEFAULT_TENANT, new_tenant)
+            cut = 0
+            for did, h in devices.items():
+                if not isinstance(h, dict):
+                    continue
+                own = did == dev_id
+                deps = h.get('depends_on')
+                if isinstance(deps, list) and deps:
+                    if own:
+                        keep = [d for d in deps if isinstance(devices.get(d), dict) and _device_tenant(devices[d]) in fine]
+                    elif dev_id in deps and _device_tenant(h) not in fine:
+                        keep = [d for d in deps if d != dev_id]
+                    else:
+                        keep = deps
+                    if len(keep) != len(deps):
+                        h['depends_on'] = keep
+                        cut += len(deps) - len(keep)
+                link = h.get('connected_to')
+                if link and ((own and not (isinstance(devices.get(link), dict) and _device_tenant(devices[link]) in fine))
+                             or (not own and link == dev_id and _device_tenant(h) not in fine)):
+                    h['connected_to'] = ''
+                    cut += 1
+            if cut:
+                done['links'] = cut
+    except Exception as e:                                       # pragma: no cover
+        sys.stderr.write(f'[remotepower] hand-over of {dev_id}: the links of the host were not cleared: {e}\n')
+    return done
 
 
 def _visible_scripts(scripts):
@@ -53103,7 +53325,7 @@ def handle_netscan_schedules():
             respond(400, {'error': f'schedule limit reached (max {MAX_NETSCAN_SCHEDULES})'})
         scheds[sid] = {'id': sid, 'device_id': dev_id, 'subnet': subnet,
                        'interval_minutes': interval, 'enabled': True,
-                       'last_run': 0, 'created_by': actor, 'created': int(time.time()), 'tenant_gate': _tenant_gate()}
+                       'last_run': 0, 'created_by': actor, 'created': int(time.time()), 'tenant_gate': _tenant_gate(), 'scope_gate': _caller_scope_stamp()}
     audit_log(actor, 'netscan_schedule_create',
               detail=f'device={dev_id} subnet={subnet} every={interval}m'[:200])
     respond(201, {'ok': True, 'id': sid})
@@ -54913,21 +55135,34 @@ def _custom_script_reachable(script, visible=None):
     assigned = script.get('assigned_devices') or []
     if not assigned:
         return _script_visible_to(script, _tenant_gate())
+    # 8.0.2 (the twelfth read): the hosts decide for a script of the operator's, or of the caller's own tenant, and never for a script of ANOTHER tenant: the operator hands a host to a second customer
+    # and the first customer's script stayed assigned to it, so the second customer's administrator, who sees the host, read the body, changed it and deleted it (while the first could no longer see it)
+    _gate = _tenant_gate()
+    if _gate is not None:
+        _owner = _script_owner_tenant(script)
+        if _owner not in (None, DEFAULT_TENANT) and _owner != _gate:
+            return False
     if visible is None:
         visible = set(_scope_filter_devices(load(DEVICES_FILE) or {}))
     return all(d in visible for d in assigned)
 
 
-def _get_custom_scripts_for_device(dev_id):
+def _get_custom_scripts_for_device(dev_id, dev=None):
     """Return list of {id, name, body, timeout} for scripts assigned to dev_id.
 
     Called from the heartbeat handler; failure must never break heartbeat,
     so the caller wraps it in try/except.
+
+    8.0.2 (the twelfth read): a script is handed to the host's agent, which runs it as root, only when its owner may act on the host now (`_job_may_act_on_host`): the operator's script on any host,
+    a tenant's on a host of that tenant, a script of a key limited to part of the fleet on a host still inside that scope. The assignment list was the whole test, and the operator moves a host from one
+    customer to another.
     """
     scripts = _load_custom_scripts()
+    if dev is None:
+        dev = device_get(dev_id) or {}
     result = []
     for s in scripts.values():
-        if dev_id in (s.get('assigned_devices') or []):
+        if dev_id in (s.get('assigned_devices') or []) and _job_may_act_on_host(s, dev):
             result.append((int(s.get('created_at') or 0), s['id'], {
                 'id':      s['id'],
                 'name':    s['name'],
@@ -57099,6 +57334,7 @@ def handle_custom_script_create():
         # 8.0.2: the tenant it belongs to (None for the platform operator), as a saved script carries it: a script that runs nowhere yet is reached by its
         # owner (`_custom_script_reachable`), and the author's account may be gone by the time it is read
         'tenant_gate':      _tenant_gate(),
+        'scope_gate':       _caller_scope_stamp(),      # the twelfth read: and the device scope of the key that made it (`_job_may_act_on_host` keeps the script to hosts inside it)
     }
     # 8.0.2: a script is code the agents run as root, so the store that says which exist is read and written under the lock: a script that was
     # deleted or edited while another request saved the whole document came back as it had been.
@@ -64196,6 +64432,10 @@ def _scan_target_for_device(dev):
             return '', 'host address is in a blocked class (metadata/link-local/loopback)'
     except ValueError:
         return '', 'host address is not a valid IP'
+    # 8.0.2 (the twelfth read): the scan runs from the server's own network (the scanner beside it, or a satellite), and its findings are read by whoever may see the host: a tenant that wrote a private
+    # address into its host's record scanned the platform's network and read the answers. A host of a tenant is scanned at a public address only.
+    if _tenant_confined_host(dev) and not _tenant_probe_address(dev, ip):
+        return '', _TENANT_HOST_PRIVATE
     return ip, ''
 
 
@@ -65282,7 +65522,7 @@ def handle_scan_schedules_create():
     rec = {'id': sid, 'name': name, 'device_id': dev_id, 'scan_target_id': st_id,
            'tool': tool, 'profile': profile, 'intensity': intensity,
            'satellite_id': sat_id, 'cron': cron, 'enabled': True,
-           'created': now, 'actor': actor, 'last_run': 0, 'tenant_gate': _tenant_gate(),
+           'created': now, 'actor': actor, 'last_run': 0, 'tenant_gate': _tenant_gate(), 'scope_gate': _caller_scope_stamp(),
            'next_run': _cron_next(cron, now) or 0}
     with _LockedUpdate(SCAN_SCHEDULES_FILE) as st:
         st[sid] = rec
@@ -71601,7 +71841,7 @@ def handle_inbound_webhook(token_str):
         respond(401, {'error': 'invalid token'})
     match = None
     for t in tokens:
-        if _ct_token_eq(token_str, t.get('token', '')) and t.get('enabled', True):
+        if _ct_token_eq(token_str, t.get('token', '')) and t.get('enabled', True) and _inbound_token_live(t):
             match = t
             break
     if not match:
@@ -71772,6 +72012,23 @@ def handle_inbound_webhook(token_str):
     respond(200, {'ok': True, 'alert_id': alert['id'], 'coalesced': coalesced})
 
 
+def _inbound_token_live(t):
+    """8.0.2 (the twelfth read): whether an inbound token (alert, syslog, SNMP trap, flow, ITSM) may still write for its owner. A token pinned to a host is honoured for the host that it names
+    (`_resolve_inbound_device`), and the owner was checked when the token was made: the operator hands the host to another customer, and the first customer's token went on putting alerts in the second's
+    inbox, lines in the host's log buffer, and, as an ITSM token, closed the second customer's alerts (the callback reads the tenant of the host the token is pinned to, which was the second's now). The
+    token acts on its host while its owner may (`_job_may_act_on_host`: the tenant that made it, the scope of the key that made it); a token that may not is read as one that does not exist. An unpinned
+    token is the operator's, and a token whose host is gone has nothing to write to."""
+    if not isinstance(t, dict):
+        return False
+    pin = t.get('scope_device_id')
+    if not pin:
+        return True
+    dev = device_get(pin)
+    if not isinstance(dev, dict):
+        return True
+    return _job_may_act_on_host(t, dev)
+
+
 def _inbound_token_visible(t, scope=False):
     """Whether the caller may see or manage this inbound token. A loop over many tokens passes `scope`, the caller's device scope
     (_caller_scope()), read once: reading it verifies the caller's token, which reads the session store.
@@ -71797,9 +72054,15 @@ def _inbound_token_visible(t, scope=False):
         # 8.0.2 (the readers' round): a token with no pin attributes a payload to any host it names, the way the create refuses to make one for a key limited to part of the fleet. It is the
         # operator's: the key listed the operator's fleet-wide intake and switched it off, or deleted it.
         return False
-    if _tenant_gate() is None:
+    gate = _tenant_gate()
+    if gate is None:
         return True
-    return bool(did) and _tenant_visible(device_get(did) or {})
+    if not (bool(did) and _tenant_visible(device_get(did) or {})):
+        return False
+    # the twelfth read: and not the token of ANOTHER tenant, whatever host it names now (the operator hands a host to a second customer, who then listed the first one's tokens, creator and all, and
+    # the first could neither see nor switch them off): the operator's own tokens are read by the tenant whose host they name, as before
+    owner = _script_gate_of_job(t)
+    return owner is None or owner == gate
 
 
 def _inbound_tokens_visible_ids():
@@ -71887,6 +72150,9 @@ def handle_inbound_webhooks_create():
         'enabled':           True,
         'created_by':        actor,
         'created_at':        int(time.time()),
+        # 8.0.2 (the twelfth read): whose token it is and the scope of the key that made it, decided now: the intake has no request, and the host it names can change hands or leave the key's scope
+        'tenant_gate':       _tenant_gate(),
+        'scope_gate':        _caller_scope_stamp(),
         'last_seen':         None,
         'hit_count':         0,
     }
@@ -72108,7 +72374,7 @@ def handle_syslog_in(token_str):
         respond(401, {'error': 'invalid token'})
     match = None
     for t in tokens:
-        if _ct_token_eq(token_str, t.get('token', '')) and t.get('enabled', True):
+        if _ct_token_eq(token_str, t.get('token', '')) and t.get('enabled', True) and _inbound_token_live(t):
             match = t
             break
     if not match:
@@ -72296,7 +72562,7 @@ def handle_snmp_trap_in(token_str):
         respond(401, {'error': 'invalid token'})
     match = None
     for t in tokens:
-        if _ct_token_eq(token_str, t.get('token', '')) and t.get('enabled', True):
+        if _ct_token_eq(token_str, t.get('token', '')) and t.get('enabled', True) and _inbound_token_live(t):
             match = t
             break
     if not match:
@@ -73686,7 +73952,7 @@ def _device_snmp_target(dev):
     snmp_cfg = dev.get('snmp') or {}
     if not snmp_cfg.get('enabled'):
         return None
-    host = dev.get('ip') or dev.get('hostname') or dev.get('host')
+    host = _agentless_host(dev)
     try:
         port = int(snmp_cfg.get('port') or 161)
     except (TypeError, ValueError, OverflowError):
@@ -74165,11 +74431,21 @@ def _scan_images(refs, fleet, cfg, force=False):
         # hand back a realm that exfiltrates configured Basic creds. When the
         # operator has turned off local blocking we keep the no-redirect opener
         # but skip IP enforcement (mirrors the manifest pre-flight above).
+        # 8.0.2 (the twelfth read): the registry is named by the image that a host reports, and an agent of a tenant writes that: an image that only hosts of tenants run is fetched from a public registry
+        # only (the connected peer is checked, and so is the realm of a token), whatever the operator allowed for its own images. An image that one of the operator's own hosts runs keeps the old rule.
+        _hosts_now = _load_ro(DEVICES_FILE) or {}
+        _tenant_only = bool(_tenancy_enforced() and (meta.get('devices') or ())
+                            and all(_tenant_confined_host(_hosts_now.get(d)) for d in (meta.get('devices') or ())))
+        if _tenant_only and _url_resolves_private(urllib.parse.urlparse(url)):
+            entry['last_error'] = 'blocked: registry is on a private network'
+            continue
         _img_opener = _ssrf_safe_opener(
-            allow_loopback=not block_local, ssl_ctx=_get_ssl_context(),
-            no_redirect=True, enforce_ip=block_local)
+            allow_loopback=not block_local and not _tenant_only, ssl_ctx=_get_ssl_context(),
+            no_redirect=True, enforce_ip=block_local or _tenant_only,
+            allow_private=not _tenant_only)
         _img_guard = ((lambda u: _url_targets_local_or_meta(
-            urllib.parse.urlparse(u), allow_loopback=False)) if block_local else None)
+            urllib.parse.urlparse(u), allow_loopback=False) or (_tenant_only and _url_resolves_private(urllib.parse.urlparse(u))))
+                      if (block_local or _tenant_only) else None)
         creds = creds_by_registry.get(registry)
         try:
             dig = image_registry_mod.remote_digest(
@@ -86091,7 +86367,7 @@ def _iac_collect_server_side(dev_id, dev, requested):
         cs_all = load(CUSTOM_SCRIPTS_FILE) or {}
         assigned = []
         for sid, script in cs_all.items():
-            if isinstance(script, dict) and dev_id in (script.get('assigned_devices') or []):
+            if isinstance(script, dict) and dev_id in (script.get('assigned_devices') or []) and _job_may_act_on_host(script, dev):
                 assigned.append({
                     'id': sid, 'name': script.get('name', ''),
                     'description': script.get('description', ''),

@@ -28,7 +28,7 @@ put('SCAN_SCHEDULES_FILE', {})
 add_key('LKEY', 'svc', scope={'type': 'groups', 'values': ['prod']})
 dev = get('DEVICES_FILE')
 for hid in ('web1', 'acme1'):
-    dev[hid]['ip'] = '192.0.2.10'
+    dev[hid]['ip'] = '93.184.216.34'            # a public address: a host of a tenant is scanned at a public address only
 put('DEVICES_FILE', dev)
 count = lambda attr: len(get(attr) or {})
 code = lambda r: (r[1] or {}).get('code') if isinstance(r[1], dict) else None

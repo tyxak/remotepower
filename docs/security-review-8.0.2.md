@@ -15,10 +15,10 @@ It found **fourteen High issues, twenty-three Medium issues and twelve Low issue
 them is fixed.** Nothing rated Medium or higher is open. The tests written for this review fail on the code without its fix. The list of things that are not attacks and stay as
 they are is at the end.
 
-Fifteen more rounds followed, each by someone who had not written what they read. They have a section each below: a last read of the newest commits and of the two newest features, a penetration test
+Sixteen more rounds followed, each by someone who had not written what they read. They have a section each below: a last read of the newest commits and of the two newest features, a penetration test
 of the product as a person who holds an administrator's session and not their password, a read of every store and every route for whose data the caller may touch (the access findings), two
 passes made from the code itself (the scanners and the lists made by syntax tree, and the guides and the data checked against the code), a read of everything that changed after the penetration
-test, and ten reads of the fixes of that read. Every finding of them is fixed too. This is the count of each round:
+test, and eleven reads of the fixes of that read. Every finding of them is fixed too. This is the count of each round:
 
 | Round | Findings (high / medium / low) |
 |---|---|
@@ -39,7 +39,8 @@ test, and ten reads of the fixes of that read. Every finding of them is fixed to
 | The eighth read of the fixes | 1 / 1 / 1 |
 | The ninth read of the fixes | 0 / 2 / 3 |
 | The tenth read of the fixes | 0 / 3 / 1 |
-| All of them | 34 / 136 / 117 |
+| The eleventh read of the fixes | 2 / 6 / 2 |
+| All of them | 36 / 142 / 119 |
 
 The last read counts what each reviewer reported, and four pairs of its findings name one problem twice. One finding of the last read is rated Low to Medium and is counted as Low here. One finding of the third read of the fixes
 is rated High by one reader and Medium by the other (a tenant defines a smart group that the operator's scope names), and both readers found it: it is counted once, as Medium.
@@ -1190,9 +1191,34 @@ One more person read the batch above. They found that the four changes held, and
 
 - **Deleting an account said nothing of the keys it had made.** They go on working (a key can stand for a service), and the answer now names them (`keys_still_active`), so that the person who deletes the account decides about each. In 8.0.0.
 
+## The eleventh read of the fixes
+
+One more person read the batch above. They found that its four changes held, and went on to what stands next to them: a host that changes hands, the scope of a key, and the addresses that a tenant writes into its own hosts. Fixing those meant reading every place where the server connects out to a host's address, and that found more.
+
+### High
+
+- **A tenant's monitoring script kept running as root on a host that you moved to another tenant.** The heartbeat handed the agent every script whose assignment list named the host, and asked nothing of the script's owner. After the move the second customer's administrator read the first customer's script, changed it and deleted it, and the first customer could no longer see it. A script is handed to a host only while its owner may act on that host, the move takes the first owner's scripts off the host, and a tenant never reads a script of another tenant. In 8.0.0.
+- **The server's own SSH key was used for the host of a tenant.** Agentless SSH connects with the one key that you set in **Settings > Security**. The host, the user and the port come from the host's record, and an administrator of a tenant writes them. With agentless SSH on, that administrator ran commands as any user on any host that trusts the key, yours included. A host of a tenant is never reached with the server's key. In 8.0.0.
+
+### Medium
+
+- **The first customer's inbound tokens kept writing on a host after you moved it.** An alert token put alerts in the second customer's inbox, a syslog token wrote lines into the host's log buffer, and an ITSM token closed the second customer's alerts (the callback read the tenant of the host the token was pinned to, which was the second customer's by then). A token now carries its owner and the scope of the key that made it, and it is read as one that does not exist when its owner may no longer act on its host. The second customer no longer lists the first one's tokens. In 8.0.0.
+- **Jobs and tokens carried no scope.** A key limited to one group made a schedule job, a backup job, a network scan schedule and a token on a host of that group. You moved the host to another group, out of the key's scope, and they all went on acting on it. They carry the key's scope now and stop when the host leaves it. In 8.0.0.
+- **A tenant chose the address that the server connects to.** The address of a host is text that its administrator or its agent writes, and the server pings it, asks it over SNMP, calls the RouterOS and OPNsense clients at it, wakes it, runs a playbook on it, pings it when its agent goes quiet, and fetches an image manifest from the registry that an image names. A tenant pointed all of these at the server's own loopback and at the platform's network. A host of a tenant is reached at a public address only (the address is resolved once and the connection goes to the address that was checked), as a tenant's personal webhook has always been. In 8.0.0.
+- **A tenant scanned the platform's network.** A scan connects to the address in the host's record from the server's own network and shows its findings to whoever sees the host. The same rule holds for it now. In 8.0.0.
+- **The web terminal connected to any address that the browser named.** The ticket named only the host record, and the daemon took the SSH host from the browser, so a tenant's administrator opened a terminal to the platform's network with any password it tried. The ticket of a tenant's host carries that host's public addresses, and the daemon connects to those only, and to the address it resolved, not to the name again. Restart the web terminal after the update. In 8.0.0.
+- **An old job whose maker the row does not name kept acting after a move.** A job or a token made before rows carried an owner, by an account that was deleted since or by an API key, was read as the operator's. The move now writes when the host changed hands, and such a row stops on a host that has changed hands since it was written. In 8.0.0.
+
+### Low
+
+- **A move left behind what the first owner had stored on the host.** Commands that were queued for it went to the second owner's host at the next heartbeat, the first owner's alert and exposure mutes silenced the second owner's alerts and could not be lifted by the first, and the first owner's ticket became the second owner's to read. The move clears the queue and the mutes of the host, and a ticket that a tenant opened stays that tenant's. In 8.0.0.
+- **The answer of an account's deletion could name the keys of another tenant.** It lists the keys that the account made. A name can be registered again after it is deleted, and a tenant that registered the name of an operator account read that account's key names. It lists the keys of your own organisation only. In 8.0.0.
+
 ## Open
 
-Nothing that is an attack. The remainders are in the next sections, and one feature gap:
+Nothing that is an attack. The remainders are in the next sections, and two feature gaps:
+
+- **A host of a tenant on a private network is not checked by the server.** The server does not ping it, ask it over SNMP, call its router or firewall, scan it or wake it, because the platform's own network is not the tenant's. Such a host reports through an agent, which needs no inbound connection. A list of the networks that the server may reach for one tenant is not built.
 
 - **The folder download of the file manager stops at about 1.5 MB with the shipped nginx files.** The agent sends the archive of a folder in pieces of 4 MiB, which is 5.6 MB as base64 with its JSON, and the
   server block of the shipped files takes 2 MB: nginx 1.30.8 answered 413 to a piece of 5.6 MB and passed one of 1.9 MB. An installation whose nginx takes more than that is not affected. The fix is a smaller
@@ -1209,6 +1235,7 @@ Nothing that is an attack. The remainders are in the next sections, and one feat
 - **A key of yours can carry the label of an account, and a tenant's administrator can tell which names your keys carry.** You name your keys as you like (a key that nothing limits keeps its label), so a key can be labelled with the name of an account of a tenant that was made first, and the
   refusal to give an account a name that a key has tells a tenant's administrator that the name is taken (400 where a free name gives 201). What your key makes is told from the tenant's by the stamp that the row carries, not by the name, and the label of a key is not a secret (it is in your audit trail).
 - **The keys that an account made go on working when the account is deleted.** A key can stand for a service and outlive the person who made it, so it is not revoked with the account. The answer of the delete names them, and revoking is a decision for the person who deletes the account (**Settings > API keys**).
+- **A host keeps its own record when you move it to another tenant.** It is the same machine, so its notes, tags, alert history, metrics and CMDB entry stay with it, and the new owner reads them. What the first owner set up to act on the host, or to be quiet about it, does not stay (see the eleventh read). Clear what the next owner should not read before you move a host.
 - **User names are one namespace for the installation.** A tenant's administrator that makes an account with the name of another organisation's account is told that the name exists. Telling a taken name from a free one is what a shared namespace
   does, and a name per tenant would change every sign-in. The names of the operator's and of other tenants' accounts can be tried one by one, at the rate that the account routes allow.
 - **Each organisation has its own limit, so the store can hold more than the limit says.** 50 API keys is 50 for the operator and 50 for each tenant. The limits were there to bound the size of a store, and the number of tenants bounds it now (200 at most).

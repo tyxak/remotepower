@@ -53,7 +53,7 @@ def _routeros_target(dev):
     cfg = dev.get('routeros') or {}
     if not cfg.get('enabled'):
         return None
-    host = dev.get('ip') or dev.get('hostname') or dev.get('host')
+    host = A._agentless_host(dev)
     user = cfg.get('username') or ''
     password = cfg.get('password') or ''
     if not host or not user:
@@ -139,6 +139,8 @@ def handle_device_routeros(dev_id):
                 A.respond(400, {'error': 'username required when RouterOS is enabled'})
             if rc.get('enabled') and not rc.get('password'):
                 A.respond(400, {'error': 'password required when RouterOS is enabled'})
+            if rc.get('enabled') and A._tenant_confined_host(dev) and not A._agentless_host(dev):      # the twelfth read: a host of a tenant is reached at a public address only
+                A.respond(400, {'error': A._TENANT_HOST_PRIVATE})
             dev['routeros'] = rc
             store[dev_id] = dev
         A.audit_log(actor, 'device_routeros_config',
@@ -256,7 +258,7 @@ def _opnsense_target(dev):
     cfg = dev.get('opnsense') or {}
     if not cfg.get('enabled'):
         return None
-    host = dev.get('ip') or dev.get('hostname') or dev.get('host')
+    host = A._agentless_host(dev)
     key = cfg.get('api_key') or ''
     secret = cfg.get('api_secret') or ''
     if not host or not key:
@@ -369,6 +371,8 @@ def handle_device_opnsense(dev_id):
                 A.respond(400, {'error': 'api_key required when OPNsense is enabled'})
             if oc.get('enabled') and not oc.get('api_secret'):
                 A.respond(400, {'error': 'api_secret required when OPNsense is enabled'})
+            if oc.get('enabled') and A._tenant_confined_host(dev) and not A._agentless_host(dev):      # the twelfth read: a host of a tenant is reached at a public address only
+                A.respond(400, {'error': A._TENANT_HOST_PRIVATE})
             dev['opnsense'] = oc
             store[dev_id] = dev
         A.audit_log(actor, 'device_opnsense_config',

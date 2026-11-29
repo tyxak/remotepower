@@ -142,6 +142,17 @@ def handle_webterm_auth():
         A.audit_log(actor, 'webterm_auth_failed', f'device={dev_id}')
         A.respond(403, {'error': 'Admin password did not match'})
 
+    # 8.0.2 (the twelfth read): the daemon takes the SSH host from the browser, with the ticket naming only the host record, so a ticket let its holder reach any address that the server can reach (a tenant's
+    # administrator made an agentless host and opened a terminal to the platform's own network, with whatever password it tried). The ticket of a host of a tenant carries the public addresses of that host, and
+    # the daemon connects to those only (and to the address it resolved, not to the name again). The operator's own hosts keep the free choice that the operator's terminal always had.
+    _allowed_hosts = None
+    if A._tenant_confined_host(devices[dev_id]):
+        _dv = devices[dev_id]
+        _allowed_hosts = sorted({str(A.ipaddress.ip_address(a.strip('[]'))) for a in
+                                 (A._tenant_probe_address(_dv, _dv.get(k)) for k in ('ip', 'hostname', 'host', 'ssh_host')) if a})
+        if not _allowed_hosts:
+            A.respond(403, {'error': A._TENANT_HOST_PRIVATE})
+
     # Issue ticket
     ticket = secrets.token_urlsafe(32)
     now = int(time.time())
@@ -162,6 +173,8 @@ def handle_webterm_auth():
             'used':      False,
             'source_ip': A._get_client_ip(),
         }
+        if _allowed_hosts is not None:
+            tickets[ticket]['allowed_hosts'] = _allowed_hosts
     # 8.0.2: what the ticket is for, as the audit line says it (only these words; whatever else a caller sends is not written): `vnc_view` is a remote desktop that is looked at and not
     # touched, so "who watched which screen" is a question the audit log can answer.
     _purpose = _intent if _intent in ('rdp', 'vnc', 'vnc_view') else ''

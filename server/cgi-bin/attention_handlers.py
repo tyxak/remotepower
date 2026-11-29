@@ -754,7 +754,7 @@ def handle_itsm_callback(token_str):
         A.respond(401, {'error': 'invalid token'})
     match = None
     for t in tokens:
-        if A._ct_token_eq(token_str, t.get('token', '')) and t.get('enabled', True):
+        if A._ct_token_eq(token_str, t.get('token', '')) and t.get('enabled', True) and A._inbound_token_live(t):
             match = t
             break
     if not match:

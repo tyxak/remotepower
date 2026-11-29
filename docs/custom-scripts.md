@@ -353,6 +353,10 @@ echo "OK: $MOUNT is ${PCT}% full"
 - Anyone who is signed in, a viewer included, can read a script's body, as long as
  they can see every host the script runs on. Only admins can change one. Keep passwords
  and tokens out of the body: have the script read them from a file on the host.
+- A script belongs to the organisation of the person who made it. It runs only on hosts of
+ that organisation (a script of the operator's own organisation runs on any host), and a tenant
+ never reads or changes the script of another one. When you move a host to another tenant,
+ the scripts of the first tenant are taken off it.
 - Scripts are written to a private temp file (mode 0700) before
  execution and deleted immediately after. They do not persist on the
  agent host between runs.

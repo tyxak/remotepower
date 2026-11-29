@@ -47,7 +47,7 @@ def _ssh_target(dev):
     cfg = dev.get('ssh') or {}
     if not cfg.get('enabled'):
         return None
-    host = dev.get('ip') or dev.get('hostname') or dev.get('host')
+    host = A._agentless_host(dev)
     if not host:
         return None
     if not (cfg.get('password') or cfg.get('private_key')):
@@ -115,6 +115,8 @@ def handle_device_ssh(dev_id):
                     sc['private_key'] = k[:8192]
             if sc.get('enabled') and not (sc.get('password') or sc.get('private_key')):
                 A.respond(400, {'error': 'an SSH key or password is required when SSH is enabled'})
+            if sc.get('enabled') and A._tenant_confined_host(dev) and not A._agentless_host(dev):      # the twelfth read: a host of a tenant is reached at a public address only
+                A.respond(400, {'error': A._TENANT_HOST_PRIVATE})
             dev['ssh'] = sc
             store[dev_id] = dev
         A.audit_log(actor, 'device_ssh_config',

@@ -65,12 +65,14 @@ and prints a useful error message.
 import argparse
 import asyncio
 import base64
+import ipaddress
 import json
 import logging
 import os
 import re
 import secrets
 import signal
+import socket
 import sys
 import time
 import urllib.parse
@@ -466,6 +468,28 @@ def post_audit(api_base: str, secret: str, payload: dict):
 # ─── The actual proxy ────────────────────────────────────────────────────────
 
 
+async def _pin_allowed_host(host: str, allowed) -> str:
+    """The address to connect to when the ticket limits the destination (`allowed`, the public addresses of the host that the ticket is for), or '' when `host` is not one of them.
+
+    8.0.2 (the twelfth read). The browser names the SSH host, and the ticket named only the host record, so the holder of a ticket for a host that a tenant administers could reach any address that the
+    server can reach. The host is resolved here, every address it resolves to must be one the ticket allows, and the connection goes to the resolved address, not to the name (a name that answers one address
+    now and another at the connection is not followed)."""
+    try:
+        want = {str(ipaddress.ip_address(str(a).strip('[]'))) for a in (allowed or [])}
+    except ValueError:
+        return ''
+    if not want:
+        return ''
+    try:
+        infos = await asyncio.get_running_loop().getaddrinfo(str(host).strip('[]'), None, type=socket.SOCK_STREAM)
+        got = [str(ipaddress.ip_address(str(sa[0]).split('%')[0])) for _f, _t, _p, _c, sa in infos]
+    except (OSError, UnicodeError, ValueError):
+        return ''
+    if not got or any(a not in want for a in got):
+        return ''
+    return next((a for a in got if ':' not in a), got[0])
+
+
 def _validate_ssh_creds(creds: dict):
     """Sanity-check the SSH connection params. Returns (ok, error_msg)."""
     host = (creds.get('host') or '').strip()
@@ -607,6 +631,14 @@ class WebtermSession:
         self.ssh_host = creds['host']
         self.ssh_user = creds['user']
         ssh_port = creds.get('port', 22)
+        # 8.0.2 (the twelfth read): a ticket for a host of a tenant carries the addresses that the terminal may connect to (see _pin_allowed_host); the operator's own hosts carry none
+        connect_host = self.ssh_host
+        if meta.get('allowed_hosts') is not None:
+            connect_host = await _pin_allowed_host(self.ssh_host, meta.get('allowed_hosts'))
+            if not connect_host:
+                self.reason = 'destination not allowed'
+                await self._send_json(websocket, {'type': 'error', 'message': "The terminal of a tenant's host connects to that host's own public address only."})
+                return
         cols = int(creds.get('cols', 80)) if isinstance(creds.get('cols'), int) else 80
         rows = int(creds.get('rows', 24)) if isinstance(creds.get('rows'), int) else 24
         # v3.5.0: session mode. 'pty' (default) → interactive shell;
@@ -696,7 +728,7 @@ class WebtermSession:
         try:
             ssh_conn = await asyncio.wait_for(
                 asyncssh.connect(
-                    self.ssh_host,
+                    connect_host,
                     port=ssh_port,
                     username=self.ssh_user,
                     password=creds['password'],

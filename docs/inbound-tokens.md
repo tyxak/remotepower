@@ -118,6 +118,11 @@ The receivers drop packets from any address that is not on a host record, and
 they cap how much they remember about unknown senders, so a flood of forged
 addresses costs bandwidth and not memory.
 
+A token belongs to the organisation that made it, and a token that a key limited to part of
+the fleet made carries that key's scope. It stops accepting what is sent to it when its owner may
+no longer act on its host: when you move the host to another tenant, or to a group outside the
+key's scope. Make a new token for the new owner.
+
 ## ITSM callback
 
 An ITSM token closes the loop the other way. When RemotePower opens a ticket in

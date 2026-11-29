@@ -45,6 +45,9 @@ _CONSUMED_INDIRECTLY: set[str] = {
     # lines and a drive's own, v7.4.4), and _sensor_ignores reads sensor_ignores (the sensors left out
     # of temp_high, v6.4.2).
     'metric_thresholds', 'sensor_ignores',
+    # _get_custom_scripts_for_device(dev_id, saved_dev) -> _job_may_act_on_host: a script is handed to the host only while its owner may act on it, and that is
+    # the tenant that has the host (`tenant`) and, for an old script whose maker its row does not name, whether the host has changed hands since (`tenant_since`).
+    'tenant', 'tenant_since',
 }
 
 

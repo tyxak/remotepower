@@ -123,7 +123,9 @@ row removes that one scan and its findings, and you can undo it for a few second
 
 The scan runs against the address the host last reported. A host with no known
 address, or one whose address is loopback, link-local or a cloud-metadata
-address, cannot be scanned. RemotePower keeps the 500 newest scans and drops
+address, cannot be scanned. A host of a tenant is scanned at a public address only: one at a private
+address is refused, because the scan would start from the server's own network. Use the
+on-host audit (lynis) for it. RemotePower keeps the 500 newest scans and drops
 the oldest finished ones to make room.
 
 ---
