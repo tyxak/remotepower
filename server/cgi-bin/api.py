@@ -9935,6 +9935,27 @@ def _note_sign_in_source(ip, ts):
         sys.stderr.write(f'[remotepower] sign-in source not noted: {type(e).__name__}\n')
 
 
+def _audit_tenant_of(actor):
+    """8.0.2 (the ninth read): the tenant that an audit entry belongs to, written WITH the entry; None when no tenancy is enforced. The entry used to be read as a tenant's by looking its actor up in the
+    list of accounts when it was READ, so a name that somebody registered afterwards (the label of every key that the operator made, `api`; the name of an account that was deleted) read the operator's
+    trail. The caller of the request being served is the actor of its entries (an account, or a key with the tenant that its record stores, never the account that its label happens to name); a name
+    that the product writes for its own entries is the operator's; any other name is the tenant of the account of that name as it is now, else the operator's."""
+    try:
+        if not _tenancy_enforced():
+            return None
+        if _is_system_actor(actor):
+            return DEFAULT_TENANT
+        me = verify_token(get_token_from_request())[0]
+        if me and one_line(_sanitize_str(me, 64)).strip() == actor:
+            if getattr(_RCTX, 'auth_by_key', False):
+                return getattr(_RCTX, 'apikey_tenant', None) or DEFAULT_TENANT
+            return _user_tenant(me)
+        users = _load_ro(USERS_FILE) or {}
+        return _user_tenant(actor) if isinstance(users.get(actor), dict) else DEFAULT_TENANT
+    except Exception:
+        return None
+
+
 def audit_log(actor, action, detail='', source_ip=None,
               ai_host=None, ai_prompt=None):
     """Log action with actor, IP, and detail for security auditing.
@@ -9976,6 +9997,9 @@ def audit_log(actor, action, detail='', source_ip=None,
         'source_ip': _sanitize_ip(source_ip or _get_client_ip()),
         'user_agent': one_line(_sanitize_str(_env('HTTP_USER_AGENT', ''), 256)).strip(),
     }
+    _t = _audit_tenant_of(entry['actor'])
+    if _t is not None:
+        entry['tenant'] = _t      # whose entry it is, decided now (see _audit_tenant_of)
     # Only attach AI fields when present — keeps the entry compact for
     # the human-initiated path and makes MCP-initiated entries visually
     # distinct in the audit log table.
@@ -14442,7 +14466,7 @@ def handle_kb_article(aid):
     respond(200, {'ok': True})
 
 
-_TICKET_EMAIL_RE = re.compile(r"[A-Za-z0-9._%+'-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}")      # the same local-part characters as the poller's reading of a From line (tickets_handlers._FROM_ADDR)
+_TICKET_EMAIL_RE = re.compile(r"[A-Za-z0-9._%+'-]+@[A-Za-z0-9.-]+\.(?:[A-Za-z]{2,}|xn--[A-Za-z0-9-]{1,59})")      # the same local-part characters as the poller's reading of a From line (tickets_handlers._FROM_ADDR)
 
 
 
@@ -16008,9 +16032,9 @@ def _rule_owner_gate(rule):
     if not _tenancy_enforced():
         return None
     actor = rule.get('actor')
-    if not isinstance(actor, str) or not actor or _is_system_actor(actor):
+    if not isinstance(actor, str) or not actor:
         return None
-    tid = _user_tenant(actor)
+    tid = _label_tenant(actor, _row_ts(rule))
     return None if tid == DEFAULT_TENANT else tid
 
 
@@ -21474,21 +21498,56 @@ def _user_tenant(username):
 # these names owned every row the product made under it: a tenant's administrator made accounts called `email` and `schedule` and read, changed and deleted the operator's tickets. No
 # account can be made with one of these names now, and an account that has one from before is not read as the owner of such a row. `tests/test_v802_authz_eighth_read.py` holds the set
 # against the labels that the source writes, so a new one has to be added here.
+#
+# The ninth read: a list of names is never complete (the label `api` that every key of the operator carries, the name of an account that was deleted, a label that is passed from one function to
+# another), so the labels are not what decides. A row that is written now carries its owner (`tenant_gate` and the like; an audit entry and an accepted risk carry `tenant`), and a label is read as
+# an account only for a row that has no stamp (`_account_label`, `_label_tenant`) and only when the account is not newer than the row: a name that somebody registers afterwards owns nothing
+# that was written before.
 _SYSTEM_ACTORS = frozenset({'system', 'schedule', 'auto-patch', 'autopatch', 'automation', 'alert', 'email', 'auto', 'agent', 'browser', 'scim', 'ip-intel', 'enroll', 'enforce',
-                            'email-link', 'portal', 'autonomy', 'scheduler', 'device_sensor_ignores', 'news-watch'})
+                            'email-link', 'portal', 'autonomy', 'scheduler', 'device_sensor_ignores', 'news-watch', 'api', 'incident-auto-promote'})
 
 
 def _is_system_actor(name):
     return isinstance(name, str) and name.strip().lower() in _SYSTEM_ACTORS
 
 
-def _account_label(who, users=None):
-    """`who` when a stored label names an account of the product, else None: a label that the product writes for its own rows (`_SYSTEM_ACTORS`), a key's label (`key:<name>`) and the name of an
-    account that is gone are not accounts."""
+def _row_ts(row):
+    """The time that a stored row was written, as a number, or None when it holds none (`ts`, `created_at`, `created`, `added`)."""
+    if isinstance(row, dict):
+        for k in ('ts', 'created_at', 'created', 'added', 'time'):
+            v = row.get(k)
+            if isinstance(v, (int, float)) and not isinstance(v, bool) and v > 0:
+                return v
+    return None
+
+
+def _account_label(who, users=None, at=None):
+    """`who` when a stored label names an account of the product, else None: a label that the product writes for its own rows (`_SYSTEM_ACTORS`), a key's label (`key:<name>`), the name of an
+    account that is gone and a name that was registered AFTER the row was written (`at`, its time) are not accounts."""
     if not isinstance(who, str) or not who or _is_system_actor(who):
         return None
     users = users if users is not None else (_load_ro(USERS_FILE) or {})
-    return who if isinstance(users.get(who), dict) else None
+    rec = users.get(who)
+    if not isinstance(rec, dict):
+        return None
+    made = rec.get('created')
+    if isinstance(at, (int, float)) and isinstance(made, (int, float)) and not isinstance(made, bool) and made >= at:
+        return None
+    return who
+
+
+def _key_label_taken(name):
+    """Whether an API key carries `name` as its label. The label is what every row that the key makes is written under (`created_by`), and a test that compares the caller with the owner of a row
+    compares names: an account registered under the label of a key of the operator was taken for the owner of what that key made. A name that a key has is not given to an account."""
+    low = str(name or '').strip().lower()
+    return bool(low) and any(isinstance(rec, dict) and str(rec.get('user') or '').strip().lower() == low for rec in (_load_ro(APIKEYS_FILE) or {}).values())
+
+
+def _label_tenant(label, at=None, users=None):
+    """The tenant that a stored free-text label (an actor, an author, a creator) stands for, for a row that carries no stamp of its own: the tenant of the account of that name when the account
+    exists and is not newer than the row (`at`), else the operator's."""
+    who = _account_label(label, users, at)
+    return _user_tenant(who) if who else DEFAULT_TENANT
 
 
 def _caller_effective_tenant(username):
@@ -21573,7 +21632,7 @@ def _org_of_row(row, hosts=None, users=None):
             return row.get(k) or DEFAULT_TENANT
     users = users if users is not None else (_load_ro(USERS_FILE) or {})
     who = row.get('created_by') or row.get('actor')
-    if _account_label(who, users):
+    if _account_label(who, users, _row_ts(row)):
         return _user_tenant(who)
     hosts = hosts if hosts is not None else (_load_ro(DEVICES_FILE) or {})
     named = [row.get('device_id'), row.get('target_device_id')]
@@ -21813,13 +21872,15 @@ def _audit_entries_for_caller(entries):
     if not _tenancy_enforced() or _caller_in_operator_org():
         rows = list(entries)
     else:
-        mine = {}
+        gate = _tenant_gate()
+        users = _load_ro(USERS_FILE) or {}
 
-        def _own(actor):
-            if actor not in mine:
-                mine[actor] = isinstance(actor, str) and _user_tenant_visible(actor)
-            return mine[actor]
-        rows = [e for e in entries if isinstance(e, dict) and _own(e.get('actor'))]
+        def _own(e):
+            # the ninth read: the tenant that the entry was written with; an entry from before has none, and its actor is read as an account only when the account is not newer than the entry
+            if 'tenant' in e:
+                return (e.get('tenant') or DEFAULT_TENANT) == gate
+            return isinstance(e.get('actor'), str) and _label_tenant(e.get('actor'), _row_ts(e), users) == gate
+        rows = [e for e in entries if isinstance(e, dict) and _own(e)]
     if _caller_scope() is None:
         return rows
     me = verify_token(get_token_from_request())[0]
@@ -21905,7 +21966,7 @@ def _ticket_tenant(t, devices=None):
         # 8.0.2 (the fifth read): the stamp that the create handler writes (a ticket that names no host, opened by a key: the label of a key is not an account)
         return t.get('tenant_gate') or DEFAULT_TENANT
     # the eighth read: a label that the product writes for its own tickets (`email`, `schedule`) is not an account, even when an account has that name
-    who = _account_label(str(t.get('created_by') or ''))
+    who = _account_label(str(t.get('created_by') or ''), None, _row_ts(t))
     return _user_tenant(who) if who else DEFAULT_TENANT
 
 
@@ -39388,8 +39449,8 @@ def handle_user_create():
     _refuse_beyond_caller_scope(_resolve_role(role).get('scope'))
     if not username or not re.match(r'^[a-zA-Z0-9_\-]{2,32}$', username):
         respond(400, {'error': 'Invalid username (2-32 chars, alphanumeric/_/-)'})
-    if _is_system_actor(username):
-        respond(400, {'error': 'That name is reserved for entries that the product makes itself'})      # 8.0.2 (the eighth read): see _SYSTEM_ACTORS
+    if _is_system_actor(username) or _key_label_taken(username):
+        respond(400, {'error': 'That name is reserved for entries that the product makes itself'})      # 8.0.2 (the eighth and the ninth read): see _SYSTEM_ACTORS and _key_label_taken
     if not isinstance(password, str) or not password or len(password) > 1024:
         respond(400, {'error': 'Password required (max 1024 chars)'})
     _pp_ok, _pp_msg = _validate_password_policy(password, username)   # v5.4.1 (D1)
@@ -50115,13 +50176,14 @@ def _script_owner_tenant(s, users=None, memo=None):
     author = s.get('created_by') or ''
     if not author:
         return None
-    if memo is not None and author in memo:
-        return memo[author]
+    at = _row_ts(s)
+    if memo is not None and (author, at) in memo:
+        return memo[(author, at)]
     if users is None:
         users = _load_ro(USERS_FILE) or {}
-    owner = _user_tenant(author) if _account_label(author, users) else None
+    owner = _user_tenant(author) if _account_label(author, users, at) else None
     if memo is not None:
-        memo[author] = owner
+        memo[(author, at)] = owner
     return owner
 
 
@@ -73218,7 +73280,8 @@ def _sso_cap(store, ts_key):
 def _sso_username_ok(username):
     """Whether a name that a provider gave is one to make an account of: letters, digits and . _ @ + - , up to 64, not starting with a dot or an at sign (local account names may start with _ or -). A line break, a slash or a tag was
     taken as a name, and the account is then named in logs, in paths of the page and in markup."""
-    return isinstance(username, str) and _SSO_USERNAME_RE.fullmatch(username) is not None and not _is_system_actor(username)      # the eighth read: not a name the product writes for its own rows
+    return (isinstance(username, str) and _SSO_USERNAME_RE.fullmatch(username) is not None and not _is_system_actor(username)
+            and not _key_label_taken(username))      # the eighth and ninth read: not a name that the product writes for its own rows, nor the label of a key
 
 
 def _oidc_endpoint_ok(url):
@@ -78442,13 +78505,14 @@ def _window_owner_tenant(w, users=None, memo=None):
     author = w.get('created_by') or ''
     if not author:
         return None
-    if memo is not None and author in memo:
-        return memo[author]
+    at = _row_ts(w)
+    if memo is not None and (author, at) in memo:
+        return memo[(author, at)]
     if users is None:
         users = _load_ro(USERS_FILE) or {}
-    owner = _user_tenant(author) if _account_label(author, users) else None
+    owner = _user_tenant(author) if _account_label(author, users, at) else None
     if memo is not None:
-        memo[author] = owner
+        memo[(author, at)] = owner
     return owner
 
 
@@ -82057,7 +82121,7 @@ def _task_owner_tenant(task):
     if isinstance(task, dict) and 'tenant_gate' in task:
         return task.get('tenant_gate') or DEFAULT_TENANT
     author = (task or {}).get('created_by') if isinstance(task, dict) else None
-    if _account_label(author):
+    if _account_label(author, None, _row_ts(task)):
         return _user_tenant(author)
     return DEFAULT_TENANT
 

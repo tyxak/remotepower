@@ -735,17 +735,14 @@ def _rollup_view(f_entry):
 def _ignore_owner_gate(entry):
     """The tenant an accepted-risk record belongs to: a tenant id, or None for the operator's own.
 
-    A record written from v7.0.3 by a tenant carries the tenant. An older one, and every record of the operator's, does not,
-    so the owner is the tenant of the account that wrote it. A record whose author is gone belongs to the operator."""
-    owner = entry.get('tenant')
-    if owner:
-        return owner
+    A record written from v7.0.3 by a tenant carries the tenant. 8.0.2 (the ninth read): every record carries its owner, the operator's as an empty string (a key that the operator made is
+    labelled `api`, and an account of a tenant that was named `api` read and deleted the operator's accepted risks). An older record has no stamp: its owner is the tenant of the account that
+    wrote it when that account is not newer than the record, else the operator's."""
+    if 'tenant' in entry:
+        return entry.get('tenant') or None
     if not A._tenancy_enforced():
         return None
-    actor = entry.get('actor')
-    if not isinstance(actor, str) or not actor:
-        return None
-    tid = A._user_tenant(actor)
+    tid = A._label_tenant(entry.get('actor'), A._row_ts(entry))
     return None if tid == A.DEFAULT_TENANT else tid
 
 
@@ -851,6 +848,8 @@ def handle_cve_ignore_add():
     }
     if owner:
         entry['tenant'] = owner
+    elif A._tenancy_enforced():
+        entry['tenant'] = ''      # the operator's own record says so (see _ignore_owner_gate); with no tenancy there is nobody to tell it from
     # Read and written under the store's lock: two administrators who accept a risk together took one another's record away.
     with A._LockedUpdate(A.CVE_IGNORE_FILE) as ignore_data:
         records = A.checks_mod.cve_ignore_records(ignore_data.get(vuln_id))
@@ -1075,6 +1074,8 @@ def handle_cve_host_accept(dev_id):
             record = {'scope': dev_id, 'reason': reason, 'actor': actor, 'ts': now, A.checks_mod.HOST_ACCEPT: now}
             if owner:
                 record['tenant'] = owner
+            elif A._tenancy_enforced():
+                record['tenant'] = ''      # see _ignore_owner_gate
             ignore_data[vuln_id] = _pack_ignore_records(records + [record])
             added += 1
         held = len(_host_records(ignore_data, dev_id, owner))

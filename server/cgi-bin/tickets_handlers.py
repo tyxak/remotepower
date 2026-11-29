@@ -1089,7 +1089,9 @@ def handle_ticket_send_email(tid):
     # The seventh read: "a tenant" is a caller outside the operator's organisation. The test was that the caller has a tenant at all, and the operator's own staff (a role that may patch and
     # command, an administrator who is not the superadmin) have one too, the default tenant: they were refused as if they were a customer. The recipient is read by the same strict reading
     # as the address that wrote (`_sender_address`), and the message goes to that address and to nothing else that the typed text might also name.
-    if not A._caller_in_operator_org():
+    # The ninth read: and a caller that a scope limits to part of the fleet is not the operator either (a key limited to one group mailed any address with a body of its own; the test mail of
+    # the settings has refused such a key all along)
+    if not A._caller_in_operator_org() or A._caller_scope() is not None:
         _to_addr = _sender_address(to)
         if not _to_addr or _to_addr not in set(_heard_addresses(t)):
             A.respond(403, {'error': 'A tenant mails the people who have written to this ticket by e-mail. Ask the platform operator to mail anyone else.'})
@@ -1371,7 +1373,7 @@ def _attachment_bytes_used():
 # that is not quoted, a comma, a colon, a bracket or a comment in a name, an angle bracket that does not close, a control character, a domain with a character that is not in the pattern.
 # The mailbox provider's SPF, DKIM and DMARC checks hold for a sender whose domain the provider can read, and a line that a receiver cannot read is a line it cannot check, so such a line is
 # not an address that wrote. A line that names none does not write to a ticket.
-_FROM_ADDR = r"[A-Za-z0-9._%+'-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}"
+_FROM_ADDR = r"[A-Za-z0-9._%+'-]+@[A-Za-z0-9.-]+\.(?:[A-Za-z]{2,}|xn--[A-Za-z0-9-]{1,59})"
 _FROM_WORD = r'[^\s<>()\[\]:;@\\,"\x00-\x1f\x7f]+'
 _FROM_NAME = r'(?:"(?:[^"\\\x00-\x1f\x7f]|\\[^\x00-\x1f\x7f])*"|%s(?: %s)*)' % (_FROM_WORD, _FROM_WORD)
 _FROM_LINE = re.compile(r'^(?:%s ?<(?P<a>%s)>|<(?P<b>%s)>|(?P<c>%s))$' % (_FROM_NAME, _FROM_ADDR, _FROM_ADDR, _FROM_ADDR))
@@ -1477,7 +1479,15 @@ def _fetch_ticket_replies():
     for _u, _p in (A.load(A.USER_NOTIFY_FILE) or {}).items():
         _em = str(_p.get('email') or '').strip().lower() if isinstance(_p, dict) else ''
         if _em and isinstance(_users.get(_u), dict) and not _users[_u].get('disabled'):
-            staff[_em] = A._user_tenant(_u)
+            # The ninth read: an address held by two accounts was whoever came last, so a tenant's account that typed the address of the operator's staff took it from them (their mail then
+            # opened tickets instead of joining them). The operator's account keeps it, and an address that two tenants hold is nobody's.
+            _tid, _held = A._user_tenant(_u), staff.get(_em)
+            if _held is None or _held == _tid:
+                staff[_em] = _tid
+            elif _tid == A.DEFAULT_TENANT:
+                staff[_em] = _tid
+            elif _held != A.DEFAULT_TENANT:
+                staff[_em] = ''
     _hosts = A._load_ro(A.DEVICES_FILE) or {}
     budget = {'left': max(0, A.MAX_ATTACH_TOTAL_BYTES - _attachment_bytes_used()), 'skipped': 0}
     try:

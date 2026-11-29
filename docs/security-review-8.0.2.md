@@ -15,10 +15,10 @@ It found **fourteen High issues, twenty-three Medium issues and twelve Low issue
 them is fixed.** Nothing rated Medium or higher is open. The tests written for this review fail on the code without its fix. The list of things that are not attacks and stay as
 they are is at the end.
 
-Twelve more rounds followed, each by someone who had not written what they read. They have a section each below: a last read of the newest commits and of the two newest features, a penetration test
+Thirteen more rounds followed, each by someone who had not written what they read. They have a section each below: a last read of the newest commits and of the two newest features, a penetration test
 of the product as a person who holds an administrator's session and not their password, a read of every store and every route for whose data the caller may touch (the access findings), two
 passes made from the code itself (the scanners and the lists made by syntax tree, and the guides and the data checked against the code), a read of everything that changed after the penetration
-test, and seven reads of the fixes of that read. Every finding of them is fixed too. This is the count of each round:
+test, and eight reads of the fixes of that read. Every finding of them is fixed too. This is the count of each round:
 
 | Round | Findings (high / medium / low) |
 |---|---|
@@ -36,7 +36,8 @@ test, and seven reads of the fixes of that read. Every finding of them is fixed 
 | The fifth read of the fixes | 0 / 4 / 2 |
 | The sixth read of the fixes | 1 / 1 / 3 |
 | The seventh read of the fixes | 1 / 2 / 2 |
-| All of them | 33 / 130 / 112 |
+| The eighth read of the fixes | 1 / 1 / 1 |
+| All of them | 34 / 131 / 113 |
 
 The last read counts what each reviewer reported, and four pairs of its findings name one problem twice. One finding of the last read is rated Low to Medium and is counted as Low here. One finding of the third read of the fixes
 is rated High by one reader and Medium by the other (a tenant defines a smart group that the operator's scope names), and both readers found it: it is counted once, as Medium.
@@ -1124,8 +1125,30 @@ One more person read the batch above, with the same fake mailbox and fake mail s
 ### Low
 
 - **An empty recorded address was read as no recorded address.** A message with two From headers has no address, and the author text that was stored next to it was read in its place, so the mail rule and the survey counted the first of the two. A recorded address decides, empty or not. In the fix of the sixth read.
-- **Some senders cannot write to a ticket by mail any more.** A name with an unquoted comma, an address as the name (`jo@x.example <jo@x.example>`), a domain in raw UTF-8, a quoted local part and a line over 1,000 characters are lines that a receiver cannot be expected to read as the poller does: the
+- **Some senders cannot write to a ticket by mail any more.** A name with an unquoted comma or a comment (`Hans (IT) <x@y.example>`, the old `x@y.example (Hans)`), an address as the name (`jo@x.example <jo@x.example>`), a domain in raw UTF-8, a quoted local part, a `#` or an `=` in the local part and a line over 1,000 characters are lines that a receiver cannot be expected to read as the poller does: the
   message opens a ticket of its own, and the sender can quote the name. A local part with an apostrophe (`o'brien@x.example`) is accepted now. In the fix of the sixth read.
+
+## The eighth read of the fixes
+
+One more person read the batch above. They listed every place that reads a stored label as the name of an account and every label that the product writes, and drove the audit trail, the accepted risks, the mail routes and the mailbox again. They found this:
+
+### High
+
+- **A label that is not on the list of reserved names still gave a tenant's administrator the operator's rows.** Two readers still looked the label up in the list of accounts when a row was read: the accepted risks (the operator's records carry no tenant) and the audit trail. Every key that the
+  page makes for the operator is labelled `api`. A tenant's administrator that registered an account called `api` (a viewer is enough) listed the operator's accepted risks, read its audit entries with the host names and addresses in them, and deleted the risks. The same held for the name of an account of the
+  operator that was deleted, and for an account that had one of the reserved names from before the names were reserved. A list of names is never complete (`incident-auto-promote` is an actor that one function passes to another), so the fix is not a longer list. A row carries its owner when it is
+  written: an audit entry carries `tenant` (the caller's: the account's, or the tenant that the key's record stores, never the account that the key's label happens to name), and an accepted risk carries `tenant` (the operator's as an empty string). A row from before has no stamp, and its label is read as an
+  account only when the account is older than the row (`_account_label` with the time of the row, in every place that reads an owner from a stored label). `api` and `incident-auto-promote` are reserved as well, and so is every name that a key of yours has as its label, because a test that compares the caller with the owner of a row compares names. In 8.0.0.
+
+### Medium
+
+- **A key of the operator that a scope limits mailed any address.** The rule for a tenant's mail applied to a caller outside the operator's organisation, and a key limited to one group is inside it; the test mail of the settings had refused such a key all along. A caller that a scope limits mails the people who
+  wrote to the ticket, as a tenant does. In the fix of the sixth read.
+
+### Low
+
+- **An address that two accounts hold went to whoever came last.** In the map that tells which account a mail to the ticket mailbox is from, a tenant's account that typed the address of the operator's staff took it from them, and their mail then opened tickets instead of joining them. The operator's account
+  keeps an address, and an address that two tenants hold is nobody's. In the mailbox rule of the fifth read.
 
 ## Open
 
