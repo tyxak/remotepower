@@ -75545,8 +75545,9 @@ def _visible_exposure_mutes(mutes):
     vis = _confined_host_ids()
     if vis is None:
         return list(mutes or [])
-    # the rules for every host are the installation's: the operator's own organisation reads them (a viewer of the operator's, a role limited to part of the fleet), and a tenant does not
-    fleet_ok = _caller_in_operator_org()
+    # the rules for every host are the installation's: the operator's own organisation reads them when nothing limits the caller to part of the fleet (a viewer of the operator's does), and a
+    # tenant does not, nor does a role or a key that is limited to some hosts: it reads the rules that name its own
+    fleet_ok = _caller_in_operator_org() and _caller_scope() is None
     return [m for m in (mutes or []) if isinstance(m, dict)
             and ((m.get('device_id') and m['device_id'] in vis) or (not m.get('device_id') and fleet_ok))]
 

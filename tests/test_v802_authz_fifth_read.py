@@ -278,6 +278,7 @@ stored = [m.get('process') for m in get('CONFIG_FILE')['exposure_mutes']]
 ex['stored'] = sorted(stored)
 ex['vera_reads'] = sorted(m.get('process') for m in ((call('GET', '/api/exposure', SESS['vera'])[1] or {}).get('mutes') or []))
 ex['alice_reads'] = sorted(m.get('process') for m in ((call('GET', '/api/exposure', SESS['alice'])[1] or {}).get('mutes') or []))
+ex['rita_reads'] = sorted(m.get('process') for m in ((call('GET', '/api/exposure', SESS['rita'])[1] or {}).get('mutes') or []))      # a role limited to the group prod (web1)
 res['exposure_cap'] = ex
 
 
@@ -550,6 +551,9 @@ class TestTheExposureMuteLimitIsTheOrganisationsAndIsRefusedNotCut(unittest.Test
         r = self.r
         self.assertEqual(r['vera_reads'], ['op-fleet-rule', 'op-new'], 'a viewer of the operator\'s reads the installation\'s own rules')
         self.assertEqual(r['alice_reads'], ['p0', 'p1', 'p2'])
+
+    def test_a_role_limited_to_part_of_the_fleet_reads_the_rules_of_its_own_hosts_only(self):
+        self.assertEqual(self.r['rita_reads'], ['op-new'], 'the rule for every host is the installation\'s, and a caller that is limited to a group is not the installation')
 
 
 class TestALimitIsChargedToWhoMadeTheRow(unittest.TestCase):

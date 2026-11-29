@@ -1011,7 +1011,7 @@ for this round are in the same module as the last one, and 13 of its 40 tests fa
 Three more people each took a third of the 128 write handlers that a tenant's administrator reaches (a listing of the route table with the stores each one writes, not a sample), and drove every one of them as the administrator of one
 tenant, with its session and with a key that it had made, against rows made by the operator and by another tenant. The rule they held it to: **a tenant's administrator reads and changes what its own tenant owns, and nothing of the
 operator's or of another tenant.** The three shapes of the two rounds before came back in other stores, and one more: **a limit that is counted over the whole store**, so that one tenant fills it and nobody else can make one. The tests for
-this round and the next are in `tests/test_v802_authz_fifth_read.py`, and 25 of its 29 tests fail on the code before the round.
+this round and the next are in `tests/test_v802_authz_fifth_read.py`, and 26 of its 30 tests fail on the code before the round.
 
 ### High
 
@@ -1068,7 +1068,7 @@ another organisation. The second found one Low and said that no list showed a ro
 ### Low
 
 - **A ticket was counted for one organisation and read by another.** The count read the stamp and the visibility read the host first, so the operator's tickets about a tenant's host were the tenant's to read and the operator's to count. One function decides both now. In the new limits of this round.
-- **The list of exposure mutes left out the operator's own rules for the operator's other users.** A viewer of the operator's organisation, and a role limited to part of the fleet, read the rules that name a host and not the rules for every host. They read both now; a tenant reads its own hosts' rules. In the first version of this round's fix.
+- **The list of exposure mutes left out the operator's own rules for the operator's other users.** A viewer of the operator's organisation, and a role limited to part of the fleet, read the rules that name a host and not the rules for every host. They read both now. A caller that a role or a key limits to part of the fleet, like a tenant, reads the rules that name its own hosts. In the first version of this round's fix.
 
 ## Open
 
