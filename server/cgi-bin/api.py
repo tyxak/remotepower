@@ -9219,6 +9219,34 @@ def _scope_names_smart_group(scope, name):
                and re.sub(r'[^a-z0-9_-]', '', v[6:].lower())[:48] == name for v in vals)
 
 
+_SMART_REFERENCE = re.compile(r'smart:([^"\\]{1,80})', re.I)
+
+
+def _smart_group_names_in_use():
+    """8.0.2 (the third read): the names of the smart groups that something stored reaches by, whether or not a group of that name exists now: a role, a key, an automation rule, an
+    auto-patch policy, a rollout (their scopes, `smart:<name>`) and a maintenance window that targets a smart group.
+
+    A scope that names a smart group means whatever that group's rules match, and a name that no group has matches nothing. The operator deletes a group and the roles that named it keep
+    their name, so whoever makes a group of that name then decides what those roles reach: a key limited to one group made `canary` with the rule "every monitored host" and the user of a role
+    limited to `smart:canary` reached hosts outside the key's own scope."""
+    names = set()
+    for store in (ROLES_FILE, APIKEYS_FILE, RULES_FILE, AUTOPATCH_FILE, MAINT_FILE, ROLLOUTS_FILE):
+        try:
+            blob = json.dumps(_load_ro(store) or {})
+        except Exception:
+            continue
+        for m in _SMART_REFERENCE.finditer(blob):
+            names.add(re.sub(r'[^a-z0-9_-]', '', m.group(1).lower())[:48])
+    try:
+        for w in ((_load_ro(MAINT_FILE) or {}).get('windows') or []):
+            if isinstance(w, dict) and w.get('scope') == 'smart' and w.get('target'):
+                names.add(re.sub(r'[^a-z0-9_-]', '', str(w['target']).lower())[:48])
+    except Exception:
+        pass
+    names.discard('')
+    return names
+
+
 def _refuse_scope_naming_smart_group(name):
     """403 when the caller's own scope names the smart group `name`. A scope can name a smart group (`smart:<name>`), which means whatever
     its rules match now, so a key that could make, change or delete the group its own scope names could make that scope admit every host
@@ -19618,6 +19646,10 @@ def handle_smart_groups():
     if not name:
         respond(400, {'error': 'name required (lowercase letters/digits/-/_)'})
     _refuse_scope_naming_smart_group(name)
+    # 8.0.2 (the third read): a key or a role limited to part of the fleet makes a group of a name that no scope uses. The answer is the one for a name that is taken: it is not, for this caller, a name
+    # to choose, and the answer says nothing more about who uses it.
+    if _caller_scope() is not None and name in _smart_group_names_in_use():
+        respond(400, {'error': 'a smart group with that name already exists'})
     rules = _validate_smart_rules(body.get('rules') or {})
     if not rules:
         respond(400, {'error': 'at least one rule is required'})

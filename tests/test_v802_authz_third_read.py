@@ -148,6 +148,34 @@ for name_ in sorted(cands):
         r_ = call(m_, p_, 'OPKEY', {})
         rows.append([name_, m_, p_, r_[0], (r_[1] or {}).get('code') if isinstance(r_[1], dict) else None])
 res['person_survey'] = {'candidates': cands, 'rows': rows, 'unrouted': sorted(n for n in cands if n not in routes_of)}
+
+
+# ═══ 4. a smart group that a scope names is not made by a key limited to part of the fleet ═══
+roles = get('ROLES_FILE')
+roles['roles'].append({'name': 'canary-ops', 'permissions': [], 'scope': {'type': 'groups', 'values': ['smart:canary']}})
+put('ROLES_FILE', roles)
+add_user('carl', 'canary-ops')
+session('carl')
+add_key('FWATCH', 'fw', scope={'type': 'groups', 'values': ['smart:fleetwatch']})       # a key that names a group that does not exist yet
+sgm = {}
+
+
+def hosts_of(tok):
+    body = call('GET', '/api/devices', tok)[1]
+    rows = body.get('devices') if isinstance(body, dict) else body
+    return sorted((d.get('id') or d.get('device_id')) for d in (rows or []))
+
+
+sgm['carl_before'] = hosts_of(SESS['carl'])
+sgm['lim_canary'] = call('POST', '/api/smart-groups', 'LIM', {'name': 'canary', 'rules': {'monitored': True}})[0]
+sgm['tkey_canary'] = call('POST', '/api/smart-groups', 'TKEY', {'name': 'canary', 'rules': {'monitored': True}})[0]
+sgm['lim_fleetwatch'] = call('POST', '/api/smart-groups', 'LIM', {'name': 'fleetwatch', 'rules': {'monitored': True}})[0]
+sgm['carl_after'] = hosts_of(SESS['carl'])
+sgm['groups_after'] = sorted(k for k in get('SMART_GROUPS_FILE') if k != '_meta')
+sgm['lim_unrelated'] = call('POST', '/api/smart-groups', 'LIM', {'name': 'mine', 'rules': {'monitored': True}})[0]
+sgm['op_canary'] = call('POST', '/api/smart-groups', A, {'name': 'canary', 'rules': {'tag': 'web'}})[0]
+sgm['carl_with_the_operators_group'] = hosts_of(SESS['carl'])
+res['smartgroups'] = sgm
 out['res'] = res
 '''
 
@@ -256,6 +284,26 @@ class TestEveryWriterOfAPersonsOwnRecordAsksAPerson(unittest.TestCase):
     def test_a_listed_exception_is_still_a_writer(self):
         stale = sorted(n for n in self.EXEMPT if n not in self.r['candidates'])
         self.assertEqual(stale, [], 'listed as exempt and no longer a writer of a person\'s own record: take it off the list')
+
+
+class TestAKeyLimitedToPartOfTheFleetDoesNotDefineAGroupThatAScopeNames(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.r = _results()['smartgroups']
+
+    def test_a_name_that_a_role_or_a_key_uses_is_not_the_keys_to_define(self):
+        r = self.r
+        self.assertEqual(r['carl_before'], [], 'control: the group does not exist, and a role limited to it reaches nothing')
+        for who in ('lim_canary', 'tkey_canary', 'lim_fleetwatch'):
+            self.assertEqual(r[who], 400, who)
+        self.assertEqual(r['carl_after'], [], 'the user of a role limited to `smart:canary` reached the hosts that a key limited to one group chose')
+        self.assertEqual(r['groups_after'], [])
+
+    def test_a_name_that_nothing_uses_is_still_made_by_such_a_key_and_the_operator_defines_the_others(self):
+        r = self.r
+        self.assertEqual(r['lim_unrelated'], 201)
+        self.assertEqual(r['op_canary'], 201)
+        self.assertEqual(r['carl_with_the_operators_group'], ['web1'], 'the role reaches what the operator\'s group matches')
 
 
 if __name__ == '__main__':
