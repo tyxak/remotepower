@@ -293,6 +293,23 @@ pd['lim_switches_off_web1'] = call('POST', '/api/devices/web1/power-control', 'L
 pd['lim_switches_off_db1'] = call('POST', '/api/devices/db1/power-control', 'LIM', {'action': 'off'})[0]
 pd['sent'] = list(sent)
 res['plugs'] = pd
+
+
+# ═══ 8. a host that does not exist, and a credential that is not the host's ═══════════════════
+small = {}
+put('CMDB_FILE', {'db1': {'credentials': [{'id': 'cred_db1aaa', 'label': 'db root'}]}, 'web1': {'credentials': [{'id': 'cred_web1bbb', 'label': 'web login'}]}})
+put('VAULT_CHECKOUTS_FILE', {})
+small['lim_ghost_toggle'] = call('POST', '/api/checks/toggle', 'LIM', {'device_id': 'notyetahost', 'check': 'disk', 'enabled': False})[0]
+small['ghost_in_config'] = 'notyetahost' in ((get('CONFIG_FILE') or {}).get('host_checks_disabled') or {})
+small['lim_web1_toggle'] = call('POST', '/api/checks/toggle', 'LIM', {'device_id': 'web1', 'check': 'disk', 'enabled': False})[0]
+small['lim_db1_toggle'] = call('POST', '/api/checks/toggle', 'LIM', {'device_id': 'db1', 'check': 'disk', 'enabled': False})[0]
+small['op_ghost_toggle'] = call('POST', '/api/checks/toggle', A, {'device_id': 'notyetahost', 'check': 'disk', 'enabled': True})[0]
+small['lim_checkout_of_the_others_credential'] = call('POST', '/api/cmdb/vault/checkout', 'LIM', {'device_id': 'web1', 'cred_id': 'cred_db1aaa', 'reason': 'x'})[0]
+small['checkouts_after_refusal'] = len(get('VAULT_CHECKOUTS_FILE') or {})
+small['lim_checkout_of_its_own'] = call('POST', '/api/cmdb/vault/checkout', 'LIM', {'device_id': 'web1', 'cred_id': 'cred_web1bbb', 'reason': 'x'})[0]
+small['op_checkout'] = call('POST', '/api/cmdb/vault/checkout', A, {'device_id': 'db1', 'cred_id': 'cred_db1aaa', 'reason': 'x'})[0]
+small['checkouts_after'] = sorted((v['device_id'], v['cred_id']) for v in (get('VAULT_CHECKOUTS_FILE') or {}).values())
+res['small'] = small
 out['res'] = res
 '''
 
@@ -489,6 +506,28 @@ class TestWhichSmartPlugAHostIsWiredToIsTheOperators(unittest.TestCase):
         self.assertEqual(len(r['sent']), 1, r['sent'])
         self.assertIn('192.0.2.10', r['sent'][0])
         self.assertFalse([u for u in r['sent'] if '192.0.2.200' in u], 'the plug of the other host was called')
+
+
+class TestAHostThatDoesNotExistAndACredentialThatIsNotTheHosts(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.r = _results()['small']
+
+    def test_a_key_limited_to_part_of_the_fleet_switches_the_checks_of_a_host_that_exists_in_its_scope(self):
+        r = self.r
+        self.assertEqual(r['lim_ghost_toggle'], 404)
+        self.assertFalse(r['ghost_in_config'], 'an id that names no host was written into the settings of the installation')
+        self.assertEqual(r['lim_web1_toggle'], 200)
+        self.assertEqual(r['lim_db1_toggle'], 403)
+        self.assertEqual(r['op_ghost_toggle'], 200, 'the operator is not asked to name a host that exists (as before)')
+
+    def test_a_checkout_names_a_credential_of_that_host(self):
+        r = self.r
+        self.assertEqual(r['lim_checkout_of_the_others_credential'], 404)
+        self.assertEqual(r['checkouts_after_refusal'], 0)
+        self.assertEqual(r['lim_checkout_of_its_own'], 200)
+        self.assertEqual(r['op_checkout'], 200)
+        self.assertEqual(r['checkouts_after'], [['db1', 'cred_db1aaa'], ['web1', 'cred_web1bbb']])
 
 
 if __name__ == '__main__':

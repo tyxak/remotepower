@@ -82231,6 +82231,10 @@ def handle_vault_checkout() -> None:
     devs = _scope_filter_devices(load(DEVICES_FILE) or {})
     if dev_id not in devs:
         respond(404, {'error': 'Host not found'})
+    # 8.0.2 (the third read): the credential is one of this host's. A grant for a credential of another host was stored and listed under this one (and the reveal answered 404 for it): a
+    # row on the page of live access that names a host and a credential that do not belong together.
+    if not any(isinstance(c, dict) and c.get('id') == cred_id for c in ((_cmdb_load().get(dev_id) or {}).get('credentials') or [])):
+        respond(404, {'error': 'credential not found'})
     try:
         hours = float(body.get('hours') or _CHECKOUT_DEFAULT_HOURS)
     except (TypeError, ValueError, OverflowError):
