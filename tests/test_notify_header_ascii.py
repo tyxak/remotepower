@@ -16,6 +16,7 @@ are guaranteed to mangle rather than merely risk it: — – … → ↔ ≥ ≠
 """
 import importlib.util
 import re
+import sys
 import unittest
 from pathlib import Path
 
@@ -24,6 +25,9 @@ NOTIFY = ROOT / 'server' / 'cgi-bin' / 'notify.py'
 
 
 def _load():
+    # notify.py imports its sibling `textfmt`: with the folder of the server code on the path the module also runs alone (it passed only inside the whole suite, where an earlier module had put it there)
+    if str(NOTIFY.parent) not in sys.path:
+        sys.path.insert(0, str(NOTIFY.parent))
     spec = importlib.util.spec_from_file_location('notify_hdr', NOTIFY)
     mod = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(mod)

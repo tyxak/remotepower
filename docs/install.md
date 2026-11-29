@@ -104,7 +104,10 @@ A token made for that works for a number of hosts you choose and then stops.
   choose **Quick install command** or **Generate Docker compose**. The **Guide me** wizard has the same field on its
   **Settings** step. Through the API it is `max_uses` on `POST /api/enrollment-tokens`; it has to be a whole number from 1 to 1000.
 - **What counts as a use.** Each host that enrols with the token. A host that enrols again counts again. A host that is
-  refused (the fleet is at its host limit, or a known host sent the wrong host token) does not use one up.
+  refused (the fleet is at its host limit, a tenant is at its share of it, or a known host sent the wrong host token) does not use one up.
+  The host limit is **Maximum enrolled hosts** in **Settings → Security** (50,000 by default). It stops every way of
+  making a host, an agentless one included. With tenants on, one tenant may hold a fifth of it at most (and never fewer
+  than 10), so that one customer cannot fill the installation and leave you and the others no room.
 - **How long it lasts.** Until its uses are spent or it expires: 24 hours by default, 7 days at most, as for any token
   (`expires_in` is in seconds, from 60 up to 7 days; the **Guide me** wizard offers 1 hour, 24 hours or 7 days).
   Nothing raises the number later; make another token instead.

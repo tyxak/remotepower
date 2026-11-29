@@ -115,7 +115,12 @@ The same `PATCH` also updates `vlan`, `notes` and `site`.
 ## Conflict detection — `ip_conflict` and `mac_conflict`
 
 A maintenance sweep (`run_ipam_conflicts_if_due`) runs at most every
-**5 minutes** and checks two things:
+**5 minutes** and checks two things. With tenants on, it compares the hosts of
+one organisation at a time: two hosts conflict only when they belong to the same
+organisation. A tenant that writes one of your addresses or MACs into its own
+record raises nothing, and two tenants whose private ranges overlap are not in
+conflict with each other. A conflict between two hosts of one tenant is still
+sent to you.
 
 - **Duplicate IP** — the same address assigned to two or more hosts,
   *judged only inside a defined subnet* (without a subnet there's no "same

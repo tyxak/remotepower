@@ -600,6 +600,9 @@ for until tomorrow, and the limit that is left stays for the hosts that have not
 used theirs, so a host that sends made-up addresses cannot spend the allowance
 of the others. The address's row says `not reported: this host has used its
 share of the day's report limit`. With one host the share is the whole limit.
+With tenants on, the limit is divided among the organisations first and each
+organisation's part among its own hosts (your edge feeds count with your hosts), so
+a tenant that enrols many hosts does not lower what yours can use.
 When one host is busy and the others are quiet, raise **Lookups per day** and
 **Reports per day**; the shares grow with them.
 

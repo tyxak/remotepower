@@ -218,6 +218,8 @@ MAX_TICKETS = 5000
 # down/up via config `max_devices`. Enforced at enroll only (existing devices and
 # re-enrollment are never blocked).
 MAX_DEVICES = 50000
+HOSTS_PER_TENANT_SHARE = 5     # 8.0.2 (the sixteenth read): one tenant may hold a fifth of the cap at most (`_host_cap_refusal`) ...
+HOSTS_PER_TENANT_MIN = 10      # ... and is never held to fewer than this, so a cap that the operator sets low still leaves a tenant a few hosts
 # v5.4.1 (F4): frontend error beacon ring (window.onerror / unhandledrejection).
 CLIENT_ERRORS_FILE = DATA_DIR / 'client_errors.json'
 MAX_CLIENT_ERRORS = 200
@@ -21833,6 +21835,28 @@ def _enrol_tenant():
     return '' if t == DEFAULT_TENANT else t
 
 
+def _host_cap_refusal(devices, org):
+    """Why a NEW host cannot be made now, or None: ('fleet', the cap) or ('organisation', its limit). 8.0.2 (the sixteenth read): the cap of the installation (`max_devices`) was checked when a host
+    enrolled and nowhere else, so a tenant's administrator made 300 agentless hosts in two seconds against a cap of 20, and nothing stopped it going on (the host store is read whole by every
+    fleet page, and a store at its cap refuses the next enrolment of the operator and of every other tenant). The cap is now checked by every way of making a host, and one tenant may hold a
+    fifth of it at most (never fewer than HOSTS_PER_TENANT_MIN), so that one customer cannot fill the installation and leave the operator and the others no room. The operator's own organisation
+    is held to the cap of the installation only. `devices` is the store as the caller holds it under the lock, `org` the organisation of the host about to be made ('' or the default tenant: the operator's)."""
+    try:
+        cap = int(_config_ro().get('max_devices') or MAX_DEVICES)
+    except (TypeError, ValueError, OverflowError):
+        cap = MAX_DEVICES
+    if not cap:
+        return None
+    if len(devices) >= cap:
+        return 'fleet', cap
+    org = org or DEFAULT_TENANT
+    if org != DEFAULT_TENANT and _tenancy_enforced():
+        limit = max(HOSTS_PER_TENANT_MIN, cap // HOSTS_PER_TENANT_SHARE)
+        if sum(1 for d in devices.values() if isinstance(d, dict) and _device_tenant(d) == org) >= limit:
+            return 'organisation', limit
+    return None
+
+
 def _enrol_credential_visible(meta):
     """Whether the caller may list or revoke this enrolment credential. A caller limited to part of the fleet (8.0.2, the readers' round) sees and revokes the tokens that a caller with a scope made
     and whose group and tags are inside its own: the operator's other tokens carry labels of other scopes (a golden image of the dev group), and it listed them and revoked one."""
@@ -25353,6 +25377,11 @@ def handle_enroll_register():
                 pending_audit = ('enroll_denied',
                                  f'fleet at host cap ({_cap}) ip={_get_client_ip()}')
                 outcome = ('denied_cap', _cap)
+            elif _host_cap_refusal(devices, enrol_tenant):
+                # 8.0.2 (the sixteenth read): one tenant holds a fifth of the cap at most
+                pending_audit = ('enroll_denied',
+                                 f'organisation at its host limit ip={_get_client_ip()}')
+                outcome = ('denied_org_cap', 0)
             elif require_approval and sum(1 for _d in devices.values() if _pending_approval(_d)
                                           and (_d.get('tenant') or DEFAULT_TENANT) == (enrol_tenant or DEFAULT_TENANT)) >= MAX_PENDING_ENROLMENTS:
                 pending_audit = ('enroll_denied',
@@ -25420,6 +25449,8 @@ def handle_enroll_register():
     if outcome[0] == 'denied_cap':
         respond(403, {'error': f'Host limit reached (max_devices={outcome[1]}). '
                                'Raise the cap in Settings or retire unused hosts.'})
+    if outcome[0] == 'denied_org_cap':
+        respond(403, {'error': 'host limit of your organisation reached'})
     if outcome[0] == 'denied':
         respond(403, {'error': 'Existing host token required for re-enrollment'})
     if outcome[0] == 'reenroll':
@@ -44836,7 +44867,7 @@ def handle_device_containers(dev_id: str) -> None:
         c['hist'] = _h[-30:] if isinstance(_h, list) else []
         image = str(c.get('image') or '').strip()
         ref = f"{image}:{str(c.get('tag') or '').strip() or 'latest'}"
-        reg_dig = str((img_cache.get(ref) or {}).get('registry_digest') or '').strip()
+        reg_dig = _registry_digest_for_caller(img_cache.get(ref))       # 8.0.2 (the sixteenth read): not the digest that the operator's credentials fetched, for a caller of a tenant
         ignored = bool(img_ignores.get(ref)) and _image_ignored(ref, reg_dig, img_ignores)
         c['update_available'] = bool(image) and not ignored and _image_stale(c.get('repo_digest'), reg_dig)
         _mid = cmute_ids.get(str(c.get('name') or ''))
@@ -48965,6 +48996,12 @@ def handle_agentless_create() -> None:
         # 7.4.9: a host the caller may see (another tenant's host, or one outside the role scope, is an unknown id)
         if connected_to and connected_to not in _scope_filter_devices(devices):
             respond(400, {'error': f'connected_to: host {connected_to} not found'})
+        # 8.0.2 (the sixteenth read): the cap of the installation, and the share of it that a tenant may hold, as when a host enrols (see `_host_cap_refusal`)
+        _refusal = _host_cap_refusal(devices, new_tenant)
+        if _refusal and _refusal[0] == 'fleet':
+            respond(403, {'error': 'host limit reached'})
+        if _refusal:
+            respond(403, {'error': 'host limit of your organisation reached'})
 
         new_id = 'al_' + secrets.token_hex(6)
         devices[new_id] = {
@@ -49300,6 +49337,14 @@ def _dependency_suggestions():
     peers = load(PEER_CONNS_FILE) or {}
     dismissed = set((load(DEP_DISMISS_FILE) or {}).get('pairs') or [])
     # index known device IPs → device id (agentless included; they're upstreams)
+    # 8.0.2 (the sixteenth read): one organisation at a time. The address and the host name of a host are text that its administrator or its agent writes, and the operator sees every organisation: one index
+    # over all of them took the first host that carried an address, so a tenant that wrote the address of a host of the operator's before the operator gave it to that host was offered to the operator as the
+    # host's upstream (and an accepted dependency on a tenant's host lets the tenant suppress the alerts of the operator's host by taking its own down). A dependency across organisations is declared by the
+    # operator, it is never suggested from an address. With no tenancy there is one organisation.
+    _enforced = bool(_tenancy_enforced())
+
+    def _org(d):
+        return _device_tenant(d) if _enforced else None
     ip_to_dev = {}
     for did, dev in devices.items():
         if not isinstance(dev, dict):
@@ -49307,10 +49352,10 @@ def _dependency_suggestions():
         for f in ('ip', 'hostname'):
             v = str(dev.get(f) or '').strip()
             if v:
-                ip_to_dev.setdefault(v, did)
+                ip_to_dev.setdefault((_org(dev), v), did)
         for nic in (dev.get('interfaces') or []):
             if isinstance(nic, dict) and nic.get('ip'):
-                ip_to_dev.setdefault(str(nic['ip']), did)
+                ip_to_dev.setdefault((_org(dev), str(nic['ip'])), did)
     out = []
     for did, rec in peers.items():
         if did not in devices or not isinstance(rec, dict):
@@ -49329,7 +49374,7 @@ def _dependency_suggestions():
                 port, conns = int(p.get('port') or 0), int(p.get('count') or 1)
             except (TypeError, ValueError, OverflowError):
                 continue
-            up = ip_to_dev.get(p.get('ip'))
+            up = ip_to_dev.get((_org(dev), p.get('ip')))
             if not up or up == did or up in declared:
                 continue
             if f'{did}:{up}' in dismissed:
@@ -54864,21 +54909,31 @@ def _device_id_for_record(dev):
     """Best-effort store key for a device RECORD.
 
     Device records carry no `id` field, so a predicate handed only the record
-    (`_device_in_scope`) cannot look anything up by device id. Matches on the
-    name/hostname the enrollment writes. Only called when a rule set asks for a
-    store-backed facet, so the scan is off the hot path.
+    (`_device_in_scope`) cannot look anything up by device id. Only called when a
+    rule set asks for a store-backed facet, so the scan is off the hot path.
+
+    8.0.2 (the sixteenth read, found by listing the places that join hosts by a name): a name and a hostname are text that a host's agent and the administrator of its tenant write,
+    and two hosts of two organisations can carry the same ones. This took the first record of the whole store with the name or the hostname, so a host read the drift state of another
+    organisation's host: a tenant that registered a name before the operator enrolled a host of that name decided whether the operator's host counted as drifted for a role scoped to a
+    smart group, and a tenant's host named like a drifted host of the operator was inside that scope. The record is found by identity first (the very object of the store), then by the
+    agent's token, then by the name and the hostname together within the host's own organisation, and a record that two hosts fit has no id here: the drift facet answers no.
     """
     if not isinstance(dev, dict):
         return None
-    name, host = dev.get('name'), dev.get('hostname')
-    if not (name or host):
-        return None
+    # the agent's credential is the one thing of a host that is its own: the hash of its token (the plaintext `token` of a record from before 5.4.1 stands for it)
+    token, name, host, org = dev.get('token_hash') or dev.get('token'), dev.get('name'), dev.get('hostname'), _device_tenant(dev)
+    hits = []
     for did, rec in (_load_ro(DEVICES_FILE) or {}).items():
+        if rec is dev:
+            return did
         if not isinstance(rec, dict):
             continue
-        if (name and rec.get('name') == name) or (host and rec.get('hostname') == host):
-            return did
-    return None
+        if token:
+            if (rec.get('token_hash') or rec.get('token')) == token:
+                hits.append(did)
+        elif (name or host) and rec.get('name') == name and rec.get('hostname') == host and _device_tenant(rec) == org:
+            hits.append(did)
+    return hits[0] if len(hits) == 1 else None
 
 
 def _drifted_device_ids(drift_state=None):
@@ -74568,14 +74623,31 @@ def _scan_images(refs, fleet, cfg, force=False):
         _img_guard = ((lambda u: _url_targets_local_or_meta(
             urllib.parse.urlparse(u), allow_loopback=False) or (_tenant_only and _url_resolves_private(urllib.parse.urlparse(u))))
                       if (block_local or _tenant_only) else None)
-        creds = creds_by_registry.get(registry)
+        # 8.0.2 (the sixteenth read): the credentials that the operator saved for a registry are the operator's. The image is named by the host that reports it, and an agent of a tenant writes that: a lookup with
+        # the credentials asked the operator's account whether a private repository of the operator's has the tag that the tenant had written, and the container list of the tenant's own host answered "update
+        # available" or not (and, for a tag that one of the operator's hosts runs, told which tags the operator runs). So an image that only tenants' hosts run is looked up without them, an image that can be read
+        # without them is public and its digest is every organisation's, and an image that needs them is marked `authed`: its digest is the operator's to read and no host of a tenant reads it.
+        creds = None if _tenant_only else creds_by_registry.get(registry)
+        authed = False
         try:
-            dig = image_registry_mod.remote_digest(
-                registry, repository, tag, creds=creds,
-                timeout=IMAGE_SCAN_HTTP_TIMEOUT,
-                opener=_img_opener, url_guard=_img_guard)
+            dig = None
+            if creds:
+                try:
+                    dig = image_registry_mod.remote_digest(
+                        registry, repository, tag, creds=None,
+                        timeout=IMAGE_SCAN_HTTP_TIMEOUT,
+                        opener=_img_opener, url_guard=_img_guard)
+                except Exception:    # nosec B110 -- a private repository refuses the anonymous request; the next one carries the credentials
+                    dig = None
+            if not dig:
+                dig = image_registry_mod.remote_digest(
+                    registry, repository, tag, creds=creds,
+                    timeout=IMAGE_SCAN_HTTP_TIMEOUT,
+                    opener=_img_opener, url_guard=_img_guard)
+                authed = bool(dig and creds)
             entry['registry'] = registry
             entry['registry_digest'] = dig or ''
+            entry['authed'] = authed
             entry['last_error'] = '' if dig else 'no digest returned'
             checked += 1
             if dig:
@@ -74648,6 +74720,16 @@ def _image_stale(local_digest, registry_digest):
     local = (local_digest or '').strip()
     reg = (registry_digest or '').strip()
     return bool(reg and local and local != reg)
+
+
+def _registry_digest_for_caller(cache_row):
+    """The registry digest of an image, as the caller may read it (8.0.2, the sixteenth read). The digest of an image that only the operator's registry credentials could fetch (`authed`; a row from before
+    the flag existed counts as one, so the answer fails closed until the next scan) is not read by a person or a key of a tenant: it would say whether a private image of the operator's exists, and which of
+    its tags the operator's hosts run. The operator's own people read what the scan found. Every reader that gives a digest, or a staleness made from one, to a caller that a tenant can be asks this."""
+    reg = str((cache_row or {}).get('registry_digest') or '').strip()
+    if reg and (cache_row or {}).get('authed') is not False and _tenant_gate() not in (None, DEFAULT_TENANT):
+        return ''
+    return reg
 
 
 def _image_update_view():

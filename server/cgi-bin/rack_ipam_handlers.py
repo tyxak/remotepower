@@ -400,32 +400,46 @@ def run_ipam_conflicts_if_due():
         return
     subnets = A.load(A.SUBNETS_FILE) or {}
     devices = A.load(A.DEVICES_FILE) or {}
+    # 8.0.2 (the sixteenth read): one organisation at a time. The sweep compared the addresses and the MACs of every organisation's hosts, so a tenant that wrote an address of the operator's (an
+    # agentless host takes any address) or the MAC of one of the operator's hosts raised a high-severity alert in the operator's inbox with the tenant's own text in it, again each time that it let the
+    # address go and took it back; and two tenants whose private ranges overlap, which is ordinary, raised the same alerts with nobody at fault. Two hosts of ONE organisation that hold the same address
+    # or MAC are a conflict as they were, and the operator is told. With no tenancy there is one organisation.
+    enforced = bool(A._tenancy_enforced())
+    by_org = {}
+    for did, dev in devices.items():
+        if isinstance(dev, dict):
+            by_org.setdefault(A._device_tenant(dev) if enforced else A.DEFAULT_TENANT, {})[did] = dev
+
+    def mark(org, value):
+        """How a conflict is kept in the state: the address or MAC itself for the operator's own organisation (as it always was), `<organisation>|<value>` for a tenant's."""
+        return value if org == A.DEFAULT_TENANT else '%s|%s' % (org, value)
+
     conflicts = set()
     fires = []
     if subnets:
-        assignments = A._ipam_assignments(devices, A._cmdb_load())
+        cmdb = A._cmdb_load()
         import ipaddress as _ipa
-        known = set()   # IPs inside any defined subnet
+        nets = []
         for s in subnets.values():
             if not isinstance(s, dict):
                 continue
             try:
-                net = _ipa.ip_network(s.get('cidr', ''), strict=False)
+                nets.append(_ipa.ip_network(s.get('cidr', ''), strict=False))
             except ValueError:
                 continue
-            for ip in assignments:
-                try:
-                    if _ipa.ip_address(ip) in net:
-                        known.add(ip)
-                except ValueError:
-                    pass
-        conflicts = {ip for ip in known
-                     if len({h['device_id'] for h in assignments.get(ip, [])}) > 1}
         prev = set(state.get('conflicts') or [])
-        for ip in sorted(conflicts - prev):
-            holders = assignments.get(ip, [])
-            fires.append({'ip': ip,
-                          'devices': ', '.join(sorted({h['name'] for h in holders}))})
+        for org, mine in by_org.items():
+            for ip, holders in A._ipam_assignments(mine, cmdb).items():
+                try:
+                    inside = any(_ipa.ip_address(ip) in net for net in nets)      # an address inside a defined subnet
+                except ValueError:
+                    inside = False
+                if not inside or len({h['device_id'] for h in holders}) < 2:
+                    continue
+                conflicts.add(mark(org, ip))
+                if mark(org, ip) not in prev:
+                    fires.append({'ip': ip, 'devices': ', '.join(sorted({h['name'] for h in holders}))})
+        fires.sort(key=lambda f: (f['ip'], f['devices']))
 
     # v6.1.2: duplicate MAC. Sibling of the IP conflict above and it rides the
     # same sweep/state — a MAC on two devices is almost always a cloned VM whose
@@ -436,6 +450,7 @@ def run_ipam_conflicts_if_due():
     for did, dev in devices.items():
         if not isinstance(dev, dict) or dev.get('decommissioned'):
             continue
+        org = A._device_tenant(dev) if enforced else A.DEFAULT_TENANT
         macs = set()
         # v6.4.2: per-NIC MACs live under sysinfo.network (sanitised through
         # _sanitize_mac at ingest), NOT under dev['interfaces'] — `interfaces` is
@@ -452,11 +467,12 @@ def run_ipam_conflicts_if_due():
             if m:
                 macs.add(m)
         for m in macs:
-            mac_holders.setdefault(m, set()).add(dev.get('name', did))
-    mac_conflicts = {m for m, owners in mac_holders.items() if len(owners) > 1}
+            mac_holders.setdefault((org, m), set()).add(dev.get('name', did))
+    mac_conflicts = {mark(org, m) for (org, m), owners in mac_holders.items() if len(owners) > 1}
     prev_macs = set(state.get('mac_conflicts') or [])
-    mac_fires = [{'mac': m, 'devices': ', '.join(sorted(mac_holders[m]))}
-                 for m in sorted(mac_conflicts - prev_macs)]
+    mac_fires = [{'mac': m, 'devices': ', '.join(sorted(owners))}
+                 for (org, m), owners in sorted(mac_holders.items(), key=lambda kv: (kv[0][1], kv[0][0]))
+                 if len(owners) > 1 and mark(org, m) not in prev_macs]
 
     A.save(A.IPAM_STATE_FILE, {'last_run': now, 'conflicts': sorted(conflicts),
                               'mac_conflicts': sorted(mac_conflicts)})

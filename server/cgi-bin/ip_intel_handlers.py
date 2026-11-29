@@ -703,10 +703,16 @@ class _HostShares:
     is counted under `host:<id>:<l or r>:<service>` in the day's record, beside the service's own counts. The sum of the shares is
     the limit, so the allowance of the others is still there whatever one host does. With one host the share is the whole limit.
 
+    8.0.2 (the sixteenth read): with tenants the limit is divided among the ORGANISATIONS first and each organisation's slice among its own
+    hosts. One count over every organisation's hosts let a tenant that enrolled many hosts lower the share of each of the operator's (ten
+    hosts of a tenant took a host of the operator from 300 lookups a day to 69), so a tenant's host count is its own business only. The
+    operator is an organisation, and the two edge feeds are its hosts. With no tenancy there is one organisation and nothing changes.
+
     Hosts are the Linux agents of the installation, every host that sent evidence in the last month and every host in the batch; the
     two edge feeds count as one each while they are switched on, since they spend from the same day."""
 
     def __init__(self, pol, budget, devices, sensors, batch_hosts):
+        enforced = bool(A._tenancy_enforced())
         hosts = {d for d, v in (devices or {}).items()
                  if isinstance(v, dict) and not v.get('agentless') and A._device_os_family(v) == 'linux'}
         hosts |= {str(d) for d in (sensors or {})}
@@ -715,6 +721,14 @@ class _HostShares:
         if pol.get('edge_enabled'):
             edge = int(bool(pol.get('edge_cf_events'))) + int(bool(pol.get('edge_trap')))
         self.pol = pol
+        # a host that is not in the store (a sensor of a host that was deleted since) belongs to the operator's organisation
+        self.org_of = {d: (A._device_tenant(devices[d]) if enforced and isinstance((devices or {}).get(d), dict) else A.DEFAULT_TENANT) for d in hosts}
+        self.hosts_in = {}
+        for d, org in self.org_of.items():
+            self.hosts_in[org] = self.hosts_in.get(org, 0) + 1
+        if edge:
+            self.hosts_in[A.DEFAULT_TENANT] = self.hosts_in.get(A.DEFAULT_TENANT, 0) + edge
+        self.orgs = max(1, len(self.hosts_in))
         self.n = max(1, len(hosts) + edge)
         self.used = {k: v for k, v in (budget or {}).items()
                      if str(k).startswith('host:') and isinstance(v, int) and not isinstance(v, bool)}
@@ -723,12 +737,15 @@ class _HostShares:
     def key(dev, prov, kind):
         return 'host:%s:%s:%s' % (dev, 'l' if kind == 'lookups' else 'r', prov)
 
-    def share(self, prov, kind):
+    def share(self, prov, kind, dev=None):
         limit = ip_intel.limit_for(self.pol, prov, kind)
-        return max(HOST_SHARE_MIN, limit // self.n) if limit > 0 else 0
+        if limit <= 0:
+            return 0
+        org = self.org_of.get(dev, A.DEFAULT_TENANT)          # the edge feeds, and a host that nothing knows, are the operator's
+        return max(HOST_SHARE_MIN, (limit // self.orgs) // max(1, self.hosts_in.get(org, 1)))
 
     def left(self, dev, prov, kind):
-        return max(0, self.share(prov, kind) - self.used.get(self.key(dev, prov, kind), 0))
+        return max(0, self.share(prov, kind, dev) - self.used.get(self.key(dev, prov, kind), 0))
 
     def any_left(self, dev, kind):
         """True when the host has some of its share for a service that has a key."""
@@ -859,9 +876,13 @@ def _protected_networks(pol, devices, orgs=None, fleet=False):
         users = A._load_ro(A.USERS_FILE) or {}
         for r in ((A._load_ro(A.SSHGW_SESSIONS_FILE) or {}).get('sessions') or [])[-2000:]:
             if isinstance(r, dict) and int(r.get('started') or 0) >= cutoff:
-                # the organisation of the account that opened the session; an account that was deleted since is the organisation of the host it reached
+                # the organisation of the account that opened the session, as the row says (it is stamped when the stream ends: 8.0.2, the sixteenth read). A row without the stamp is read as the account
+                # of that name only when the account is older than the row (`_account_label`): a name that was taken after the session is not the person who opened it. For the rest (the account is gone, or
+                # the name is newer than the row) the session is the organisation of the host it reached.
                 name = str(r.get('username') or '')
-                org = A._user_tenant(name) if isinstance(users.get(name), dict) else A._device_tenant((devices or {}).get(r.get('device_id')) or {})
+                org = r.get('tenant') if isinstance(r.get('tenant'), str) and r.get('tenant') else None
+                if org is None:
+                    org = A._user_tenant(name) if A._account_label(name, users, r.get('started')) else A._device_tenant((devices or {}).get(r.get('device_id')) or {})
                 if counts(org):
                     own.append(r.get('client_ip'))
     except Exception:  # nosec B110

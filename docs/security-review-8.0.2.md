@@ -15,10 +15,10 @@ It found **fourteen High issues, twenty-three Medium issues and twelve Low issue
 them is fixed.** Nothing rated Medium or higher is open. The tests written for this review fail on the code without its fix. The list of things that are not attacks and stay as
 they are is at the end.
 
-Nineteen more rounds followed, each by someone who had not written what they read. They have a section each below: a last read of the newest commits and of the two newest features, a penetration test
+Twenty more rounds followed, each by someone who had not written what they read. They have a section each below: a last read of the newest commits and of the two newest features, a penetration test
 of the product as a person who holds an administrator's session and not their password, a read of every store and every route for whose data the caller may touch (the access findings), two
 passes made from the code itself (the scanners and the lists made by syntax tree, and the guides and the data checked against the code), a read of everything that changed after the penetration
-test, and fourteen reads of the fixes of that read. Every finding of them is fixed too. This is the count of each round:
+test, and fifteen reads of the fixes of that read. Every finding of them is fixed too. This is the count of each round:
 
 | Round | Findings (high / medium / low) |
 |---|---|
@@ -43,7 +43,8 @@ test, and fourteen reads of the fixes of that read. Every finding of them is fix
 | The twelfth read of the fixes | 1 / 4 / 3 |
 | The thirteenth read of the fixes | 1 / 5 / 2 |
 | The fourteenth read of the fixes | 0 / 6 / 1 |
-| All of them | 38 / 157 / 125 |
+| The fifteenth read of the fixes | 0 / 3 / 5 |
+| All of them | 38 / 160 / 130 |
 
 The last read counts what each reviewer reported, and four pairs of its findings name one problem twice. One finding of the last read is rated Low to Medium and is counted as Low here. One finding of the third read of the fixes
 is rated High by one reader and Medium by the other (a tenant defines a smart group that the operator's scope names), and both readers found it: it is counted once, as Medium.
@@ -1276,18 +1277,38 @@ One more person read the batch above. It found no High issue. What it found was 
 
 - **The archive list and the restore of a backup job did not ask whose the job is.** Both asked only whether the caller may reach the chosen host. A job that another organisation made, or one of yours that also names a host of its own, was listed by its archives and restored from by the owner of that one host: the command carries the job's destination and path, and the history shows it. They ask the same question as the list, the update, the delete and the run now. In 8.0.0.
 
+## The fifteenth read of the fixes
+
+One more person read the batch above, and the places that join hosts by a name or an address were listed again from the code. The reader found no High issue. Two of the Medium findings and one of the Low ones below were found while that list was made, not by the reader; each says so.
+
+### Medium
+
+- **A tenant raised high-severity address and MAC conflicts for you.** The sweep that looks for two hosts with one address or one MAC compared the hosts of every organisation. A tenant that wrote one of your addresses into an agentless host (it takes any address), or the MAC of one of your hosts into its own record, raised an alert in your inbox with the tenant's own text in it, and raised it again each time that it let the address go and took it back. Two tenants whose private ranges overlap, which is ordinary, raised the same alerts with nobody at fault. The sweep compares the hosts of one organisation at a time now. Two hosts of one organisation with the same address or MAC are still a conflict, and you are told as before. In 8.0.0.
+- **A tenant could ask your registry account whether a private image of yours exists.** (Found while the list was made.) The image check asks a registry for the digest of each image that a host reports, with the credentials that you saved for that registry, and the host's agent writes the image. A tenant's agent that reported `ghcr.io/your-org/private-app:v2` read "update available" in the container list of its own host when the image exists, and nothing when it does not. For a tag that one of your own hosts runs it also learned which tags you run. An image that only tenants' hosts run is looked up without your credentials now, any other image is asked for without them first, and an image that needed them is marked: a person or a key of a tenant does not read its digest. A row from before the mark is held back from them until the next check. Your own people read it as before. In 8.0.0.
+- **One tenant could fill the host limit of the installation.** (Found while the list was made.) The limit (**Maximum enrolled hosts**, 50,000 by default) was checked when an agent enrolled and nowhere else. A tenant's administrator made 300 agentless hosts in under two seconds against a limit of 20, and a store that is full refuses the next host of yours and of every other tenant. Every way of making a host asks the limit now, and one tenant may hold a fifth of it at most (and never fewer than 10), so that one customer cannot leave you and the others no room. In 8.0.0.
+
+### Low
+
+- **A name that a tenant registered decided whose a gateway session was.** The SSH gateway's sessions were read as the account of their name at the time of reading. A tenant's administrator that registered the name of an account of yours that was deleted moved the address that the session came from out of your protection (it protected that tenant's decisions in its place). The row says whose it is when it is written now, and a row from before that is given to the account only when the account is older than the row. In 8.0.0.
+- **A tenant's host count lowered the share of the day's Threat Intel limits of your hosts.** The day's lookups and reports are shared out among the hosts that send evidence, and one count covered every organisation's hosts: ten hosts of a tenant took a host of yours from 300 lookups a day to 69. The limit is divided among the organisations first and each organisation's part among its own hosts now. In 8.0.0.
+- **A host read the drift state of another organisation's host of the same name.** (Found while the list was made.) A role or a key that is limited to a smart group with a drift rule looked a host up by its name in the store of every organisation and took the first record that carried it. A tenant that registered a name before you enrolled a host of that name decided whether your host counted as drifted for that role, and a tenant's host named like a drifted host of yours was inside the scope. Nothing was read; what moved was which hosts the role reached. A host is found by the record itself, then by the hash of its agent's token, then by its name and host name inside its own organisation, and a host that two records fit has no drift state for this test. In 8.0.0.
+- **The suggested dependencies of your hosts could name a tenant's host.** (The reader read this and left it unconfirmed; it was driven here.) The suggestions use one index of addresses over every host that you see, which is every organisation's. A tenant that wrote the address of one of your hosts before you gave it to that host was offered to you as the upstream of the hosts that connect to it, and accepting the suggestion would have let that tenant silence the alerts of your host by taking its own host down. A peer address is matched to the hosts of the same organisation now. In 8.0.0.
+- **A dependency that you declare between one of your hosts and a tenant's host is never confirmed by the flow check.** The check reads one organisation at a time since the round before, so what your router exports about a tenant's host is not matched to it. This is the price of the fix and is listed under Known and unchanged.
+
 ## Open
 
-Nothing that is an attack. The remainders are in the next sections, and two feature gaps:
+Nothing that is an attack. The remainders are in the next sections, and three feature gaps:
 
 - **A host of a tenant on a private network is not checked by the server.** The server does not ping it, ask it over SNMP, call its router or firewall, scan it, wake it, probe it with a group or tag monitor or route to it through the VPN hub, because the platform's own network is not the tenant's, and it does not look up a name for such a host. Such a host reports through an agent, which needs no inbound connection. A list of the networks that the server may reach for one tenant is not built.
 
 - **The folder download of the file manager stops at about 1.5 MB with the shipped nginx files.** The agent sends the archive of a folder in pieces of 4 MiB, which is 5.6 MB as base64 with its JSON, and the
   server block of the shipped files takes 2 MB: nginx 1.30.8 answered 413 to a piece of 5.6 MB and passed one of 1.9 MB. An installation whose nginx takes more than that is not affected. The fix is a smaller
   piece in the agent (1 MiB), which changes what an agent sends, so it waits for the next release. In 8.0.0.
+- **The Image updates page shows a tenant no rows.** The page filters its rows by a host id that a row of an image does not carry, so it answers a tenant with an empty list (it never shows another organisation's image). The container list of a host shows the update flag as it should. The page gets rows made for the caller when it is next changed, and they will read the digest through the same check as the container list. In 8.0.0.
 
 ## Known and unchanged
 
+- **A dependency that you declare between one of your hosts and a tenant's host shows as "unverifiable".** The flow check reads the conversations of one organisation at a time, because the address of a host is text that its administrator writes: matching what your router exports to a tenant's host would let a tenant that wrote one of your addresses learn that your hosts talk. The edge you declared stays, the map draws it, and it is not confirmed by traffic. Declare it for the note, not for the check.
 - **A tenant's mail goes to the addresses that the mailbox recorded, and the From line of a message is the sender's own claim.** A message that names a ticket joins it only from an address that is on the ticket, and a tenant types the contact of a
   ticket it opens. A tenant that can send mail to the ticket mailbox with a forged From line (the address is read from the whole line by a strict reading, but the line itself is what the sender wrote) can therefore name an address that is on its own ticket as a correspondent, and then
   mail it. The SPF, DKIM and DMARC checks of the mailbox's provider are what refuse such a message, and they do for any address whose domain enforces them. A line that does not name exactly one plain address (a name with a comma, a colon, a bracket or a comment in it, an address inside an unquoted name, an unclosed bracket, two From headers, a bare carriage return in the header block, a comment after

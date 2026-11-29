@@ -298,7 +298,10 @@ On the **Dependencies** tab. Edges worked out from the outbound connections your
 Only Linux agents report them. An agent samples its connections about every 15 polls and
 sends the 50 busiest peers, and only private IPv4 addresses that the host connected to
 itself. A suggestion needs a peer address that belongs to a host you have, and it is
-skipped when that host is already a `depends_on` or `connected_to` link. **Accept**
+skipped when that host is already a `depends_on` or `connected_to` link. With tenants
+on, a peer address is matched to the hosts of the same organisation only, so a host of
+a tenant is never suggested as the upstream of one of yours: a dependency across
+organisations is one you declare yourself. **Accept**
 adds the upstream to the host's `depends_on` list. **Dismiss** hides the suggestion for
 good. To use a dismissed pair later, set the link with **Edit links**.
 

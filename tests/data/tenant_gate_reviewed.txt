@@ -56,7 +56,6 @@ POST /api/mcp/run_saved_script handle_mcp_run_saved_script
 POST /api/packages handle_packages_submit
 POST /api/scap/report handle_scap_report
 POST /api/sshgw/agent-check handle_sshgw_agent_check
-POST /api/sshgw/audit handle_sshgw_audit
 GET /api/tickets/csat handle_ticket_csat
 
 # a library every tenant may read; only the platform operator changes it

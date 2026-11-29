@@ -636,6 +636,12 @@ digest it serves for that tag (Docker Hub, GitHub Container Registry, lscr.io, Q
 other registry that speaks the v2 API) and flags the images where the two differ. It never
 pulls anything itself.
 
+The registry credentials that you save are yours. The server asks without them first and
+uses them only for an image that cannot be read without them, and only for images that one
+of your own hosts runs. An image that only tenants' hosts run is looked up without them,
+and a tenant does not read the digest of an image that needed them: it would say whether a
+private image of yours exists.
+
 The check runs every 12 hours by default, on up to 25 images per run (the ones checked
 longest ago first), so a large fleet is covered over a few runs. **Scan now**
 (administrators) checks up to 50 images at once. **Settings → Security → Container image

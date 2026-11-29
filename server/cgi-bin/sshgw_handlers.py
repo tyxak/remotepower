@@ -505,6 +505,11 @@ def handle_sshgw_audit():
         'bytes_out': max(0, int(body.get('bytes_out') or 0)),
         'reason': s(str(body.get('reason') or ''), 128),
     }
+    # 8.0.2 (the sixteenth read): the organisation of the account is kept with the row. A reader that looked the name up in the list of accounts later gave the session to whoever had taken the name by
+    # then (a tenant's administrator registers the name of a deleted account of the operator's), and the address that the session came from protected that tenant's decisions in place of the operator's.
+    owner = A._account_label(row['username'])
+    if owner:
+        row['tenant'] = A._user_tenant(owner)
     if row['device_id'] and not A._validate_id(row['device_id']):
         A.respond(400, {'error': 'invalid host id'})
     with A._LockedUpdate(A.SSHGW_SESSIONS_FILE) as store:
