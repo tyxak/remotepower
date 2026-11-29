@@ -221,7 +221,9 @@ def _vpn_reach_devices(tunnel) -> list:
             continue
         if st != 'all' and not A._device_in_scope(scope, d):
             continue
-        ip = d.get('ip')
+        # 8.0.2 (the thirteenth read): the address is the host's, and the host of a tenant writes it (or its agent reports it): the tunnel put a /32 of the tenant's choosing in the allowed addresses of every
+        # client. A host of a tenant is in the reach at a public address only (see `_tenant_probe_address`).
+        ip = A._tenant_probe_address(d, d.get('ip'))
         if ip and wg_access.valid_host_ip(ip):
             out.append({'id': did, 'name': d.get('hostname') or d.get('name') or did,
                         'ip': str(ip)})

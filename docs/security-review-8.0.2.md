@@ -15,10 +15,10 @@ It found **fourteen High issues, twenty-three Medium issues and twelve Low issue
 them is fixed.** Nothing rated Medium or higher is open. The tests written for this review fail on the code without its fix. The list of things that are not attacks and stay as
 they are is at the end.
 
-Sixteen more rounds followed, each by someone who had not written what they read. They have a section each below: a last read of the newest commits and of the two newest features, a penetration test
+Seventeen more rounds followed, each by someone who had not written what they read. They have a section each below: a last read of the newest commits and of the two newest features, a penetration test
 of the product as a person who holds an administrator's session and not their password, a read of every store and every route for whose data the caller may touch (the access findings), two
 passes made from the code itself (the scanners and the lists made by syntax tree, and the guides and the data checked against the code), a read of everything that changed after the penetration
-test, and eleven reads of the fixes of that read. Every finding of them is fixed too. This is the count of each round:
+test, and twelve reads of the fixes of that read. Every finding of them is fixed too. This is the count of each round:
 
 | Round | Findings (high / medium / low) |
 |---|---|
@@ -40,7 +40,8 @@ test, and eleven reads of the fixes of that read. Every finding of them is fixed
 | The ninth read of the fixes | 0 / 2 / 3 |
 | The tenth read of the fixes | 0 / 3 / 1 |
 | The eleventh read of the fixes | 2 / 6 / 2 |
-| All of them | 36 / 142 / 119 |
+| The twelfth read of the fixes | 1 / 4 / 3 |
+| All of them | 37 / 146 / 122 |
 
 The last read counts what each reviewer reported, and four pairs of its findings name one problem twice. One finding of the last read is rated Low to Medium and is counted as Low here. One finding of the third read of the fixes
 is rated High by one reader and Medium by the other (a tenant defines a smart group that the operator's scope names), and both readers found it: it is counted once, as Medium.
@@ -1204,7 +1205,7 @@ One more person read the batch above. They found that its four changes held, and
 
 - **The first customer's inbound tokens kept writing on a host after you moved it.** An alert token put alerts in the second customer's inbox, a syslog token wrote lines into the host's log buffer, and an ITSM token closed the second customer's alerts (the callback read the tenant of the host the token was pinned to, which was the second customer's by then). A token now carries its owner and the scope of the key that made it, and it is read as one that does not exist when its owner may no longer act on its host. The second customer no longer lists the first one's tokens. In 8.0.0.
 - **Jobs and tokens carried no scope.** A key limited to one group made a schedule job, a backup job, a network scan schedule and a token on a host of that group. You moved the host to another group, out of the key's scope, and they all went on acting on it. They carry the key's scope now and stop when the host leaves it. In 8.0.0.
-- **A tenant chose the address that the server connects to.** The address of a host is text that its administrator or its agent writes, and the server pings it, asks it over SNMP, calls the RouterOS and OPNsense clients at it, wakes it, runs a playbook on it, pings it when its agent goes quiet, and fetches an image manifest from the registry that an image names. A tenant pointed all of these at the server's own loopback and at the platform's network. A host of a tenant is reached at a public address only (the address is resolved once and the connection goes to the address that was checked), as a tenant's personal webhook has always been. In 8.0.0.
+- **A tenant chose the address that the server connects to.** The address of a host is text that its administrator or its agent writes, and the server pings it, asks it over SNMP, calls the RouterOS and OPNsense clients at it, wakes it, runs a playbook on it, pings it when its agent goes quiet, and fetches an image manifest from the registry that an image names. A tenant pointed all of these at the server's own loopback and at the platform's network. A host of a tenant is reached at a public address only (an address, never a name: a name is not looked up for such a host), as a tenant's personal webhook has always been. In 8.0.0.
 - **A tenant scanned the platform's network.** A scan connects to the address in the host's record from the server's own network and shows its findings to whoever sees the host. The same rule holds for it now. In 8.0.0.
 - **The web terminal connected to any address that the browser named.** The ticket named only the host record, and the daemon took the SSH host from the browser, so a tenant's administrator opened a terminal to the platform's network with any password it tried. The ticket of a tenant's host carries that host's public addresses, and the daemon connects to those only, and to the address it resolved, not to the name again. Restart the web terminal after the update. In 8.0.0.
 - **An old job whose maker the row does not name kept acting after a move.** A job or a token made before rows carried an owner, by an account that was deleted since or by an API key, was read as the operator's. The move now writes when the host changed hands, and such a row stops on a host that has changed hands since it was written. In 8.0.0.
@@ -1214,11 +1215,32 @@ One more person read the batch above. They found that its four changes held, and
 - **A move left behind what the first owner had stored on the host.** Commands that were queued for it went to the second owner's host at the next heartbeat, the first owner's alert and exposure mutes silenced the second owner's alerts and could not be lifted by the first, and the first owner's ticket became the second owner's to read. The move clears the queue and the mutes of the host, and a ticket that a tenant opened stays that tenant's. In 8.0.0.
 - **The answer of an account's deletion could name the keys of another tenant.** It lists the keys that the account made. A name can be registered again after it is deleted, and a tenant that registered the name of an operator account read that account's key names. It lists the keys of your own organisation only. In 8.0.0.
 
+## The twelfth read of the fixes
+
+One more person read the batch above. They found that its fixes held at the points they were made, and that the same rule was missing from places next to them: what the receivers do with an address, what the VPN hub and the monitors do with the address of a host, and what a move leaves behind.
+
+### High
+
+- **A tenant claimed the address of an exporter and read its logs and flows.** The syslog and flow receivers know a datagram by its source address and find the host whose address field holds it. The address field is text that a host's administrator or its agent writes, and the last host to claim an address won. A tenant made an agentless host with the address of your firewall and a token of its own, and read the firewall's log lines and flow records. An address that a host of your own organisation holds now goes to that host, whatever a tenant writes, and an address that hosts of two tenants hold goes to nobody. In 8.0.0.
+
+### Medium
+
+- **The VPN hub put a tenant's address in the allowed addresses of its clients.** A tunnel reaches the hosts in its scope, and it took the address of every one of them, a tenant's included. A host of a tenant is in the reach at a public address only. In 8.0.0.
+- **Your group and tag monitors probed the address that a tenant had written.** A tenant put a host in the group that a monitor names and gave it a private address, and the monitor connected there and showed the result in the count of failing monitors that every caller reads. A monitor probes a host of a tenant at a public address only. In 8.0.0.
+- **A tenant could stall the sweeps (a regression of the eleventh read).** A host of a tenant was looked up by name, one name at a time, and a tenant can make any number of hosts: twenty names behind a slow nameserver held the ping sweep for eight seconds. A host of a tenant is reached at an address now and a name is never looked up for it, which also closes the window in which a name answers differently the second time.
+- **The first owner's credentials stayed on a host that you moved.** The SNMP community, the SSH password or key, and the RouterOS and OPNsense secrets that the first owner typed into the host's record were used by the server to connect to the host's address, and the second owner, who sets that address, could point them at a server of its own and read the password there. The move clears them. In 8.0.0.
+
+### Low
+
+- **A request that the first owner had parked for a second signature stayed after the move.** The second owner, who sees the host now, approved it and it ran on its host. The move rejects the host's pending approvals.
+- **The ignores of the host and the log lines that were cleared for it stayed too.** A cleared log line has no owner and covered the second owner's lines. The move removes them.
+- **`fec0::/10`, the old site-local range of IPv6, passed as a public address.** It is private now, for hosts of tenants and for a tenant's personal webhook. In 8.0.0.
+
 ## Open
 
 Nothing that is an attack. The remainders are in the next sections, and two feature gaps:
 
-- **A host of a tenant on a private network is not checked by the server.** The server does not ping it, ask it over SNMP, call its router or firewall, scan it or wake it, because the platform's own network is not the tenant's. Such a host reports through an agent, which needs no inbound connection. A list of the networks that the server may reach for one tenant is not built.
+- **A host of a tenant on a private network is not checked by the server.** The server does not ping it, ask it over SNMP, call its router or firewall, scan it, wake it, probe it with a group or tag monitor or route to it through the VPN hub, because the platform's own network is not the tenant's, and it does not look up a name for such a host. Such a host reports through an agent, which needs no inbound connection. A list of the networks that the server may reach for one tenant is not built.
 
 - **The folder download of the file manager stops at about 1.5 MB with the shipped nginx files.** The agent sends the archive of a folder in pieces of 4 MiB, which is 5.6 MB as base64 with its JSON, and the
   server block of the shipped files takes 2 MB: nginx 1.30.8 answered 413 to a piece of 5.6 MB and passed one of 1.9 MB. An installation whose nginx takes more than that is not affected. The fix is a smaller

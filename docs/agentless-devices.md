@@ -190,11 +190,11 @@ agentless host, on top of the built-in reachability check.
 
 The server reaches a host of a tenant at a public address only. It does not ping it, ask it
 over SNMP, call its router or firewall, scan it, wake it or run a playbook on it at a private,
-loopback or link-local address, and a name is resolved once and used as the address that
-passed. Saving SNMP, RouterOS, OPNsense or SSH settings for such a host is refused. The
-server's own SSH key (agentless SSH in **Settings > Security**) is for the hosts of your own
-organisation and is never used for a host of a tenant. A host of a tenant on a private network
-reports through an agent, which needs no inbound connection.
+loopback or link-local address. It does not look a name up either, so put the host's public
+address in its address field. Saving SNMP, RouterOS, OPNsense or SSH settings for such a host
+is refused. The server's own SSH key (agentless SSH in **Settings > Security**) is for the
+hosts of your own organisation and is never used for a host of a tenant. A host of a tenant
+on a private network reports through an agent, which needs no inbound connection.
 
 ---
 

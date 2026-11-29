@@ -261,7 +261,11 @@ names = {'public.example.test': ['8.8.8.8'], 'mixed.example.test': ['8.8.8.8', '
 real_gai = socket.getaddrinfo
 
 
+LOOKUPS = []
+
+
 def fake_gai(host, *a, **k):
+    LOOKUPS.append(host)
     if host in names:
         return [(socket.AF_INET6 if ':' in ip else socket.AF_INET, socket.SOCK_STREAM, 6, '', (ip, 0)) for ip in names[host]]
     if host == 'nowhere.example.test':
@@ -270,6 +274,7 @@ def fake_gai(host, *a, **k):
 
 
 socket.getaddrinfo = fake_gai
+LOOKUPS.clear()
 probe = lambda dev, addr: api._tenant_probe_address(dev, addr)
 res['rule'] = {
     'tenant': {a: probe(tenant_host, a) for a in ('8.8.8.8', '10.0.0.5', '192.168.1.1', '172.16.0.9', '100.64.0.1', '127.0.0.1', '169.254.169.254', '0.0.0.0', '::1', 'fe80::1', 'fd00::1',
@@ -285,6 +290,7 @@ names['rebind.example.test'] = ['8.8.4.4']
 first = probe(tenant_host, 'rebind.example.test')
 names['rebind.example.test'] = ['10.0.0.9']
 res['rebind'] = [first, probe(tenant_host, 'rebind.example.test')]
+res['lookups'] = list(LOOKUPS)
 
 # ---- the targets of the clients
 snmp = {'enabled': True, 'version': '2c', 'community': 'public', 'port': UDP_PORT}
@@ -550,8 +556,8 @@ class TestAHostOfATenantIsReachedAtAPublicAddressOnly(unittest.TestCase):
                         'localhost', 'mixed.example.test', 'inside.example.test', 'nowhere.example.test', ''):
             self.assertEqual(t[refused], '', '%r is not an address the server connects to for a host of a tenant' % refused)
         self.assertEqual(t['8.8.8.8'], '8.8.8.8')
-        self.assertEqual(t['public.example.test'], '8.8.8.8', 'a name is replaced by the address that was checked')
-        self.assertEqual(t['v6.example.test'], '2606:4700::1111')
+        self.assertEqual(t['public.example.test'], '', 'a host of a tenant is reached at an address, never at a name (a name is not looked up: see the thirteenth read)')
+        self.assertEqual(t['v6.example.test'], '')
         o = self.r['rule']['operator']
         self.assertEqual((o['10.0.0.5'], o['127.0.0.1'], o['inside.example.test']), ('10.0.0.5', '127.0.0.1', 'inside.example.test'), 'a host of the operator\'s own organisation is reached as before (the LAN is the product)')
         self.assertEqual(o['nowhere.example.test'], 'nowhere.example.test')
@@ -559,13 +565,12 @@ class TestAHostOfATenantIsReachedAtAPublicAddressOnly(unittest.TestCase):
     def test_the_address_getter_applies_it(self):
         r = self.r['rule']
         self.assertEqual(r['agentless_host_of_tenant'], '', 'a private ip is refused (the hostname is the fallback only when there is no ip)')
-        self.assertEqual(r['agentless_host_of_tenant_name'], '8.8.8.8')
+        self.assertEqual(r['agentless_host_of_tenant_name'], '', 'a host with a name and no address is not probed')
         self.assertEqual(r['agentless_host_of_operator'], '10.0.0.5')
 
-    def test_a_name_that_answers_differently_the_second_time_is_not_followed(self):
-        first, second = self.r['rebind']
-        self.assertEqual(first, '8.4.4.8'.replace('8.4.4.8', '8.8.4.4'))
-        self.assertEqual(second, '8.8.4.4', 'the answer that passed is kept for a minute and is what is connected to')
+    def test_a_name_is_never_looked_up_for_a_host_of_a_tenant(self):
+        self.assertEqual(self.r['rebind'], ['', ''], 'a name that answers differently each time is not followed, because it is not asked')
+        self.assertEqual(self.r['lookups'], [], 'the resolver was asked for a name of a tenant\'s host (and a tenant can make any number of them): %s' % self.r['lookups'])
 
     def test_every_client_of_a_hosts_address_refuses_it_for_a_tenant(self):
         t = self.r['targets']

@@ -85,6 +85,12 @@ journalctl -u remotepower-syslogd -n 20
 `dropping syslog from unknown source 192.0.2.1` names the address. Put that on
 the host.
 
+An address belongs to one host. If a host of your own organisation (the operator's) holds an
+address, the receivers hand every datagram from it to that host, whatever a tenant writes in
+its own host's address field. If hosts of two tenants hold the same address, nobody receives
+it, because it cannot be told whose it is; give each customer's exporter an address that is
+its own, for example the tunnel address of its VPN.
+
 ## Reading the symptoms
 
 | What you see | What it means | What to do |

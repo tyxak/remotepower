@@ -177,6 +177,29 @@ class StoreReader:
             return {}
 
 
+def exporter_hosts(devices):
+    """{address -> device id} for the hosts whose `ip` is taken as the address that an exporter sends from.
+
+    8.0.2 (the thirteenth read). The receiver knows a datagram by its source address and finds the host whose `ip` is that address, and `ip` is text that the host's administrator or its agent
+    writes: a tenant made an agentless host with the address of the operator's firewall and a token of its own, was the last host to claim it, and read the firewall's log lines and flow records.
+    An address that a host of the operator's organisation holds goes to that host, whatever a tenant writes. An address that only tenants hold goes to the host when one tenant holds it, and to nobody
+    when hosts of two tenants hold it (it cannot be told whose it is). Inside one organisation the last host to claim an address still wins, as it always did. Kept identical in the syslog
+    and flow receivers (a test holds that)."""
+    holders = {}
+    for dev_id, dev in devices.items():
+        ip = str((dev or {}).get('ip') or '').strip().lower()
+        if ip:
+            holders.setdefault(ip, []).append((dev_id, (dev or {}).get('tenant') or 'default'))
+    owners = {}
+    for ip, hosts in holders.items():
+        operators = [h for h in hosts if h[1] == 'default']
+        pool = operators or hosts
+        if not operators and len({h[1] for h in pool}) > 1:
+            continue
+        owners[ip] = pool[-1][0]
+    return owners
+
+
 class SourceMap:
     """exporter IP → per-device flow ingest token, TTL-refreshed."""
 
@@ -194,11 +217,10 @@ class SourceMap:
                     and t.get('scope_device_id') and t.get('token')):
                 by_dev[t['scope_device_id']] = t['token']
         m = {}
-        for dev_id, dev in devices.items():
-            ip = (dev or {}).get('ip')
+        for ip, dev_id in exporter_hosts(devices).items():
             tok = by_dev.get(dev_id)
-            if ip and tok:
-                m[str(ip)] = tok
+            if tok:
+                m[ip] = tok
         self._map = m
         self._at = time.monotonic()
 

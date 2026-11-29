@@ -16828,7 +16828,8 @@ def _ip_is_private(ip_str):
     """True for an address that is not on the public internet (loopback, RFC 1918, unique-local, shared 100.64/10, link-local, documentation ranges), after the IPv4 inside
     an IPv6 wrapper is read as the IPv4 it is. An address that does not parse is not private (the caller's other checks decide)."""
     try:
-        return not ssrf_ip.unwrap(ipaddress.ip_address(ip_str)).is_global
+        inner = ssrf_ip.unwrap(ipaddress.ip_address(ip_str))
+        return (not inner.is_global) or bool(getattr(inner, 'is_site_local', False))      # 8.0.2 (the thirteenth read): `fec0::/10` is a private network too
     except ValueError:
         return False
 
@@ -31673,7 +31674,9 @@ def _execute_monitor_checks(monitors):
                     continue
                 if tkind == 'group' and str(d.get('group', '')) != tval:
                     continue
-                ip = d.get('ip')
+                # 8.0.2 (the thirteenth read): the monitor is the operator's, and the address is the host's: a host of a tenant is probed at a public address only (a tenant wrote a private address into
+                # its host's record, put the host in the group that the monitor names, and read what the probe found in the count of failing monitors)
+                ip = _tenant_probe_address(d, d.get('ip'))
                 if not ip:
                     continue
                 addr = f"{ip}:{port}" if mtype == 'tcp' else str(ip)
@@ -50329,10 +50332,8 @@ def _ip_is_public(addr):
     """Whether an `ipaddress` object is an address on the public internet: global once an IPv4 inside an IPv6 wrapper is read as the IPv4 it is, and not one of the classes that the connection guards refuse
     whatever the setting (loopback, link-local, metadata, unspecified, multicast, reserved: a multicast address is `is_global` for the standard library)."""
     inner = ssrf_ip.unwrap(addr)
-    return bool(inner.is_global) and not ssrf_ip.blocked(str(inner))
-
-
-_TENANT_ADDR_CACHE = {}          # name -> (expires, the public address it resolves to, or '')
+    # `fec0::/10` (the deprecated site-local range of IPv6) is `is_global` for the standard library and is not one of the classes that the connection guards name: it is a private network all the same
+    return bool(inner.is_global) and not getattr(inner, 'is_site_local', False) and not ssrf_ip.blocked(str(inner))
 
 
 def _tenant_probe_address(dev, address):
@@ -50340,9 +50341,11 @@ def _tenant_probe_address(dev, address):
 
     The server connects out for a host's own probes (a ping, SNMP, the RouterOS and OPNsense clients, SSH, a scan, a playbook, wake-on-LAN, the offline check), and the address is the host's. For a host of the
     operator's own organisation that is what the product is for (a switch on the LAN). For a host of a TENANT it is the tenant's text (an administrator writes it, an agent reports it): the platform's own
-    network is not the tenant's, so a loopback, link-local, metadata, private, unique-local or shared address is refused, as it is for a tenant's personal webhook (`_personal_destination_refusal`). A name is resolved
-    now and the answer that passed is what is returned, so the connection goes to the address that was checked (a name that answers a public address now and a private one at the connection is not followed); a
-    name that does not resolve is not probed. Resolved names are kept for 60 seconds, which is also what keeps the sweep that asks twice from asking the resolver twice."""
+    network is not the tenant's, so a loopback, link-local, metadata, private, unique-local, site-local or shared address is refused, as it is for a tenant's personal webhook (`_personal_destination_refusal`).
+
+    A host of a tenant is reached at an ADDRESS, never at a name: a name is not looked up for it. A lookup costs the resolver's timeout when the name's server does not answer, a tenant's administrator can make
+    any number of hosts (the thirteenth read: twenty names with a slow nameserver stalled the sweeps that ping, poll and probe for eight seconds, and a few hundred for minutes), and a name that answers a public
+    address now and a private one at the connection would be followed there. The address that was checked is the address that is connected to."""
     address = str(address or '').strip()
     if not address:
         return ''
@@ -50352,31 +50355,8 @@ def _tenant_probe_address(dev, address):
     try:
         literal = ipaddress.ip_address(bare)
     except ValueError:
-        literal = None
-    if literal is not None:
-        return address if _ip_is_public(literal) else ''
-    now = time.time()
-    hit = _TENANT_ADDR_CACHE.get(bare.lower())
-    if hit and hit[0] > now:
-        return hit[1]
-    answer = ''
-    try:
-        infos = socket.getaddrinfo(bare, None, type=socket.SOCK_STREAM)
-        found = []
-        for _f, _t, _p, _c, sockaddr in infos:
-            addr = ipaddress.ip_address(str(sockaddr[0]).split('%')[0])
-            if not _ip_is_public(addr):
-                found = []
-                break
-            found.append(str(addr))
-        if found:
-            answer = next((a for a in found if ':' not in a), found[0])
-    except (socket.gaierror, UnicodeError, OSError, ValueError):
-        answer = ''
-    if len(_TENANT_ADDR_CACHE) > 1024:
-        _TENANT_ADDR_CACHE.clear()
-    _TENANT_ADDR_CACHE[bare.lower()] = (now + 60, answer)
-    return answer
+        return ''
+    return address if _ip_is_public(literal) else ''
 
 
 def _host_changed_hands(dev_id, old_tenant, new_tenant):
@@ -50385,8 +50365,9 @@ def _host_changed_hands(dev_id, old_tenant, new_tenant):
     The host keeps its own record (notes, tags, history, the CMDB entry): it is the same machine. What does not go with it is what the first owner set up to act on it, or to be quiet about it:
     the commands that are queued for it (queued for the first owner, and delivered by the next heartbeat), the alert and exposure mutes that name it (they silenced the second owner's alerts and could not be
     lifted by the first), and the custom scripts of any other organisation that are assigned to it (the agent ran them as root, the second owner could read, change and delete them, and they counted against its 10
-    scripts per host), and the links (`depends_on`, `connected_to`) between the host and the hosts of any other organisation (one host's outage held back the other's alerts). The jobs and tokens that name the
-    host stay where they are and are held to their maker at every firing (`_job_may_act_on_host`). A script of the operator's goes on running.
+    scripts per host), and the links (`depends_on`, `connected_to`) between the host and the hosts of any other organisation (one host's outage held back the other's alerts). The thirteenth read added: the
+    approvals that are still waiting for a second signature (they are rejected), the ignores and cleared log lines of the host, and the credentials that the first owner typed into its record (SNMP, SSH,
+    RouterOS, OPNsense). The jobs and tokens that name the host stay where they are and are held to their maker at every firing (`_job_may_act_on_host`). A script of the operator's goes on running.
 
     Called after the lock of the host store is released: it takes the locks of the other stores. A step that fails is reported and the next one still runs; the checks at the point of use are the second line."""
     done = {}
@@ -50417,6 +50398,20 @@ def _host_changed_hands(dev_id, old_tenant, new_tenant):
                 done['exposure_mutes'] = len(rules) - len(kept)
     except Exception as e:                                       # pragma: no cover
         sys.stderr.write(f'[remotepower] hand-over of {dev_id}: the exposure mutes were not cleared: {e}\n')
+    try:
+        # the thirteenth read: a request that the first owner parked for a second signature is the first owner's, and the second owner, who sees the host now, approved it and it ran on its host
+        with _LockedUpdate(CONFIRMATIONS_FILE) as store:
+            parked = [c for c in (store.get('confirmations') or [])
+                      if isinstance(c, dict) and c.get('device_id') == dev_id and c.get('status') == 'pending']
+            for c in parked:
+                c.update({'status': 'rejected', 'decided_by': 'system', 'decided_at': int(time.time()),
+                          'reject_note': 'the host was handed to another tenant'})
+            if parked:
+                done['approvals'] = len(parked)
+    except Exception as e:                                       # pragma: no cover
+        sys.stderr.write(f'[remotepower] hand-over of {dev_id}: the pending approvals were not rejected: {e}\n')
+    # the ignores of the host (a device left out, a container, a needs-attention item) and the log lines that were cleared for it: a log acknowledgement has no owner and covered the second owner's lines
+    _prune_ignores_for_device(dev_id)
     freed = []
     try:
         users = _load_ro(USERS_FILE) or {}
@@ -50445,6 +50440,11 @@ def _host_changed_hands(dev_id, old_tenant, new_tenant):
             if isinstance(results, dict):
                 for sid in freed:
                     results.pop(sid, None)
+            # the credentials that the first owner typed into the host's record (SNMP community, SSH password or key, RouterOS password, OPNsense secret): the server uses them to connect to the host's
+            # address, and the second owner, who writes that address (an agent reports it), pointed them at a server of its own and read the password there. The second owner enters its own.
+            gone = [k for k in ('snmp', 'ssh', 'routeros', 'opnsense') if isinstance(rec, dict) and rec.pop(k, None) is not None]
+            if gone:
+                done['credentials'] = len(gone)
             fine = (DEFAULT_TENANT, new_tenant)
             cut = 0
             for did, h in devices.items():
