@@ -741,7 +741,8 @@ class TestTheOperatorsAutomationRulesAreItsOwn(_Tenants):
     def test_a_rule_written_before_the_stamp_by_a_tenant_account_stays_in_that_tenant(self):
         """It fires from a webhook with no request around it, so the stamp is the only tenancy signal. An unstamped rule of a
         tenant account matched every host of the installation, and run_script queues its body as root on the match."""
-        api.save(api.SCRIPTS_FILE, {'scripts': [{'id': 's1', 'name': 'x', 'body': 'echo legacy'}]})
+        # 8.0.2 (the third read): the script is the tenant's own (a rule runs a script that its owner may use; one with no owner is the operator's)
+        api.save(api.SCRIPTS_FILE, {'scripts': [{'id': 's1', 'name': 'x', 'body': 'echo legacy', 'created_by': 'badmin'}]})
         api.save(api.RULES_FILE, {'rules': [{
             'id': 'r-old-b', 'enabled': True, 'name': 'legacy', 'actor': 'badmin',
             'match': {'events': ['device_offline'], 'device_match': {}},

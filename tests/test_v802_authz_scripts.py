@@ -215,7 +215,6 @@ EXEMPT = {
     '_script_by_id': 'the lookup itself: it asks `_visible_scripts` unless the caller says visible_only=False',
     'handle_scripts_add': 'creates a script and stamps the tenant of its author on it; it reads nothing of another tenant',
     'handle_custom_script_create': 'creates a script; it reads nothing of another tenant',
-    '_run_automation_action': 'a rule is the operator\'s: only the platform operator saves them (the configuration save is held by _require_platform_operator)',
     '_rollout_tick': 'asks the rule through `_rollout_script_body(script_id, tenant_gate)`, with the tenant the rollout was made for',
     '_batch_job_progress': 'looks up the script a batch job stored by its id, to recognise the job\'s own outputs; the body is never returned',
     'handle_exec_batch_status': 'looks up the script a batch job stored by its id, to recognise the job\'s own outputs; the body is never returned',

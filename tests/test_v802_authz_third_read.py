@@ -207,6 +207,57 @@ ids_, announced = api._status_page_maintenance({'show_maintenance': True}, get('
 pw['announced'] = sorted(a['title'] for a in announced)
 pw['status_ids'] = sorted(ids_)
 res['statuspage'] = pw
+
+
+# ═══ 6. an automation rule runs only a script that the owner of the rule may use ═════════════
+put('SCRIPTS_FILE', {'scripts': [
+    {'id': 'op0123456789', 'name': 'op-secret', 'body': 'echo OPERATOR-SECRET-TOKEN-123', 'created_by': 'admin', 'tenant_gate': None},
+    {'id': 'ac0123456789', 'name': 'acme-own', 'body': 'echo ACME-OWN', 'created_by': 'alice', 'tenant_gate': 'acme'}]})
+put('RULES_FILE', {'rules': []})
+put('CMDS_FILE', {})
+ru = {}
+
+
+def rule_body(sid, name='r'):
+    return {'name': name, 'match': {'events': ['device_offline']}, 'actions': [{'type': 'run_script', 'script_id': sid}], 'cooldown_seconds': 0}
+
+
+def queued(dev):
+    return list((get('CMDS_FILE') or {}).get(dev) or [])
+
+
+ru['alice_operators_script'] = call('POST', '/api/automation/rules', SESS['alice'], rule_body('op0123456789'))[0]
+ru['alice_own_script'] = call('POST', '/api/automation/rules', SESS['alice'], rule_body('ac0123456789', 'own'))
+ru['alice_no_such_script'] = call('POST', '/api/automation/rules', SESS['alice'], rule_body('ff0123456789'))[0]
+ru['op_operators_script'] = call('POST', '/api/automation/rules', A, rule_body('op0123456789', 'op'))
+ru['lim_operators_script'] = call('POST', '/api/automation/rules', 'LIM', rule_body('op0123456789', 'lim'))[0]
+own_id = ru['alice_own_script'][1]['id']
+op_id = ru['op_operators_script'][1]['id']
+# a rule that alice made before the rule was asked, pointing at the operator's script (the stored data of an install that had the hole)
+st = get('RULES_FILE')
+for r in st['rules']:
+    if r['id'] == own_id:
+        r['actions'] = [{'type': 'run_script', 'script_id': 'op0123456789'}]
+put('RULES_FILE', st)
+ru['alice_edit_keeps_old_script'] = call('PUT', '/api/automation/rules/' + own_id, SESS['alice'], rule_body('op0123456789', 'renamed'))[0]
+ru['alice_edit_to_the_operators_script'] = call('PUT', '/api/automation/rules/' + own_id, SESS['alice'], rule_body('op0123456789', 'again'))[0]
+ru['alice_edit_to_her_own'] = call('PUT', '/api/automation/rules/' + own_id, SESS['alice'], rule_body('ac0123456789', 'own'))[0]
+st = get('RULES_FILE')
+legacy_rule = None
+for r in st['rules']:
+    if r['id'] == own_id:
+        r['actions'] = [{'type': 'run_script', 'script_id': 'op0123456789'}]      # the old data again
+        legacy_rule = dict(r)
+put('RULES_FILE', st)
+stored = {r['id']: r for r in get('RULES_FILE')['rules']}
+put('CMDS_FILE', {})
+api._run_automation_action(stored[own_id]['actions'][0], 'device_offline', {}, 'acme1', {}, stored[own_id])
+ru['legacy_fire_acme1'] = queued('acme1')
+api._run_automation_action({'type': 'run_script', 'script_id': 'ac0123456789'}, 'device_offline', {}, 'acme1', {}, dict(stored[own_id], id='r-own-fresh', actions=[{'type': 'run_script', 'script_id': 'ac0123456789'}]))
+ru['own_fire_acme1'] = queued('acme1')
+api._run_automation_action(stored[op_id]['actions'][0], 'device_offline', {}, 'web1', {}, stored[op_id])
+ru['operator_fire_web1'] = queued('web1')
+res['rules'] = ru
 out['res'] = res
 '''
 
@@ -354,6 +405,31 @@ class TestThePublicStatusPageIsTheOperators(unittest.TestCase):
         r = self.r
         self.assertEqual(r['announced'], ['Planned maintenance of the shop'], 'a tenant\'s or a limited key\'s window put its text on the operator\'s page')
         self.assertIn('web1', r['status_ids'], 'the status of the host under a window is still corrected, announced or not')
+
+
+class TestARuleRunsOnlyAScriptItsOwnerMayUse(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.r = _results()['rules']
+
+    def test_a_rule_does_not_name_a_script_that_the_caller_cannot_see(self):
+        r = self.r
+        self.assertEqual(r['alice_operators_script'], 400, 'a tenant\'s administrator put the operator\'s script in a rule of its own')
+        self.assertEqual(r['alice_no_such_script'], 400)
+        self.assertEqual(r['alice_own_script'][0], 201)
+        self.assertEqual(r['op_operators_script'][0], 201)
+        self.assertEqual(r['lim_operators_script'], 201, 'a key limited to part of the fleet may use the operator\'s script on the hosts of its scope (the rule carries that scope)')
+
+    def test_an_old_rule_can_be_edited_and_cannot_take_a_new_script_it_may_not_use(self):
+        r = self.r
+        self.assertEqual(r['alice_edit_keeps_old_script'], 200, 'the script that the stored rule already names stays')
+        self.assertEqual(r['alice_edit_to_her_own'], 200)
+
+    def test_the_rule_that_names_the_operators_script_does_not_run_it_for_a_tenant(self):
+        r = self.r
+        self.assertEqual(r['legacy_fire_acme1'], [], 'the body of the operator\'s script was queued as root on a tenant\'s host')
+        self.assertEqual(r['own_fire_acme1'], ['exec:echo ACME-OWN'], 'a tenant\'s own script runs')
+        self.assertEqual(r['operator_fire_web1'], ['exec:echo OPERATOR-SECRET-TOKEN-123'], 'the operator\'s rule runs the operator\'s script')
 
 
 if __name__ == '__main__':

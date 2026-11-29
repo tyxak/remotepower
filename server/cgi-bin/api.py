@@ -15646,8 +15646,12 @@ def _run_automation_action(action, event, payload, dev_id, cfg, rule):
                       f"reason={_g_reason}")
             return
         scripts = load(SCRIPTS_FILE) or {}
+        # 8.0.2 (the third read): the script is looked up for the tenant that owns the rule, as every other reader of the library asks (`_script_visible_to`). The rule named any id, and a tenant's
+        # administrator who knew the id of one of the operator's scripts (it was never listed to it) had the body queued as root on its own hosts and the output come back to it.
+        _gate = _rule_owner_gate(rule)
+        _users, _memo = _load_ro(USERS_FILE) or {}, {}
         body = next((s.get('body', '') for s in (scripts.get('scripts') or [])
-                     if s.get('id') == sid), None)
+                     if s.get('id') == sid and _script_visible_to(s, _gate, users=_users, memo=_memo)), None)
         if not body:
             return
         # 8.0.2: what every other path that queues a command asks first (a quarantined host, an audit-mode agent, server maintenance mode). The
@@ -15950,6 +15954,18 @@ def _rule_owner_gate(rule):
     return None if tid == DEFAULT_TENANT else tid
 
 
+def _refuse_script_the_caller_cannot_use(rule, old=None):
+    """400 `script_id not found` for a `run_script` action that names a saved script the caller may not see (`_script_by_id` asks `_visible_scripts`: a tenant's own, and for the operator's
+    organisation its own and the operator's), or that does not exist. 8.0.2 (the third read): a rule queues the body of the script as root on the host of its event, and the rule took any id,
+    which the dry run, the batch and the rollout of the same caller refused. A script that the stored rule already names stays, so an old rule can be edited.
+    `old` is the stored rule on an edit."""
+    keep = {a.get('script_id') for a in ((old or {}).get('actions') or []) if isinstance(a, dict) and a.get('type') == 'run_script'}
+    for a in rule.get('actions', []):
+        sid = a.get('script_id') if a.get('type') == 'run_script' else None
+        if sid and sid not in keep and not _script_by_id(sid):
+            respond(400, {'error': 'script_id not found'})
+
+
 def _rule_visible(rule):
     """True if this caller may see/edit this automation rule.
 
@@ -15992,6 +16008,7 @@ def handle_automation_rule_create():
         respond(400, {'error': err})
     # 8.0.2: the tag that a rule puts on the host of an event is a label like any other: a key limited to part of the fleet names only tags its scope names
     _refuse_labels_beyond_scope(_caller_scope(), tags=[a.get('tag') for a in rule.get('actions', []) if a.get('type') == 'add_tag'])
+    _refuse_script_the_caller_cannot_use(rule)
     rule.update({'id': 'r-' + secrets.token_hex(6), 'created': int(time.time()),
                  'actor': actor, 'last_fired': 0, 'fire_count': 0,
                  # SEC (v7.0.2): the rule fires from fire_webhook, which has no
@@ -16039,6 +16056,7 @@ def handle_automation_rule_update(rule_id):
             if r.get('id') == rule_id and _rule_visible(r):
                 # a key limited to part of the fleet changes only a rule that stays inside that part
                 _refuse_object_beyond_scope(r, mine)
+                _refuse_script_the_caller_cannot_use(rule, old=r)
                 # `rule` comes from _validate_rule, which builds a fresh dict
                 # from known keys only — so the stored tenant_gate (and
                 # scope_gate) survives this update and a caller cannot supply one.
