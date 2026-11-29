@@ -101,8 +101,10 @@ through a smart plug. In the host drawer, open **Power (PDU)** and fill in the p
   letters or digits). Leave it empty for a single relay, which the server then calls as
   relay 0 (Tasmota: the plain `Power` command).
 
-**Save mapping** stores it (admins only; choosing no type, or leaving the host empty,
-removes it). **Power on**, **Power off** and **Power cycle** then send the request from
+**Save mapping** stores it (the platform operator only: on an install with tenants, a
+tenant's administrator and a key or role limited to part of the fleet are refused,
+because the address can be the plug of any host; choosing no type, or leaving the host
+empty, removes it). **Power on**, **Power off** and **Power cycle** then send the request from
 the server to the plug over HTTP, with an 8 second timeout for each step. A cycle
 switches off, waits five seconds and switches on. Each action asks you to confirm first,
 and off and cycle warn that they cut power at once. Addresses on your LAN work; loopback
@@ -128,7 +130,7 @@ cycle**. **Power on** is never held.
   month is 30.44 days). The price per kWh is applied in the browser.
 - `GET` and `PATCH /api/devices/{id}/pdu` — read, save or clear a host's smart-plug
   mapping (`kind`: `tasmota`, `shelly1` or `shelly2`; `host`; `outlet`). Saving is
-  admin-only.
+  the platform operator's (an administrator with no tenant and no scope).
 - `POST /api/devices/{id}/power-control` — `{"action": "on" | "off" | "cycle"}`.
   A request that change approval parks answers 202 with `approval_required` and a
   `confirmation_id`.

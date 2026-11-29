@@ -154,6 +154,9 @@ before it.
   characters, *Scheduled maintenance* if blank) and, for a one-shot window, the
   start and end, never the reason or the host names. The dialog does not show
   these two fields, and saving a window in the dialog leaves them as they are.
+  The page is the platform operator's, so only the operator sets these two fields: a
+  tenant's administrator and a key or role limited to part of the fleet answer `403`,
+  and a window of theirs is never announced.
 
 ## Maintenance mode is something else
 
