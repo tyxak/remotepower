@@ -187,7 +187,7 @@ res['mail'] = mm
 
 # ═══ 3. the satisfaction survey goes to a person who wrote in, for a tenant's ticket ═════════
 cs = {}
-cfg = get('CONFIG_FILE'); cfg['ticket_csat_enabled'] = True; put('CONFIG_FILE', cfg)
+cfg = get('CONFIG_FILE'); cfg['ticket_csat_enabled'] = True; cfg['public_base_url'] = 'https://rp.example'; put('CONFIG_FILE', cfg)      # a survey that a tenant sets going needs the public url (the tenth read)
 t_typed = new_ticket('csat typed', 'someone@third-party.example')
 FakeSMTP.log.clear()
 cs['typed_resolve'] = call('PATCH', '/api/tickets/' + t_typed['id'], SA, {'status': 'resolved'})[0]

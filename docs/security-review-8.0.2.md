@@ -15,10 +15,10 @@ It found **fourteen High issues, twenty-three Medium issues and twelve Low issue
 them is fixed.** Nothing rated Medium or higher is open. The tests written for this review fail on the code without its fix. The list of things that are not attacks and stay as
 they are is at the end.
 
-Thirteen more rounds followed, each by someone who had not written what they read. They have a section each below: a last read of the newest commits and of the two newest features, a penetration test
+Fourteen more rounds followed, each by someone who had not written what they read. They have a section each below: a last read of the newest commits and of the two newest features, a penetration test
 of the product as a person who holds an administrator's session and not their password, a read of every store and every route for whose data the caller may touch (the access findings), two
 passes made from the code itself (the scanners and the lists made by syntax tree, and the guides and the data checked against the code), a read of everything that changed after the penetration
-test, and eight reads of the fixes of that read. Every finding of them is fixed too. This is the count of each round:
+test, and nine reads of the fixes of that read. Every finding of them is fixed too. This is the count of each round:
 
 | Round | Findings (high / medium / low) |
 |---|---|
@@ -37,7 +37,8 @@ test, and eight reads of the fixes of that read. Every finding of them is fixed 
 | The sixth read of the fixes | 1 / 1 / 3 |
 | The seventh read of the fixes | 1 / 2 / 2 |
 | The eighth read of the fixes | 1 / 1 / 1 |
-| All of them | 34 / 131 / 113 |
+| The ninth read of the fixes | 0 / 2 / 3 |
+| All of them | 34 / 133 / 116 |
 
 The last read counts what each reviewer reported, and four pairs of its findings name one problem twice. One finding of the last read is rated Low to Medium and is counted as Low here. One finding of the third read of the fixes
 is rated High by one reader and Medium by the other (a tenant defines a smart group that the operator's scope names), and both readers found it: it is counted once, as Medium.
@@ -1150,6 +1151,26 @@ One more person read the batch above. They listed every place that reads a store
 - **An address that two accounts hold went to whoever came last.** In the map that tells which account a mail to the ticket mailbox is from, a tenant's account that typed the address of the operator's staff took it from them, and their mail then opened tickets instead of joining them. The operator's account
   keeps an address, and an address that two tenants hold is nobody's. In the mailbox rule of the fifth read.
 
+## The ninth read of the fixes
+
+One more person read the batch above. They listed the places that turn a stored label into an owner by syntax tree (296 sites, 10 of which turn a label into an owner, and 8 of those read a stamp first), and drove the survey, the jobs, the deletion of accounts and the account paths again. They found no High this time:
+
+### Medium
+
+- **The satisfaction survey mailed a contact that a limited key typed.** The fix of the rule for mail held only a tenant's ticket to the people who wrote in. A key limited to part of the fleet, or a role that a scope limits, opened a ticket on a host in its scope with a contact of its own and resolved it: with
+  `ticket_csat_enabled` on, the operator's mail account sent the survey to that address, with links that were built from the Host header of the request. The survey goes to a person who wrote to the ticket when the caller who resolves it is a tenant or is limited by a scope, whoever's ticket it is, and such
+  a survey is sent only when a public URL is set (**Settings > Notifications**), as a link from the Host header is the caller's to choose. In 8.0.0.
+- **The maker of a stored job was read as an account when the job fired.** A job names its maker in `actor`, and the check of which scripts the job may run looked that name up in the list of accounts at the time it fired: an operator's account that was deleted and then registered by a tenant's administrator (or
+  the label of a key of the operator's that a tenant had registered first) made the operator's job a tenant's, and it was skipped as a script that its owner may not use. The job carries its owner (`tenant_gate`) and the check reads it; a job from before reads its label only when the account is older than the job
+  (`_script_gate_of_job`). In 8.0.2 (the check of the scripts of a job).
+
+### Low
+
+- **What is keyed by the name of an account outlived the account.** Deleting an account removed its avatar and its sessions, and not its notification settings (address and webhook) or its push subscriptions: the next person who registered the name found them in their own settings, and the server sent the events that they
+  may see to the old webhook. They are deleted with the account. In 8.0.0.
+- **A punycode top-level domain was cut in the pattern for an address in the ticket text.** `ivan@pochta.xn--p1ai` was read as `ivan@pochta.xn` (the first alternative of the pattern won), so a reply from such a contact did not join its ticket. In the fix of the eighth read.
+- **The account that LDAP makes at sign-in was not refused the label of a key.** A new account, single sign-on and SCIM refused it; the LDAP path refused the reserved names only. In the fix of the eighth read.
+
 ## Open
 
 Nothing that is an attack. The remainders are in the next sections, and one feature gap:
@@ -1166,6 +1187,8 @@ Nothing that is an attack. The remainders are in the next sections, and one feat
   the address) writes to no ticket. There is no setting that turns the ticket e-mail off for one tenant.
 - **A tenant's personal e-mail address is not checked, so it is off until you turn it on.** With **Use the e-mail address of a tenant's account for its personal notifications** on (**Settings > Multi-tenancy**), an account of a tenant can have this server's mail account send e-mail to
   any address, with the names of its hosts and tickets in it. Nothing proves that an address belongs to the person who typed it (a confirmation by mail needs a page that this release does not have), and the setting is yours to turn on knowing that.
+- **A key of yours can carry the label of an account, and a tenant's administrator can tell which names your keys carry.** You name your keys as you like (a key that nothing limits keeps its label), so a key can be labelled with the name of an account of a tenant that was made first, and the
+  refusal to give an account a name that a key has tells a tenant's administrator that the name is taken (400 where a free name gives 201). What your key makes is told from the tenant's by the stamp that the row carries, not by the name, and the label of a key is not a secret (it is in your audit trail).
 - **User names are one namespace for the installation.** A tenant's administrator that makes an account with the name of another organisation's account is told that the name exists. Telling a taken name from a free one is what a shared namespace
   does, and a name per tenant would change every sign-in. The names of the operator's and of other tenants' accounts can be tried one by one, at the rate that the account routes allow.
 - **Each organisation has its own limit, so the store can hold more than the limit says.** 50 API keys is 50 for the operator and 50 for each tenant. The limits were there to bound the size of a store, and the number of tenants bounds it now (200 at most).

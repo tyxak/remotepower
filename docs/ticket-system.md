@@ -240,11 +240,13 @@ closed. The email offers **Good / Okay / Bad**, each a signed link
 records the rating on the ticket; a later click only says it is already recorded. The
 rating shows as a **CSAT: Good / Okay / Bad** badge next to the subject in the ticket
 list. The survey needs SMTP and a contact email for the ticket, goes out once, on the
-first resolve, and never goes to automated senders. For a ticket that belongs to a tenant
-it goes to a person who wrote to the ticket by e-mail, and to no address that the tenant
-typed. The links are built from the
+first resolve, and never goes to automated senders. For a ticket that belongs to a tenant,
+and for a ticket that a tenant or a key or role that is limited to part of the fleet
+resolves, it goes to a person who wrote to the ticket by e-mail, and to no address that
+was typed. The links are built from the
 **Dashboard public URL** (**Settings → Notifications**) when you set one, and from the
-address you opened RemotePower at when you did not.
+address you opened RemotePower at when you did not. A survey that a tenant or a limited
+key sets going is sent only when the public URL is set.
 
 ## Recurring tickets
 

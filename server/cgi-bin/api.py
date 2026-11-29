@@ -14466,7 +14466,7 @@ def handle_kb_article(aid):
     respond(200, {'ok': True})
 
 
-_TICKET_EMAIL_RE = re.compile(r"[A-Za-z0-9._%+'-]+@[A-Za-z0-9.-]+\.(?:[A-Za-z]{2,}|xn--[A-Za-z0-9-]{1,59})")      # the same local-part characters as the poller's reading of a From line (tickets_handlers._FROM_ADDR)
+_TICKET_EMAIL_RE = re.compile(r"[A-Za-z0-9._%+'-]+@[A-Za-z0-9.-]+\.(?:xn--[A-Za-z0-9-]{1,59}|[A-Za-z]{2,})(?![A-Za-z0-9-])")      # the same local-part characters as the poller's reading of a From line (tickets_handlers._FROM_ADDR)
 
 
 
@@ -18034,7 +18034,7 @@ def handle_login():
                 # Auto-provision: if user doesn't exist in users.json yet,
                 # create them with the role determined by group membership.
                 if not user:
-                    if _is_system_actor(username):
+                    if _is_system_actor(username) or _key_label_taken(username):
                         # the eighth read: a name that the product writes for its own rows is not an account (see _SYSTEM_ACTORS); answered as any failed sign-in is
                         audit_log(username, 'login_failed', 'reserved account name')
                         respond(200, {'ok': False})
@@ -39536,6 +39536,16 @@ def handle_user_delete(username):
             leftovers.append(f'{plural(len(gone), "session", "sessions")}')
     except Exception as _e:                                  # pragma: no cover
         sys.stderr.write(f'[remotepower] token purge failed: {_e}\n')
+    # 8.0.2 (the tenth read): the data that is keyed by the name of the account goes with it. A person who registered the name afterwards found the old address, the webhook and the push
+    # subscriptions of the account in their own settings, and the server sent the events that they may see to the old webhook.
+    for _f, _what in ((USER_NOTIFY_FILE, 'notification settings'), (PUSH_SUBS_FILE, 'push subscriptions')):
+        try:
+            with _LockedUpdate(_f) as store:
+                if isinstance(store, dict) and username in store:
+                    store.pop(username, None)
+                    leftovers.append(_what)
+        except Exception as _e:                              # pragma: no cover
+            sys.stderr.write(f'[remotepower] {_what} purge failed: {_e}\n')
     audit_log(requester, 'user_delete',
               detail=f'user={username} also_removed={",".join(leftovers) or "none"}')
     # What SURVIVES is reported rather than left for the operator to discover:
@@ -44270,6 +44280,7 @@ def handle_schedule_add():
         'actor':       actor,
         'created':     int(time.time()),
         'recurring':   bool(cron),
+        'tenant_gate': _tenant_gate(),      # 8.0.2 (the tenth read): whose job it is; read when the job fires (see _script_gate_of_job)
     }
     # 8.0.2: under the lock. The sweep that fires due jobs (process_schedule) runs on every request and saves the whole list, and a
     # job added while it ran was written over: the operator saw the 201 and the job never ran.
@@ -44455,7 +44466,7 @@ def _fire_schedule_job(job):
                     return
                 # 8.0.2: the script has to be one the job's owner may use. A tenant's administrator could schedule a script of the operator before the
                 # library was held to the tenant of its author (`_script_visible_to`); such a job is skipped now, and the history says why.
-                if not _script_visible_to(_row, _script_gate_of_actor(job.get('actor'))):
+                if not _script_visible_to(_row, _script_gate_of_job(job)):
                     log_command(f"scheduler({job['actor']})", dev_id, job['device_name'],
                                 command + ' (skipped: the script is not available to the owner of the job)')
                     return
@@ -50202,13 +50213,18 @@ def _script_visible_to(s, gate, users=None, memo=None):
     return owner == gate
 
 
-def _script_gate_of_actor(actor):
-    """The tenant that confines which saved scripts the user `actor` may use, for a sweep that has no request: None for the operator organisation's
-    administrator and with tenancy off, else the tenant of the account (a job is made by an administrator, so a default-tenant account is the
-    platform operator)."""
-    if not _tenancy_enforced() or _is_system_actor(actor):
+def _script_gate_of_job(job):
+    """The tenant that confines which saved scripts a stored job may run, for a sweep that has no request: None for the operator organisation's
+    administrator and with tenancy off, else the tenant of whoever made the job. 8.0.2 (the tenth read): the job carries it (`tenant_gate`, written when the job is made); the label of
+    its maker (`actor`) was looked up in the list of accounts when the job FIRED, so the name of an account of the operator's that was deleted, or the label of a key that
+    a tenant had registered first, made the operator's job a tenant's (and it was skipped, as a script that its owner may not use). A job from before the stamp reads its label as
+    an account only when the account is not newer than the job."""
+    if not _tenancy_enforced() or not isinstance(job, dict):
         return None
-    tenant = _user_tenant(str(actor or ''))
+    if 'tenant_gate' in job:
+        tenant = job.get('tenant_gate')
+        return None if not tenant or tenant == DEFAULT_TENANT else tenant
+    tenant = _label_tenant(job.get('actor'), _row_ts(job))
     return None if tenant == DEFAULT_TENANT else tenant
 
 

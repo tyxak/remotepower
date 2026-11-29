@@ -700,12 +700,16 @@ def handle_ticket_update(tid):
                     _to = (t.get('to_email') or ''
                            or _ticket_contact_email(t.get('device_id')))
                     # The seventh read: the survey is mail from the operator's server, and for a ticket of a tenant the address is text that the tenant typed (`to_email`) or wrote in its own
-                    # host record. It goes to a person who wrote to the ticket by mail, as the tenant's own mail does, and to nobody else.
-                    if A._tenancy_enforced() and A._ticket_tenant(t) != A.DEFAULT_TENANT:
-                        _to = next(iter(_heard_addresses(t)), '')
+                    # host record. It goes to a person who wrote to the ticket by mail, as the tenant's own mail does, and to nobody else. The tenth read: the same when the caller who
+                    # resolves the ticket is not the operator (a tenant, or a key or a role that a scope limits), whoever's ticket it is: such a caller opens a ticket with a contact of its
+                    # own and resolves it. And the links of that survey are not built from the Host header of that caller's request: without a public URL there is no survey.
+                    _restricted = ((A._tenancy_enforced() and A._ticket_tenant(t) != A.DEFAULT_TENANT)
+                                   or not A._caller_in_operator_org() or A._caller_scope() is not None)
+                    if _restricted:
+                        _to = next(iter(_heard_addresses(t)), '') if A._public_base_url() else ''
                     if _to and '@' in _to:
                         t['csat_sent'] = True
-                        csat_target = (_to, {'id': t.get('id'), 'number': t.get('number')})
+                        csat_target = (_to, {'id': t.get('id'), 'number': t.get('number')}, _restricted)
             if 'type' in body and str(body['type']).strip().lower() in A.TICKET_TYPES:
                 t['type'] = str(body['type']).strip().lower()
             if 'device_id' in body:
@@ -786,9 +790,10 @@ def handle_ticket_update(tid):
     # W1-31: send the CSAT survey AFTER the tickets lock (SMTP + no nested lock).
     if csat_target:
         try:
-            # The canonical URL when set; else this admin's own request.
-            _base = A._public_base_url() or A._request_base_url(A.os.environ)
-            _send_ticket_csat(csat_target[0], csat_target[1], _base)
+            # The canonical URL when set; else this admin's own request (never for a restricted caller: see where the recipient is chosen).
+            _base = A._public_base_url() or (A._request_base_url(A.os.environ) if not csat_target[2] else '')
+            if _base:
+                _send_ticket_csat(csat_target[0], csat_target[1], _base)
         except Exception as e:
             sys.stderr.write(f'[remotepower] CSAT dispatch failed: {e}\n')
     A.audit_log(actor, 'ticket_update', f'id={tid}')
@@ -1094,7 +1099,7 @@ def handle_ticket_send_email(tid):
     if not A._caller_in_operator_org() or A._caller_scope() is not None:
         _to_addr = _sender_address(to)
         if not _to_addr or _to_addr not in set(_heard_addresses(t)):
-            A.respond(403, {'error': 'A tenant mails the people who have written to this ticket by e-mail. Ask the platform operator to mail anyone else.'})
+            A.respond(403, {'error': 'You can mail only the people who have written to this ticket by e-mail. Ask the platform operator to mail anyone else.'})
         to = _to_addr
     # Per-user signature is stored as HTML (rich vCard-style block). The plain
     # part strips tags; an HTML alternative carries the rich signature.
