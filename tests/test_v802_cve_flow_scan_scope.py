@@ -200,7 +200,8 @@ class TestWithTenancy(unittest.TestCase):
     def test_a_tenant_administrators_scan_is_queued_for_its_own_tenant(self):
         o = self.o
         self.assertEqual(o["adminA_scan"][0], 202)
-        self.assertEqual(o["spawned_for_A"], [["adminA", "tenant:tenantA"]],
+        # 8.0.2 (the third read): the key of a tenant carries the label `key:adminA` and not the name of the account `adminA` that it is called after
+        self.assertEqual(o["spawned_for_A"], [["key:adminA", "tenant:tenantA"]],
                          "None here is a scan of every host of every organisation")
 
     def test_its_answer_counts_its_own_hosts(self):
@@ -254,7 +255,7 @@ class TestWithTenancy(unittest.TestCase):
         o = self.o
         self.assertEqual(o["adminA_own_host"][0], 202)
         self.assertEqual(o["adminA_own_host"][1]["total"], 1)
-        self.assertEqual(o["spawned_for_own_host"], ["adminA", "a1"])
+        self.assertEqual(o["spawned_for_own_host"], ["key:adminA", "a1"])
         # 8.0.2: a host of another tenant is answered as a host that does not exist (404 "Host not found"), not 403 (tests/test_v802_host_of_another_tenant_is_not_found.py)
         self.assertEqual(o["adminA_foreign_host"], 404)
 

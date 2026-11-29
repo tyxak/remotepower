@@ -7608,6 +7608,13 @@ def verify_token(token):
             _RCTX.apikey_tenant = _kt
         _rls_narrow(matched_user, matched_role)   # v6.1.0 (Phase 6): DB-RLS tenant GUC
         _RCTX.auth_by_key = True
+        # 8.0.2 (the third read): a key that something limits (a scope, or a tenant of its own) does not carry the name of an account. The label is free text that whoever made the key typed, and every
+        # test that compares "the caller" with the owner of an object compares with it (a task with no host is changed by whoever made it, a saved query by its owner): a key limited to one group,
+        # labelled `svc`, edited and deleted the tasks of the account `svc`, and one labelled `admin` those of the operator. The key made by a limited caller is labelled `key:<name>` since the last
+        # round; this covers the keys that were labelled before, and the ones that the operator labels as it likes. A key that nothing limits keeps its label.
+        if (_RCTX.key_scope or (_tenancy_enforced() and _RCTX.apikey_tenant not in (None, '', DEFAULT_TENANT))) and not str(matched_user).startswith('key:') \
+                and isinstance((_load_ro(USERS_FILE) or {}).get(matched_user), dict):
+            matched_user = 'key:' + str(matched_user)
         return matched_user, matched_role
 
     return None, None

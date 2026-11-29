@@ -325,6 +325,33 @@ tr['lim_rates_web'] = call('POST', '/api/alerts/a_web/ai-triage/feedback', 'LIM'
 tr['web_feedback_after'] = [a for a in get('ALERTS_FILE')['alerts'] if a['id'] == 'a_web'][0]['ai_triage']['feedback']['note']
 tr['op_rates_nohost'] = call('POST', '/api/alerts/a_nohost/ai-triage/feedback', A, {'helpful': False, 'note': 'operator'})[0]
 res['triage'] = tr
+
+
+# ═══ 10. a limited key does not carry the name of an account ═════════════════════════════════
+add_user('svc', 'admin')                                    # an account that has the label of LIM
+session('svc')
+add_key('LIMA', 'admin', scope={'type': 'groups', 'values': ['prod']})      # a key limited to prod that the operator labelled with its own name
+add_key('OPLABEL', 'admin')                                 # a key that nothing limits, labelled the same: the operator's
+put('TASKS_FILE', {'tasks': []})
+lb = {}
+call('POST', '/api/tasks', SESS['svc'], {'title': 'the account svc todo'})
+call('POST', '/api/tasks', A, {'title': 'the operators todo'})
+tasks = {t['title']: t['id'] for t in get('TASKS_FILE')['tasks']}
+titles = lambda: sorted(t['title'] for t in get('TASKS_FILE')['tasks'])
+lb['lim_edits_svc_task'] = call('PUT', '/api/tasks/' + tasks['the account svc todo'], 'LIM', {'title': 'planted by the key'})[0]
+lb['lim_deletes_svc_task'] = call('DELETE', '/api/tasks/' + tasks['the account svc todo'], 'LIM')[0]
+lb['lima_edits_operators_task'] = call('PUT', '/api/tasks/' + tasks['the operators todo'], 'LIMA', {'title': 'planted by the key'})[0]
+lb['lima_deletes_operators_task'] = call('DELETE', '/api/tasks/' + tasks['the operators todo'], 'LIMA')[0]
+lb['titles_after_refusals'] = titles()
+lb['lim_makes_its_own'] = call('POST', '/api/tasks', 'LIM', {'title': 'the keys own todo'})[0]
+own = {t['title']: t for t in get('TASKS_FILE')['tasks']}['the keys own todo']
+lb['own_created_by'] = own['created_by']
+lb['lim_edits_its_own'] = call('PUT', '/api/tasks/' + own['id'], 'LIM', {'title': 'the keys own todo, edited'})[0]
+lb['lim_deletes_its_own'] = call('DELETE', '/api/tasks/' + own['id'], 'LIM')[0]
+lb['unlimited_key_made'] = call('POST', '/api/tasks', 'OPLABEL', {'title': 'by the unlimited key'})[0]
+lb['unlimited_created_by'] = {t['title']: t for t in get('TASKS_FILE')['tasks']}['by the unlimited key']['created_by']
+lb['unlimited_edits_operators_task'] = call('PUT', '/api/tasks/' + tasks['the operators todo'], 'OPLABEL', {'title': 'edited by the operators own key'})[0]
+res['labels'] = lb
 out['res'] = res
 '''
 
@@ -561,6 +588,31 @@ class TestTheVerdictOfAnAlertThatNamesNoHostIsTheInstallations(unittest.TestCase
         self.assertEqual(r['lim_rates_web'], 200)
         self.assertEqual(r['web_feedback_after'], 'mine')
         self.assertEqual(r['op_rates_nohost'], 200)
+
+
+class TestALimitedKeyDoesNotCarryTheNameOfAnAccount(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.r = _results()['labels']
+
+    def test_it_does_not_change_the_objects_of_the_account_that_bears_its_label(self):
+        r = self.r
+        for what in ('lim_edits_svc_task', 'lim_deletes_svc_task', 'lima_edits_operators_task', 'lima_deletes_operators_task'):
+            self.assertIn(r[what], (403, 404), '%s: a key limited to part of the fleet changed the host-less task of an account' % what)
+        self.assertEqual(r['titles_after_refusals'], ['the account svc todo', 'the operators todo'])
+
+    def test_it_changes_what_it_made_itself_under_the_name_that_no_account_can_have(self):
+        r = self.r
+        self.assertEqual(r['lim_makes_its_own'], 200)
+        self.assertEqual(r['own_created_by'], 'key:svc')
+        self.assertEqual(r['lim_edits_its_own'], 200)
+        self.assertEqual(r['lim_deletes_its_own'], 200)
+
+    def test_a_key_that_nothing_limits_keeps_its_label(self):
+        r = self.r
+        self.assertEqual(r['unlimited_key_made'], 200)
+        self.assertEqual(r['unlimited_created_by'], 'admin')
+        self.assertEqual(r['unlimited_edits_operators_task'], 200)
 
 
 if __name__ == '__main__':
