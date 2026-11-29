@@ -176,6 +176,37 @@ sgm['lim_unrelated'] = call('POST', '/api/smart-groups', 'LIM', {'name': 'mine',
 sgm['op_canary'] = call('POST', '/api/smart-groups', A, {'name': 'canary', 'rules': {'tag': 'web'}})[0]
 sgm['carl_with_the_operators_group'] = hosts_of(SESS['carl'])
 res['smartgroups'] = sgm
+
+
+# ═══ 5. the public status page is the operator's ═════════════════════════════════════════════
+import time as _time
+iso = lambda t: _time.strftime('%Y-%m-%dT%H:%M:%SZ', _time.gmtime(t))
+put('MAINT_FILE', {'windows': []})
+pw = {}
+
+
+def window_body(target, title, **extra):
+    return dict({'scope': 'device', 'target': target, 'start': iso(now - 3600), 'end': iso(now + 3600), 'reason': 'patching', 'public': True, 'public_title': title}, **extra)
+
+
+pw['lim_public'] = call('POST', '/api/maintenance', 'LIM', window_body('web1', 'LIM: all services down, call +1 555 0100'))[0]
+pw['alice_public'] = call('POST', '/api/maintenance', SESS['alice'], window_body('acme1', 'ALICE text on the operator status page'))[0]
+pw['lim_private'] = call('POST', '/api/maintenance', 'LIM', {k: v for k, v in window_body('web1', '').items() if k not in ('public', 'public_title')})[0]
+pw['op_public'] = call('POST', '/api/maintenance', A, window_body('web1', 'Planned maintenance of the shop'))[0]
+pw['stored_public'] = sorted(w.get('public_title') for w in get('MAINT_FILE')['windows'] if w.get('public'))
+# windows that were made before the rule, with the stamps that the handler writes
+legacy = get('MAINT_FILE')
+legacy['windows'] += [
+    {'id': 'w_acme', 'scope': 'global', 'target': '', 'start': iso(now - 3600), 'end': iso(now + 3600), 'reason': 'x', 'public': True, 'public_title': 'ACME says: the operator is down',
+     'created_by': 'alice', 'tenant_gate': 'acme', 'scope_gate': None, 'suppress': 'notifications', 'events': [], 'gate_exec': False, 'cron': '', 'duration': 0, 'period': ''},
+    {'id': 'w_lim', 'scope': 'global', 'target': '', 'start': iso(now - 3600), 'end': iso(now + 3600), 'reason': 'x', 'public': True, 'public_title': 'LIM says: call +1 555 0100',
+     'created_by': 'svc', 'tenant_gate': None, 'scope_gate': {'type': 'groups', 'values': ['prod']}, 'suppress': 'notifications', 'events': [], 'gate_exec': False, 'cron': '', 'duration': 0,
+     'period': ''}]
+put('MAINT_FILE', legacy)
+ids_, announced = api._status_page_maintenance({'show_maintenance': True}, get('DEVICES_FILE'), now)
+pw['announced'] = sorted(a['title'] for a in announced)
+pw['status_ids'] = sorted(ids_)
+res['statuspage'] = pw
 out['res'] = res
 '''
 
@@ -304,6 +335,25 @@ class TestAKeyLimitedToPartOfTheFleetDoesNotDefineAGroupThatAScopeNames(unittest
         self.assertEqual(r['lim_unrelated'], 201)
         self.assertEqual(r['op_canary'], 201)
         self.assertEqual(r['carl_with_the_operators_group'], ['web1'], 'the role reaches what the operator\'s group matches')
+
+
+class TestThePublicStatusPageIsTheOperators(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.r = _results()['statuspage']
+
+    def test_a_window_of_a_tenant_or_a_limited_key_is_not_made_public(self):
+        r = self.r
+        self.assertEqual(r['lim_public'], 403)
+        self.assertEqual(r['alice_public'], 403)
+        self.assertEqual(r['lim_private'], 200, 'a window of its own with no text for the page is still the key\'s to make')
+        self.assertEqual(r['op_public'], 200)
+        self.assertEqual(r['stored_public'], ['Planned maintenance of the shop'])
+
+    def test_only_the_operators_windows_are_announced_including_those_made_before(self):
+        r = self.r
+        self.assertEqual(r['announced'], ['Planned maintenance of the shop'], 'a tenant\'s or a limited key\'s window put its text on the operator\'s page')
+        self.assertIn('web1', r['status_ids'], 'the status of the host under a window is still corrected, announced or not')
 
 
 if __name__ == '__main__':

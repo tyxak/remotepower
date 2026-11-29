@@ -62008,7 +62008,9 @@ def _status_page_maintenance(sp, devices, now):
         owner = _window_owner_tenant(w)
         ids.update(did for did, d in devices.items()
                    if isinstance(d, dict) and _window_applies(w, did, dev=d, owner=owner))
-        if w.get('public'):
+        # 8.0.2 (the third read): the page is the operator's. A window that a tenant's administrator or a key limited to part of the fleet made, and marked public, put its own text on it (and
+        # such windows are still stored: the write is refused now, and this keeps the ones that were made before). The status above is corrected for them all, as it was.
+        if w.get('public') and owner in (None, '', DEFAULT_TENANT) and not w.get('scope_gate'):
             announce.append({
                 'title': _sanitize_str(str(w.get('public_title') or ''), 80)
                          or 'Scheduled maintenance',
@@ -78680,6 +78682,9 @@ def _validate_maintenance_body(body):
     if not isinstance(events, list):
         events = []
     events = [e for e in events if e in SUPPRESSIBLE_EVENTS][:10]
+    # 8.0.2 (the third read): putting a window's title on the public status page is the platform operator's, as the page is (a tenant's administrator and a key limited to part of the fleet wrote text on it)
+    if body.get('public'):
+        _require_platform_operator('Announcements on the public status page')
     if scope not in _MAINTENANCE_SCOPES:
         respond(400, {'error': 'scope must be one of: '
                                + ', '.join(_MAINTENANCE_SCOPES)})
