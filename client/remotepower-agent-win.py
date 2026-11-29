@@ -155,6 +155,48 @@ def _under(path, roots):
     return any(os.path.normcase(os.path.abspath(path)).startswith(r) for r in roots)
 
 
+def _strict_system_bin(name):
+    """Absolute path of a System32 tool, or None when this edition of Windows does not have it (8.0.2).
+
+    `_system_bin` falls back to the bare name when the file is absent, and a bare name is searched for in the folder of the interpreter, the current folder and PATH: what the rule
+    above rules out. A collector that can do without the tool (`quser` is not on every edition) asks for this one and sends nothing when the answer is None."""
+    p = os.path.join(_SYS32, name if name.lower().endswith('.exe') else name + '.exe')
+    return p if os.path.isfile(p) else None
+
+
+def _nvidia_smi_bin():
+    """nvidia-smi by an absolute path in a folder only an administrator writes to, or None (no NVIDIA driver, 8.0.2). The driver puts it in System32; older drivers use
+    Program Files\\NVIDIA Corporation\\NVSMI."""
+    roots = _trusted_roots()
+    cands = [os.path.join(_SYS32, 'nvidia-smi.exe')]
+    for var in ('ProgramW6432', 'ProgramFiles'):
+        pf = os.environ.get(var)
+        if pf:
+            cands.append(os.path.join(pf, 'NVIDIA Corporation', 'NVSMI', 'nvidia-smi.exe'))
+    for c in cands:
+        if os.path.isfile(c) and _under(c, roots):
+            return c
+    return None
+
+
+def _gpg_bin():
+    """gpg.exe for the check of a signature, by an absolute path in a folder only an administrator writes to, or None (8.0.2).
+
+    Gpg4win installs to Program Files. A `gpg` found through PATH, or in the current folder, is taken only when it lies under Program Files or the Windows folder: the check decides
+    whether a signed update or command may run as SYSTEM, so the program that says "valid" must not be one a user put on the path."""
+    import shutil as _shutil
+    roots = _trusted_roots()
+    cands = [_shutil.which('gpg'), _shutil.which('gpg.exe')]
+    for var in ('ProgramW6432', 'ProgramFiles', 'ProgramFiles(x86)'):
+        pf = os.environ.get(var)
+        if pf:
+            cands.append(os.path.join(pf, 'GnuPG', 'bin', 'gpg.exe'))
+    for c in cands:
+        if c and os.path.isfile(c) and _under(c, roots):
+            return c
+    return None
+
+
 def _winget_bin():
     """winget.exe by an absolute path under a folder only an administrator writes to, or None when winget is not on the host (8.0.2).
 
@@ -587,11 +629,11 @@ def _command_sig_ok_win(cmd, sig_text, sig_ts, device_id, now=None):
 
 def _verify_detached_sig_win(data_bytes, sig_text, pubkey_armored, expected_fpr=''):
     """Verify a detached signature over data_bytes with an ephemeral gpg keyring
-    seeded only with the pinned key. (ok, detail). Fails closed. Needs gpg on
-    PATH (Gpg4win); absent gpg with a pinned key = refuse, never silently skip."""
+    seeded only with the pinned key. (ok, detail). Fails closed. Needs gpg (Gpg4win)
+    in Program Files; absent gpg with a pinned key = refuse, never silently skip."""
     import shutil as _shutil
     import tempfile as _tempfile
-    gpg = _shutil.which('gpg') or _shutil.which('gpg.exe')
+    gpg = _gpg_bin()
     if not gpg:
         return False, 'gpg not available (install Gpg4win to enforce signed updates)'
     home = _tempfile.mkdtemp(prefix='rp-relverify-')
@@ -3992,15 +4034,18 @@ def get_network_gateway():
     if not sys.platform.startswith('win'):
         return {}
     flags = getattr(subprocess, 'CREATE_NO_WINDOW', 0)
+    route, ping = _strict_system_bin('route'), _strict_system_bin('ping')     # 8.0.2: by absolute path, as the rule above says; a host without either sends nothing
+    if not route or not ping:
+        return {}
     try:
-        r = subprocess.run(['route', 'print', '-4', '0.0.0.0'], capture_output=True, text=True, errors='replace', timeout=10, creationflags=flags)
+        r = subprocess.run([route, 'print', '-4', '0.0.0.0'], capture_output=True, text=True, errors='replace', timeout=10, creationflags=flags)
     except Exception:
         return {}
     gw = _win_default_gateway(r.stdout) if r.returncode == 0 else ''
     if not gw:
         return {}
     try:
-        p = subprocess.run(['ping', '-n', '1', '-w', str(GATEWAY_WAIT_MS), gw], capture_output=True, text=True, errors='replace', timeout=GATEWAY_WAIT_MS // 1000 + 6, creationflags=flags)
+        p = subprocess.run([ping, '-n', '1', '-w', str(GATEWAY_WAIT_MS), gw], capture_output=True, text=True, errors='replace', timeout=GATEWAY_WAIT_MS // 1000 + 6, creationflags=flags)
     except Exception:
         return {}
     reachable, ms = _win_ping_result(p.stdout)
@@ -4036,8 +4081,11 @@ def get_logged_in():
     stream both when no one is logged in and when it fails, which cannot be told apart, so a host with no session sends nothing, and so does a Windows edition that has no `quser`."""
     if not sys.platform.startswith('win'):
         return None
+    quser = _strict_system_bin('quser')     # 8.0.2: absolute, and not on every edition: a host without it sends nothing (the bare name this started with was searched for in PATH)
+    if not quser:
+        return None
     try:
-        r = subprocess.run(['quser'], capture_output=True, text=True, errors='replace', timeout=10, creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0))
+        r = subprocess.run([quser], capture_output=True, text=True, errors='replace', timeout=10, creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0))
     except Exception:
         return None
     if r.returncode != 0:
@@ -4070,8 +4118,11 @@ def get_clock_status():
     expects). The Linux agent also sends `offset_ms`; this one does not."""
     if not sys.platform.startswith('win'):
         return {}
+    w32tm = _strict_system_bin('w32tm')     # 8.0.2: by absolute path
+    if not w32tm:
+        return {}
     try:
-        r = subprocess.run(['w32tm', '/query', '/status'], capture_output=True, text=True, errors='replace', timeout=10, creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0))
+        r = subprocess.run([w32tm, '/query', '/status'], capture_output=True, text=True, errors='replace', timeout=10, creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0))
     except Exception:
         return {}
     return _win_w32tm_synced(r.stdout) if r.returncode == 0 else {}
@@ -5224,9 +5275,12 @@ def get_gpu_status():
         except (ValueError, TypeError):
             return None
     gpus = []
+    smi = _nvidia_smi_bin()          # 8.0.2: an absolute path in System32 or Program Files, or no GPU data (it was a bare name, searched for in PATH by a SYSTEM service)
+    if not smi:
+        return gpus
     try:
         r = subprocess.run(
-            ['nvidia-smi',
+            [smi,
              '--query-gpu=name,utilization.gpu,memory.used,memory.total,'
              'temperature.gpu,power.draw,fan.speed',
              '--format=csv,noheader,nounits'],

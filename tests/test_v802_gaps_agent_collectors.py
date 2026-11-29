@@ -39,6 +39,10 @@ def _load(name, path):
 
 WIN = _load('rp_gaps_win_agent', _ROOT / 'client' / 'remotepower-agent-win.py')
 MAC = _load('rp_gaps_mac_agent', _ROOT / 'client' / 'remotepower-agent-mac.py')
+# 8.0.2: the Windows collectors start a System32 tool by absolute path and send nothing where the file is absent (no search of PATH). There is no System32 on this machine, so the
+# lookup of this private copy of the agent answers as a Windows host does; tests/test_v802_win_agent_absolute_programs.py drives the real lookup.
+SYS32 = 'C:\\Windows\\System32\\'
+WIN._strict_system_bin = lambda name: SYS32 + (name if name.lower().endswith('.exe') else name + '.exe')
 
 
 class _Run:
@@ -50,7 +54,7 @@ class _Run:
 
     def __call__(self, argv, **kw):
         self.calls.append((list(argv), kw))
-        got = self.answers[os.path.basename(argv[0]).lower().replace('.exe', '')]
+        got = self.answers[os.path.basename(argv[0].replace('\\', '/')).lower().replace('.exe', '')]
         if isinstance(got, Exception):
             raise got
         rc, out = got
@@ -238,7 +242,7 @@ class TestWindowsGateway(unittest.TestCase):
         with mock.patch.object(WIN.sys, 'platform', 'win32'), mock.patch.object(WIN.subprocess, 'run', run):
             got = WIN.get_network_gateway()
         self.assertEqual(got, {'ip': '192.0.2.1', 'reachable': True, 'latency_ms': 2.0})
-        self.assertEqual([c[0] for c in run.calls], [['route', 'print', '-4', '0.0.0.0'], ['ping', '-n', '1', '-w', '2000', '192.0.2.1']])
+        self.assertEqual([c[0] for c in run.calls], [[SYS32 + 'route.exe', 'print', '-4', '0.0.0.0'], [SYS32 + 'ping.exe', '-n', '1', '-w', '2000', '192.0.2.1']])
         self.assertTrue(all('creationflags' in c[1] and c[1]['timeout'] > 0 for c in run.calls), 'no console window, and every run is bounded')
 
     def test_a_gateway_that_does_not_answer_is_not_reachable_whatever_the_exit_code_says(self):
@@ -330,7 +334,7 @@ class TestWindowsClock(unittest.TestCase):
         run = win_run()
         with mock.patch.object(WIN.sys, 'platform', 'win32'), mock.patch.object(WIN.subprocess, 'run', run):
             self.assertEqual(WIN.get_clock_status(), {'synced': True})
-        self.assertEqual(run.calls[0][0], ['w32tm', '/query', '/status'])
+        self.assertEqual(run.calls[0][0], [SYS32 + 'w32tm.exe', '/query', '/status'])
         for name, got in {'service stopped': (1, W32TM_STOPPED), 'missing': FileNotFoundError('w32tm'), 'timed out': subprocess.TimeoutExpired('w32tm', 10), 'garbage': (0, 'x\n')}.items():
             with self.subTest(name), mock.patch.object(WIN.sys, 'platform', 'win32'), mock.patch.object(WIN.subprocess, 'run', win_run(w32tm=got)):
                 self.assertEqual(WIN.get_clock_status(), {})
