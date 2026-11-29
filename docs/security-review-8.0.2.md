@@ -15,10 +15,10 @@ It found **fourteen High issues, twenty-three Medium issues and twelve Low issue
 them is fixed.** Nothing rated Medium or higher is open. The tests written for this review fail on the code without its fix. The list of things that are not attacks and stay as
 they are is at the end.
 
-Seventeen more rounds followed, each by someone who had not written what they read. They have a section each below: a last read of the newest commits and of the two newest features, a penetration test
+Eighteen more rounds followed, each by someone who had not written what they read. They have a section each below: a last read of the newest commits and of the two newest features, a penetration test
 of the product as a person who holds an administrator's session and not their password, a read of every store and every route for whose data the caller may touch (the access findings), two
 passes made from the code itself (the scanners and the lists made by syntax tree, and the guides and the data checked against the code), a read of everything that changed after the penetration
-test, and twelve reads of the fixes of that read. Every finding of them is fixed too. This is the count of each round:
+test, and thirteen reads of the fixes of that read. Every finding of them is fixed too. This is the count of each round:
 
 | Round | Findings (high / medium / low) |
 |---|---|
@@ -41,7 +41,8 @@ test, and twelve reads of the fixes of that read. Every finding of them is fixed
 | The tenth read of the fixes | 0 / 3 / 1 |
 | The eleventh read of the fixes | 2 / 6 / 2 |
 | The twelfth read of the fixes | 1 / 4 / 3 |
-| All of them | 37 / 146 / 122 |
+| The thirteenth read of the fixes | 1 / 5 / 2 |
+| All of them | 38 / 151 / 124 |
 
 The last read counts what each reviewer reported, and four pairs of its findings name one problem twice. One finding of the last read is rated Low to Medium and is counted as Low here. One finding of the third read of the fixes
 is rated High by one reader and Medium by the other (a tenant defines a smart group that the operator's scope names), and both readers found it: it is counted once, as Medium.
@@ -1236,6 +1237,27 @@ One more person read the batch above. They found that its fixes held at the poin
 - **The ignores of the host and the log lines that were cleared for it stayed too.** A cleared log line has no owner and covered the second owner's lines. The move removes them.
 - **`fec0::/10`, the old site-local range of IPv6, passed as a public address.** It is private now, for hosts of tenants and for a tenant's personal webhook. In 8.0.0.
 
+## The thirteenth read of the fixes
+
+One more person read the batch above, and found the rule that a host of a tenant is reached at a public address could be got round, and that four more places believed an address that a tenant had written.
+
+### High
+
+- **An IPv6 scope id carried a second address past the rule.** `2606:4700::1111%x@192.168.1.252` is a public address with a scope id to the standard library, and the text as typed was handed to `ssh` as `user@host`, which splits at the last `@`: the server connected to the private address, at a port that the tenant chose, and the tenant read the error that came back. The check returns the canonical text of the address that it parsed (never the text that was typed) and refuses a scope id, and both SSH argument builders refuse a host that is not a plain name or address. In 8.0.0.
+
+### Medium
+
+- **The monitor fan-out was got round in the same way.** The sanitiser of a ping target keeps letters, digits, dots and dashes, so the colons of an IPv6 address went and `3232:2360:28::` became `3232236028`, which `ping` reads as 192.168.1.252. A host of a tenant is probed at the address that was checked, or not at all. In 8.0.0.
+- **A move left the first owner's compose stack and backup jobs readable and runnable.** A stack holds the first owner's YAML and its environment, a backup job a command with a repository password and a destination, and the second owner, who sees the host, listed them, ran the jobs and restored from them. The move drops a stack of another organisation and takes the host off another organisation's backup job (and deletes the job when that was its only host), it cuts the links between the host and the hosts of another organisation, and a tenant never lists or runs the backup job of another tenant. In 8.0.0.
+- **Flow evidence and address ownership of other organisations were readable through a tenant's own address claim.** The dependency check read the conversations of every exporter and mapped them through the addresses that the caller claimed, so a tenant learned from the operator's router whether two of the operator's hosts were talking. The "managed" mark of the network discovery counted the addresses of every organisation, so a tenant's discovery list named the addresses that others held, and a tenant hid an address from the operator's list by writing it into a host. Each is the organisation's own now: the exporters among a caller's hosts, and the addresses of the reporting host's organisation (you still read the results of your tenants' agents). In 8.0.0.
+- **An address that a tenant's agent reported made it unblockable for everyone.** The set of addresses that may never be blocked, reported or banned took the addresses that every host's agent reports (`host_addresses`), so one tenant kept an address from being blocked or banned on your hosts and on other tenants'. A block or a ban is held to your hosts and to the hosts of the organisations that the decision is about. A public report still leaves out every host of every organisation, because it is filed under your account. In 8.0.0.
+- **An alert token without a host took the first host with the name.** The operator's token names a host by its name, and the first host in the store that carried it took the alert, so a tenant that registered the name before the operator did read the operator's critical alert. A host of the operator's organisation wins a name, and a name that two tenants hold names nobody. In 8.0.0.
+
+### Low
+
+- **A host of a tenant that the server cannot check was shown online for good.** The default mode pings it, the server does not, and the state stayed "up". The host starts in manual mode, a check that cannot run is refused at save, and a host made before is put in manual mode by the next sweep.
+- **A tenant that claims the address of another tenant's exporter stops that exporter's logs.** The two receivers give an address that two tenants hold to nobody, which fails safe (no tenant reads the other's data) and is listed under Known and unchanged.
+
 ## Open
 
 Nothing that is an attack. The remainders are in the next sections, and two feature gaps:
@@ -1257,6 +1279,7 @@ Nothing that is an attack. The remainders are in the next sections, and two feat
 - **A key of yours can carry the label of an account, and a tenant's administrator can tell which names your keys carry.** You name your keys as you like (a key that nothing limits keeps its label), so a key can be labelled with the name of an account of a tenant that was made first, and the
   refusal to give an account a name that a key has tells a tenant's administrator that the name is taken (400 where a free name gives 201). What your key makes is told from the tenant's by the stamp that the row carries, not by the name, and the label of a key is not a secret (it is in your audit trail).
 - **The keys that an account made go on working when the account is deleted.** A key can stand for a service and outlive the person who made it, so it is not revoked with the account. The answer of the delete names them, and revoking is a decision for the person who deletes the account (**Settings > API keys**).
+- **An address that hosts of two tenants hold belongs to nobody, so a tenant can stop another tenant's logs by claiming its address.** The log and flow receivers cannot tell whose an address is when two customers write the same one (overlapping private ranges make that ordinary), and the alternative, giving it to the first or the last to claim it, hands one customer's data to the other. Nobody receives it, and the receiver's journal says which address. Give each customer's exporter an address that is its own, for example the tunnel address of its VPN.
 - **A host keeps its own record when you move it to another tenant.** It is the same machine, so its notes, tags, alert history, metrics and CMDB entry stay with it, and the new owner reads them. What the first owner set up to act on the host, or to be quiet about it, does not stay (see the eleventh read). Clear what the next owner should not read before you move a host.
 - **User names are one namespace for the installation.** A tenant's administrator that makes an account with the name of another organisation's account is told that the name exists. Telling a taken name from a free one is what a shared namespace
   does, and a name per tenant would change every sign-in. The names of the operator's and of other tenants' accounts can be tried one by one, at the rate that the account routes allow.

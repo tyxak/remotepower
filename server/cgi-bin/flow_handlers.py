@@ -247,7 +247,11 @@ def _dep_observed_edges(devices, now):
                 edges.add(frozenset((did, up)))
     # (b) flow-receiver conversations (any exporter that saw both endpoints)
     flow = A.load(A.FLOW_FILE) or {}
-    for rec in flow.values():
+    for fdid, rec in flow.items():
+        # 8.0.2 (the fourteenth read): only the exporters among `devices` (the caller's own hosts, or the fleet for the sweep): the conversations that the operator's router saw said, to a tenant that
+        # declared a dependency between two addresses it had claimed, whether the operator's hosts at those addresses were talking
+        if fdid not in devices:
+            continue
         latest = rec.get('latest') if isinstance(rec, dict) else None
         if not isinstance(latest, dict):
             continue

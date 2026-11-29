@@ -692,6 +692,13 @@ def _backup_job_visible(job, view=None):
     2,000-device fleet cost one filter pass instead of 70, each of which re-read and copied the fleet
     (9.7 s for a 29 KB answer)."""
     devs, allowed = view if view is not None else _backup_visibility_view()
+    # 8.0.2 (the fourteenth read): and not the job of ANOTHER tenant, whichever host it names now. The operator hands a host to a second customer, whose administrator then saw the first customer's job
+    # (the command, with its repository password, and the destination), ran it and restored from it: list, update, delete, run and restore all ask this.
+    _gate = A._tenant_gate()
+    if _gate is not None:
+        _owner = A._script_gate_of_job(job)
+        if _owner is not None and _owner != _gate:
+            return False
     known = [t for t in _backup_job_targets(job) if t in devs]
     if known:
         return all(t in allowed for t in known)

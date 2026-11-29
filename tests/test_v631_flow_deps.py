@@ -73,6 +73,8 @@ class TestDependencyHealth(unittest.TestCase):
             "app": {"name": "app-01", "ip": "10.0.0.1", "last_seen": self.now,
                     "depends_on": ["db"]},
             "db":  {"name": "db-03", "ip": "10.0.0.2", "last_seen": self.now},
+            # the router that exports the flow: a flow token is pinned to a host, so the exporter is a host (8.0.2, the fourteenth read: the dependency check reads the exporters among its hosts)
+            "rtr": {"name": "rtr-01", "ip": "10.0.0.254", "last_seen": self.now},
         })
         api.save(api.FLOW_DEPS_FILE, {})
         api.save(api.FLOW_FILE, {})

@@ -24,6 +24,7 @@ doesn't surface as a connection error.
 import os
 import shutil
 import subprocess
+import re
 import tempfile
 
 DEFAULT_TIMEOUT = 30
@@ -85,6 +86,11 @@ class SshError(Exception):
     pass
 
 
+# 8.0.2 (the fourteenth read): what `ssh` is handed as `user@host` is read by ssh itself, which splits at the LAST `@` and takes a `%` as the start of a scope id: a host of
+# `2606:4700::1111%x@192.168.1.252` was a public address to the check and the private address 192.168.1.252 to ssh. A host is a plain name or address and nothing else.
+_PLAIN_HOST = re.compile(r'^[A-Za-z0-9._:\-]{1,253}$')
+
+
 def _ssh_base_argv(host, user, port, key_path=None, password=False):
     """Build the ssh (optionally sshpass-wrapped) argv up to user@host."""
     # argv-injection guard: ssh parses any token beginning with '-' as an
@@ -94,6 +100,8 @@ def _ssh_base_argv(host, user, port, key_path=None, password=False):
     # fields are admin-set, but this blocks the confused-deputy / typo case.)
     if str(host).startswith("-") or str(user).startswith("-"):
         raise SshError("host and user must not begin with '-'")
+    if not _PLAIN_HOST.match(str(host)) or re.search(r'[\s\x00-\x1f]', str(user)):
+        raise SshError("host must be a plain host name or address (letters, digits, dot, colon, dash)")
     opts = [
         "-o", "ConnectTimeout=10",
         "-o", "StrictHostKeyChecking=accept-new",

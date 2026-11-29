@@ -3868,6 +3868,24 @@ def _ping_hosts(probes):
     return {p[0]: ok for p, ok in zip(probes, answers)}
 
 
+def _mark_unprobeable_manual():
+    """8.0.2 (the fourteenth read): an agentless host of a tenant whose address the server may not use (a private address, or a name: a host of a tenant is reached at a public address only) is never
+    probed, and in the default mode its state is "up" until something says otherwise, for good. It is put in manual mode (its administrator sets the state), which says what is true. Runs once per
+    sweep, reads without a lock, and takes the lock only when there is such a host."""
+    try:
+        todo = [did for did, d in (_load_ro(DEVICES_FILE) or {}).items()
+                if isinstance(d, dict) and d.get('agentless') and d.get('reachability', 'icmp') != 'manual'
+                and _tenant_confined_host(d) and not _agentless_host(d)]
+        if todo:
+            with _LockedUpdate(DEVICES_FILE) as store:
+                for did in todo:
+                    d = store.get(did)
+                    if isinstance(d, dict) and d.get('agentless') and d.get('reachability', 'icmp') != 'manual':
+                        d['reachability'] = 'manual'
+    except Exception as e:                                       # pragma: no cover
+        sys.stderr.write(f'[remotepower] agentless hosts without a usable address were not put in manual mode: {e}\n')
+
+
 def run_agentless_reachability_if_due():
     """Ping every ICMP-mode agentless device once per AGENTLESS_PING_INTERVAL
     and flip its `reachable` bit, firing device_offline / device_online on
@@ -3888,6 +3906,7 @@ def run_agentless_reachability_if_due():
     interval = max(30, int(_ro.get('agentless_ping_interval', AGENTLESS_PING_INTERVAL)))
     if (now - last) < interval:
         return
+    _mark_unprobeable_manual()
     targets = [(did, _agentless_host(d)) for did, d in _load_ro(DEVICES_FILE).items()
               if d.get('agentless') and d.get('reachability', 'icmp') != 'manual'
               and _agentless_host(d)]
@@ -18884,6 +18903,9 @@ def handle_device_save_bulk(dev_id):
         if 'reachability' in body:
             rm = _sanitize_str(body.get('reachability') or '', 16).lower()
             updates['reachability'] = rm if rm in ('icmp', 'manual', 'ssh') else 'icmp'
+            # the fourteenth read: a check that the server cannot make is refused, not saved (it shows the host online and never runs)
+            if updates['reachability'] != 'manual' and _tenant_confined_host(dev) and not _agentless_host(dev):
+                respond(400, {'error': _TENANT_HOST_PRIVATE})
         if 'manual_status' in body:
             updates['manual_status'] = bool(body.get('manual_status'))
         # v3.14.0 #48: agentless SSH connection details.
@@ -31682,6 +31704,10 @@ def _execute_monitor_checks(monitors):
                 addr = f"{ip}:{port}" if mtype == 'tcp' else str(ip)
                 st = _sanitize_monitor_target(mtype, addr)
                 if st is None:
+                    continue
+                # the fourteenth read: the sanitiser keeps letters, digits, dots and dashes of a ping or icmp target, so the colons of an IPv6 literal were dropped (`3232:2360:28::` became `3232236028`,
+                # which `ping` reads as 192.168.1.252). A host of a tenant is probed at the address that was checked or not at all.
+                if st != addr and _tenant_confined_host(d):
                     continue
                 matched += 1
                 results.append((mtype, st, f"{label}{_MON_FANOUT_SEP}{d.get('name', did)}", m))
@@ -48946,6 +48972,10 @@ def handle_agentless_create() -> None:
         }
         if new_tenant:
             devices[new_id]['tenant'] = new_tenant
+            # 8.0.2 (the fourteenth read): a host of a tenant is checked at a public address, never at a name. One that has none is not checked by the server, and the default mode (a ping) would show it
+            # online for good: it starts in manual mode, where its administrator says whether it is up.
+            if not _tenant_probe_address(devices[new_id], ip):
+                devices[new_id]['reachability'] = 'manual'
     audit_log(actor, 'agentless_create',
               detail=f'id={new_id} name={name} type={dtype}')
     respond(200, {'ok': True, 'id': new_id})
@@ -50294,6 +50324,18 @@ def _row_owner_unknown(row, label):
     return _account_label(label, None, _row_ts(row)) is None
 
 
+def _made_for(label, at, users, tenant):
+    """Whether a row that carries no stamp, made under `label` at time `at`, was made by the operator's organisation or by `tenant`: the label is a name that the product writes itself, or an account of one of
+    the two that existed when the row was made. A label that is no account (one that was deleted, a key's free text, nothing at all) is nobody's to keep: the hand-over of a host drops what that kind of
+    row set up on it."""
+    if not isinstance(label, str) or not label.strip():
+        return False
+    if _is_system_actor(label):
+        return True
+    who = _account_label(label, users, at)
+    return bool(who) and _user_tenant(who) in (DEFAULT_TENANT, tenant)
+
+
 def _host_changed_hands_since(row, dev):
     """Whether the host went to the tenant that has it now (`tenant_since`, which the move writes) at or after the time `row` was written, or `row` holds no time to say otherwise."""
     since = dev.get('tenant_since') if isinstance(dev, dict) else None
@@ -50352,11 +50394,16 @@ def _tenant_probe_address(dev, address):
     if not _tenant_confined_host(dev):
         return address
     bare = address[1:-1] if address.startswith('[') and address.endswith(']') else address
+    # a scope id (`fe80::1%eth0`) is a second piece of text after the address, which the standard library accepts as anything but `%` and `/`: `2606:4700::1111%x@192.168.1.252` is "public" to it, and the
+    # SSH client splits `user@<that>` at the last `@` and connects to the private address (the fourteenth read). A public address has no scope id, and what is returned is the canonical text of
+    # the address that was parsed, never the text that was typed: every client connects to what was checked.
+    if '%' in bare:
+        return ''
     try:
         literal = ipaddress.ip_address(bare)
     except ValueError:
         return ''
-    return address if _ip_is_public(literal) else ''
+    return str(literal) if _ip_is_public(literal) else ''
 
 
 def _host_changed_hands(dev_id, old_tenant, new_tenant):
@@ -50412,6 +50459,48 @@ def _host_changed_hands(dev_id, old_tenant, new_tenant):
         sys.stderr.write(f'[remotepower] hand-over of {dev_id}: the pending approvals were not rejected: {e}\n')
     # the ignores of the host (a device left out, a container, a needs-attention item) and the log lines that were cleared for it: a log acknowledgement has no owner and covered the second owner's lines
     _prune_ignores_for_device(dev_id)
+    try:
+        # the fourteenth read: what the first owner set up to run ON the host. A compose stack holds the first owner's YAML (with its environment: passwords and tokens) and was listed to the second owner,
+        # who sees the host; a backup job holds a command with the first owner's repository password and a destination of its own, and the second owner listed it and ran it. A stack of another
+        # organisation is dropped (the containers it started go on running, and the host's container list shows them); another organisation's backup job loses the host, and goes with it when
+        # that was its only host. What the operator's organisation and the new owner made stays.
+        users = _load_ro(USERS_FILE) or {}
+        with _LockedUpdate(COMPOSE_STACKS_FILE) as stacks:
+            doomed = [sid for sid, s in stacks.items() if isinstance(s, dict) and s.get('device_id') == dev_id
+                      and not _made_for(s.get('created_by'), s.get('created_ts'), users, new_tenant)]
+            for sid in doomed:
+                stacks.pop(sid, None)
+            if doomed:
+                done['compose_stacks'] = len(doomed)
+        with _LockedUpdate(BACKUP_JOBS_FILE) as data:
+            kept_jobs, changed = [], 0
+            for j in (data.get('jobs') if isinstance(data.get('jobs'), list) else []):
+                ids = [d for d in (j.get('device_ids') or ([j.get('device_id')] if j.get('device_id') else []))] if isinstance(j, dict) else []
+                if isinstance(j, dict) and dev_id in ids:
+                    owner = _script_gate_of_job(j)
+                    if not ((owner is None or owner == new_tenant) and not _row_owner_unknown(j, j.get('created_by'))):
+                        ids = [d for d in ids if d != dev_id]
+                        changed += 1
+                        if not ids:
+                            continue
+                        j['device_ids'] = ids
+                        j['device_id'] = ids[0]
+                kept_jobs.append(j)
+            if changed:
+                data['jobs'] = kept_jobs
+                done['backup_jobs'] = changed
+        with _LockedUpdate(TUNNELS_FILE) as links:
+            devs_now = _load_ro(DEVICES_FILE) or {}
+            fine_t = (DEFAULT_TENANT, new_tenant)
+            cut_links = [lid for lid, t in links.items() if isinstance(t, dict) and dev_id in (t.get('endpoints') or [])
+                         and any(isinstance(devs_now.get(e), dict) and _device_tenant(devs_now[e]) not in fine_t
+                                 for e in (t.get('endpoints') or []) if e != dev_id)]
+            for lid in cut_links:
+                links.pop(lid, None)
+            if cut_links:
+                done['tunnel_links'] = len(cut_links)
+    except Exception as e:                                       # pragma: no cover
+        sys.stderr.write(f'[remotepower] hand-over of {dev_id}: the stacks, backup jobs and links were not cleared: {e}\n')
     freed = []
     try:
         users = _load_ro(USERS_FILE) or {}
@@ -53243,14 +53332,19 @@ def handle_discovery():
     devices = _scope_filter_devices(_load_ro(DEVICES_FILE) or {})  # SEC: per-tenant/scope; 8.0.2 (perf): only the names are read
     by_ip = {}
     _confined = _confined_host_ids() is not None
+    # 8.0.2 (the fourteenth read): "managed" is stored with each result for the organisation of the host whose agent ran the scan (`_ingest_netscan`), so a tenant's claim of an address hides nothing from the
+    # operator's own results. The operator reads the results of a tenant's agents too, and an address that any host holds is not unmanaged in those (as it always was).
+    _all_hosts = _load_ro(DEVICES_FILE) or {}
+    _all_ips = {d.get('ip') for d in _all_hosts.values() if isinstance(d, dict) and d.get('ip')} if not _confined else set()
     for dev_id, rec in store.items():
         # 7.4.9: a scan result belongs to the host whose agent ran it; the loop read every host's, so a tenant saw the unmanaged
         # hosts another tenant's agents found, with that agent's id as the name.
         if _confined and dev_id not in devices:
             continue
         seen_by = devices.get(dev_id, {}).get('name', dev_id)
+        _tenant_scan = (not _confined) and _tenant_confined_host(_all_hosts.get(dev_id))
         for h in rec.get('hosts', []):
-            if h.get('managed'):
+            if h.get('managed') or (_tenant_scan and h.get('ip') in _all_ips):
                 continue
             ip = h.get('ip')
             entry = by_ip.setdefault(ip, {'ip': ip, 'mac': h.get('mac', ''),
@@ -56100,8 +56194,12 @@ def _ingest_netscan(dev_id, dev_name, result, now):
         return
     known_ips = set()
     try:
-        for d in (load(DEVICES_FILE) or {}).values():
-            if d.get('ip'):
+        # 8.0.2 (the fourteenth read): "managed" is the organisation's own: the addresses of the hosts of the reporting host's tenant (the operator's organisation for its own). A tenant that claimed an address
+        # in the record of an agentless host hid it from the operator's discovery list, and the discovery list of a tenant said which addresses another organisation held.
+        _all = load(DEVICES_FILE) or {}
+        _org = _device_tenant(_all.get(dev_id)) if _tenancy_enforced() else None
+        for d in _all.values():
+            if d.get('ip') and (_org is None or _device_tenant(d) == _org):
                 known_ips.add(d['ip'])
     except Exception:
         pass
@@ -71664,10 +71762,18 @@ def _resolve_inbound_device(token_cfg, body):
         dev_name = body.get('device') or body.get('hostname')
         if dev_name:
             devs = _load_ro(DEVICES_FILE) or {}
-            for did, d in devs.items():
-                if (d.get('name') == dev_name
-                        or d.get('hostname') == dev_name):
-                    return did, d.get('name', '')
+            found = [(did, d) for did, d in devs.items()
+                     if isinstance(d, dict) and (d.get('name') == dev_name or d.get('hostname') == dev_name)]
+            if found and _tenancy_enforced():
+                # 8.0.2 (the fourteenth read): a name is text that a host's administrator or its agent writes, and the first host in the store that carried it took the alert: a tenant that registered
+                # the name that the operator was about to give one of its own hosts read the operator's critical alert, body and all. A host of the operator's organisation wins a name; a name that
+                # only tenants hold, and that more than one tenant holds, names nobody.
+                ops = [m for m in found if _device_tenant(m[1]) == DEFAULT_TENANT]
+                if not ops and len({_device_tenant(m[1]) for m in found}) > 1:
+                    return '', ''
+                found = ops or found
+            if found:
+                return found[0][0], found[0][1].get('name', '')
     return '', ''
 
 

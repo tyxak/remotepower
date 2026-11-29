@@ -19,7 +19,6 @@ GET /api/fleet/disk-health handle_disk_health
 GET /api/fleet/health handle_fleet_health
 GET /api/ignored handle_ignored_list
 POST /api/install handle_install_packages
-POST /api/ip-intel/block handle_ip_intel_block
 POST /api/ip-intel/edge-list/preview handle_edge_list_preview
 POST /api/ip-intel/edge-list/sync handle_edge_list_sync
 POST /api/ip-intel/edge-test handle_ip_intel_edge_test

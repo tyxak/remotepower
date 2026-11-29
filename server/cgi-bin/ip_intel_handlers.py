@@ -800,16 +800,24 @@ SIGN_IN_ACTIONS = ('login', 'login_webauthn', 'login_saml', 'login_oidc')
 PROTECTED_REASON = 'on the never-block list'      # what ip_intel.never_block_reason says for an address on the protected networks
 
 
-def _protected_networks(pol, devices):
+def _protected_networks(pol, devices, orgs=None, fleet=False):
     """Addresses that must never be blocked: the fleet's own, the operator's
     UI allow-list, the configured never-block list, and where RemotePower's
-    users and SSH-gateway sessions have come from in the last 30 days."""
+    users and SSH-gateway sessions have come from in the last 30 days.
+
+    8.0.2 (the fourteenth read): with tenancy on, the fleet's own are the operator's hosts and the hosts of the organisations in `orgs` (the ones that a decision is about: none for a decision
+    that is the operator's alone). The addresses of a host of a tenant are what that tenant's agent reports, so they protect that tenant's own decisions and nobody else's. `fleet=True` is the
+    one exception, for a PUBLIC report (it is filed under the operator's account): no host of any organisation is ever reported as an attacker, and the worst that a claim does there is keep
+    an address from being reported."""
     cfg = A._config_ro() or {}
     nets = ip_intel.parse_cidrs(pol.get('never_block'))
     nets += ip_intel.parse_cidrs(cfg.get('ip_allowlist'))
     own = []
+    enforced = bool(A._tenancy_enforced())
     for dev in (devices or {}).values():
         if isinstance(dev, dict):
+            if enforced and not fleet and A._device_tenant(dev) not in (A.DEFAULT_TENANT, *(orgs or ())):
+                continue
             for k in ('ip', 'public_ip', 'wan_ip'):
                 if dev.get(k):
                     own.append(dev[k])
@@ -1236,7 +1244,18 @@ def run_ip_intel_if_due():
     spent = {}
     down = {}            # provider -> answers it did not give this sweep (see ip_intel.TRANSIENT_BREAKER)
     looked = {}          # ip -> (verdict, errors): one lookup per address per sweep
-    protected = None
+    protected_memo = {}
+
+    def protected_for(*dev_ids, fleet=False):
+        """The never-block set for a decision about these hosts (8.0.2, the fourteenth read): the operator's own, and the addresses of the hosts of the organisations that the hosts belong to. The set
+        took every host's addresses, and a tenant's agent reports the addresses it likes (`host_addresses`), so one tenant made an address unblockable and unbannable for every organisation.
+        No host, or the edge, is the operator's alone. A public report is the exception (`fleet=True`: no host of anyone is reported as an attacker)."""
+        orgs = frozenset(A._device_tenant((devices or {}).get(d) or {}) for d in dev_ids)
+        key = (orgs, bool(fleet))
+        if key not in protected_memo:
+            protected_memo[key] = _protected_networks(pol, devices, orgs, fleet)
+        return protected_memo[key]
+
     groups = {}
     for p in plan:
         groups.setdefault(p['ip'], []).append(p)
@@ -1281,9 +1300,7 @@ def run_ip_intel_if_due():
         # the fleet's own, the operator's allow-list, recent login sources, and
         # a proxy's edge. A misconfigured script failing logins from the office
         # is not an attacker, and a public report naming it is hard to take back.
-        if protected is None:
-            protected = _protected_networks(pol, devices)
-        nb = ip_intel.never_block_reason(ip, protected)
+        nb = ip_intel.never_block_reason(ip, protected_for(fleet=True))
         if nb:
             lead['report_err'] = {prov: f'not reported: {nb}' for prov in keyed}
             continue
@@ -1446,9 +1463,7 @@ def run_ip_intel_if_due():
                 # visitor arriving through Cloudflare is stopped as well. The
                 # list is the whole account's, so on a multi-tenant install a
                 # tenant's host does not write to it; the edge's own findings do.
-                if protected is None:
-                    protected = _protected_networks(pol, devices)
-                if not ip_intel.never_block_reason(ip, protected):
+                if not ip_intel.never_block_reason(ip, protected_for()):
                     _ban_at_edge(st, pol, ip, now)
             fanned = False
             if dev_id in ip_intel.EDGE_DEVICES:
@@ -1460,9 +1475,7 @@ def run_ip_intel_if_due():
                 fan = ok and pol.get('block_edge_hosts') and not A._tenancy_enforced()
                 ok, why = False, 'seen at the edge only, so there is no host to block it on'
                 if fan:
-                    if protected is None:
-                        protected = _protected_networks(pol, devices)
-                    nb = ip_intel.never_block_reason(ip, protected)
+                    nb = ip_intel.never_block_reason(ip, protected_for())
                     if nb:
                         why = nb
                     else:
@@ -1496,9 +1509,7 @@ def run_ip_intel_if_due():
                     and _web_is_proxied(sensors, dev_id):
                 ok, why = False, 'web attacks arrive through a proxy'
             if ok:
-                if protected is None:
-                    protected = _protected_networks(pol, devices)
-                nb = ip_intel.never_block_reason(ip, protected)
+                nb = ip_intel.never_block_reason(ip, protected_for(dev_id))
                 if nb:
                     ok, why = False, nb
             if ok and _blocks_last_hour(blocks, dev_id, now) >= int(pol['block_max_per_hour']):
@@ -2346,7 +2357,7 @@ def handle_ip_intel_block():
     if dev.get('agentless') or A._device_os_family(dev) != 'linux':
         A.respond(409, {'error': 'Blocking is available on Linux agents only'})
     pol = _policy()
-    why = ip_intel.never_block_reason(ip, _protected_networks(pol, A._load_ro(A.DEVICES_FILE) or {}))
+    why = ip_intel.never_block_reason(ip, _protected_networks(pol, A._load_ro(A.DEVICES_FILE) or {}, {A._device_tenant(dev)}))
     if why:
         A.respond(409, {'error': f'Not blocking {ip}: {why}'})
     try:

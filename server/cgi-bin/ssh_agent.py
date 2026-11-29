@@ -20,6 +20,7 @@ without a real host (the runner is injectable).
 import json
 import os
 import subprocess
+import re
 import tempfile
 
 
@@ -56,6 +57,9 @@ def build_ssh_argv(host, user, port, key_path, command, connect_timeout=10):
     # guard in ssh_exec; _sanitize_str doesn't strip a leading dash.
     if str(host).startswith('-') or str(user).startswith('-'):
         raise ValueError('ssh host/user may not begin with "-"')
+    # 8.0.2 (the fourteenth read): ssh splits `user@host` at the last `@` and reads `%` as a scope id, so a host is a plain name or address and nothing else (see ssh_exec._PLAIN_HOST)
+    if not re.match(r'^[A-Za-z0-9._:\-]{1,253}$', str(host)) or re.search(r'[\s\x00-\x1f]', str(user)):
+        raise ValueError('ssh host must be a plain host name or address')
     return [
         'ssh',
         '-i', key_path,
