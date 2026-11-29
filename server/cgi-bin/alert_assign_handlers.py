@@ -69,8 +69,10 @@ def _notify_assignee(target, assigner, alert):
         message = f"{assigner} assigned you: {alert.get('title') or alert.get('event') or 'an alert'} ({host})"
         url = str(prefs.get('webhook_url') or '').strip()
         if url:
+            # 8.0.2 (the eleventh read): `personal` and `owner` are what make the dispatcher hold the address to the rules of an account's own destination (no private or loopback address for a
+            # tenant's account, checked when the connection is made: a name that resolved to a public address when it was saved is not trusted to do so now); the event path sets both
             dest = {'id': f'user:{target}', 'name': f'{target} (personal)', 'url': url,
-                    'format': A._auto_detect_format(url), 'enabled': True}
+                    'format': A._auto_detect_format(url), 'enabled': True, 'personal': True, 'owner': target}
             A._dispatch_one_webhook('alert_assigned', dest, {'alert_id': str(alert.get('id') or '')[:64],
                                                              'assigned_by': assigner[:64]},
                                     message, title, 3, allow_digest=False)

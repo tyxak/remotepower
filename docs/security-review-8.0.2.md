@@ -15,10 +15,10 @@ It found **fourteen High issues, twenty-three Medium issues and twelve Low issue
 them is fixed.** Nothing rated Medium or higher is open. The tests written for this review fail on the code without its fix. The list of things that are not attacks and stay as
 they are is at the end.
 
-Fourteen more rounds followed, each by someone who had not written what they read. They have a section each below: a last read of the newest commits and of the two newest features, a penetration test
+Fifteen more rounds followed, each by someone who had not written what they read. They have a section each below: a last read of the newest commits and of the two newest features, a penetration test
 of the product as a person who holds an administrator's session and not their password, a read of every store and every route for whose data the caller may touch (the access findings), two
 passes made from the code itself (the scanners and the lists made by syntax tree, and the guides and the data checked against the code), a read of everything that changed after the penetration
-test, and nine reads of the fixes of that read. Every finding of them is fixed too. This is the count of each round:
+test, and ten reads of the fixes of that read. Every finding of them is fixed too. This is the count of each round:
 
 | Round | Findings (high / medium / low) |
 |---|---|
@@ -38,7 +38,8 @@ test, and nine reads of the fixes of that read. Every finding of them is fixed t
 | The seventh read of the fixes | 1 / 2 / 2 |
 | The eighth read of the fixes | 1 / 1 / 1 |
 | The ninth read of the fixes | 0 / 2 / 3 |
-| All of them | 34 / 133 / 116 |
+| The tenth read of the fixes | 0 / 3 / 1 |
+| All of them | 34 / 136 / 117 |
 
 The last read counts what each reviewer reported, and four pairs of its findings name one problem twice. One finding of the last read is rated Low to Medium and is counted as Low here. One finding of the third read of the fixes
 is rated High by one reader and Medium by the other (a tenant defines a smart group that the operator's scope names), and both readers found it: it is counted once, as Medium.
@@ -1171,6 +1172,24 @@ One more person read the batch above. They listed the places that turn a stored 
 - **A punycode top-level domain was cut in the pattern for an address in the ticket text.** `ivan@pochta.xn--p1ai` was read as `ivan@pochta.xn` (the first alternative of the pattern won), so a reply from such a contact did not join its ticket. In the fix of the eighth read.
 - **The account that LDAP makes at sign-in was not refused the label of a key.** A new account, single sign-on and SCIM refused it; the LDAP path refused the reserved names only. In the fix of the eighth read.
 
+## The tenth read of the fixes
+
+One more person read the batch above. They found that the four changes held, and went on to what stands next to them: the jobs that a tenant leaves behind, the notices that go to an address that a tenant chose, and the text that a tenant owns.
+
+### Medium
+
+- **A tenant's jobs went on running on a host after the operator moved it to another customer.** A stored job names its host by id and checked the tenant and the scope of its maker only when it was made. After `POST /api/devices/<id>` with another tenant, a job of the first customer (a schedule job that runs a
+  script, a backup job, a scan or network scan schedule) went on queueing its commands on the host, as root, for the second customer, and the second read the job (the command, the script id) in its own list. A job acts on a host that is its maker's now (`_job_may_act_on_host`: the firing is skipped and the history says why), the scan
+  and network scan schedules carry the tenant of their maker like the other jobs, and a tenant does not read the jobs of another tenant. In 8.0.0.
+- **The notice for an assigned alert sent the assignee's personal webhook under the operator's rules.** The destination was built without the marks that make the dispatcher hold the address to the rules of an account's own webhook (no private or loopback address for an account of a tenant, checked when the connection is made).
+  A name that resolved to a public address when it was saved and to loopback later reached a listener on the server. The marks are set, as they are on the event path. In 8.0.0.
+- **A tenant's administrator could keep a worker busy with text of its own.** The pattern for an address in the ticket text started at every character of a long run (64 KB of one letter, in the documentation of a host and in each of its 50 documents): one request cost more than a minute. The pattern starts at the start of a
+  run now, and a contact is looked for in the first 20,000 characters of each text. In 8.0.0.
+
+### Low
+
+- **Deleting an account said nothing of the keys it had made.** They go on working (a key can stand for a service), and the answer now names them (`keys_still_active`), so that the person who deletes the account decides about each. In 8.0.0.
+
 ## Open
 
 Nothing that is an attack. The remainders are in the next sections, and one feature gap:
@@ -1189,6 +1208,7 @@ Nothing that is an attack. The remainders are in the next sections, and one feat
   any address, with the names of its hosts and tickets in it. Nothing proves that an address belongs to the person who typed it (a confirmation by mail needs a page that this release does not have), and the setting is yours to turn on knowing that.
 - **A key of yours can carry the label of an account, and a tenant's administrator can tell which names your keys carry.** You name your keys as you like (a key that nothing limits keeps its label), so a key can be labelled with the name of an account of a tenant that was made first, and the
   refusal to give an account a name that a key has tells a tenant's administrator that the name is taken (400 where a free name gives 201). What your key makes is told from the tenant's by the stamp that the row carries, not by the name, and the label of a key is not a secret (it is in your audit trail).
+- **The keys that an account made go on working when the account is deleted.** A key can stand for a service and outlive the person who made it, so it is not revoked with the account. The answer of the delete names them, and revoking is a decision for the person who deletes the account (**Settings > API keys**).
 - **User names are one namespace for the installation.** A tenant's administrator that makes an account with the name of another organisation's account is told that the name exists. Telling a taken name from a free one is what a shared namespace
   does, and a name per tenant would change every sign-in. The names of the operator's and of other tenants' accounts can be tried one by one, at the rate that the account routes allow.
 - **Each organisation has its own limit, so the store can hold more than the limit says.** 50 API keys is 50 for the operator and 50 for each tenant. The limits were there to bound the size of a store, and the number of tenants bounds it now (200 at most).

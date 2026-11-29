@@ -14466,7 +14466,7 @@ def handle_kb_article(aid):
     respond(200, {'ok': True})
 
 
-_TICKET_EMAIL_RE = re.compile(r"[A-Za-z0-9._%+'-]+@[A-Za-z0-9.-]+\.(?:xn--[A-Za-z0-9-]{1,59}|[A-Za-z]{2,})(?![A-Za-z0-9-])")      # the same local-part characters as the poller's reading of a From line (tickets_handlers._FROM_ADDR)
+_TICKET_EMAIL_RE = re.compile(r"(?<![A-Za-z0-9._%+'-])[A-Za-z0-9._%+'-]+@[A-Za-z0-9.-]+\.(?:xn--[A-Za-z0-9-]{1,59}|[A-Za-z]{2,})(?![A-Za-z0-9-])")      # the same local-part characters as the poller's reading of a From line (tickets_handlers._FROM_ADDR)
 
 
 
@@ -39546,12 +39546,19 @@ def handle_user_delete(username):
                     leftovers.append(_what)
         except Exception as _e:                              # pragma: no cover
             sys.stderr.write(f'[remotepower] {_what} purge failed: {_e}\n')
+    # 8.0.2 (the eleventh read): the keys that this account made go on working (a key can stand for a service, and is the operator's to revoke), and the answer used to say nothing of them. They are
+    # named, so that the person who deletes the account decides about each (Settings > API keys).
+    try:
+        _kept_keys = sorted(str(k.get('name') or '')[:64] for k in (_load_ro(APIKEYS_FILE) or {}).values()
+                            if isinstance(k, dict) and k.get('created_by_person') == username and k.get('active', True))
+    except Exception:                                        # pragma: no cover
+        _kept_keys = []
     audit_log(requester, 'user_delete',
-              detail=f'user={username} also_removed={",".join(leftovers) or "none"}')
+              detail=f'user={username} also_removed={",".join(leftovers) or "none"} keys_still_active={len(_kept_keys)}')
     # What SURVIVES is reported rather than left for the operator to discover:
     # ticket authorship, time entries and the hash-chained audit trail are
     # retained , and GET /api/privacy/subject enumerates them.
-    respond(200, {'ok': True, 'also_removed': leftovers,
+    respond(200, {'ok': True, 'also_removed': leftovers, 'keys_still_active': _kept_keys,
                   'note': 'Ticket authorship, time entries and audit-log actor '
                           'fields naming this user are retained as business and '
                           'evidential records. GET /api/privacy/subject?who='
@@ -44019,7 +44026,12 @@ def handle_schedule_list():
     schedule = load(SCHEDULE_FILE)
     visible = _confined_host_ids()
     jobs = schedule.get('jobs', [])
-    respond(200, jobs if visible is None else [j for j in jobs if isinstance(j, dict) and j.get('device_id') in visible])
+    if visible is None:
+        respond(200, jobs)
+    # the eleventh read: and a tenant does not read the jobs of ANOTHER tenant: a job that a tenant made for a host that was handed over is not the new owner's to read (the command, the script id)
+    gate = _tenant_gate()
+    respond(200, [j for j in jobs if isinstance(j, dict) and j.get('device_id') in visible
+                  and (gate in (None, DEFAULT_TENANT) or _script_gate_of_job(j) in (None, gate))])
 
 
 def _valid_cron(expr):
@@ -44422,6 +44434,10 @@ def _fire_schedule_job(job):
         # the whole fleet. `cmds` below stays a private copy; it is edited before it is persisted.
         devices = _load_ro(DEVICES_FILE)
         if dev_id in devices:
+            # 8.0.2 (the eleventh read): a job of a tenant acts on a host that is that tenant's NOW; the operator moves hosts between customers, and the job of the first went on queueing its commands
+            if not _job_may_act_on_host(job, devices[dev_id]):
+                log_command(f"scheduler({job['actor']})", dev_id, job['device_name'], command + ' (skipped: the host belongs to another tenant now)')
+                return
             # v3.14.0: wake-on-LAN can't be queued (the host is down) —
             # the server sends the magic packet directly when due.
             if command == 'wol':
@@ -50224,8 +50240,16 @@ def _script_gate_of_job(job):
     if 'tenant_gate' in job:
         tenant = job.get('tenant_gate')
         return None if not tenant or tenant == DEFAULT_TENANT else tenant
-    tenant = _label_tenant(job.get('actor'), _row_ts(job))
+    tenant = _label_tenant(job.get('actor') or job.get('created_by'), _row_ts(job))
     return None if tenant == DEFAULT_TENANT else tenant
+
+
+def _job_may_act_on_host(job, dev):
+    """8.0.2 (the eleventh read): whether a stored job (a schedule, a backup job, a scan or a network scan schedule) of its maker may act on this host NOW. A job names its host by id, and checked the
+    maker's tenant and scope only when it was made: the operator moves a host from one customer to another (`POST /api/devices/<id>` with a tenant), and the jobs of the first customer went on queueing
+    their commands on it, as root, for the second. The operator's own jobs act on any host; a tenant's job acts on a host that is that tenant's."""
+    gate = _script_gate_of_job(job)
+    return gate is None or (isinstance(dev, dict) and _device_tenant(dev) == gate)
 
 
 def _visible_scripts(scripts):
@@ -53075,11 +53099,11 @@ def handle_netscan_schedules():
         respond(400, {'error': 'interval_minutes must be an integer (minutes, 15..10080)'})
     sid = secrets.token_hex(8)
     with _LockedUpdate(NETSCAN_SCHEDULES_FILE) as scheds:
-        if _org_count_new(scheds.values(), {'device_id': dev_id, 'created_by': actor}) >= MAX_NETSCAN_SCHEDULES:      # 8.0.2 (the fifth read): per organisation, the one that will count the schedule
+        if _org_count_new(scheds.values(), {'device_id': dev_id, 'created_by': actor, 'tenant_gate': _tenant_gate()}) >= MAX_NETSCAN_SCHEDULES:      # 8.0.2 (the fifth read): per organisation, the one that will count the schedule (the creator's, as it is stamped)
             respond(400, {'error': f'schedule limit reached (max {MAX_NETSCAN_SCHEDULES})'})
         scheds[sid] = {'id': sid, 'device_id': dev_id, 'subnet': subnet,
                        'interval_minutes': interval, 'enabled': True,
-                       'last_run': 0, 'created_by': actor, 'created': int(time.time())}
+                       'last_run': 0, 'created_by': actor, 'created': int(time.time()), 'tenant_gate': _tenant_gate()}
     audit_log(actor, 'netscan_schedule_create',
               detail=f'device={dev_id} subnet={subnet} every={interval}m'[:200])
     respond(201, {'ok': True, 'id': sid})
@@ -53137,8 +53161,12 @@ def run_netscan_schedules_if_due():
             if now - (s.get('last_run') or 0) >= interval_secs:
                 due.append(dict(s))
                 s['last_run'] = now
+    _hosts_now = _load_ro(DEVICES_FILE) or {}
     for s in due:
         try:
+            # 8.0.2 (the eleventh read): the host has to be the maker's NOW (see _job_may_act_on_host)
+            if not _job_may_act_on_host(s, _hosts_now.get(s['device_id'])):
+                continue
             _queue_command_batch([s['device_id']], f'netscan:{s["subnet"]}', f'schedule:{s["id"]}')
         except Exception as _e:
             sys.stderr.write(f'[remotepower] netscan schedule {s.get("id")} fire error: {_e}\n')
@@ -65038,6 +65066,11 @@ def _create_scheduled_scan(sc):
         dev = device_get(dev_id)
         if not isinstance(dev, dict):
             return
+        # 8.0.2 (the eleventh read): the schedule of a tenant scans a host that is that tenant's NOW (the operator moves hosts between customers, and the attestation of the first customer does
+        # not hold for the second)
+        if not _job_may_act_on_host(sc, dev):
+            audit_log('scheduler', 'scheduled_scan_skipped', f'schedule={sc.get("id")} host={dev_id}: the host belongs to another tenant now')
+            return
         # v6.4.3: an on-host audit runs on the device's OWN agent, and lynis is
         # wired in the Linux agent only. handle_scans_create refuses these at
         # the door and _claim_agent_scan refuses to hand one out — but a
@@ -65241,7 +65274,7 @@ def handle_scan_schedules_create():
         if sat_id not in _sats or not _sats[sat_id].get('scanner'):
             respond(400, {'error': 'unknown or non-scanner satellite'})
     scheds = load(SCAN_SCHEDULES_FILE) or {}
-    if _org_count_new(scheds.values(), {'device_id': dev_id, 'actor': actor}) >= 100:      # 8.0.2 (the fifth read): per organisation, the one that will count the schedule
+    if _org_count_new(scheds.values(), {'device_id': dev_id, 'actor': actor, 'tenant_gate': _tenant_gate()}) >= 100:      # 8.0.2 (the fifth read): per organisation, the one that will count the schedule (the creator's, as it is stamped)
         respond(400, {'error': 'schedule limit reached (max 100)'})
     now = int(time.time())
     sid = secrets.token_hex(8)
@@ -65249,7 +65282,7 @@ def handle_scan_schedules_create():
     rec = {'id': sid, 'name': name, 'device_id': dev_id, 'scan_target_id': st_id,
            'tool': tool, 'profile': profile, 'intensity': intensity,
            'satellite_id': sat_id, 'cron': cron, 'enabled': True,
-           'created': now, 'actor': actor, 'last_run': 0,
+           'created': now, 'actor': actor, 'last_run': 0, 'tenant_gate': _tenant_gate(),
            'next_run': _cron_next(cron, now) or 0}
     with _LockedUpdate(SCAN_SCHEDULES_FILE) as st:
         st[sid] = rec

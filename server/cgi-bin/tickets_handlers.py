@@ -1162,17 +1162,19 @@ def _ticket_contact_email(device_id):
     for c in (rec.get('contacts') or []):
         vals = c.values() if isinstance(c, dict) else [c]
         for v in vals:
-            m = A._TICKET_EMAIL_RE.search(str(v))
+            m = A._TICKET_EMAIL_RE.search(str(v)[:2000])
             if m:
                 return m.group(0)
     blobs = [str(rec.get('documentation') or '')]
-    for d in (rec.get('docs') or []):
+    for d in (rec.get('docs') or [])[:20]:
         if isinstance(d, dict):
             blobs.append(str(d.get('body') or ''))
     dev = (A.load(A.DEVICES_FILE) or {}).get(device_id) or {}
     blobs.append(str(dev.get('notes') or ''))
     for b in blobs:
-        m = A._TICKET_EMAIL_RE.search(b)
+        # the eleventh read: the text is the host owner's to write (64 KB in each of 51 places), and a pattern that starts at every character of a long run made one request cost seconds: the pattern
+        # starts at the start of a run now (api._TICKET_EMAIL_RE), and a contact is looked for in the first 20,000 characters of each text only
+        m = A._TICKET_EMAIL_RE.search(b[:20000])
         if m:
             return m.group(0)
     return ''

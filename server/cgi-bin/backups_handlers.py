@@ -1984,6 +1984,11 @@ def process_backup_jobs():
             for dev_id in _backup_job_targets(job):
                 if dev_id not in devices:
                     continue
+                # 8.0.2 (the eleventh read): the host has to be the maker's NOW (a tenant's job went on queueing its command on a host that the operator had moved to another customer)
+                if not A._job_may_act_on_host(job, devices[dev_id]):
+                    A.log_command(f'backup({job["created_by"]})', dev_id, devices[dev_id].get('name', dev_id),
+                                  f'backup:{job["name"]} SKIPPED (the host belongs to another tenant now)')
+                    continue
                 # 8.0.2: the shared pre-flight of every command (a quarantined host, an audit-mode agent, server maintenance mode): the host is skipped, and the
                 # history says why. A quarantined host was skipped without a word and the other two were not asked.
                 _blocked = A._command_block_reason(devices[dev_id], f'exec:{_bc}')
