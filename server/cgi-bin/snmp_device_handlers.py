@@ -516,9 +516,9 @@ def handle_snmp_trap_rules():
         rules = st.get('rules')
         if not isinstance(rules, list):
             rules = []
-        if len(rules) >= _MAX_TRAP_RULES:
+        if A._pool_full(rules, _MAX_TRAP_RULES):      # 8.0.2 (the twentieth read): the whole file was one count, and a key limited to a group made all 200
             A.respond(400, {'error': f'trap rule limit reached (max {_MAX_TRAP_RULES})'})
-        rules.append(rule)
+        rules.append(A._stamp_scope(rule))
         st['rules'] = rules
     A.audit_log(actor, 'snmp_trap_rule_create',
                 detail=f'oid={rule["oid_prefix"]} severity={rule["severity"]}')
@@ -550,6 +550,8 @@ def handle_snmp_trap_rule(rule_id):
         rules = st.get('rules') or []
         for i, r in enumerate(rules):
             if r.get('id') == rule_id:
+                if r.get('scope_gate') is not None:
+                    rule['scope_gate'] = r['scope_gate']      # the stamp stays with the rule
                 rules[i] = rule
                 break
         else:

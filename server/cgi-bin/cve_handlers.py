@@ -851,6 +851,7 @@ def handle_cve_ignore_add():
         entry['tenant'] = owner
     elif A._tenancy_enforced():
         entry['tenant'] = ''      # the operator's own record says so (see _ignore_owner_gate); with no tenancy there is nobody to tell it from
+    A._stamp_scope(entry)     # 8.0.2 (the twentieth read): whose share the record counts against, for a key limited to part of the fleet (it may accept a risk for a host of its own)
     # Read and written under the store's lock: two administrators who accept a risk together took one another's record away.
     with A._LockedUpdate(A.CVE_IGNORE_FILE) as ignore_data:
         records = A.checks_mod.cve_ignore_records(ignore_data.get(vuln_id))
@@ -860,9 +861,13 @@ def handle_cve_ignore_add():
         # stood here was that answer). Each organisation's records are its own.
         # the records a host acceptance wrote stay: the caller's record of this id for one finding is not the acceptance of a host, and neither counts for the other's ceiling
         kept = [r for r in records if _ignore_owner_gate(r) != owner or A.checks_mod.is_host_accept(r)]
-        held = sum(1 for value in ignore_data.values() for r in A.checks_mod.cve_ignore_records(value)
-                   if _ignore_owner_gate(r) == owner and not A.checks_mod.is_host_accept(r)) - (len(records) - len(kept))
-        if held >= MAX_IGNORES_PER_OWNER:
+        _own = [r for value in ignore_data.values() for r in A.checks_mod.cve_ignore_records(value)
+                if _ignore_owner_gate(r) == owner and not A.checks_mod.is_host_accept(r)]
+        _replaced = [r for r in records if all(r is not k for k in kept)]          # the caller's own record of this id, which the new one takes the place of
+        _own = [r for r in _own if all(r is not x for x in _replaced)]
+        held = len(_own)
+        # 8.0.2 (the twentieth read): a key limited to part of the fleet holds a fifth of the organisation's limit (it fills the operator's 5,000 with the records of its own hosts, and the operator is refused)
+        if held >= MAX_IGNORES_PER_OWNER or A._scope_share_reached(_own, MAX_IGNORES_PER_OWNER):
             A.respond(400, {'error': 'Too many accepted risks. Remove some first.', 'limit': MAX_IGNORES_PER_OWNER})
         ignore_data[vuln_id] = _pack_ignore_records(kept + [entry])
     A.audit_log(actor, 'cve_ignore_add',

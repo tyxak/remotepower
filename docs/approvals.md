@@ -94,7 +94,8 @@ came from an AI. Only administrators see the page.
 - A request that nobody decides within one hour becomes **expired** and raises the
   *MCP confirmation expired without operator decision* event.
 - The page keeps at most 200 requests for each organisation. When an organisation holds more, its oldest requests that nobody waits on go first, and then its
-  oldest waiting ones, which expire like any request that nobody answers. Another organisation's requests are never removed to make room. **Clear resolved**
+  oldest waiting ones, which expire like any request that nobody answers. Another organisation's requests are never removed to make room, and a key limited to part of the fleet holds a fifth of them (40): its own oldest requests go first when
+  the page overflows. A request that a tenant parks for a rollout names no host and carries the tenant that parked it: that tenant's administrators and yours see it and may decide on it. **Clear resolved**
   removes the approved, rejected, failed and expired ones and leaves the pending ones.
 
 You see only the requests for hosts you may see. A tenant administrator decides on the

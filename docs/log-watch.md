@@ -208,7 +208,7 @@ cleared". Clearing a line also resolves the open alerts that captured it.
 Everything cleared is listed under **Logs → Cleared lines** and under
 **Settings → Ignored items** (the **Cleared log lines** section), with how many
 matches each has caught since. Un-clear one and it alerts again. The page keeps
-up to 2,000 clears. Clearing and un-clearing are audited (`log_ack_add` and
+up to 2,000 clears for each organisation (a key limited to part of the fleet holds a fifth of them), and the oldest clear of an organisation goes first, never another organisation's. Clearing and un-clearing are audited (`log_ack_add` and
 `log_ack_delete`).
 
 ### When the alert carries no line

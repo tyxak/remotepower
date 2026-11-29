@@ -113,12 +113,22 @@ echo "$AGENT_DIR"
         self.assertEqual(r.returncode, 0, r.stdout)
 
 
+def _restricting_icacls(text):
+    """The index of the `icacls.exe` call that takes the inheritance off and grants the two SIDs. 8.0.2: the owner of the folder is set on a line of its own right after the folder is made, so the
+    first `icacls.exe` of the installer is not the one that restricts it."""
+    for m in re.finditer(r"icacls\.exe", text):
+        line = text[text.rfind("\n", 0, m.start()) + 1:text.find("\n", m.start())]
+        if "/inheritance:r" in line:
+            return m.start()
+    return -1
+
+
 class TestWindowsDataFolderIsRestrictedFirst(unittest.TestCase):
     def setUp(self):
         self.text = WINDOWS.read_text()
 
     def test_icacls_restricts_the_data_folder_before_anything_is_put_into_it(self):
-        i = self.text.find("icacls.exe")
+        i = _restricting_icacls(self.text)
         self.assertGreater(i, 0, "the installer never restricts the data folder itself")
         line = self.text[self.text.rfind("\n", 0, i) + 1:self.text.find("\n", i)]
         for sid in ("*S-1-5-18:(OI)(CI)F", "*S-1-5-32-544:(OI)(CI)F", "/inheritance:r"):
@@ -132,7 +142,7 @@ class TestWindowsDataFolderIsRestrictedFirst(unittest.TestCase):
 
     def test_it_comes_right_after_the_folder_is_created(self):
         made = self.text.find("New-Item -ItemType Directory -Force -Path $installDir, $dataDir")
-        i = self.text.find("icacls.exe")
+        i = _restricting_icacls(self.text)
         self.assertTrue(0 < made < i)
         self.assertNotIn("Install-PythonIfMissing\n", self.text[made:i])
 

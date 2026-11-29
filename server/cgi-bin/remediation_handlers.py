@@ -107,7 +107,8 @@ def _record_remediation_attempt(rule, dev_id, event, script_id, status,
     now = int(time.time())
     g = A._rule_guard_params(rule)
     verify_at = (now + g['verify_seconds']) if (status == 'queued' and g['verify_seconds']) else None
-    dev_name = ((A.load(A.DEVICES_FILE) or {}).get(dev_id) or {}).get('name', dev_id)
+    _dev = (A.load(A.DEVICES_FILE) or {}).get(dev_id) or {}
+    dev_name = _dev.get('name', dev_id)
     att = {
         'id':          'rem-' + _secrets.token_hex(5),
         'ts':          now,
@@ -120,11 +121,16 @@ def _record_remediation_attempt(rule, dev_id, event, script_id, status,
         'status':      status if verify_at else ('done' if status == 'queued' else status),
         'reason':      str(reason)[:40],
         'verify_at':   verify_at,
+        # 8.0.2 (the twentieth read): the organisation is written with the row. The host that it names is looked up when the ledger is cut, and a host that is deleted leaves the row as history (host_purge keeps it), so
+        # the row would fall into the operator's share and a tenant that made 600 attempts and deleted the host pushed the operator's own attempts out of the 500
+        'tenant':      A._device_tenant(_dev),
     }
     with A._LockedUpdate(A.REMEDIATIONS_FILE) as store:
         attempts = store.setdefault('attempts', [])
         attempts.append(att)
-        del attempts[:-_LEDGER_MAX]
+        # 8.0.2 (the twentieth read): the newest _LEDGER_MAX of each organisation, and not of the installation: the guards read this ledger (the cooldown of a host, the cap on hosts per hour), and the
+        # attempts of a tenant's rule pushed the operator's rule's out of it, so the guard forgot that it had just fixed the host
+        A._trim_per_org(attempts, _LEDGER_MAX)
     return att['id']
 
 

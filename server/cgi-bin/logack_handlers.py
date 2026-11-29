@@ -243,12 +243,23 @@ def handle_log_ack_add():
         'hits': 0, 'last_hit': 0,
     }
     key = logsig.ack_key(did, unit, sig)
+    # 8.0.2 (the twentieth read): the organisation is written with the row, for the reason that the ledger of attempts has it: an acknowledgement of a host that is deleted stays, and was then read as the operator's
+    entry['tenant'] = (A._device_tenant((A._load_ro(A.DEVICES_FILE) or {}).get(did) or {}) if did else (A._tenant_gate() or A.DEFAULT_TENANT))
+    A._stamp_scope(entry)
     with A._LockedUpdate(A.LOG_ACKS_FILE) as store:
         acks = store.setdefault('acks', {})
         acks[key] = entry
-        if len(acks) > MAX_LOG_ACKS:
-            for k in sorted(acks, key=lambda k: int((acks[k] or {}).get('ts', 0) or 0)
-                            )[:len(acks) - MAX_LOG_ACKS]:
+        # 8.0.2 (the twentieth read): the 2,000 are each organisation's own (a row belongs to the organisation of its host, and a fleet-wide one to the operator's), and a caller that a scope limits holds a
+        # fifth of them. It was one list for the installation and the oldest row went: a tenant's 60 acknowledgements pushed the operator's out, and the line that it had cleared alerted again.
+        _hosts, _users = A._load_ro(A.DEVICES_FILE) or {}, A._load_ro(A.USERS_FILE) or {}
+        _org = (lambda v: A._org_of_row(v, _hosts, _users) if A._tenancy_enforced() else A.DEFAULT_TENANT)
+        _mine = [k for k, v in acks.items() if isinstance(v, dict) and _org(v) == _org(entry)]
+        _oldest = lambda ks: sorted(ks, key=lambda k: int((acks[k] or {}).get('ts', 0) or 0))
+        for k in _oldest(_mine)[:max(0, len(_mine) - MAX_LOG_ACKS)]:
+            acks.pop(k, None)
+        if entry.get('scope_gate') is not None:
+            _stamped = [k for k in _mine if k in acks and (acks[k] or {}).get('scope_gate') == entry['scope_gate']]
+            for k in _oldest(_stamped)[:max(0, len(_stamped) - max(10, MAX_LOG_ACKS // 5))]:
                 acks.pop(k, None)
     A.audit_log(actor, 'log_ack_add', f'device={did or "*"} unit={unit or "*"} sig={sig}')
     # Close what is already open for this line, so acknowledging it clears the

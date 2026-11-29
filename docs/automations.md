@@ -68,7 +68,7 @@ or **suppressed** by a guard (the row says whether the per-host cooldown or the
 hosts/hour cap stopped it, or that the same script was already waiting in the host's
 queue, which means the host has not collected it yet and no second window starts). The table lists the hosts you can see
 (`GET /api/automation/remediations`, the newest 200 of the 500 attempts the server
-keeps). A `run_script` action never fires on `remediation_failed` itself (no
+keeps for each organisation: a tenant's attempts never push yours out of the ledger that the cooldown and the hosts-per-hour cap read). A `run_script` action never fires on `remediation_failed` itself (no
 fix-the-fix loops); notify/ticket actions on it are the intended way to escalate.
 
 ## Example

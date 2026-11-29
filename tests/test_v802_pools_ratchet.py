@@ -8,8 +8,7 @@ limited to prod refused each other. `tests/pools.py` lists, from the code, each 
   * such a function is not on ALLOWED (call `_pool_full`, or say why the count is not a limit on a caller),
   * a listed function no longer counts that way (take it off, so that the list only shrinks).
 
-The pools that a caller with a scope can reach are pinned below to keep a stamp on the rows they make (`scope_gate`), or to count by the host that a row names (`by_host`), because a pool whose rows carry
-neither has no share to count.
+The pools that a caller with a scope can reach are pinned below to keep a stamp on the rows they make (`scope_gate`), because a pool whose rows carry none has no share to count.
 """
 import sys
 import unittest
@@ -30,8 +29,9 @@ STAMPED = [
     ('api.py', 'handle_netscan_schedules'), ('api.py', 'handle_scan_schedules_create'), ('api.py', 'handle_apikeys_create'), ('api.py', 'handle_tasks_add'),
     ('api.py', '_te_store'), ('tickets_handlers.py', 'handle_tickets'), ('backups_handlers.py', 'handle_backup_job_create'), ('cmdb_handlers.py', 'handle_scoped_credentials_add'),
     ('provisioning_handlers.py', 'handle_rollouts_create'),
+    # the twentieth read: the two stores of mutes carry the stamp too (they were counted by the host that a row names, which took the operator's own rows of that host for the key's share)
+    ('api.py', 'handle_alert_mutes'), ('api.py', 'handle_exposure_mute'),
 ]
-BY_HOST = [('api.py', 'handle_alert_mutes'), ('api.py', 'handle_exposure_mute')]
 
 
 def compare(found):
@@ -81,11 +81,10 @@ class TestEveryLimitIsAskedByTheHelper(unittest.TestCase):
             # the ledger of time entries (200,000 rows, the operator's own) keeps the cheap `len` for the whole store and asks only for the share
             self.assertTrue('_pool_full(' in src or '_scope_share_reached(' in src, '%s:%s does not ask the helper' % (path, name))
 
-    def test_the_stores_that_compare_their_rows_as_they_are_count_by_the_host(self):
-        for path, name in BY_HOST:
-            src = P.function_source(path, name)
-            self.assertIsNotNone(src, '%s:%s is gone' % (path, name))
-            self.assertIn('by_host=True', src, '%s:%s keeps rows that cannot carry a stamp, so its share is counted by the host that a row names' % (path, name))
+    def test_no_limit_is_counted_by_the_host_that_a_row_names(self):
+        # the option is gone from the helpers: a share that takes another principal's rows of the same host for the caller's own was the twentieth read's finding
+        for path in sorted((P.CGI).glob('*.py')):
+            self.assertNotIn('by_host=True', path.read_text(), '%s counts a share by the host that a row names' % path.name)
 
 
 if __name__ == '__main__':

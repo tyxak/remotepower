@@ -409,6 +409,32 @@ class TestPortalTicketApproval(_Base):
         self.assertEqual((pending[0]['subject'], pending[0]['message']), ('help', 'hi'))
         self.assertTrue(pending[0]['id'].startswith('ptq_'))
 
+    def test_one_site_holds_a_fifth_of_the_queue_and_another_site_is_not_refused(self):
+        # 8.0.2 (the twentieth read): the queue is the operator's and the contacts of every customer add to it. One site held all of it (500) and the others were answered "queue is full".
+        self._contact('ct_a', 'a@x.io', 's1')
+        self._contact('ct_b', 'b@x.io', 's2')
+        self._enable_gate()
+        api.method = lambda: 'POST'
+        api.get_json_obj = lambda: {'subject': 'help', 'message': 'hi'}
+        real = api.MAX_PORTAL_TICKET_QUEUE
+        api.MAX_PORTAL_TICKET_QUEUE = 100          # a fifth of it is 20
+        try:
+            self._session('ct_a', 's1')
+            statuses = []
+            for _ in range(30):
+                self.call(api.handle_portal_tickets)
+                statuses.append(self._last.status)
+            self.assertEqual(statuses, [200] * 20 + [400] * 10, 'the first site: 20 waiting, then refused')
+            self.assertEqual(self.cap['b']['error'], 'approval queue is full — an operator needs to clear it first')
+            self._session('ct_b', 's2')
+            self.call(api.handle_portal_tickets)
+            self.assertEqual(self._last.status, 200, 'the other site is not refused because the first one filled its share')
+            pending = (api.load(api.PORTAL_TICKET_QUEUE_FILE) or {}).get('pending', [])
+            self.assertEqual(sorted({p['site'] for p in pending}), ['s1', 's2'])
+            self.assertEqual(len(pending), 21)
+        finally:
+            api.MAX_PORTAL_TICKET_QUEUE = real
+
     def test_approve_creates_the_real_ticket(self):
         self._contact('ct_a', 'a@x.io', 's1')
         self._session('ct_a', 's1')

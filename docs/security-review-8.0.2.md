@@ -15,10 +15,10 @@ It found **fourteen High issues, twenty-three Medium issues and twelve Low issue
 them is fixed.** Nothing rated Medium or higher is open. The tests written for this review fail on the code without its fix. The list of things that are not attacks and stay as
 they are is at the end.
 
-Twenty-three more rounds followed, each by someone who had not written what they read. They have a section each below: a last read of the newest commits and of the two newest features, a penetration test
+Twenty-four more rounds followed, each by someone who had not written what they read. They have a section each below: a last read of the newest commits and of the two newest features, a penetration test
 of the product as a person who holds an administrator's session and not their password, a read of every store and every route for whose data the caller may touch (the access findings), two
 passes made from the code itself (the scanners and the lists made by syntax tree, and the guides and the data checked against the code), a read of everything that changed after the penetration
-test, and eighteen reads of the fixes of that read. Every finding of them is fixed too. This is the count of each round:
+test, and nineteen reads of the fixes of that read. Every finding of them is fixed too. This is the count of each round:
 
 | Round | Findings (high / medium / low) |
 |---|---|
@@ -47,7 +47,8 @@ test, and eighteen reads of the fixes of that read. Every finding of them is fix
 | The sixteenth read of the fixes | 1 / 5 / 3 |
 | The seventeenth read of the fixes | 0 / 6 / 3 |
 | The eighteenth read of the fixes | 0 / 4 / 1 |
-| All of them | 39 / 175 / 137 |
+| The nineteenth read of the fixes | 0 / 9 / 5 |
+| All of them | 39 / 184 / 142 |
 
 The last read counts what each reviewer reported, and four pairs of its findings name one problem twice. One finding of the last read is rated Low to Medium and is counted as Low here. One finding of the third read of the fixes
 is rated High by one reader and Medium by the other (a tenant defines a smart group that the operator's scope names), and both readers found it: it is counted once, as Medium.
@@ -1354,6 +1355,32 @@ One more person read the batch above. It drove the share that a key limited to p
 
 - **A policy that found no room for its rollout skipped the run without a word, and a draft could be removed to make room.** The audit log says `autopatch_rollout_skipped` now, and only a rollout that has finished is removed. In 8.0.0.
 
+## The nineteenth read of the fixes
+
+One more person read the batch above. It listed every limit that counts a whole store and read who adds to each one, read the stores that are cut to their newest rows, and drove the ledger of parked changes with a key limited to a group and with a rollout that names no host. Four more findings came from the two scans that were built to close what it found.
+
+### Medium
+
+- **A rollout that a tenant started erased your pending approval.** The start of a rollout is parked with no host, and a row with no host was counted in your pool whoever parked it. A tenant's administrator that started its own draft rollout 230 times (every one answered 202) pushed your pending reboot out of the ledger. A parked row carries the tenant that parked it now, and the tenant's own administrators see it (they did not: a row with no host was shown to you only, so no second administrator of the tenant could decide on it). In 8.0.0.
+- **A key limited to a group could push your approvals out of the ledger from inside your own organisation.** 230 reboots of a host in its own scope erased your pending request for a host outside it. When the ledger overflows, a scope's rows are cut to a fifth of it (40) first. In 8.0.0.
+- **The roles, the SNMP trap rules and the enrolment tokens still counted the whole store, and the saved query templates carried no stamp.** A key limited to a group made 47 of the 50 roles and all 200 trap rules, and the enrolment tokens (1,000 for an organisation) had no share for it. Each asks the one helper now (the organisation's own rows and a key's fifth), carries the stamp, and keeps it when it is edited. The tenants together may hold the enrolment tokens up to all but a fifth of the total, so you always have room. In 8.0.0.
+- **A ticket kept 1,000 messages only when the messages came by mail.** A reply from the page, a mail sent from it, a customer's reply in the portal and the note of a recovered alert were not held to it: a tenant's administrator added 1,105 messages (9 MB) and your list of tickets took 0.12 s instead of 2 ms. One helper asks whether a ticket has room (1,000 messages and 200,000 characters) at all five places that add one, and a mail is refused before it is sent. In 8.0.0.
+- **Nothing bounded the accounts of a tenant.** An administrator made 120 accounts in 20 seconds, and 20,000 of them made every request of the installation 50 times slower. An organisation's administrators make at most 1,000 accounts by hand. In 8.0.0.
+- **A tenant's acknowledged log lines pushed yours out.** The 2,000 acknowledged lines were one list and the oldest went: 60 acknowledgements by a tenant erased yours, and the line you had cleared alerted again. The 2,000 are each organisation's own now, and a key limited to part of the fleet holds a fifth of them. In 8.0.0.
+- **The attempts of a tenant's rule pushed yours out of the ledger that the guards read.** The ledger of automation attempts (500) was one list. The cooldown of a host and the cap on hosts per hour read it, so after a tenant's rule had made 500 attempts (a suppressed attempt counts too) your rule's guard forgot that it had just fixed a host. The ledger, and the receipts of the autonomy loop (2,000, which wait for their verification), are cut for each organisation, and an attempt and an acknowledged line carry their organisation from the day they are written: the host that a row names is looked up when the list is cut, a deleted host leaves its rows as history, and they would have fallen into your share (a tenant that made 600 attempts and deleted the host pushed yours out). Found by the scan of the stores that are cut. In 8.0.0.
+- **A key limited to a group could fill your list of accepted risks.** A key may accept a risk for a host of its own, and the 5,000 accepted risks of an organisation were one pool: a key could make records for its own hosts until the 5,000 were gone, and your next one was answered "Too many accepted risks". The key holds a fifth of the pool (1,000), and a record that replaces its own is not a new row. Found by the scan of the limits on a whole store, once it counted counters as well as `len()`. In 8.0.0.
+- **One customer could fill the portal's approval queue.** A contact made 10 requests an hour and filled the 500 in two days; the contacts of every other site were answered "queue is full" until an operator cleared it. A site holds a fifth of it (100). Found by the scan of the limits on a whole store. In 8.0.0.
+
+### Low
+
+- **The share of a key counted other people's rows of the host.** The alert mutes and the exposure mutes were counted by the host that a row names, so your ten mutes of a host used up the share of a key that had made none. Both carry the stamp now, and the share counts what the key made. In 8.0.0.
+- **The audit line of a policy that found no room was written at every fire of its schedule.** 20 policies on a schedule of every minute wrote 20 lines a minute. It is written once an hour for a policy.
+- **The limit of the scan schedules was counted before the lock.** Sixteen requests at once at 99 of 100 made 111 to 114. It is counted under the lock that the row is added under.
+- **The debug log was never rotated.** While debug logging is on, any signed-in account may post 200 entries of 1 KB to it in one request. The file is moved aside to `debug.log.1` at 5 MB.
+- **The two lists of muted secrets were cut after the answer was built.** The 2,001st fingerprint (and an organisation's 1,001st host) was answered "muted" and dropped. It is refused with 400 now. Found by the scan of the stores that are cut.
+
+What holds this. `tests/global_caps.py` lists, from the code, the functions that lock a store and refuse a request when a count of the whole store (a `len()`, or a sum or a counter over its rows) reaches a limit: 39 are left, and each is on the list in `tests/test_v802_global_caps_ratchet.py` with the reason that nobody who is not the operator adds to it, checked against the route tables the dispatcher uses (`_PLATFORM_ROUTES` and `_OPERATOR_ORG_ROUTES`), or with the share that it keeps. `tests/global_trims.py` lists the functions that cut a store to its newest rows: 48 are left, with 16 helpers that cut a list they are handed (the alert ledger among them), each with its kind, and the two stores that a rule's guard and a waiting receipt are read from are cut for each organisation. Both lists only shrink.
+
 ## Open
 
 Nothing that is an attack. The remainders are in the next sections, and three feature gaps:
@@ -1512,6 +1539,9 @@ Nothing that is an attack. The remainders are in the next sections, and three fe
   locations and nginx cannot hide the line of its error log. An enrolment token has a limit of uses and an expiry. Advice: keep the error log readable by administrators only, as it is by default.
 - **`deploy-server.sh` runs gpg as root with a home directory that is in the application user's folder.** A file the application user put there (`gpg-agent.conf` names a program) is read by root at a deploy.
   It needs the application user to have been compromised already. Advice: deploy from a clean state, and look at `signing-gpg` when you do.
+
+- **Smart group names are one namespace for the installation.** A tenant's administrator that makes a group with the name of one of yours is refused (409), and so learns that the name is taken. The groups themselves stay inside the scope that made them. Do not put anything in the name of a group that you would not tell a tenant. A name that is kept for each organisation would change what every rule, role and rollout that names a group refers to, so it is not built.
+- **The records that every organisation feeds are cut to their newest rows for the whole installation.** The inbound webhook log, the dead letters of your channels, the lines that a digest holds, the buffer of SNMP traps, the list of after-hours events, the gateway's session list and the memory of what fixed an incident drop the oldest rows of everybody when one organisation adds a lot. So does the alert ledger of 5,000: resolved alerts go first, and an open one goes only when all 5,000 are open at once. They are read as history, not as a state that something decides by. The audit log, the fleet events and the command history write what they cut to an archive first. What a guard or a person waits on (the ledger of parked changes, the acknowledged log lines, the ledger of automation attempts, the receipts of the autonomy loop) is cut for each organisation instead.
 
 ## Not found
 

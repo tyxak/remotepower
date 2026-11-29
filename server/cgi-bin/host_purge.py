@@ -167,7 +167,8 @@ RULES: dict[str, tuple[Rule, ...]] = {
     "devices.json": (
         put(field="connected_to", to={"connected_to": ""}),
         unlist("*", "depends_on"),
-        put(field="ups_dependency.source_device_id", to={"ups_dependency": {}}),  # 8.0.2: a host that was told to shut down with a UPS host that is gone
+        # 8.0.2: a host that was told to shut down with a UPS host that is gone
+        put(field="ups_dependency.source_device_id", to={"ups_dependency": {}}),
     ),
     "config.json": (
         put("integrations", field="device_id", to={"device_id": ""}),

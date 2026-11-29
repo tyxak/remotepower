@@ -42,6 +42,7 @@ ROUNDS = {
     "The sixteenth read of the fixes": "The sixteenth read of the fixes",
     "The seventeenth read of the fixes": "The seventeenth read of the fixes",
     "The eighteenth read of the fixes": "The eighteenth read of the fixes",
+    "The nineteenth read of the fixes": "The nineteenth read of the fixes",
 }
 
 

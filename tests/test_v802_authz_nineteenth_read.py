@@ -285,11 +285,12 @@ class TestTheShareHelper(unittest.TestCase):
         self.assertFalse(a._scope_share_reached(rows, 20), 'the operator\'s own count')
         self.assertTrue(a._scope_share_reached(rows, 20, org='acme'))
 
-    def test_a_store_that_cannot_carry_a_stamp_counts_by_the_host_a_row_names(self):
+    def test_the_share_is_what_the_stamp_names_and_not_what_a_row_says_about_a_host(self):
         a = self.api
-        rows = [{'device_id': 'web1'}] * 10 + [{'device_id': 'db1'}] * 30 + [{'device_id': 'acme1'}] * 30 + [{'no': 'host'}]
-        self.assertTrue(a._scope_share_reached(rows, 20, by_host=True), 'ten rows on a host of the scope')
-        self.assertFalse(a._scope_share_reached(rows[10:], 20, by_host=True), 'rows on hosts outside the scope, and on another organisation\'s host, are not its share')
+        # 8.0.2 (the twentieth read): the count by the host that a row names took the operator's own rows of that host for the key's share; both mute stores carry the stamp now
+        rows = [{'device_id': 'web1'}] * 30 + [{'device_id': 'web1', 'scope_gate': {'type': 'groups', 'values': ['dev']}}] * 30
+        self.assertFalse(a._scope_share_reached(rows, 20), 'rows that name a host of the scope and carry no stamp of it are not its share')
+        self.assertTrue(a._scope_share_reached(rows + [{'device_id': 'web1', 'scope_gate': self.stamp}] * 10, 20), 'ten rows that carry its stamp are')
 
     def test_the_pool_is_full_for_the_organisation_or_for_the_share(self):
         a = self.api
@@ -476,6 +477,7 @@ class TestAPolicyThatFindsNoRoomForItsRolloutSaysSo(unittest.TestCase):
         self.audited = []
         self._audit = a.audit_log
         a.audit_log = lambda *args, **kw: self.audited.append((args, kw))
+        a._AUTOPATCH_SKIP_AUDITED.clear()      # 8.0.2 (the twentieth read): the line is written once an hour for a policy, and these tests use one policy
 
     def tearDown(self):
         self.api.audit_log = self._audit

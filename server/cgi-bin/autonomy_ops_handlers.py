@@ -134,7 +134,8 @@ def _append_receipt(rec):
                 store['receipts'] = rows
                 return
         rows.append(rec)
-        store['receipts'] = rows[-_RECEIPT_MAX:]
+        # 8.0.2 (the twentieth read): the newest _RECEIPT_MAX of each organisation (a receipt waits for its verification), not of the installation
+        store['receipts'] = A._trim_per_org(rows, _RECEIPT_MAX)
 
 
 def _visible_receipts(rows):

@@ -449,7 +449,8 @@ Limit: **200 tenants** per instance, and the built-in `default` tenant counts as
 
 **Every account-creation path stamps a tenant**. `POST /api/users`
 and Admin → Users stamp the **creator's** tenant; SSO/SAML/SCIM/LDAP JIT
-provisioning stamps `sso_default_tenant` (see [sso.md](sso.md)).
+provisioning stamps `sso_default_tenant` (see [sso.md](sso.md)). An administrator makes at most 1,000 accounts by hand for an organisation: the next answers 400, and a tenant that fills its own
+limit does not take the operator's.
 
 This matters because an account with no `tenant_id` falls back to `default`, and
 an account with `role=admin` in the `default` tenant *is* a platform superadmin.

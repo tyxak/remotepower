@@ -304,7 +304,7 @@ A regex that a crafted value could make very slow is refused when you save the r
   match and what it would do — a mistyped OID prefix otherwise looks exactly
   like a correct one until the host happens to emit.
 
-`GET/POST /api/snmp/trap-rules`, `PATCH/DELETE /api/snmp/trap-rules/{id}`.
+`GET/POST /api/snmp/trap-rules`, `PATCH/DELETE /api/snmp/trap-rules/{id}`. The list holds 200 rules, and a key limited to part of the fleet holds a fifth of them (40).
 
 **SNMP polling** is separate: per host, `POST /api/devices/{id}/snmp/poll` polls
 now and `GET /api/devices/{id}/snmp/deep` runs a deep inspection.

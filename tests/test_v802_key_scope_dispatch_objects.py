@@ -478,7 +478,7 @@ class TestTheStampTest(unittest.TestCase):
 
 # ── the class ────────────────────────────────────────────────────────────────────────────────────────────────────────────────
 
-# The functions that write a tenant on an object and no scope, each with the reason.
+# The functions that write a tenant on an object and no scope, each with the reason. (8.0.2, the twentieth read: `handle_tunnel_add` and `handle_tasks_add` came off it: `_stamp_scope` puts a scope on them since the nineteenth.)
 _STAMPS_NO_SCOPE = {
     # 8.0.2: `handle_scripts_add` is not here any more. A script is text that a rule, a rollout or a person runs on the hosts that THEY reach, so the stamp of the rule or the rollout does not
     # confine what a key limited to one group writes into a script that a person's rule runs on every host. The script carries the scope of its author, and its edit and delete ask it
@@ -486,13 +486,13 @@ _STAMPS_NO_SCOPE = {
     '_fetch_ticket_replies':'the only stamp here is `tenant_gate: None` on the ticket that a mail from an unknown sender opens: it is the operator\'s helpdesk, it names no host and dispatches nothing; the stamp keeps it from being read as the ticket of an account that took the name `email` (8.0.2, the eighth read)',
     '_create_scheduled_ticket':'the ticket that a schedule of an instance administrator opens names a host (or none) and dispatches nothing; the stamp is the organisation of that host, so the ticket stays there when the host is deleted (8.0.2, the eighth read)',
     '_run_automation_action':'the only stamp here is on the ticket that an open_ticket action opens: it names the host that the event is about and dispatches nothing; the stamp keeps the ticket with the organisation of that host once the host is deleted (8.0.2, the seventh read)',
-    'handle_tunnel_add': 'a tunnel is a line of the network map between two hosts that the caller sees: nothing dispatches it and it reaches no host; the stamp says whose it is, for the limit that is counted per organisation (8.0.2, the sixth read)',
-    'handle_tasks_add': 'a task is a row of the board and nothing dispatches it later: it runs nothing and reaches no host, so the stamp only says whose board it is (8.0.2, the fourth read); a task that names a host is judged by the host, and the key\'s own scope is asked on the host and on whoever made a task that names none',
 }
 
 
 def _key_writes(node, key):
-    """Whether a function writes `key` as a key of a dict it builds or as an item it assigns (`x[key] = ...`)."""
+    """Whether a function writes `key` as a key of a dict it builds or as an item it assigns (`x[key] = ...`); for `scope_gate`, also through `_stamp_scope(row)`, the helper that puts the stamp on a row (8.0.2, the nineteenth read)."""
+    if key == 'scope_gate' and any(isinstance(n, ast.Call) and ast.unparse(n.func).split('.')[-1] == '_stamp_scope' for n in ast.walk(node)):
+        return True
     for n in ast.walk(node):
         if isinstance(n, ast.Dict) and any(isinstance(k, ast.Constant) and k.value == key for k in n.keys):
             return True

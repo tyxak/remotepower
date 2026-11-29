@@ -761,6 +761,8 @@ def handle_ticket_update(tid):
                             t['parent'] = _pt['id']
             msg = A._sanitize_str(str(body.get('message', '')), 8000).strip()
             if msg:
+                if not A._ticket_has_room(t, len(msg)):      # 8.0.2 (the twentieth read): a ticket keeps a bounded number of messages and characters, whoever adds one
+                    A.respond(400, {'error': 'this ticket holds as many messages as it can: open a new one'})
                 direction = str(body.get('direction', 'note'))
                 if direction not in ('note', 'out', 'in'):
                     direction = 'note'
@@ -1083,6 +1085,8 @@ def handle_ticket_send_email(tid):
               if x.get('id') == tid), None)
     if not t:
         A.respond(404, {'error': 'ticket not found'})
+    if not A._ticket_has_room(t, len(text)):      # 8.0.2 (the twentieth read): asked before the mail is sent, since a mail that was sent and could not be kept is a message that nobody can read again
+        A.respond(400, {'error': 'this ticket holds as many messages as it can: open a new one'})
     to = (A._sanitize_str(str(body.get('to', '')), 200).strip()
           or t.get('to_email') or A._ticket_contact_email(t.get('device_id')))
     if '@' not in to:
@@ -1539,8 +1543,8 @@ def _fetch_ticket_replies():
             tk0 = (next((x for x in ((A._load_ro(A.TICKETS_FILE) or {}).get('tickets') or []) if x.get('number') == number), None)
                    if number is not None else None)
             joins = bool(tk0) and _reply_may_join(tk0, frm_email, staff, A._ticket_tenant(tk0, _hosts))
-            if joins and len(tk0.get('messages') or []) >= A.MAX_TICKET_MESSAGES:
-                continue          # a ticket keeps MAX_TICKET_MESSAGES messages: a reply past that is not added
+            if joins and not A._ticket_has_room(tk0, len(text)):
+                continue          # a ticket keeps MAX_TICKET_MESSAGES messages and MAX_TICKET_CHARS characters of them: a reply past that is not added
             budget['skipped'] = 0
             atts = A._email_attachments(msg, budget)   # v5.4.1: store inbound attachments (8.0.2: inside what the folder may still take)
             if budget['skipped']:

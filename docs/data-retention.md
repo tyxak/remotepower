@@ -30,6 +30,9 @@ So set the numbers you need, and check the row caps in the table below against t
 | Metric samples (host trend charts) | JSON backend: 1,440 samples per host, about a day. SQLite and Postgres: none | `metric_samples_retention_days` | off |
 | CPU time (the chart in a host's Metrics window) | 288 samples per host, about two days, at most one a minute | none | none |
 | Ingested log lines | optional byte cap per unit (`log_buffer_max_bytes_per_unit`) | `log_buffer_retention_hours` | **6** hours |
+| Acknowledged log lines | 2,000 for each organisation; the oldest of an organisation goes first | none (an acknowledgement has its own expiry) | none |
+| Automation attempts (the list that the cooldown and the hosts-per-hour cap of a rule read) | 500 for each organisation | none | none |
+| Autonomy receipts | 2,000 for each organisation | none | none |
 
 "Off" means 0 or unset: nothing is trimmed by age. The age settings count whole days (0 to 3,650).
 
