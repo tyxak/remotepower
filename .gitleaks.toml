@@ -34,12 +34,11 @@ paths = [
   '''\.claude/.*''',                # gitignored assistant notes — carry the same public
                                     # PGP fingerprint (validpgpkeys=), not a secret
 
-  # ── Documentation examples — illustrative tokens / Authorization headers,
-  #    never real credentials (docs audit confirms no sensitive leaks) ───────
-  '''docs/.*\.md''',
+  # ── Files that hold made-up tokens by their nature (assistant notes that are not shipped, AUR metadata) ───────
+  #    8.0.2: docs/*.md and README.md are NOT listed here any more. A path in this list hides everything in the file, so a real token pasted into a guide went through the commit and
+  #    push hooks unseen (a made-up ghp_ token in five places was reported in one of them). The few placeholders of the guides are allowed by their whole value below.
   '''CLAUDE\.md''',
   '''opencode\.md''',
-  '''README\.md''',
   '''.*\.SRCINFO''',                # AUR metadata: example install snippets
   '''.*Manual\.html''',             # removed in v4.8.0 — only in git history
   '''server/html/static/js/i18n\.js''',  # translation data: UI label strings only
@@ -52,13 +51,19 @@ paths = [
   '''tests/test_v802_correct_iac_masking\.py''',  # FAKE private-key markers, the AWS documentation example id, the JWT sample of jwt.io and a made-up curl password that assert the secret mask hides them
 ]
 
-# Example-token regexes used across docs/CLI help (placeholder credentials), the
-# translatable SSH-key marker LABEL (no key body), and code comparisons against
-# config KEY NAMES (e.g. `key == 'saml_idp_x509_cert'`) — none are real secrets.
+# Example-token regexes used across docs/CLI help (placeholder credentials) and code
+# comparisons against config KEY NAMES (e.g. `key == 'saml_idp_x509_cert'`) — none are
+# real secrets. 8.0.2: the header of an OpenSSH private key is NOT allowed here any more. A
+# regex of the allowlist applies to every file, and a finding of the private-key rule starts
+# with that header, so an OpenSSH key committed anywhere was let through the commit hook (a PEM
+# RSA key was stopped). A fixture that needs the header builds it from two pieces at run time.
 regexes = [
+  # the placeholders that the guides and the README print (matched by their whole value: a real secret in the same line is still reported)
+  '''^YOUR[-_]API[-_]KEY$''',
+  '''^YOUR_TOKEN$''',
+  '''^a1b2c3\.\.\.64-hex-chars-total$''',
   '''(?i)bearer\s+(your[-_]?token|<token>|paste[-_ ]?the[-_ ]?token|example|xxx+)''',
   '''(?i)(api[-_]?key|token)\s*[:=]\s*["']?(your|example|paste|xxx+|changeme)''',
-  '''-----BEGIN OPENSSH PRIVATE KEY-----''',
   '''(?i)(saml|oidc|ldap)_[a-z0-9_]*''',  # SSO config KEY-NAME literals (not secrets)
   '''x509_cert''',
   # Field names, not values: the sshd setting the agent reports and the DOM ids

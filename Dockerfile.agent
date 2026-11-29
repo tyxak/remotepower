@@ -7,7 +7,8 @@
 #
 # This is a DIFFERENT image from the server (ghcr.io/tyxak/remotepower); it is
 # published as ghcr.io/tyxak/remotepower-agent.
-FROM python:3.15-slim
+# 8.0.2: Python 3.14, the version the gate runs (see the Dockerfile of the server for why not 3.15).
+FROM python:3.14-slim
 
 # Injected by the release workflow (--build-arg VERSION=<tag>); "dev" for local builds.
 ARG VERSION=dev

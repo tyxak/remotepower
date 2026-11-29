@@ -101,4 +101,6 @@ fi
 [ -f /etc/remotepower/ca.crt ] && export RP_CA_BUNDLE="${RP_CA_BUNDLE:-/etc/remotepower/ca.crt}"
 
 log "Starting agent (HOST_ROOT=$HOST_ROOT, interval=${RP_INTERVAL:-60}s)…"
+# 8.0.2: the enrolment token has done its work (the agent is enrolled, or it was before). It would otherwise stay in the environment of the agent, which runs as root, and of every program the agent starts.
+unset RP_ENROLL_TOKEN REMOTEPOWER_ENROLL_TOKEN
 exec "$AGENT" run --interval "${RP_INTERVAL:-60}"

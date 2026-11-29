@@ -1,0 +1,2 @@
+# A private-key block in the made-up fixture of a test, in a commit that is history now. The file no longer holds it, and the header of an OpenSSH key is not allowed in .gitleaks.toml any more (8.0.2).
+982d975b5b8d74e252b50c11073f9ee298ed3af5:tests/test_v631.py:private-key:179

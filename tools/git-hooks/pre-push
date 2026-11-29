@@ -31,8 +31,24 @@ esac
 # ── Secrets: scan every commit that no remote has yet ──────────────────────
 # Runs for the test and the prod remote alike. A commit made with --no-verify, or before the commit hook existed, is caught here before it leaves the machine.
 root_for_scan=$(git rev-parse --show-toplevel)
+zero=0000000000000000000000000000000000000000
+# git hands the hook one line for each ref that is being pushed: "<local ref> <local sha> <remote ref> <remote sha>". They are read once, here, and used for the secret scan and for the
+# workflow check below (a second read of the same stdin is empty). 8.0.2: the scan used to look at HEAD and nothing else, so a branch or a tag that was not checked out went out unread.
+refs=$(cat)
+if [ -n "$refs" ]; then
+    scan_opts=$(printf '%s\n' "$refs" | while read -r local_ref local_sha remote_ref remote_sha; do
+        [ -n "$local_sha" ] && [ "$local_sha" != "$zero" ] || continue          # a deleted ref carries no commit
+        if [ "$remote_sha" = "$zero" ]; then echo "$local_sha --not --remotes"; else echo "$remote_sha..$local_sha"; fi
+    done)
+else
+    scan_opts="HEAD --not --remotes"                                             # run by hand, with nothing on stdin
+fi
 if command -v gitleaks >/dev/null 2>&1; then
-    if ! gitleaks detect --redact --no-banner -c "$root_for_scan/.gitleaks.toml" --log-opts="HEAD --not --remotes" >&2; then
+    printf '%s\n' "$scan_opts" | while IFS= read -r opts; do
+        [ -n "$opts" ] || continue
+        gitleaks detect --redact --no-banner -c "$root_for_scan/.gitleaks.toml" --log-opts="$opts" >&2 || exit 1
+    done
+    if [ $? -ne 0 ]; then
         echo "✗ pre-push: gitleaks found a possible secret in commits that are not on any remote yet." >&2
         echo "  Remove it from history before pushing (a pushed secret is a leaked secret), and rotate it if it was real." >&2
         exit 1
@@ -45,9 +61,9 @@ fi
 case "$remote_url" in
     https://*)
         # shellcheck disable=SC2034  # git hands over four fields on each line and only two are read
-        while read -r local_ref local_sha remote_ref remote_sha; do
-            [ "$local_sha" = "0000000000000000000000000000000000000000" ] && continue
-            if [ "$remote_sha" = "0000000000000000000000000000000000000000" ]; then
+        printf '%s\n' "$refs" | while read -r local_ref local_sha remote_ref remote_sha; do
+            [ -n "$local_sha" ] && [ "$local_sha" != "$zero" ] || continue
+            if [ "$remote_sha" = "$zero" ]; then
                 range="$local_sha"
             else
                 range="$remote_sha..$local_sha"
@@ -58,7 +74,7 @@ case "$remote_url" in
                 echo "  Push via the SSH remote instead (git remote set-url / a second remote)." >&2
                 exit 1
             fi
-        done
+        done || exit 1
         ;;
 esac
 

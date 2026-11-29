@@ -107,6 +107,29 @@ function Install-PythonIfMissing {
 }
 Install-PythonIfMissing
 
+# 8.0.2: the data folder must be ours. A standard user may create a folder under %ProgramData% before the first install and then owns it, and an owner can always give itself access again
+# (WRITE_DAC), whatever the ACL says after this script has run icacls. The agent runs as SYSTEM and reads its server address, its CA and its keys from this folder, so a folder that someone else
+# owns decides what the agent trusts. A folder that exists is taken only when its owner is SYSTEM, the Administrators group, a service, a member of the Administrators group, or the
+# administrator who runs this (a re-install); a link is never taken. Otherwise the install stops and says what to do, before anything is written.
+function Test-RpOwnerTrusted([string]$Sid) {
+  if (@('S-1-5-18', 'S-1-5-32-544') -contains $Sid -or $Sid -like 'S-1-5-80-*') { return $true }
+  if ($Sid -eq [Security.Principal.WindowsIdentity]::GetCurrent().User.Value) { return $true }
+  try {
+    $members = Get-LocalGroupMember -SID 'S-1-5-32-544' -ErrorAction Stop | ForEach-Object { $_.SID.Value }
+    return ($members -contains $Sid)
+  } catch { return $false }
+}
+if (Test-Path -LiteralPath $dataDir) {
+  $existing = Get-Item -LiteralPath $dataDir -Force
+  if ($existing.Attributes -band [IO.FileAttributes]::ReparsePoint) {
+    throw "$dataDir is a link or a junction. Remove it and run this again: the agent must not read its settings from somewhere else."
+  }
+  $ownerSid = (Get-Acl -LiteralPath $dataDir).GetOwner([Security.Principal.SecurityIdentifier]).Value
+  if (-not (Test-RpOwnerTrusted $ownerSid)) {
+    throw "The folder $dataDir already exists and is owned by $ownerSid, who is not an administrator. Its owner can change what the agent trusts (the server address, the CA, the keys). Delete the folder as an administrator, or take ownership of it and check what is in it, then run this again."
+  }
+}
+
 New-Item -ItemType Directory -Force -Path $installDir, $dataDir | Out-Null
 
 # 7.5.0: lock the data folder down before anything is written into it. A new folder under %ProgramData% lets every local user
@@ -114,6 +137,7 @@ New-Item -ItemType Directory -Force -Path $installDir, $dataDir | Out-Null
 # had been through it. The same SIDs the agent uses (SYSTEM and Administrators), so a language other than English does not matter.
 # Best effort, as in the agent: icacls ships with Windows, and the agent does it again at the first save.
 try {
+  & (Join-Path $env:SystemRoot 'System32\icacls.exe') $dataDir /setowner '*S-1-5-32-544' | Out-Null      # 8.0.2: the folder belongs to the Administrators group, whoever made it
   & (Join-Path $env:SystemRoot 'System32\icacls.exe') $dataDir /inheritance:r /grant:r '*S-1-5-18:(OI)(CI)F' '*S-1-5-32-544:(OI)(CI)F' | Out-Null
 } catch {
   Write-Warning "Could not restrict $dataDir to SYSTEM and Administrators: $($_.Exception.Message)"

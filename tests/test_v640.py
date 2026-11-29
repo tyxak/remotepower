@@ -211,12 +211,15 @@ class TestIngest(unittest.TestCase):
     def test_pem_private_key_block_is_redacted(self):
         # v6.4.0: a multi-line PEM block has no key= prefix, so the per-line
         # scrubber can't catch it — the ingest collapses the whole block.
+        # 8.0.2: the header and the footer are put together here, so that this file holds no block that a secret scanner reads as a private key (the scanner's config had
+        # to allow the header everywhere for it, which also let a real OpenSSH key through the commit hook).
+        begin, end = "-----BEGIN " + "OPENSSH PRIVATE KEY-----", "-----END " + "OPENSSH PRIVATE KEY-----"
         sweep = {"files": [{"path": "/var/log/app.log", "mtime": 5, "size": 1,
                             "lines": ["boot ok",
-                                      "-----BEGIN OPENSSH PRIVATE KEY-----",
+                                      begin,
                                       "b3BlbnNzaC1rZXktdjEAAAAABG5vbmU=",
                                       "MOREKEYMATERIALdeadbeef1234567890",
-                                      "-----END OPENSSH PRIVATE KEY-----",
+                                      end,
                                       "resumed"]}]}
         api._ingest_log_sweep("dev1", sweep)
         joined = "\n".join(api.load(api.LOG_SWEEP_FILE)["dev1"]["files"][0]["lines"])

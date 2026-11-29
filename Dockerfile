@@ -1,4 +1,7 @@
-FROM python:3.15-slim
+# 8.0.2: Python 3.14, the interpreter that the test suite, the gate and prod CI run, and the one the 8.0.0 image used. The move to 3.15 (a Dependabot change of 8.0.1) put an interpreter in the
+# image that no gate had run, and on it `import saml2.config` fails ("can't get version 17.0.0 from module"), which switches single sign-on off in the container. The image and CI move
+# together (tests/test_v802_image_python_matches_ci.py), after a run of `make ci-parity CI_PY=<new>` that is green.
+FROM python:3.14-slim
 
 # Real version is injected at build time (the ghcr.io release workflow passes
 # --build-arg VERSION=<tag>); defaults to "dev" for a local `docker build`.

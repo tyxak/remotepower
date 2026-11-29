@@ -9,6 +9,7 @@ Coverage:
 """
 import base64
 import importlib.machinery
+import importlib.util
 import json
 import os
 import sys
@@ -19,7 +20,11 @@ from pathlib import Path
 
 # Load agent module (extensionless file). Same pattern other tests use.
 _AGENT_PATH = Path(__file__).parent.parent / 'client' / 'remotepower-agent.py'
-agent = importlib.machinery.SourceFileLoader('agent_acme', str(_AGENT_PATH)).load_module()
+# 8.0.2: `SourceFileLoader.load_module()` is gone in Python 3.15, so the module is made from its spec (and, as load_module() did, put in sys.modules under its name).
+_spec = importlib.util.spec_from_loader('agent_acme', importlib.machinery.SourceFileLoader('agent_acme', str(_AGENT_PATH)))
+agent = importlib.util.module_from_spec(_spec)
+sys.modules['agent_acme'] = agent
+_spec.loader.exec_module(agent)
 
 # Server api module under a fresh DATA_DIR per test class
 sys.path.insert(0, str(Path(__file__).parent.parent / 'server' / 'cgi-bin'))

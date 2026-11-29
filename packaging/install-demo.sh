@@ -341,6 +341,9 @@ NoNewPrivileges=true
 ProtectHome=true
 PrivateTmp=true
 ReadWritePaths=$DEMO_DATA_DIR
+# 8.0.2: the demo runs as the production app user, so a fault of the demo that read files would read the real fleet data of a co-located production install. The units see the system read-only and have no way to that folder.
+ProtectSystem=full
+InaccessiblePaths=-/var/lib/remotepower
 
 [Install]
 WantedBy=multi-user.target
@@ -372,6 +375,9 @@ NoNewPrivileges=true
 ProtectHome=true
 PrivateTmp=true
 ReadWritePaths=$DEMO_DATA_DIR
+# 8.0.2: the demo runs as the production app user, so a fault of the demo that read files would read the real fleet data of a co-located production install. The units see the system read-only and have no way to that folder.
+ProtectSystem=full
+InaccessiblePaths=-/var/lib/remotepower
 
 [Install]
 WantedBy=multi-user.target
