@@ -642,6 +642,37 @@ what it can see and reports the kernel it runs. The release page is [docs/v8.0.2
   the reason; the DMARC mailbox upgrades a plain IMAP connection with STARTTLS before the password and refuses a server that offers none unless Verify TLS certificate is unticked, and the save moves port 993 to
   143 when SSL/TLS is off (`tests/test_v802_authz_dmarc_imap_starttls.py`); and browser error reports with no valid session are marked, capped at 40 and removed first
   (`tests/test_v802_authz_client_error_ring.py`). The script editor says why its box is empty for a role that may not read a script (`tests/test_v802_authz_script_editor_note.py`). This is in 8.0.0.
+- **A key limited to one group could run a command on every host through configuration as code.** `POST /api/config/declarative?apply=1` replaces the saved scripts, the automation rules, the auto-patch policies and
+  the maintenance windows of the whole installation, asked for an administrator and nothing about scope, and stored rules and scripts with no scope stamp, so a rule that the key imported ran a command on a host outside
+  its group; the export gave the key every script body. The route is a row of `_PLATFORM_ROUTES` now and its reads are closed to a key limited to part of the fleet too (403 `beyond_key_scope`). This is in 8.0.0.
+  **Held by** `tests/test_v802_authz_limited_key_org_writes.py`.
+- **A key limited to part of the fleet was not refused the writes of the operator organisation's own data.** `_OPERATOR_ORG_ROUTES` (the links, the calendar, the monitors, the sites, the contacts, the incidents, the
+  integrations, the Proxmox integration, Needs Attention suppressions, the portal's ticket queue, the business pages) refused the users of a tenant and not such a key: one suppression rule emptied the operator's
+  Needs Attention list of every host outside the key's group, and the key powered off and deleted guests on the operator's cluster. Every write is refused to it now (`_OPERATOR_ORG_ROUTES_OPEN_TO_LIMITED_ADMINS`
+  names what stays open: the browser's beacons, the RAG search that its handler refuses itself, the delete of a site and the pin of a patch snapshot, which decide by scope inside). The autonomy policy, the CVE
+  campaigns, an inbound token with no host and a CVE scan of every host ask the same, a scoped credential is stored and deleted only inside the key's scope, and a break-glass request about a host outside it is neither
+  listed nor signed. This is in 8.0.0. **Held by** `tests/test_v802_authz_limited_key_org_writes.py`, and `tests/test_v802_authz_limited_key_reachable_writes.py`, which drives all 565 write routes as such a key and holds the
+  families it still reaches to a reviewed list (a new one fails until its handler has been read).
+- **The role and key scope was not applied to tickets, tasks, alert mutes and the webhook delivery log.** A role or a key limited to one group listed and read the ticket of a host outside it with its internal notes, the task
+  and the mute that name it, and the alert text of the delivery log and the dead letters. All four apply the scope; a ticket or a task with no host is shown as before. This is in 8.0.0. **Held by**
+  `tests/test_v802_authz_limited_key_org_writes.py`.
+- **`GET /api/backup-jobs` gave the text of every command to every role that sees the host.** The command can hold an environment prefix with a cloud key. An administrator and a role with the `command` permission read the
+  `command` and the `spec`; the rest get the job with `content_hidden`. This is in 8.0.0. **Held by** `tests/test_v802_authz_limited_key_org_writes.py`.
+- **A tenant's administrator could scan, schedule and name the operator's verified targets, and resolve the operator's customer sites by name.** `POST /api/scans` and `POST /api/scan-schedules` with `scan_target_id`, and
+  `POST /api/scans` with a `vhost`, ask for the platform operator before the name is looked up (the answer for an unknown name told which names were verified). A tenant's box takes no site: a typed name resolved
+  against the operator's sites, told the tenant which customers exist and put its hosts into a customer's site. In 8.0.0 (the first), in code new in this release (the second). **Held by**
+  `tests/test_v802_scan_targets_are_the_operators.py` and `tests/test_v802_authz_limited_key_org_writes.py`.
+- **A caller with no sign-in made a worker hold up to 64 MB per request.** The shipped nginx files give the upload of a restore 64 MB, and `wsgi._run_request` read the whole body before the handler looked at the token. A body over
+  2 MiB is read only for an administrator's token now, and the idle timeout of that upload is 60 seconds (it was 120). In code new in this release. **Held by**
+  `tests/test_v802_large_body_needs_an_administrator.py`.
+- **The Windows agent started programs by their bare name, and the Windows installers took a data folder that a standard user owned.** `route`, `ping`, `quser`, `w32tm` and `nvidia-smi` are found in System32 or Program Files by an
+  absolute path, `gpg` (which decides whether a signed update or command may run) is found in Program Files only, and a host without a tool sends nothing. Both installers stop on a data folder that is a link or that a stranger owns,
+  before anything is written, and the folder they make belongs to the Administrators group. In 8.0.0 for `nvidia-smi`, `gpg` and the folder. **Held by** `tests/test_v802_win_agent_absolute_programs.py` (a syntax tree of the agent holds
+  the class at zero) and `tests/test_v802_win_installer_data_folder_owner.py` (a real PowerShell judges the owners).
+- **Smaller ones.** A DMARC check that could not look (`unknown`) read Pass in the compliance report; a log line could close the block that keeps journal text out of an AI prompt (`[[/rp:jou[[rp:q]]rnal]]`); the validators of the
+  WireGuard module accepted a trailing line break; the signing status ran gpg three times for any role. **Held by** `tests/test_v802_authz_limited_key_org_writes.py`. The secret scanner of the commit hook let an OpenSSH private key
+  through (a regex of its allowlist applied to every file) and did not read `docs/*.md` and `README.md`; the pre-push hook scanned HEAD and not the refs that are pushed (`tests/test_v802_gitleaks_stops_a_private_key.py`). The container
+  agent drops its enrolment token from its environment, and the demo's two units cannot reach `/var/lib/remotepower` (`tests/test_v802_small_findings_of_the_read.py`).
 
 ### Enrolment and sign-in
 
@@ -1581,6 +1612,10 @@ what it can see and reports the kernel it runs. The release page is [docs/v8.0.2
 
 ### Components and dependencies
 
+- **The container images run Python 3.14 again, the version of CI and of the gate.** A Dependabot change of the 8.0.1 pre-release had moved both images to `python:3.15-slim` while CI, `make ci-parity` and the machine that runs
+  the gate stayed on 3.14, so this release would have shipped an interpreter that no test had run on (the 8.0.0 images were 3.14). The suite was run once on 3.15 and found that `import saml2.config` fails there ("can't get
+  version 17.0.0 from module"), so single sign-on does not start in such a container, and that `SourceFileLoader.load_module()` is gone (one test used it, and uses the spec now). A newer Python moves the images, `ci.yml` and
+  `CI_PY` of the Makefile together, after a green `make ci-parity CI_PY=<new>`. **Held by** `tests/test_v802_image_python_matches_ci.py`.
 - **Swagger UI 5.34.1 → 5.35.1.** The API reference page runs on the new release (5.35.0 adds JSON Schema rendering that stays off unless a spec asks for it; 5.35.1 changes nothing in the
   bundle but its version stamp). Neither release has an advisory. The files come from the npm tarball with its checksums checked, both integrity pins in `swagger.html` were recomputed, and the
   page is now held by a browser test of its own (`tests/test_v802_vendored_swagger_boots.py`): the real page draws a spec, opens an operation and sends the session token, and with the new

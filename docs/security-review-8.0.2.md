@@ -15,9 +15,10 @@ It found **fourteen High issues, twenty-three Medium issues and twelve Low issue
 them is fixed.** Nothing rated Medium or higher is open. The tests written for this review fail on the code without its fix. The list of things that are not attacks and stay as
 they are is at the end.
 
-Four more rounds followed, each by someone who had not written what they read. They have a section each below: a last read of the newest commits and of the two newest features, a penetration test
-of the product as a person who holds an administrator's session and not their password, a read of every store and every route for whose data the caller may touch (the access findings), and two
-passes made from the code itself (the scanners and the lists made by syntax tree, and the guides and the data checked against the code). Every finding of them is fixed too. This is the count of each round:
+Five more rounds followed, each by someone who had not written what they read. They have a section each below: a last read of the newest commits and of the two newest features, a penetration test
+of the product as a person who holds an administrator's session and not their password, a read of every store and every route for whose data the caller may touch (the access findings), two
+passes made from the code itself (the scanners and the lists made by syntax tree, and the guides and the data checked against the code), and, last, a read of everything that changed after the penetration
+test. Every finding of them is fixed too. This is the count of each round:
 
 | Round | Findings (high / medium / low) |
 |---|---|
@@ -27,7 +28,8 @@ passes made from the code itself (the scanners and the lists made by syntax tree
 | The access findings | 4 / 22 / 8 |
 | The scanners and the lists made from the code | 0 / 6 / 5 |
 | The guides and the data checked against the code | 0 / 1 / 10 |
-| All of them | 21 / 86 / 79 |
+| The read after the penetration test | 1 / 12 / 9 |
+| All of them | 22 / 98 / 88 |
 
 The last read counts what each reviewer reported, and four pairs of its findings name one problem twice. One finding of the last read is rated Low to Medium and is counted as Low here.
 
@@ -72,6 +74,15 @@ The last read counts what each reviewer reported, and four pairs of its findings
 | `POST /api/taxonomy/groups/rename`, `/merge` and `/delete` | `orphan_references` counts only the auto-patch policies and rollouts that the caller's own tenant made | an administrator, for its own hosts |
 | `POST /api/schedule` and `PUT /api/schedule/<id>` | a one-shot time is at most 20 years ahead | an administrator |
 | `POST /api/mcp/acknowledge_alert`, `.../reboot_device`, `.../run_saved_script`, `.../force_package_scan`, `.../force_acme_rescan` | answer with the MCP module off, as they did before 8.0.0 (the module's prefix had taken them); every other route under `/api/mcp` is still the module's | an API key of the `mcp` role |
+| `GET`, `POST` and the rest of `/api/config/declarative`, `GET /api/webhook/log`, `GET /api/webhook/dlq` | a key limited to part of the fleet answers 403 `beyond_key_scope`, reads too | the platform operator (an administrator with no limit; with tenants, the operator's organisation) |
+| every write to the operator organisation's own data (`/api/links`, `/api/calendar`, `/api/monitor`, `/api/sites` but its delete, `/api/contacts`, `/api/incidents`, `/api/integrations`, `/api/proxmox`, `/api/na-suppress`, `/api/portal`, the business pages, and the rest of `_OPERATOR_ORG_ROUTES`) | refused to an administrator key or role limited to part of the fleet (403 `beyond_key_scope`); the browser's own beacons, the RAG search, the delete of a site and the pin of a patch snapshot stay open | an administrator with no limit, in the operator's organisation |
+| `PUT /api/autonomy/policy`, `POST`, `PATCH` and `DELETE` of `/api/cve/campaigns`, `POST /api/cve/scan` with no `device_id`, `POST /api/inbound-webhooks` with no host | refused to a key limited to part of the fleet | an administrator with no limit |
+| `POST` and `DELETE` of `/api/scoped-credentials`, `GET` and `POST` of `/api/cmdb/break-glass` | a key limited to part of the fleet stores and deletes only a credential that its scope covers, and sees and signs only a request about a host in its scope | an administrator, within its scope |
+| `GET /api/tickets`, `/api/tasks`, `/api/alert-mutes` and a ticket's own routes | a role or key limited to part of the fleet sees only what names a host in its scope, or no host | a signed-in role, for its own hosts |
+| `GET /api/backup-jobs` | the `command` and `spec` of a job go to an administrator and to a role with the `command` permission; the rest get `content_hidden` | a signed-in role |
+| `POST /api/scans` and `POST /api/scan-schedules` with `scan_target_id`, and `POST /api/scans` with `vhost` | a verified external target is the platform operator's: a tenant's account and a key limited to part of the fleet answer 403, before the name is looked up | the platform operator |
+| a body over 2 MiB on any route (in practice `POST /api/backup/restore`) | read into memory only when the request's token is an administrator's | an administrator |
+| the typed site of a rollout ring, the bulk edit and the other boxes that take a site | a tenant's box takes no site (the operator's sites are not its to name) | the operator's organisation |
 
 ## How it was done
 
@@ -730,6 +741,81 @@ nothing, a block that was recorded and never applied.
 - **Changing the vault passphrase failed on a server where the KMIP server had been enabled.** The change tried to open the KMIP keys with the vault key. They are under the KMIP server's own master key, so
   the change stopped with a 409 before it wrote anything, and the passphrase could not be changed there. No data was lost. The KMIP stores are not part of the change now. In 8.0.0.
 
+## The read after the penetration test
+
+The penetration test ended on 27 November. After it, 71 commits changed about 5,600 lines of code outside the tests (the access findings and their fixes, the scanner round, the features and the
+speed-up of the last days, and the fixes of the guide check), and nobody who had not written them had read them. Three people did, each reading one part (the core of the server, the other modules, and the
+agents with the files around them), and each had to show a finding with a script that ran against a seeded copy. The scripts were run again here. Most of what they found is not in the new code: it is
+a rule that the code applied in most places and missed in a few, which the new code stood next to. The rule is that **a key limited to part of the fleet is not the operator of the installation**. It had
+been written as a list of what to refuse, and the key was served wherever the list had a hole. The list now closes by default on the side of the installation's own data, and a test drives every write route
+(565) as such a key and holds the families that it still reaches to a reviewed list, so a new route cannot be served to it without somebody reading its handler. The count is the findings of the readers
+and one more that came from driving the scan routes as a tenant's administrator.
+
+### High
+
+- **A key limited to one group could run a command on every host through configuration as code.** The import (`POST /api/config/declarative?apply=1`) replaces whole collections of the installation: the saved
+  scripts, the automation rules, the auto-patch policies and the maintenance windows. It asked for an administrator and nothing about scope, and what it stored carried no scope stamp, so a rule that
+  the key imported ran a command on a host outside its group. The same route gave the key every script body. The route is the platform operator's now, for the export as well, and a key limited to part of
+  the fleet answers 403 `beyond_key_scope`. In 8.0.0.
+
+### Medium
+
+- **A key limited to part of the fleet wrote the operator organisation's own data.** The links, the calendar, the monitors, the sites, the contacts, the incidents, the integrations, the portal's ticket queue and
+  the Needs Attention suppressions were closed to the users of a tenant and not to such a key. One suppression rule (`kind` and `scope` set to everything) emptied the operator's Needs Attention list of the hosts
+  outside the key's group. Every write to these routes is refused to such a key now, with what stays open listed in the code: the browser's own beacons, the RAG search (a read sent as a POST, which its handler
+  refuses to a scoped key itself), the delete of a site and the pin of a patch snapshot (each decides by the key's scope inside). In 8.0.0.
+- **A key limited to part of the fleet powered off, snapshotted, created and deleted guests on the operator's Proxmox cluster.** The Proxmox routes are the operator organisation's and asked for an administrator,
+  which a key has. They are in the table above and refused to such a key. In 8.0.0.
+- **A key limited to part of the fleet rewrote the autonomy policy.** The policy is one document for the organisation: which actions may run unattended, the blast radius and the approvals. The key set the mode to
+  enabled, turned the approvals off and allowed a reboot and the rotation of credentials on hosts outside its scope. It asks for no limit now. In 8.0.0.
+- **A key limited to part of the fleet stored and deleted the scoped credentials of other groups.** Listing and revealing a credential asked that the key's scope covers it, and storing one for any group and deleting
+  any group's did not. Both ask now. In 8.0.0.
+- **A key limited to part of the fleet read the break-glass requests of hosts outside its scope and gave the second signature for them.** The two-person rule is only worth something if the second person may see the
+  host. A request about a host outside the key's scope is not listed and answers "not found" to an approval now. In 8.0.0.
+- **The role and the key scope were not applied to tickets, tasks, alert mutes and the delivery log of the webhooks.** A role or a key limited to one group listed and read the ticket of a host outside it, internal
+  notes included, the task about that host, the mute that names it, and the alert text in the delivery log and the dead letters, while the host list and `/api/devices/<id>/tickets` refused it the same data.
+  All four apply the scope now. A ticket or a task with no host belongs to no scope and is shown, as before. In 8.0.0.
+- **The list of backup jobs gave the text of every command to every role that sees the host.** The text can hold an environment prefix with a cloud key. A viewer's session and the keys of the viewer, the MCP, the
+  auditor and the finance roles read it, while the script library has kept its text from them since this release. An administrator and a role that may run commands read it; the others get the job with the text
+  and the spec left out and `content_hidden` set. In 8.0.0.
+- **A tenant's administrator could tell which of the operator's customer sites exist and put its hosts into one.** A site's name is accepted in the boxes that take a site since this release. The tenant's boxes
+  resolved a name against the operator's list of sites, which its own account may not read: a name that was a customer gave an answer and an unknown one gave another, and a host given a customer's site appeared in
+  that customer's report. A tenant's box takes no site now. In code new in this release.
+- **A caller with no sign-in made a worker hold 64 MB of memory per request.** The upload of a backup archive to `POST /api/backup/restore` is given 64 MB by the shipped nginx files, and the application read the whole body
+  before it looked at the token. Eight requests at once took 400 MB of one worker, and the answer was a plain 401. A body over the 2 MB that every other route has is read only when the request's token is an
+  administrator's. The idle timeout of that upload is 60 seconds and not 120. In code new in this release; nginx itself was not run for it.
+- **The Windows agent started a program by its bare name, and found the program that checks a signature on the path.** Four collectors added after the penetration test started `route`, `ping`, `quser` and `w32tm`, the
+  GPU collector started `nvidia-smi`, and the check of a signed update or command found `gpg` through PATH, all in an agent that runs as SYSTEM. A folder on the path that a user can write to made whatever was put there run
+  as SYSTEM, or say "valid". Each program is found in System32 or Program Files by an absolute path, and a host without it sends nothing. A syntax tree of the agent holds the class at zero. The Windows agent could not be run
+  for this review. In 8.0.0 for `nvidia-smi` and `gpg`.
+- **The Windows installers took a data folder that a standard user owned.** A standard user may create `%ProgramData%\RemotePower` before the first install and then owns it, and an owner can give itself access again
+  whatever the ACL says. The agent runs as SYSTEM and reads its server address, its CA and its keys from there. Both installers (the file and the one-line command the server generates) stop on a folder that is a link or
+  that a stranger owns, before anything is written, and the folder they make belongs to the Administrators group. A host that was installed earlier keeps its folder as it is: check who owns it (below). The check
+  was run with a real PowerShell for the owners it judges; Windows itself was not run. In 8.0.0.
+- **A tenant's administrator could scan, schedule and name the operator's verified targets.** The list of verified external targets, adding one and verifying it were refused to a tenant. Starting a scan with
+  `scan_target_id`, scheduling one, and naming a target as the `vhost` of the tenant's own host were not, because each checked a role scope and the administrator of a tenant has none. An active scan sends attack traffic, with an
+  attestation of ownership that the caller cannot make, and the answer to a name that was not a target told the caller which names were. All three ask for the platform operator before they look the name up. In 8.0.0.
+
+### Low
+
+- **A key limited to part of the fleet made an inbound token with no host, scanned every host and edited the CVE campaigns.** An unpinned token takes an alert for any host a payload names; a scan of every host starts the
+  lookups and the alerts for all of them; a campaign is a row of the whole organisation. The key names a host for the first two and is refused the third. In 8.0.0.
+- **A DMARC check that could not look read Pass in the compliance report.** When the resolver failed, the check stored `unknown`, which counted as checked, and the control read "All monitored domains enforce DMARC".
+  Only a domain the check could grade counts as checked. In code new in this release.
+- **A log line could close the block that keeps journal text out of an AI prompt.** The marker was taken out of a line in one pass, so a marker written around another one was joined by the removal and closed the
+  block early, and the lines after it went to the provider with "Send journal / log content" off. Markers are taken out until none is left. In code new in this release.
+- **The validators of the WireGuard module accepted a trailing line break.** `$` matches before a final newline. The validators match the whole string, and a label that ends in a line break is refused. Nothing could be
+  injected (a label holds no `=` or space), the result was a broken tunnel file. In code new in this release.
+- **The signing status ran gpg for three agents on every call, for any role.** It is computed for an administrator only; the others get an empty answer. In code new in this release.
+- **The secret scanner of the commit hook let an OpenSSH private key through, and did not read the guides.** The first line of such a key was allowed everywhere by a regex of the allowlist, and `docs/*.md` and
+  `README.md` were paths the scanner skipped, so a real token pasted into a guide went unseen. The regex is gone, the guides are read and their four placeholders are allowed by their whole value, and the pre-push hook
+  scans the refs that are pushed and not only the checked-out one. The tree and the whole history scan clean. This is a tool of the maintainers, not of the product.
+- **The container agent kept the enrolment token in its environment.** The entrypoint drops it before the agent, which runs as root, starts.
+- **The public demo's units could reach the production data folder.** The demo runs as the production app user. Its two long-running units see the system read-only and have no way to `/var/lib/remotepower`.
+- **The container images ran Python 3.15, which no test had run on.** This is not an attack. A Dependabot change put 3.15 in the images in 8.0.1 while CI and the gate ran 3.14, and on 3.15 single sign-on does not
+  start in the container (the SAML library fails to import). The images are 3.14 again, as in 8.0.0, and a test holds the version of the images to the one of CI. It is counted here because the next
+  release would have shipped it.
+
 ## Open
 
 Nothing that is an attack. The remainders are in the next sections.
@@ -837,6 +923,19 @@ Nothing that is an attack. The remainders are in the next sections.
   your exporters reach the port.
 - **On an install that runs the maintenance jobs from the request path, two requests at the edge of an interval can run the same job twice.** The default runs them from one scheduler, where this cannot
   happen. Nothing an operator edited is lost.
+- **A key limited to part of the fleet can still write the definitions that apply only through a scope-checked action, and a few families that decide by scope inside.** Host and monitoring profiles, smart
+  groups, the network map, saved queries and the suggestion lists change nothing on a host until an action that the key's scope covers applies them. The families that the key still reaches are a reviewed list in
+  `tests/test_v802_authz_limited_key_reachable_writes.py`, and a new one fails that test until its handler has been read. Advice: give a delegated administrator a key with a scope, and do not
+  give a scope to a key that must manage the organisation's own pages.
+- **A Windows host that was installed before 8.0.2 keeps its data folder as it is.** The installers check who owns `%ProgramData%\RemotePower` when they run; the agent does not check it each time it starts, because a
+  check that is wrong on one edition of Windows would take every agent offline after an update, and nobody could run it on a Windows host for this review. Advice: on a host where a standard user may have
+  created the folder before the first install, look at its owner (`icacls "%ProgramData%\RemotePower"`); it should be SYSTEM or Administrators, and a folder that is not should be deleted and the host enrolled again.
+- **The installer file for Windows registers the service with the Python that is first on the administrator's PATH.** The one-line command that the server generates picks a machine-wide Python itself, and both refuse a
+  per-user or Store Python for the scheduled task. A per-user Python that only the administrator's own account can write is not a way in for another user. Advice: run the installer file with a machine-wide Python.
+- **The nginx error log prints the request line of `/install` and `/install.ps1`, with the enrolment token in its query, when the application server does not answer at that moment.** The access log is off for those two
+  locations and nginx cannot hide the line of its error log. An enrolment token has a limit of uses and an expiry. Advice: keep the error log readable by administrators only, as it is by default.
+- **`deploy-server.sh` runs gpg as root with a home directory that is in the application user's folder.** A file the application user put there (`gpg-agent.conf` names a program) is read by root at a deploy.
+  It needs the application user to have been compromised already. Advice: deploy from a clean state, and look at `signing-gpg` when you do.
 
 ## Not found
 
@@ -878,3 +977,7 @@ The penetration test also tried these on its seeded copy, and they gave nothing 
 - The library's own checks of a SAML response (the signature, the audience and the validity window) were not run: the machine has no `xmlsec1`, and a binary that was fetched to run it was refused. The
   parse step of the library was run on hostile XML, and the glue around it was driven with the verify step replaced.
 - The tests behind the access findings, the scanner findings and the penetration test ran on the JSON and SQLite stores, and not on PostgreSQL.
+- The read after the penetration test: the Windows agent, both Windows installers and the macOS agent were read, and what could run on Linux was run (the lookups of programs against folders that stand in for
+  System32 and Program Files, and the judging of an owner with a real PowerShell); no Windows or macOS machine was used. The shipped nginx files were read for the body size and the idle timeout of the restore
+  upload, and the application's side was run with a stream that counts what it reads; nginx was not run for that change. The suite was run once on Python 3.15 (`make ci-parity` with `CI_PY=3.15`) and not on
+  the whole tree afterwards: it found the SAML import and one test that used a function Python 3.15 removed, and the images are 3.14 again.

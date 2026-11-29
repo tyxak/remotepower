@@ -23,6 +23,7 @@ ROUNDS = {
     "The access findings": "The access findings",
     "The scanners and the lists made from the code": "What the scanners and the lists made from the code found",
     "The guides and the data checked against the code": "Found while the guides and the data were checked against the code",
+    "The read after the penetration test": "The read after the penetration test",
 }
 
 
