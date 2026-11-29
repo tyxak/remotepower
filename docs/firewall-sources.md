@@ -353,6 +353,11 @@ This is what each kind of evidence needs:
 An address that is never blocked is never reported either: private and reserved
 addresses, your hosts' own addresses, your UI allow-list, the **Never block or
 report** list, and addresses people signed in from in the last 30 days.
+With tenants on, an address protects the decisions of the organisation of the
+people who use it: your own people's addresses protect every decision, a tenant's
+people's addresses protect that tenant's hosts (and keep the address out of a
+public report), and the addresses that a tenant's agent reports for its own hosts
+protect that tenant's decisions only.
 Cloudflare's published ranges are set aside and counted on the Log sources card.
 
 ## What a report says

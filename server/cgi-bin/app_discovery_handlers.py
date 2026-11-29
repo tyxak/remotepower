@@ -96,6 +96,10 @@ def _monitored(cfg, dev_id, dev, port):
     """Whether a monitor already looks at this port of this host: one its agent runs (`via_host`) against its own loopback or address, or one the server runs against the
     host's address, name or hostname."""
     mine = _names_of(dev) | {'127.0.0.1', 'localhost', '::1'}
+    # 8.0.2 (the fifteenth read): the monitors are the operator's, and the address, the host name and the name of a host of a tenant are what that tenant's agent and its administrator write. A monitor that
+    # the server runs against an address was matched to any host that wrote the address, so a tenant read from "monitored" which addresses and ports the operator watches (and which it does not). A host of a tenant
+    # is matched to the monitors that run on it and nothing else.
+    confined = A._tenant_confined_host(dev)
     for m in (cfg or {}).get('monitors') or []:
         if not isinstance(m, dict) or m.get('type') not in ('tcp', 'http'):
             continue
@@ -104,7 +108,7 @@ def _monitored(cfg, dev_id, dev, port):
             continue
         if m.get('via_host') == dev_id and hp[0] in mine:
             return True
-        if not m.get('via_host') and not m.get('via_satellite') and hp[0] in _names_of(dev):
+        if not confined and not m.get('via_host') and not m.get('via_satellite') and hp[0] in _names_of(dev):
             return True
     return False
 
@@ -112,11 +116,14 @@ def _monitored(cfg, dev_id, dev, port):
 def _connected(cfg, dev_id, dev, connector, port, integrations):
     """Whether an integration of this connector already reads this host: bound to it ("Runs on host"), or pointed at its address on this port."""
     mine = _names_of(dev)
+    confined = A._tenant_confined_host(dev)      # 8.0.2 (the fifteenth read): the integrations are the operator's; see `_monitored`
     for inst in integrations or []:
         if not isinstance(inst, dict) or inst.get('type') != connector:
             continue
         if inst.get('device_id') == dev_id:
             return True
+        if confined:
+            continue
         m = re.match(r'^https?://([^/:?#]+|\[[0-9a-fA-F:]+\])(?::(\d+))?', str(inst.get('url') or '').strip())
         if m and m.group(1).strip('[]').lower() in mine and (m.group(2) is None or int(m.group(2)) == port):
             return True

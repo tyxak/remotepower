@@ -28,6 +28,7 @@ import time
 import urllib.parse
 
 import detections as D
+import ip_intel
 import traffic as T
 
 
@@ -103,14 +104,26 @@ def _events_by_host(now):
     return out
 
 
-def _intel_map():
+def _intel_map(org=None, devices=None):
     """{ip: {score, last}} from the Threat Intel store, once for the whole sweep: the reputation score a lookup stored, and the last time the address attacked a host here or
-    the edge (the Cloudflare firewall events and the honeypot). Read-only; never raises."""
+    the edge (the Cloudflare firewall events and the honeypot). Read-only; never raises.
+
+    8.0.2 (the fifteenth read): with tenancy on, `last` ("has attacked this installation lately") is what the asking host's organisation may vouch for: the edge feeds, the hosts of the operator's organisation and the
+    hosts of its own. `org` is that organisation (None: no tenancy, every place counts) and `devices` the host store, which says whose a place is. The map answers the Detections rule that flags a host that calls
+    an address, and it was one map for every host, built from every host's word: a tenant's agent reports the sources it likes (`ip_intel_note_attack`), so it made any address that the operator's hosts call (an update
+    mirror) a "bad contact" of the operator's own hosts, and told another tenant's host that someone here had been attacked from it. The score is the provider's (a reputation that anyone can look up), and stays."""
     try:
         st = (A._load_ro(A.IPINTEL_FILE) or {}) if A.backend_exists(A.IPINTEL_FILE) else {}
         atts = st.get("attackers") if isinstance(st.get("attackers"), dict) else {}
     except Exception:
         return {}
+    hosts = devices if isinstance(devices, dict) else {}
+
+    def vouched(place):
+        if org is None or place in ip_intel.EDGE_DEVICES:
+            return True
+        host = hosts.get(place)
+        return isinstance(host, dict) and A._device_tenant(host) in (A.DEFAULT_TENANT, org)
     out = {}
     for ip, a in atts.items():
         if not isinstance(ip, str) or not isinstance(a, dict):
@@ -120,8 +133,10 @@ def _intel_map():
         if isinstance(score, bool) or not isinstance(score, (int, float)) or score != score:
             score = None
         last = None
-        devices = a.get("devices")
-        for seen in devices.values() if isinstance(devices, dict) else ():
+        seen_by = a.get("devices")
+        for place, seen in seen_by.items() if isinstance(seen_by, dict) else ():
+            if not vouched(place):
+                continue
             at = seen.get("at") if isinstance(seen, dict) else None
             if isinstance(at, int) and not isinstance(at, bool) and (last is None or at > last):
                 last = at
@@ -143,12 +158,21 @@ def _collect(cfg, now):
     traffic_on = A._module_on("traffic")
     store = (A._load_ro(A.TRAFFIC_FILE) or {}) if traffic_on and A.backend_exists(A.TRAFFIC_FILE) else {}
     every = th.sampling_every(cfg)
-    events, intel = _events_by_host(now), _intel_map()
+    events = _events_by_host(now)
+    tenancy = bool(A._tenancy_enforced())
+    intel_of = {}       # organisation -> its map (8.0.2, the fifteenth read: one for each, see `_intel_map`); one map for all when there is no tenancy
+
+    def intel_for(host):
+        org = A._device_tenant(host) if tenancy else None
+        if org not in intel_of:
+            intel_of[org] = _intel_map(org, devices)
+        return intel_of[org]
     out, failed = {}, {}
     for dev_id, dev in devices.items():
         if not isinstance(dev_id, str) or not isinstance(dev, dict) or dev.get("agentless") or dev.get("decommissioned"):
             continue
         try:
+            intel = intel_for(dev)
             rec = store.get(dev_id) if isinstance(store.get(dev_id), dict) else None
             rows = T.stored_rows(rec["sample"]) if rec is not None and th._state(dev, rec, now, every) == "reporting" else []
             name = dev.get("name") or dev_id

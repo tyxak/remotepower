@@ -255,7 +255,7 @@ class TestAnAddressThatATenantClaimsIsItsOwnInItsOwnViewOnly(unittest.TestCase):
         self.assertNotEqual(names['fw-edge-01'], 'tenant_squat', 'the operator\'s critical alert attached to the host of the tenant that registered the name first')
         self.assertEqual(names['fw-edge-01'], 'fw1')
         self.assertEqual(names['dup-host'], '', 'a name that two tenants hold names nobody')
-        self.assertEqual(names['solo-host'], 'solo', 'a name that one tenant holds is still its own')
+        self.assertEqual(names['solo-host'], '', 'a name that only a tenant holds names nobody (the fifteenth read: the operator\'s token attributes by name among the operator\'s own hosts)')
         self.assertEqual(names['nobody'], '')
 
 

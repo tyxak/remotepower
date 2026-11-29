@@ -233,7 +233,9 @@ def _vpn_reach_devices(tunnel) -> list:
 def _vpn_reach_cidrs(tunnel) -> list:
     """The fleet device /32s a tunnel's clients may reach, from its reach scope.
     Empty for dashboard-only. 'all' = every device with a known IP."""
-    return sorted({d['ip'] + '/32' for d in A._vpn_reach_devices(tunnel)})
+    # 8.0.2 (the fifteenth read): the prefix of ONE host is /32 for an IPv4 address and /128 for an IPv6 one. `/32` after an IPv6 literal is a network of 2^96 addresses (the helper masks the host bits and the
+    # firewall then lets the clients reach the whole block, a provider's range among them), and a host of a tenant can now be reached at a public IPv6 address.
+    return sorted({d['ip'] + ('/128' if ':' in d['ip'] else '/32') for d in A._vpn_reach_devices(tunnel)})
 
 
 def _vpn_up_tunnel(tunnel) -> dict:

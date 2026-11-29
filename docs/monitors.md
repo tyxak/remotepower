@@ -265,7 +265,12 @@ start with `rpwi_`, managed as inbound webhooks):
   `{severity, title, body, device}`. Detected automatically, or pinned on the
   token. A **resolved** notification closes the alert it opened, and a repeat
   firing updates that alert with a repeat count rather than adding a row — so
-  a re-notifying source does not fill the inbox.
+  a re-notifying source does not fill the inbox. A token pinned to a host puts
+  every alert on that host. A token without a pin is yours: it finds the host by
+  the `device` name among **your own hosts**, or by `device_id` for any host
+  (with tenants on, the name of a tenant's host is the tenant's own text and
+  is never matched, so an alert for a tenant's host needs a token pinned to it
+  or its `device_id`). An alert that names no host of yours is kept without one.
 - **SNMP traps** — `POST /api/snmp/trap/{token}` accepts `{traps:[{oid,value,…}]}`
   or a single trap, up to 50 a request; a decoding trapd feeds it. Like a syslog token,
   an SNMP trap token has to be pinned to one host. New traps raise

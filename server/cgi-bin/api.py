@@ -9932,26 +9932,43 @@ def _archive_history_entries(entries):
 
 
 _SIGN_IN_AUDIT_ACTIONS = frozenset({'login', 'login_webauthn', 'login_saml', 'login_oidc'})    # the same four ip_intel_handlers.SIGN_IN_ACTIONS names
-_SIGN_IN_SOURCES_MAX = 2000
+_SIGN_IN_SOURCES_MAX = 2000             # addresses kept for the operator's organisation
+_SIGN_IN_SOURCES_MAX_TENANT = 200       # and for each tenant: the accounts of one tenant cannot push the operator's addresses out of the list by signing in from many (8.0.2, the fifteenth read)
 _SIGN_IN_SOURCES_DAYS = 30
 
 
-def _note_sign_in_source(ip, ts):
+def _note_sign_in_source(ip, ts, org=None):
     """Remember where a person signed in from, in a store of its own. Threat Intel never blocks or reports an address someone signed in from in the last 30 days, and it read
     that from the audit log, which keeps 500 entries whatever their age: a busy hour of reports and blocks (each writes a line) pushed every sign-in out of it and left an
     administrator's own address unprotected. An address already noted in the last hour is not written again, so a sign-in costs a write at most once an hour per address."""
+    # 8.0.2 (the fifteenth read): the sources are kept for the organisation of the account that signed in ({org: {address: when}}), because an address protects the decisions of the organisations whose people use it:
+    # the operator's staff protect every decision, a tenant's people protect that tenant's own. One list for all of them let a viewer of any tenant, signing in once from an address that it also attacks from, make that
+    # address unblockable and unreportable for every organisation for 30 days, and signing in from enough addresses pushed the operator's own out of the list.
+    org = str(org or DEFAULT_TENANT)
     try:
         cur = _load_ro(SIGNIN_SOURCES_FILE) or {}
-        if isinstance(cur, dict) and int(cur.get(ip) or 0) > ts - 3600:
+        mine = cur.get(org) if isinstance(cur, dict) else None
+        if isinstance(mine, dict) and int(mine.get(ip) or 0) > ts - 3600:
             return
         with _LockedUpdate(SIGNIN_SOURCES_FILE) as st:
-            st[ip] = int(ts)
+            per = st.get(org)
+            if not isinstance(per, dict):
+                per = st[org] = {}
+            per[ip] = int(ts)
             floor = int(ts) - _SIGN_IN_SOURCES_DAYS * 86400
-            for k in [k for k, v in st.items() if not isinstance(v, (int, float)) or v < floor]:
-                st.pop(k, None)
-            if len(st) > _SIGN_IN_SOURCES_MAX:
-                for k, _v in sorted(st.items(), key=lambda kv: kv[1])[:len(st) - _SIGN_IN_SOURCES_MAX]:
-                    st.pop(k, None)
+            for o in list(st):
+                m = st.get(o)
+                if not isinstance(m, dict):
+                    st.pop(o, None)
+                    continue
+                for k in [k for k, v in m.items() if not isinstance(v, (int, float)) or v < floor]:
+                    m.pop(k, None)
+                if not m:
+                    st.pop(o, None)
+            cap = _SIGN_IN_SOURCES_MAX if org == DEFAULT_TENANT else _SIGN_IN_SOURCES_MAX_TENANT
+            if len(per) > cap:
+                for k, _v in sorted(per.items(), key=lambda kv: kv[1])[:len(per) - cap]:
+                    per.pop(k, None)
     except Exception as e:      # the sign-in must not fail because a list of addresses could not be kept
         sys.stderr.write(f'[remotepower] sign-in source not noted: {type(e).__name__}\n')
 
@@ -10029,7 +10046,7 @@ def audit_log(actor, action, detail='', source_ip=None,
     if ai_prompt is not None:
         entry['ai_prompt'] = _sanitize_str(ai_prompt, 2048)
     if entry['action'] in _SIGN_IN_AUDIT_ACTIONS and entry['source_ip']:
-        _note_sign_in_source(entry['source_ip'], entry['ts'])
+        _note_sign_in_source(entry['source_ip'], entry['ts'], entry.get('tenant'))      # the entry says whose it is (the account's organisation) when tenancy is on
     cfg = load(CONFIG_FILE) or {}
     # v5.8.0: audit_log.json is a WRAPPED_LIST_FILE now, so the DB backend does an
     # O(1) chained row insert (list_append_chained atomically reads the tail hash
@@ -71766,12 +71783,11 @@ def _resolve_inbound_device(token_cfg, body):
                      if isinstance(d, dict) and (d.get('name') == dev_name or d.get('hostname') == dev_name)]
             if found and _tenancy_enforced():
                 # 8.0.2 (the fourteenth read): a name is text that a host's administrator or its agent writes, and the first host in the store that carried it took the alert: a tenant that registered
-                # the name that the operator was about to give one of its own hosts read the operator's critical alert, body and all. A host of the operator's organisation wins a name; a name that
-                # only tenants hold, and that more than one tenant holds, names nobody.
-                ops = [m for m in found if _device_tenant(m[1]) == DEFAULT_TENANT]
-                if not ops and len({_device_tenant(m[1]) for m in found}) > 1:
-                    return '', ''
-                found = ops or found
+                # the name that the operator was about to give one of its own hosts read the operator's critical alert, body and all. A host of the operator's organisation wins a name.
+                # The fifteenth read: and a name that no host of the operator's carries names nobody. A tenant renamed its host after a machine that the operator monitors elsewhere (the operator's Grafana
+                # knows more hosts than this inventory does) and read that machine's alerts, titles and bodies. A token without a host is the operator's (a tenant's administrator can make a token only for
+                # one of its own hosts), so it attributes by name among the operator's hosts; an alert for a host of a tenant comes in on a token pinned to that host, or names it by `device_id`.
+                found = [m for m in found if _device_tenant(m[1]) == DEFAULT_TENANT]
             if found:
                 return found[0][0], found[0][1].get('name', '')
     return '', ''

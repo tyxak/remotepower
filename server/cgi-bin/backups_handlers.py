@@ -929,7 +929,9 @@ def handle_backup_job_archives(job_id):
         A.respond(405, {'error': 'Method not allowed'})
     data = A._backup_jobs_load()
     job = next((j for j in data['jobs'] if j['id'] == job_id), None)
-    if not job:
+    # 8.0.2 (the fifteenth read): the same test as the list, the update, the delete and the run. Only the chosen host was checked here, so a job that another organisation made, or one of the operator's that
+    # also names a host of its own, was listed by its archives and restored from by the owner of that one host (the command carries the job's destination and path, and the history shows it).
+    if not job or not _backup_job_visible(job):
         A.respond(404, {'error': 'job not found'})
     if job.get('type') != 'file' or job.get('spec') is None:
         A.respond(400, {'error': 'archives are only listed for file-backup jobs'})
@@ -984,7 +986,7 @@ def handle_backup_job_restore(job_id):
         A.respond(405, {'error': 'Method not allowed'})
     data = A._backup_jobs_load()
     job = next((j for j in data['jobs'] if j['id'] == job_id), None)
-    if not job:
+    if not job or not _backup_job_visible(job):      # 8.0.2 (the fifteenth read): as the archives route above
         A.respond(404, {'error': 'job not found'})
     if job.get('type') != 'file' or job.get('spec') is None:
         A.respond(400, {'error': 'restore is only available for structured file-backup jobs'})

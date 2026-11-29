@@ -832,23 +832,38 @@ def _protected_networks(pol, devices, orgs=None, fleet=False):
                 if isinstance(n, dict):
                     own.append(n.get('ip'))
     cutoff = int(time.time()) - 30 * 86400
+
+    def counts(org):
+        """Whether the sign-ins of this organisation protect the decision (8.0.2, the fifteenth read). Where somebody signs in from is protected for the organisation that they belong to, as the addresses of a
+        host are: the operator's people protect every decision (it is their installation, and a block on a tenant's host that locked its support out would be the installation's loss), a tenant's people
+        protect that tenant's own decisions and nobody else's. Read without the organisation, a viewer of any tenant that signed in once from an address that it also attacks from made the address unblockable for every
+        organisation. A public report (`fleet=True`) leaves out the sign-in address of anyone, as it leaves out every host: the worst that a sign-in does there is keep an address from being reported."""
+        return (not enforced) or fleet or org in (A.DEFAULT_TENANT, *(orgs or ()))
     try:
         for e in ((A._load_ro(A.AUDIT_LOG_FILE) or {}).get('entries') or [])[-5000:]:
-            if isinstance(e, dict) and e.get('action') in SIGN_IN_ACTIONS and int(e.get('ts') or 0) >= cutoff:
+            if isinstance(e, dict) and e.get('action') in SIGN_IN_ACTIONS and int(e.get('ts') or 0) >= cutoff and counts(e.get('tenant') or A.DEFAULT_TENANT):
                 own.append(e.get('source_ip'))
     except Exception:  # nosec B110
         pass  # the audit log is an extra source; the fleet and the lists still apply
     try:
-        # the store of its own (8.0.2): the audit log keeps 500 entries whatever their age, and reports and blocks write lines of their own
-        for src, at in (A._load_ro(A.SIGNIN_SOURCES_FILE) or {}).items():
-            if isinstance(at, (int, float)) and int(at) >= cutoff:
-                own.append(src)
+        # the store of its own (8.0.2): the audit log keeps 500 entries whatever their age, and reports and blocks write lines of their own. {organisation: {address: when}}
+        for org, per in (A._load_ro(A.SIGNIN_SOURCES_FILE) or {}).items():
+            if not isinstance(per, dict) or not counts(org):
+                continue
+            for src, at in per.items():
+                if isinstance(at, (int, float)) and int(at) >= cutoff:
+                    own.append(src)
     except Exception:  # nosec B110
         pass  # as above
     try:
+        users = A._load_ro(A.USERS_FILE) or {}
         for r in ((A._load_ro(A.SSHGW_SESSIONS_FILE) or {}).get('sessions') or [])[-2000:]:
             if isinstance(r, dict) and int(r.get('started') or 0) >= cutoff:
-                own.append(r.get('client_ip'))
+                # the organisation of the account that opened the session; an account that was deleted since is the organisation of the host it reached
+                name = str(r.get('username') or '')
+                org = A._user_tenant(name) if isinstance(users.get(name), dict) else A._device_tenant((devices or {}).get(r.get('device_id')) or {})
+                if counts(org):
+                    own.append(r.get('client_ip'))
     except Exception:  # nosec B110
         pass  # as above
     for a in own:

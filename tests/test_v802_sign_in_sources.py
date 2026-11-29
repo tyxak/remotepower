@@ -58,7 +58,7 @@ class TestSignInSources(unittest.TestCase):
         for i, action in enumerate(('login', 'login_webauthn', 'login_saml', 'login_oidc')):
             self.api.audit_log('u', action, 'ok', source_ip=f'185.15.57.{i + 1}')
         self.api._LOAD_CACHE.clear()
-        self.assertEqual(sorted(self.api.load(self.api.SIGNIN_SOURCES_FILE)), ['185.15.57.1', '185.15.57.2', '185.15.57.3', '185.15.57.4'])
+        self.assertEqual(sorted(self.api.load(self.api.SIGNIN_SOURCES_FILE)['default']), ['185.15.57.1', '185.15.57.2', '185.15.57.3', '185.15.57.4'])
 
     def test_the_names_agree_with_the_handler_that_reads_them(self):
         self.assertEqual(set(self.api._SIGN_IN_AUDIT_ACTIONS), set(self.api.ip_intel_handlers_mod.SIGN_IN_ACTIONS))
@@ -67,19 +67,19 @@ class TestSignInSources(unittest.TestCase):
         self.api.audit_log('a', 'ip_intel_report', 'x', source_ip='185.15.58.1')
         self.api._LOAD_CACHE.clear()
         self.assertFalse(self.api.backend_exists(self.api.SIGNIN_SOURCES_FILE) and self.api.load(self.api.SIGNIN_SOURCES_FILE))
-        self.api.save(self.api.SIGNIN_SOURCES_FILE, {'198.51.100.9': int(time.time()) - 40 * 86400})
+        self.api.save(self.api.SIGNIN_SOURCES_FILE, {'default': {'198.51.100.9': int(time.time()) - 40 * 86400}})
         self.api._LOAD_CACHE.clear()
         self.api.audit_log('bob', 'login', 'ok', source_ip='185.15.58.2')
         self.api._LOAD_CACHE.clear()
-        self.assertEqual(sorted(self.api.load(self.api.SIGNIN_SOURCES_FILE)), ['185.15.58.2'], 'a source older than 30 days is not kept')
+        self.assertEqual(sorted(self.api.load(self.api.SIGNIN_SOURCES_FILE)['default']), ['185.15.58.2'], 'a source older than 30 days is not kept')
 
     def test_the_store_is_bounded(self):
-        self.api.save(self.api.SIGNIN_SOURCES_FILE, {f'10.{i // 250}.{i % 250}.1': int(time.time()) - 100 + (i % 50) for i in range(2100)})
+        self.api.save(self.api.SIGNIN_SOURCES_FILE, {'default': {f'10.{i // 250}.{i % 250}.1': int(time.time()) - 100 + (i % 50) for i in range(2100)}})
         self.api._LOAD_CACHE.clear()
         self.api.audit_log('bob', 'login', 'ok', source_ip='185.15.58.3')
         self.api._LOAD_CACHE.clear()
-        self.assertLessEqual(len(self.api.load(self.api.SIGNIN_SOURCES_FILE)), 2000)
-        self.assertIn('185.15.58.3', self.api.load(self.api.SIGNIN_SOURCES_FILE))
+        self.assertLessEqual(len(self.api.load(self.api.SIGNIN_SOURCES_FILE)['default']), 2000)
+        self.assertIn('185.15.58.3', self.api.load(self.api.SIGNIN_SOURCES_FILE)['default'])
 
 
 if __name__ == '__main__':

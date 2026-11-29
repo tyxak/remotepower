@@ -737,6 +737,13 @@ These addresses are **never** blocked:
   with a password (LDAP too), a passkey, SAML or OIDC, and addresses
   SSH-gateway sessions came from in that time.
 
+With tenant isolation on, an address protects the decisions of the organisation
+that uses it. The addresses of your own hosts and the addresses your own people
+sign in from protect every decision. The addresses of a tenant's hosts, and the
+ones its people sign in from, protect that tenant's decisions and keep the
+address out of a public report. They protect nothing of yours or of another
+tenant's.
+
 A host gets at most 20 automatic blocks an hour (**Blocks per host per hour**),
 so a runaway cannot fill its firewall. An address that one of the services lists
 as legitimate (its whitelist) is never blocked either. A web attack on a host

@@ -15,10 +15,10 @@ It found **fourteen High issues, twenty-three Medium issues and twelve Low issue
 them is fixed.** Nothing rated Medium or higher is open. The tests written for this review fail on the code without its fix. The list of things that are not attacks and stay as
 they are is at the end.
 
-Eighteen more rounds followed, each by someone who had not written what they read. They have a section each below: a last read of the newest commits and of the two newest features, a penetration test
+Nineteen more rounds followed, each by someone who had not written what they read. They have a section each below: a last read of the newest commits and of the two newest features, a penetration test
 of the product as a person who holds an administrator's session and not their password, a read of every store and every route for whose data the caller may touch (the access findings), two
 passes made from the code itself (the scanners and the lists made by syntax tree, and the guides and the data checked against the code), a read of everything that changed after the penetration
-test, and thirteen reads of the fixes of that read. Every finding of them is fixed too. This is the count of each round:
+test, and fourteen reads of the fixes of that read. Every finding of them is fixed too. This is the count of each round:
 
 | Round | Findings (high / medium / low) |
 |---|---|
@@ -42,7 +42,8 @@ test, and thirteen reads of the fixes of that read. Every finding of them is fix
 | The eleventh read of the fixes | 2 / 6 / 2 |
 | The twelfth read of the fixes | 1 / 4 / 3 |
 | The thirteenth read of the fixes | 1 / 5 / 2 |
-| All of them | 38 / 151 / 124 |
+| The fourteenth read of the fixes | 0 / 6 / 1 |
+| All of them | 38 / 157 / 125 |
 
 The last read counts what each reviewer reported, and four pairs of its findings name one problem twice. One finding of the last read is rated Low to Medium and is counted as Low here. One finding of the third read of the fixes
 is rated High by one reader and Medium by the other (a tenant defines a smart group that the operator's scope names), and both readers found it: it is counted once, as Medium.
@@ -1258,6 +1259,23 @@ One more person read the batch above, and found the rule that a host of a tenant
 - **A host of a tenant that the server cannot check was shown online for good.** The default mode pings it, the server does not, and the state stayed "up". The host starts in manual mode, a check that cannot run is refused at save, and a host made before is put in manual mode by the next sweep.
 - **A tenant that claims the address of another tenant's exporter stops that exporter's logs.** The two receivers give an address that two tenants hold to nobody, which fails safe (no tenant reads the other's data) and is listed under Known and unchanged.
 
+## The fourteenth read of the fixes
+
+One more person read the batch above. It found no High issue. What it found was the same kind of thing in five more places: text that a tenant writes (an address, a host name, an attack that its own agent reports) was read as if it described something that belongs to another organisation. One of them, the VPN prefix, is a question that the reader could not answer with its tools; it was answered while the others were fixed.
+
+### Medium
+
+- **The dependency sweep read the conversations of every organisation through one address index.** The page had been made per organisation a round earlier, and the sweep that stores what it sees had not. It mapped the conversations that your router exported through one index over every host, the first host to carry an address winning, and stored the answer. A tenant that wrote two addresses into its own records read, from the dependency page, that the two addresses on your network had been talking, and the sweep raised a "dependency missing" alert for the tenant when they stopped. The address index, the exporters and the lists of peers that the agents send are each an organisation's own now, in the page and in the sweep. In 8.0.0.
+- **Where somebody signed in from protected the address for every organisation.** Threat Intel never blocks, bans or reports an address that somebody signed in from in the last 30 days, so that your own staff cannot lock themselves out. The list was one for all accounts: a viewer of any tenant that signed in once from the address it also attacks from made that address unblockable on your hosts and on every other tenant's, and unreportable, for 30 days. Signing in from enough addresses also pushed your own staff's addresses out of the list, which holds 2,000. The sign-ins are kept for the organisation of the account now, with a list of its own for each (200 addresses for a tenant). Your own people's addresses protect every decision, a tenant's people's addresses protect that tenant's decisions and the public report, and the SSH gateway's client addresses count for the organisation of the account that opened the session. In 8.0.0.
+- **An alert token without a host took the host of a tenant that carried the name.** The previous round made your own host win a name. A name that no host of yours carries still went to the tenant that did, and your monitoring knows more machines than the inventory does: a tenant that renamed one of its hosts after one of them read that machine's alerts, titles and bodies included. A token without a host finds a host by name among your own hosts only. An alert for a tenant's host comes in on a token pinned to that host, or names it by `device_id`. In 8.0.0.
+- **A tenant's agent decided what the Detections rule for bad contacts said about every host.** The rule flags a host that calls an address that "has attacked this installation lately", and it read one map for the installation, made from the word of every host. A tenant's agent says which addresses attacked it, so one tenant made an address that your hosts call (an update mirror) a high-severity bad contact of your hosts and of the other tenants'. Each host reads the evidence that the edge feeds, your own hosts and its own organisation gave. The provider's reputation score is the provider's and stays. In 8.0.0.
+- **App discovery said which addresses and ports your monitors and integrations watch.** The "Monitored" and "Connected" marks compared the address, the host name and the name of a host (a tenant writes all three) with your monitors and integrations, and the page answered for any role that sees the host. A tenant read from it which addresses and ports you watch and which you do not. For a host of a tenant only a monitor that runs on its own agent and an integration bound to it count. In 8.0.0.
+- **The VPN reach put `/32` after an IPv6 address.** The prefix of one host is `/32` for an IPv4 address and `/128` for an IPv6 one. `/32` after an IPv6 literal is a network of 2^96 addresses, the helper masked it and the hub's firewall let the clients of the tunnel reach all of it. A host of a tenant can be at a public IPv6 address, which its administrator writes. The prefix follows the family now. In 8.0.0.
+
+### Low
+
+- **The archive list and the restore of a backup job did not ask whose the job is.** Both asked only whether the caller may reach the chosen host. A job that another organisation made, or one of yours that also names a host of its own, was listed by its archives and restored from by the owner of that one host: the command carries the job's destination and path, and the history shows it. They ask the same question as the list, the update, the delete and the run now. In 8.0.0.
+
 ## Open
 
 Nothing that is an attack. The remainders are in the next sections, and two feature gaps:
@@ -1280,6 +1298,7 @@ Nothing that is an attack. The remainders are in the next sections, and two feat
   refusal to give an account a name that a key has tells a tenant's administrator that the name is taken (400 where a free name gives 201). What your key makes is told from the tenant's by the stamp that the row carries, not by the name, and the label of a key is not a secret (it is in your audit trail).
 - **The keys that an account made go on working when the account is deleted.** A key can stand for a service and outlive the person who made it, so it is not revoked with the account. The answer of the delete names them, and revoking is a decision for the person who deletes the account (**Settings > API keys**).
 - **An address that hosts of two tenants hold belongs to nobody, so a tenant can stop another tenant's logs by claiming its address.** The log and flow receivers cannot tell whose an address is when two customers write the same one (overlapping private ranges make that ordinary), and the alternative, giving it to the first or the last to claim it, hands one customer's data to the other. Nobody receives it, and the receiver's journal says which address. Give each customer's exporter an address that is its own, for example the tunnel address of its VPN.
+- **The evidence of a tenant's host is reported under your keys, and the host's own word is all that backs it.** An agent says which addresses attacked it and how often, and a report goes to AbuseIPDB and SniffCat under your account when the evidence of the hosts that saw an address meets the bar: a tenant's alone, or several organisations' put together (the page's report log for each tenant exists for that case). A tenant that invents evidence can have an address of its choosing reported, and looked up, as often as its hosts' shares of the day's limits allow. Nobody else reads it: the Cloudflare list takes only what the edge or your own hosts saw, and the detections of another organisation do not read it. Advice: switch reporting off in the Threat Intel settings if you host tenants whose word you do not trust, or lower the day's report limit.
 - **A host keeps its own record when you move it to another tenant.** It is the same machine, so its notes, tags, alert history, metrics and CMDB entry stay with it, and the new owner reads them. What the first owner set up to act on the host, or to be quiet about it, does not stay (see the eleventh read). Clear what the next owner should not read before you move a host.
 - **User names are one namespace for the installation.** A tenant's administrator that makes an account with the name of another organisation's account is told that the name exists. Telling a taken name from a free one is what a shared namespace
   does, and a name per tenant would change every sign-in. The names of the operator's and of other tenants' accounts can be tried one by one, at the rate that the account routes allow.

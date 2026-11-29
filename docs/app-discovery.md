@@ -53,9 +53,9 @@ there when the agent found something, and each app has one row:
 | The row says | What it means |
 |---|---|
 | **Monitor** | Nothing looks at its port yet. The button makes a TCP monitor named "*app* on *host*" that the host's own agent runs against its loopback on the monitor interval (**Settings → General → Monitor check interval**, 5 minutes by default, 1 minute at the shortest). It needs a Linux agent that runs probes and is not in audit mode, and an administrator of the install (the platform operator when tenant isolation is on). It is refused when 500 monitors exist already. The port is the one the host reports now, never one from the request. |
-| **Monitored** | A monitor already looks at that port, one the host's agent runs or one the server runs against the host's address or name. |
+| **Monitored** | A monitor already looks at that port, one the host's agent runs or one the server runs against the host's address or name. For a host of a tenant only the monitors that run on the host's own agent count: the monitors are yours, and the address and the name of a tenant's host are what the tenant writes. |
 | **Connect** | A connector reads this app and no integration does yet. The button opens **Add an integration** on its Connection step with the address filled in (the host's address and the app's port) and the instance bound to the host, so it shows on the host's card as **Runs on host**. You still type the key. |
-| **Connected** | An integration of that connector is bound to this host or points at its address and port. |
+| **Connected** | An integration of that connector is bound to this host or points at its address and port. For a host of a tenant only an integration bound to the host counts. |
 | *listens on this host only, so the server cannot read it* | The app is bound to the loopback. A monitor from the host's agent still works; a connector, which the server runs, cannot reach it. |
 | **Hide** | Takes the app out of the list. **Hidden apps** shows them with **Show** to bring one back. The choice is kept in the settings, for everybody, and is made by an administrator of the install. |
 

@@ -232,36 +232,45 @@ def _dep_observed_edges(devices, now):
     traffic, from FRESH agent peer-conns AND fresh flow-receiver conversations.
     Bidirectional: traffic in either direction confirms the (did depends on up)
     link is alive."""
-    idx = _dep_ip_index(devices)
     edges = set()
-    # (a) agent-observed outbound peers (directional did → peer-ip)
     peers = A.load(A.PEER_CONNS_FILE) or {}
-    for did, rec in peers.items():
-        if did not in devices or not isinstance(rec, dict):
-            continue
-        if (now - int(rec.get('ts') or 0)) > _DEP_EVIDENCE_TTL:
-            continue
-        for p in (rec.get('peers') or []):
-            up = idx.get(str(p.get('ip') or ''))
-            if up and up != did:
-                edges.add(frozenset((did, up)))
-    # (b) flow-receiver conversations (any exporter that saw both endpoints)
     flow = A.load(A.FLOW_FILE) or {}
-    for fdid, rec in flow.items():
-        # 8.0.2 (the fourteenth read): only the exporters among `devices` (the caller's own hosts, or the fleet for the sweep): the conversations that the operator's router saw said, to a tenant that
-        # declared a dependency between two addresses it had claimed, whether the operator's hosts at those addresses were talking
-        if fdid not in devices:
-            continue
-        latest = rec.get('latest') if isinstance(rec, dict) else None
-        if not isinstance(latest, dict):
-            continue
-        if (now - int(latest.get('ts') or 0)) > _DEP_EVIDENCE_TTL:
-            continue
-        for c in (latest.get('conversations') or []):
-            a = idx.get(str(c.get('src') or ''))
-            b = idx.get(str(c.get('dst') or ''))
-            if a and b and a != b:
-                edges.add(frozenset((a, b)))
+    # 8.0.2 (the fifteenth read): one organisation at a time. The address index, the exporters and the agents' peer lists are each an organisation's own: the address of a host is text that its administrator
+    # or its agent writes, and one index over every host was first-writer-wins across organisations, so the conversations that the operator's router exported were read as the conversations of the hosts of a
+    # tenant that had written the same addresses (the sweep stores what it sees, and the tenant reads it from /api/dependency-health). With tenancy off there is one organisation.
+    parts = {}
+    enforced = bool(A._tenancy_enforced())
+    for did, dev in devices.items():
+        if isinstance(dev, dict):
+            parts.setdefault(A._device_tenant(dev) if enforced else None, {})[did] = dev
+    for mine in parts.values():
+        idx = _dep_ip_index(mine)
+        # (a) agent-observed outbound peers (directional did → peer-ip)
+        for did, rec in peers.items():
+            if did not in mine or not isinstance(rec, dict):
+                continue
+            if (now - int(rec.get('ts') or 0)) > _DEP_EVIDENCE_TTL:
+                continue
+            for p in (rec.get('peers') or []):
+                up = idx.get(str(p.get('ip') or ''))
+                if up and up != did:
+                    edges.add(frozenset((did, up)))
+        # (b) flow-receiver conversations (any exporter of this organisation that saw both endpoints)
+        for fdid, rec in flow.items():
+            # 8.0.2 (the fourteenth read): only the exporters among the hosts at hand: the conversations that the operator's router saw said, to a tenant that
+            # declared a dependency between two addresses it had claimed, whether the operator's hosts at those addresses were talking
+            if fdid not in mine:
+                continue
+            latest = rec.get('latest') if isinstance(rec, dict) else None
+            if not isinstance(latest, dict):
+                continue
+            if (now - int(latest.get('ts') or 0)) > _DEP_EVIDENCE_TTL:
+                continue
+            for c in (latest.get('conversations') or []):
+                a = idx.get(str(c.get('src') or ''))
+                b = idx.get(str(c.get('dst') or ''))
+                if a and b and a != b:
+                    edges.add(frozenset((a, b)))
     return edges
 
 
