@@ -9420,7 +9420,10 @@ def _scope_block_device(dev_id, strict=False):
     tenant and an id no host has were answered differently). An empty id is never looked up, so an optional id can pass strict=True as it is."""
     dev = device_get(dev_id)
     if dev is None:
-        if strict and dev_id and _tenant_gate() is not None:
+        # 8.0.2 (the third read): a caller that a scope confines, as one that a tenant confines, names only hosts that exist. An id that no host has is not a host outside its
+        # scope, and it fell through to the handler, which stored it: `device_id: "*"` is the key of a fleet-wide acknowledgement (`*|*|<signature>`), so a key limited to
+        # one group silenced a line on every host, and an inbound token or a check switch was written for an id that names nothing.
+        if strict and dev_id and (_tenant_gate() is not None or _caller_scope() is not None):
             _host_not_found()
         return
     if not _tenant_visible(dev):     # v3.14.0 P2: tenant isolation (8.0.2: answered as a host that does not exist)
