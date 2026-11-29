@@ -258,6 +258,41 @@ ru['own_fire_acme1'] = queued('acme1')
 api._run_automation_action(stored[op_id]['actions'][0], 'device_offline', {}, 'web1', {}, stored[op_id])
 ru['operator_fire_web1'] = queued('web1')
 res['rules'] = ru
+
+
+# ═══ 7. which smart plug a host is wired to is the operator's ═════════════════════════════════
+sent = []
+
+
+class _Resp:
+    status = 200
+
+
+class _Opener:
+    def open(self, url, timeout=None):
+        sent.append(url)
+        return _Resp()
+
+
+api._ssrf_safe_opener = lambda **kw: _Opener()          # nothing leaves the machine; what the server would have called is recorded
+devs = get('DEVICES_FILE')
+devs['db1']['pdu'] = {'kind': 'shelly1', 'host': '192.0.2.200', 'outlet': '0'}      # the plug of a host that the key and the tenant do not reach
+put('DEVICES_FILE', devs)
+pd = {}
+mine = {'kind': 'shelly1', 'host': '192.0.2.200', 'outlet': '0'}
+pd['lim_maps_to_the_others_plug'] = call('PATCH', '/api/devices/web1/pdu', 'LIM', mine)[0]
+pd['tkey_maps_to_the_others_plug'] = call('PATCH', '/api/devices/web1/pdu', 'TKEY', mine)[0]
+pd['alice_maps_to_the_others_plug'] = call('PATCH', '/api/devices/acme1/pdu', SESS['alice'], mine)[0]
+pd['lim_removes'] = call('PATCH', '/api/devices/web1/pdu', 'LIM', {})[0]
+pd['web1_after_refusals'] = get('DEVICES_FILE')['web1'].get('pdu')
+pd['lim_switches_off_web1_unmapped'] = call('POST', '/api/devices/web1/power-control', 'LIM', {'action': 'off'})[0]
+pd['op_maps_web1'] = call('PATCH', '/api/devices/web1/pdu', A, {'kind': 'shelly1', 'host': '192.0.2.10', 'outlet': '1'})[0]
+pd['web1_after_operator'] = get('DEVICES_FILE')['web1'].get('pdu')
+pd['lim_reads_it'] = call('GET', '/api/devices/web1/pdu', 'LIM')
+pd['lim_switches_off_web1'] = call('POST', '/api/devices/web1/power-control', 'LIM', {'action': 'off'})[0]
+pd['lim_switches_off_db1'] = call('POST', '/api/devices/db1/power-control', 'LIM', {'action': 'off'})[0]
+pd['sent'] = list(sent)
+res['plugs'] = pd
 out['res'] = res
 '''
 
@@ -430,6 +465,30 @@ class TestARuleRunsOnlyAScriptItsOwnerMayUse(unittest.TestCase):
         self.assertEqual(r['legacy_fire_acme1'], [], 'the body of the operator\'s script was queued as root on a tenant\'s host')
         self.assertEqual(r['own_fire_acme1'], ['exec:echo ACME-OWN'], 'a tenant\'s own script runs')
         self.assertEqual(r['operator_fire_web1'], ['exec:echo OPERATOR-SECRET-TOKEN-123'], 'the operator\'s rule runs the operator\'s script')
+
+
+class TestWhichSmartPlugAHostIsWiredToIsTheOperators(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.r = _results()['plugs']
+
+    def test_a_key_and_a_tenant_do_not_map_their_host_to_a_plug_of_another_host(self):
+        r = self.r
+        for who in ('lim_maps_to_the_others_plug', 'tkey_maps_to_the_others_plug', 'alice_maps_to_the_others_plug', 'lim_removes'):
+            self.assertEqual(r[who], 403, who)
+        self.assertIsNone(r['web1_after_refusals'])
+        self.assertEqual(r['lim_switches_off_web1_unmapped'], 400, 'no plug is wired to the host: nothing to call')
+
+    def test_the_operator_wires_it_and_a_key_switches_its_own_host_through_that_wiring_only(self):
+        r = self.r
+        self.assertEqual(r['op_maps_web1'], 200)
+        self.assertEqual(r['web1_after_operator'], {'kind': 'shelly1', 'host': '192.0.2.10', 'outlet': '1'})
+        self.assertEqual(r['lim_reads_it'][0], 200)
+        self.assertEqual(r['lim_switches_off_web1'], 200)
+        self.assertEqual(r['lim_switches_off_db1'], 403, 'a host outside the scope')
+        self.assertEqual(len(r['sent']), 1, r['sent'])
+        self.assertIn('192.0.2.10', r['sent'][0])
+        self.assertFalse([u for u in r['sent'] if '192.0.2.200' in u], 'the plug of the other host was called')
 
 
 if __name__ == '__main__':

@@ -29037,6 +29037,10 @@ def handle_device_pdu(dev_id):
     if m != 'PATCH':
         respond(405, {'error': 'Method not allowed'})
     actor = require_admin_auth()
+    # 8.0.2 (the third read): which plug a host is wired to is the wiring of the installation, and the platform operator's. The address is free text, and the handler stored any: a key limited to
+    # one group, or a tenant's administrator, mapped its own host to the address and outlet of another host's plug and then switched its own host off, and the server sent the request that
+    # cut the other host's power (the server calls it, and a private address is allowed here, as the plugs are on the LAN). Switching a host on, off or through a cycle stays with `command`.
+    _require_platform_operator('Smart-plug mappings')
     body = _read_valid(request_models.DevicePduRequest)
     kind = str(body.get('kind', '')).strip().lower()
     host = str(body.get('host', '')).strip()
