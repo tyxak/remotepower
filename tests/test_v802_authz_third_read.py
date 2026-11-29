@@ -77,6 +77,77 @@ la['lim_lifts_own'] = call('POST', '/api/logs/ack/delete', 'LIM', {'key': 'web1|
 la['op_lifts'] = call('POST', '/api/logs/ack/delete', A, {'key': fleet_key})[0]
 la['gone'] = fleet_key not in acks()
 res['logack'] = la
+
+
+# ═══ 2. a key does not give the second signature of a rule of two people ═════════════════════
+add_user('amy', 'admin', 'acme')
+session('amy')
+add_key('ALICEKEY', 'key:alice', tenant='acme')        # the key that alice made: labelled as the key of a person, which no account name is
+bgid = 'bg_0123456789abcdef'
+put('BREAKGLASS_FILE', {bgid: {'id': bgid, 'device_id': 'acme1', 'cred_id': 'c1', 'label': 'root', 'reason': 'disk full', 'requester': 'alice', 'created': now,
+                               'status': 'pending', 'approved_by': None, 'approved_at': None}})
+put('CONFIRMATIONS_FILE', {'confirmations': [{'id': 'cf_0123456789ab', 'action': 'reboot_device', 'device_id': 'acme1', 'params': {}, 'requested_by': 'alice', 'requested_at': now,
+                                              'ai_host': None, 'ai_prompt': None, 'reason': None, 'ticket_ref': None, 'status': 'pending', 'decided_by': None, 'decided_at': None}]})
+sg = {}
+sg['bg_own_session'] = call('POST', '/api/cmdb/break-glass/%s/approve' % bgid, SESS['alice'])[0]
+sg['bg_own_key'] = call('POST', '/api/cmdb/break-glass/%s/approve' % bgid, 'ALICEKEY')
+sg['bg_after_key'] = get('BREAKGLASS_FILE')[bgid]['status']
+sg['cf_own_session'] = call('POST', '/api/confirmations/cf_0123456789ab/approve', SESS['alice'])[0]
+sg['cf_own_key'] = call('POST', '/api/confirmations/cf_0123456789ab/approve', 'ALICEKEY')
+sg['cf_after_key'] = [(c['status'], c.get('decided_by')) for c in get('CONFIRMATIONS_FILE')['confirmations']]
+sg['bg_other_person'] = call('POST', '/api/cmdb/break-glass/%s/approve' % bgid, SESS['amy'])[0]
+sg['bg_after_person'] = [get('BREAKGLASS_FILE')[bgid]['status'], get('BREAKGLASS_FILE')[bgid]['approved_by']]
+sg['cf_other_person'] = call('POST', '/api/confirmations/cf_0123456789ab/approve', SESS['amy'])[0]
+sg['cf_after_person'] = [(c['status'], c.get('decided_by')) for c in get('CONFIRMATIONS_FILE')['confirmations']]
+res['signature'] = sg
+
+
+# ═══ 3. every writer of a person's own record asks a person ══════════════════════════════════
+import ast
+import glob
+PERSON_STORES = {'USERS_FILE', 'USER_NOTIFY_FILE', 'PUSH_SUBS_FILE'}
+
+
+def writers_of_a_persons_own_record():
+    """{handler: stores}: a function of the server that writes one of the per-person stores and asks for nothing but a signed-in caller."""
+    found = {}
+    for p in sorted(glob.glob(os.path.join(sys.argv[1], '*.py'))):
+        tree = ast.parse(open(p, encoding='utf-8').read())
+        for fn in ast.walk(tree):
+            if not isinstance(fn, ast.FunctionDef) or not fn.name.startswith('handle_'):
+                continue
+            called, wrote = set(), set()
+            for n in ast.walk(fn):
+                if isinstance(n, ast.Call):
+                    f = n.func
+                    nm = f.id if isinstance(f, ast.Name) else (f.attr if isinstance(f, ast.Attribute) else '')
+                    called.add(nm)
+                    if nm in ('_LockedUpdate', 'save') and n.args:
+                        a = n.args[0]
+                        s = a.id if isinstance(a, ast.Name) else (a.attr if isinstance(a, ast.Attribute) else '')
+                        if s in PERSON_STORES:
+                            wrote.add(s)
+            if wrote and {c for c in called if c.startswith('require_')} == {'require_auth'}:
+                found[fn.name] = sorted(wrote)
+    return found
+
+
+routes_of = {}
+for (m_, p_), fn_ in api._build_exact_routes().items():
+    routes_of.setdefault(fn_.__name__, []).append((m_ or 'POST', p_))
+for kind_, methods_, a_, b_, name_, src_ in api._PATTERN_ROUTE_DEFS:
+    if kind_ not in ('eq', 'pat'):
+        continue
+    for m_ in (methods_ or ('POST',)):
+        routes_of.setdefault(name_, []).append((m_, a_ if kind_ == 'eq' else a_ + 'x1' + b_))
+add_key('OPKEY', 'admin')            # an unlimited key of the operator's, labelled with the name of the operator's own account: the worst case
+cands = writers_of_a_persons_own_record()
+rows = []
+for name_ in sorted(cands):
+    for m_, p_ in routes_of.get(name_, []):
+        r_ = call(m_, p_, 'OPKEY', {})
+        rows.append([name_, m_, p_, r_[0], (r_[1] or {}).get('code') if isinstance(r_[1], dict) else None])
+res['person_survey'] = {'candidates': cands, 'rows': rows, 'unrouted': sorted(n for n in cands if n not in routes_of)}
 out['res'] = res
 '''
 
@@ -128,6 +199,63 @@ class TestTheFleetWideLogAcknowledgementIsTheOperators(unittest.TestCase):
         self.assertEqual(r['lim_lifts_own'], 200, 'a key lifts the acknowledgement of its own host')
         self.assertEqual(r['op_lifts'], 200)
         self.assertTrue(r['gone'])
+
+
+class TestAKeyDoesNotGiveTheSecondSignatureOfARuleOfTwoPeople(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.r = _results()['signature']
+
+    def test_a_break_glass_request_is_not_approved_by_a_key_that_its_requester_made(self):
+        r = self.r
+        self.assertEqual(r['bg_own_session'], 403, 'the control: her own session was refused already')
+        self.assertEqual(r['bg_own_key'][0], 403, r['bg_own_key'])
+        self.assertEqual((r['bg_own_key'][1] or {}).get('code'), 'second_signature_needs_a_person')
+        self.assertEqual(r['bg_after_key'], 'pending', 'the request was approved by the key')
+
+    def test_a_change_that_waits_for_a_different_admin_is_not_approved_by_a_key_that_its_requester_made(self):
+        r = self.r
+        self.assertEqual(r['cf_own_session'], 403)
+        self.assertEqual(r['cf_own_key'][0], 403, r['cf_own_key'])
+        self.assertEqual((r['cf_own_key'][1] or {}).get('code'), 'second_signature_needs_a_person')
+        self.assertEqual(r['cf_after_key'], [['pending', None]], 'the change was approved, and run, by the key')
+
+    def test_another_person_still_gives_it(self):
+        r = self.r
+        self.assertEqual(r['bg_other_person'], 200)
+        self.assertEqual(r['bg_after_person'], ['approved', 'amy'])
+        self.assertNotEqual(r['cf_other_person'], 403)
+        self.assertEqual(r['cf_after_person'][0][1], 'amy')
+
+
+class TestEveryWriterOfAPersonsOwnRecordAsksAPerson(unittest.TestCase):
+    """The class, from the syntax tree: a function that writes the per-person stores and asks for nothing but a signed-in caller finds its record by the name `verify_token` hands back, which for a key is its label."""
+
+    # a handler that is not under the gate, and why that is right
+    EXEMPT = {
+        'handle_totp_regenerate_codes': 'asks the password of the account in the body, which a key does not have',
+        'handle_totp_disable': 'asks the password of the account in the body, which a key does not have',
+    }
+
+    @classmethod
+    def setUpClass(cls):
+        cls.r = _results()['person_survey']
+
+    def test_the_survey_looked_at_the_code(self):
+        c = self.r['candidates']
+        self.assertGreaterEqual(len(c), 10, c)
+        for known in ('handle_ui_prefs_set', 'handle_favorites_set', 'handle_activity_clear', 'handle_push_subscribe', 'handle_my_notify_prefs', 'handle_me_lang'):
+            self.assertIn(known, c)
+        self.assertEqual(self.r['unrouted'], [], 'a writer that no route reaches: the survey cannot drive it')
+        self.assertGreaterEqual(len(self.r['rows']), len(c))
+
+    def test_a_key_is_refused_on_every_one_of_them(self):
+        open_ones = [row for row in self.r['rows'] if row[0] not in self.EXEMPT and (row[3], row[4]) != (403, 'account_routes_need_a_person')]
+        self.assertEqual(open_ones, [], 'a key labelled with the name of an account writes that account\'s own record through these (handler, method, path, status, code)')
+
+    def test_a_listed_exception_is_still_a_writer(self):
+        stale = sorted(n for n in self.EXEMPT if n not in self.r['candidates'])
+        self.assertEqual(stale, [], 'listed as exempt and no longer a writer of a person\'s own record: take it off the list')
 
 
 if __name__ == '__main__':

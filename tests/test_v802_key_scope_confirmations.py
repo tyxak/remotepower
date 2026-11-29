@@ -135,31 +135,33 @@ class TestOnTheRealStack(unittest.TestCase):
                          "control: the confirmations are in the ledger")
 
     def test_a_confirmation_for_a_host_outside_the_scope_cannot_be_approved_or_rejected(self):
-        for name in ("scoped_approve_out", "scoped_reject_out"):
-            self.assertEqual(self.out[name], [404, {"error": "confirmation not found"}], name)
+        # 8.0.2 (the third read): a key does not approve at all (the second signature of a rule of two people is a person's), so the approval is refused before the scope is asked
+        self.assertEqual(self.out["scoped_approve_out"][0], 403, self.out["scoped_approve_out"])
+        self.assertEqual(self.out["scoped_approve_out"][1]["code"], "second_signature_needs_a_person")
+        self.assertEqual(self.out["scoped_reject_out"], [404, {"error": "confirmation not found"}], "a rejection is still the key's, inside its scope")
         after = self.out["after_out_of_scope"]
         self.assertEqual(after["queued"], {}, "a command was queued on a host outside the key's scope")
         self.assertEqual((after["status"]["cf_db"], after["status"]["cf_db2"]), ("pending", "pending"))
 
-    def test_the_other_direction_a_confirmation_in_scope_is_approved_and_runs(self):
-        self.assertEqual(self.out["scoped_approve_in"][0], 200, self.out["scoped_approve_in"])
+    def test_a_key_does_not_approve_a_confirmation_in_its_scope_either(self):
+        self.assertEqual(self.out["scoped_approve_in"][0], 403, self.out["scoped_approve_in"])
         after = self.out["after_in_scope"]
-        self.assertEqual(after["status"]["cf_web"], "approved")
-        self.assertEqual(after["queued"], {"web1": ["reboot"]})
+        self.assertEqual(after["status"]["cf_web"], "pending", "the change was approved and run by a key")
+        self.assertEqual(after["queued"], {})
 
     def test_clear_removes_the_resolved_entries_in_reach_and_keeps_the_rest(self):
-        self.assertEqual(self.out["scoped_clear"], [200, {"ok": True, "removed": 2}], "cf_old_web and the approved cf_web are in reach")
+        self.assertEqual(self.out["scoped_clear"], [200, {"ok": True, "removed": 1}], "cf_old_web is in reach and resolved; cf_web is pending")
         left = self.out["after_scoped_clear"]["status"]
-        self.assertEqual(sorted(left), ["cf_db", "cf_db2", "cf_old_db"], "a database host's resolved history was cleared by a web key")
+        self.assertEqual(sorted(left), ["cf_db", "cf_db2", "cf_old_db", "cf_web"], "a database host's resolved history was cleared by a web key")
 
-    def test_a_key_with_no_scope_still_decides_every_confirmation_and_clears_what_is_resolved(self):
-        self.assertEqual(self.out["plain_approve"][0], 200, self.out["plain_approve"])
+    def test_a_key_with_no_scope_still_rejects_and_clears_what_is_resolved_and_does_not_approve(self):
+        self.assertEqual(self.out["plain_approve"][0], 403, self.out["plain_approve"])
         self.assertEqual(self.out["plain_reject"], [200, {"ok": True}])
         after = self.out["after_plain"]
-        self.assertEqual((after["status"]["cf_db"], after["status"]["cf_db2"]), ("approved", "rejected"))
-        self.assertEqual(after["queued"], {"web1": ["reboot"], "db1": ["reboot"]})
+        self.assertEqual((after["status"]["cf_db"], after["status"]["cf_db2"]), ("pending", "rejected"))
+        self.assertEqual(after["queued"], {})
         self.assertEqual(self.out["plain_clear"][0:1], [200])
-        self.assertEqual(sorted(self.out["after_plain_clear"]["status"]), [], "control: everything left was resolved and is cleared")
+        self.assertEqual(sorted(self.out["after_plain_clear"]["status"]), ["cf_db", "cf_web"], "control: the resolved are cleared and the pending stay")
 
 
 class TestTheHelper(unittest.TestCase):

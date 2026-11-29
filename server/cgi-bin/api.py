@@ -13744,18 +13744,26 @@ _CLOSED_TO_SCOPED_CALLERS = (
 
 # Routes that act on the account whose name `verify_token` hands back: the sessions, passkeys, notification address, push endpoints and interface settings of a person. A key has no account (its `user` is a
 # label), so these answer 403 to a request that is authenticated by a key, whatever the label is.
-_PERSON_ONLY_PREFIXES = ('/api/me/', '/api/my/', '/api/ui-prefs', '/api/push/', '/api/webauthn/', '/api/fav')
+# 8.0.2 (the third read): the list named `/api/fav`, and no route has that name (it is `/api/favorites`), and the "hide my activity" stamp (`/api/activity/clear`) was not on it: a key labelled with the operator's name
+# set the operator's favourites and hid its activity feed. tests/test_v802_authz_third_read.py derives the writers of a person's own record from the code and drives each through a key.
+_PERSON_ONLY_PREFIXES = ('/api/me/', '/api/my/', '/api/ui-prefs', '/api/push/', '/api/webauthn/', '/api/favorites', '/api/activity/clear')
+
+# The second signature of a rule of two people is a person's, never a key's: a break-glass request and a change that waits for "a different admin". A key that a person made is labelled `key:<name>`, which is
+# not the name of the person who asked, so it passed "a different admin": `alice` made a key, asked for the reveal of a credential, approved her own request with it and read the credential; the same for a change.
+# (prefix, suffix) of the route, as the dispatcher reads it.
+_SECOND_SIGNATURE_ROUTES = (('/api/confirmations/', '/approve'), ('/api/cmdb/break-glass/', '/approve'))
 
 
 def _enforce_shared_definitions(pi, m=None):
-    """403 an administrator with a scope on a write to `_CLOSED_TO_LIMITED_ADMINS`, and a request that is authenticated by a key on a route of `_PERSON_ONLY_PREFIXES`. Runs once per request from main()."""
+    """403 an administrator with a scope on a write to `_CLOSED_TO_LIMITED_ADMINS`, and a request that is authenticated by a key on a route of `_PERSON_ONLY_PREFIXES` or of `_SECOND_SIGNATURE_ROUTES`. Runs once per request from main()."""
     if not pi.startswith('/api/'):
         return
     m = m or method()
     closed = any((pi == p or pi.startswith(p + '/')) and m in ms for p, ms in _CLOSED_TO_LIMITED_ADMINS)
     closed_all = any((pi == p or pi.startswith(p + '/')) and m in ms for p, ms in _CLOSED_TO_SCOPED_CALLERS)
     person = any(pi.startswith(p) if p.endswith('/') else (pi == p or pi.startswith(p + '/')) for p in _PERSON_ONLY_PREFIXES)      # `/api/me` itself (who am I) is not one
-    if not (closed or closed_all or person):
+    signature = m == 'POST' and any(pi.startswith(a) and pi.endswith(b) for a, b in _SECOND_SIGNATURE_ROUTES)
+    if not (closed or closed_all or person or signature):
         return
     _u, _r = verify_token(get_token_from_request())
     if not _u:
@@ -13764,6 +13772,8 @@ def _enforce_shared_definitions(pi, m=None):
         respond(403, {'error': 'Your key is limited to part of the fleet, and this reaches beyond that part.', 'code': 'beyond_key_scope'})
     if person and getattr(_RCTX, 'auth_by_key', False):
         respond(403, {'error': 'This is for a signed-in person: an API key is not an account.', 'code': 'account_routes_need_a_person'})
+    if signature and getattr(_RCTX, 'auth_by_key', False):
+        respond(403, {'error': 'The second signature of a rule of two people is a signed-in person\'s: an API key does not give it.', 'code': 'second_signature_needs_a_person'})
 
 
 def _enforce_operator_org_routes(pi, m=None):

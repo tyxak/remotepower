@@ -221,9 +221,11 @@ class TestALimitedKeyIsNotTheOperatorOfTheInstallation(unittest.TestCase):
     def test_break_glass_requests_about_a_host_outside_the_scope_are_not_listed_or_signed(self):
         self.assertEqual(self.r['bg_list_limited'], ['web1 login'])
         self.assertEqual(self.r['bg_list_unlimited'], ['db1 root password', 'web1 login'])
-        self.assertEqual(self.r['bg_approve_out_of_scope'], 404)
+        # 8.0.2 (the third read): a key does not give the second signature of a rule of two people at all, a host in its scope included (a key that the requester made was "a different admin");
+        # the scope check in the handler stays for a person
+        self.assertEqual(self.r['bg_approve_out_of_scope'], 403)
         self.assertEqual(self.r['bg_out_of_scope_status'], 'pending')
-        self.assertEqual(self.r['bg_approve_in_scope'], 200)
+        self.assertEqual(self.r['bg_approve_in_scope'], 403)
 
     def test_a_scoped_credential_is_stored_and_deleted_only_inside_the_scope_of_a_limited_key(self):
         self.assertEqual(self.r['cred_add_unlimited'], 200)

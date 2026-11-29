@@ -103,7 +103,9 @@ hosts of their own tenant, and an API key with a host scope on the hosts of its 
 
 - `GET /api/confirmations` lists the requests (administrators).
 - `POST /api/confirmations/{id}/approve` and `POST /api/confirmations/{id}/reject` (with
-  an optional `note`) decide one. A request that is not pending answers `409`.
+  an optional `note`) decide one. A request that is not pending answers `409`. Approving needs a
+  person who is signed in. An API key answers `403` with the code `second_signature_needs_a_person`,
+  because a key that the requester made would be "a different admin". Rejecting is open to a key.
 - `DELETE /api/confirmations` clears the resolved ones.
 - `PATCH /api/devices/{id}/require_confirmation` with `{"require_confirmation": false}`
   lets AI-host write tools run at once on that host. It is on by default, and it is

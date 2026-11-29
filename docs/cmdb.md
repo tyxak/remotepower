@@ -254,7 +254,8 @@ credential that should never be read by one person alone, such as a root, IPMI o
 secret. **Reveal** then does not show the password. It opens a request, and the first admin
 sees that the request is pending. A different admin approves it on the **Break-glass
 requests** card of the CMDB page (`POST /api/cmdb/break-glass/{id}/approve`; open requests
-are listed by `GET /api/cmdb/break-glass`). You cannot approve your own request. The
+are listed by `GET /api/cmdb/break-glass`). You cannot approve your own request, and an API key
+cannot approve at all, whoever made it. The
 approval is good for 15 minutes and for one reveal, and only the requester can use it: they
 press **Reveal** again. Each step is written to the audit log, and a `vault_break_glass`
 alert fires.
@@ -462,7 +463,7 @@ finance roles cannot.
 | GET    | `/cmdb/vault/checkouts` | admin or auditor | The checkouts that are live now. |
 | DELETE | `/cmdb/vault/checkouts/{id}` | admin | Ends a checkout early. |
 | GET    | `/cmdb/break-glass` | admin | The open break-glass requests. |
-| POST   | `/cmdb/break-glass/{id}/approve` | admin | Approves a request of another admin. |
+| POST   | `/cmdb/break-glass/{id}/approve` | admin | Approves a request of another admin. It needs a signed-in person: an API key answers `403`. |
 | GET    | `/cmdb/{device_id}/credentials` | any | Metadata only — never returns ciphertext or plaintext. |
 | GET    | `/cmdb/{device_id}/inherited-credentials` | any | The scoped credentials that apply to this host, metadata only. Reveal is `POST /scoped-credentials/{id}/reveal`. |
 | POST   | `/cmdb/{device_id}/credentials` | admin + key | Body: `{label, username, password, note}`. Returns `{id}`. |
