@@ -1080,6 +1080,9 @@ Nothing that is an attack. The remainders are in the next sections, and one feat
 
 ## Known and unchanged
 
+- **A tenant's mail goes to the addresses that the mailbox recorded, and the From line of a message is the sender's own claim.** A message that names a ticket joins it only from an address that is on the ticket, and a tenant types the contact of a
+  ticket it opens. A tenant that can send mail to the ticket mailbox with a forged From line can therefore name an address that is on its own ticket as a correspondent, and then mail it. The SPF, DKIM and DMARC checks of the mailbox's provider are what refuse
+  such a message, and they do for any address whose domain enforces them. There is no setting that turns the ticket e-mail off for one tenant.
 - **User names are one namespace for the installation.** A tenant's administrator that makes an account with the name of another organisation's account is told that the name exists. Telling a taken name from a free one is what a shared namespace
   does, and a name per tenant would change every sign-in. The names of the operator's and of other tenants' accounts can be tried one by one, at the rate that the account routes allow.
 - **Each organisation has its own limit, so the store can hold more than the limit says.** 50 API keys is 50 for the operator and 50 for each tenant. The limits were there to bound the size of a store, and the number of tenants bounds it now (200 at most).
