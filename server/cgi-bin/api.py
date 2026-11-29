@@ -172,6 +172,7 @@ _SYNTHETIC_WEBHOOK_EVENTS = ('notification_digest', 'scheduled_report', 'test')
 # fingerprint; a second store would have needed all four again.
 ALERT_MUTES_FILE = DATA_DIR / 'alert_mutes.json'   # {mutes:[{id,device_id,device_name,event|container,...}]}
 MAX_ALERT_MUTES = 5000
+MAX_EXPOSURE_MUTES = 200          # per organisation (8.0.2: it was 200 for the installation, cut after the answer was built)
 
 # v3.2.0 (B2): inbound webhook tokens for receiving alerts from external
 # systems (Grafana, Alertmanager, Authentik, n8n, Home Assistant). Each token
@@ -14106,7 +14107,7 @@ def _create_portal_ticket(contact, site, subject, message):
     tid = 'tk_' + secrets.token_hex(5)
     with _LockedUpdate(TICKETS_FILE) as store:
         tickets = store.setdefault('tickets', [])
-        if _org_count(tickets, DEFAULT_TENANT) >= MAX_TICKETS:      # 8.0.2 (the fifth read): the portal's tickets are the operator's helpdesk, and the tenants' rows do not count against its limit
+        if _org_count(tickets, DEFAULT_TENANT, owner_of=_ticket_tenant) >= MAX_TICKETS:      # 8.0.2 (the fifth read): the portal's tickets are the operator's helpdesk, and the tenants' rows do not count against its limit
             respond(400, {'error': 'ticket limit reached'})
         seq = int(store.get('ticket_seq') or 0) + 1
         store['ticket_seq'] = seq
@@ -15785,7 +15786,7 @@ def _run_automation_action(action, event, payload, dev_id, cfg, rule):
         tid = 'tk_' + secrets.token_hex(5)
         with _LockedUpdate(TICKETS_FILE) as store:
             tickets = store.setdefault('tickets', [])
-            if _org_count(tickets, _device_tenant(dev)) >= MAX_TICKETS:      # 8.0.2 (the fifth read): the organisation of the host that the rule opens it for
+            if _org_count(tickets, _device_tenant(dev), owner_of=_ticket_tenant) >= MAX_TICKETS:      # 8.0.2 (the fifth read): the organisation of the host that the rule opens it for
                 return
             seq = int(store.get('ticket_seq') or 0) + 1
             store['ticket_seq'] = seq
@@ -21521,13 +21522,20 @@ def _device_tenant(dev):
 
 def _org_of_row(row, hosts=None, users=None):
     """8.0.2 (the fifth read): the organisation that a stored row belongs to, for a limit that is counted per organisation (`_org_count`). The stamp that the row carries (`tenant_gate`, `tenant`,
-    `tenant_id`), else the tenant of the host it names (`device_id`, `target_device_id`, `device_ids`, `endpoints`), else the tenant of the account that made it (`created_by`, `actor`), else the
-    operator's. DEFAULT_TENANT is the operator's."""
+    `tenant_id`), else the tenant of the account that made it (`created_by`, `actor`), else the tenant of the host it names (`device_id`, `target_device_id`, `device_ids`, `endpoints`), else the operator's.
+    DEFAULT_TENANT is the operator's.
+
+    The sixth read: the account comes before the host. The operator's job that names a host of its own and a host of a tenant is the operator's: read by its first host it was charged to the tenant,
+    which then could not make a job of its own (and could not see the job in its list). The host decides for what a key made, as a key's label is no account."""
     if not isinstance(row, dict):
         return DEFAULT_TENANT
     for k in ('tenant_gate', 'tenant', 'tenant_id'):
         if k in row:
             return row.get(k) or DEFAULT_TENANT
+    users = users if users is not None else (_load_ro(USERS_FILE) or {})
+    who = row.get('created_by') or row.get('actor')
+    if isinstance(who, str) and isinstance(users.get(who), dict):
+        return _user_tenant(who)
     hosts = hosts if hosts is not None else (_load_ro(DEVICES_FILE) or {})
     named = [row.get('device_id'), row.get('target_device_id')]
     for k in ('device_ids', 'endpoints'):
@@ -21536,23 +21544,21 @@ def _org_of_row(row, hosts=None, users=None):
     for did in named:
         if isinstance(did, str) and did and isinstance(hosts.get(did), dict):
             return _device_tenant(hosts[did])
-    who = row.get('created_by') or row.get('actor')
-    users = users if users is not None else (_load_ro(USERS_FILE) or {})
-    if isinstance(who, str) and isinstance(users.get(who), dict):
-        return _user_tenant(who)
     return DEFAULT_TENANT
 
 
-def _org_count(rows, org=None):
+def _org_count(rows, org=None, owner_of=None):
     """How many of `rows` an organisation holds: the caller's own, or `org` for a row that nobody's request makes (a ticket that a rule opens for a host, one that comes in by mail). 8.0.2 (the fifth read):
     the limits on how many of something may be stored (50 API keys, 100 profiles, 200 rules, 500 scans, ...) were counted over the whole store, so one tenant filled a limit and the operator and every
     other tenant were refused, with the API keys the worst: the operator could not make a key. Each organisation has the limit to itself now (the rows of the others do not count against it). With no
-    tenants every row is the caller's."""
+    tenants every row is the caller's. `owner_of(row, hosts)` names the owner where the store has its own rule for it (the tickets: the one that decides who reads a ticket decides whose it is)."""
     rows = list(rows)
     if not _tenancy_enforced():
         return len(rows)
     me = org or _tenant_gate() or DEFAULT_TENANT
     hosts, users = _load_ro(DEVICES_FILE) or {}, _load_ro(USERS_FILE) or {}
+    if owner_of is not None:
+        return sum(1 for r in rows if (owner_of(r, hosts) or DEFAULT_TENANT) == me)
     return sum(1 for r in rows if _org_of_row(r, hosts, users) == me)
 
 
@@ -49649,7 +49655,8 @@ def handle_tunnel_add() -> None:
             if existing == canonical:
                 respond(409, {'error': 'tunnel already exists between these hosts'})
         new_id = 'tun_' + secrets.token_hex(6)
-        raw[new_id] = {'endpoints': canonical, 'created_at': int(time.time()), 'created_by': actor}
+        raw[new_id] = {'endpoints': canonical, 'created_at': int(time.time()), 'created_by': actor,
+                       'tenant_gate': _tenant_gate()}      # 8.0.2 (the sixth read): whose tunnel it is, for the per-organisation limit
     audit_log(actor, 'tunnel_add', detail=f'{canonical[0]} ↔ {canonical[1]}')
     respond(200, {'ok': True, 'id': new_id, 'endpoints': canonical})
 
@@ -75538,7 +75545,10 @@ def _visible_exposure_mutes(mutes):
     vis = _confined_host_ids()
     if vis is None:
         return list(mutes or [])
-    return [m for m in (mutes or []) if isinstance(m, dict) and m.get('device_id') and m['device_id'] in vis]
+    # the rules for every host are the installation's: the operator's own organisation reads them (a viewer of the operator's, a role limited to part of the fleet), and a tenant does not
+    fleet_ok = _caller_in_operator_org()
+    return [m for m in (mutes or []) if isinstance(m, dict)
+            and ((m.get('device_id') and m['device_id'] in vis) or (not m.get('device_id') and fleet_ok))]
 
 
 def handle_exposure_overview():
@@ -75631,8 +75641,12 @@ def handle_exposure_mute():
         if action == 'remove':
             mutes = [m for m in mutes if m != rule]
         elif rule not in mutes:
+            # 8.0.2 (the sixth read): the 200 were one list for the installation, cut with `[:200]` after the answer was built: a tenant that added 205 rules left the operator's and the others' new rules
+            # dropped, and the answer said they were stored. The limit is the organisation's own, and it is refused instead of cut.
+            if _org_count(mutes) >= MAX_EXPOSURE_MUTES:
+                respond(400, {'error': f'exposure mute limit reached (max {MAX_EXPOSURE_MUTES})'})
             mutes.append(rule)
-        cfg['exposure_mutes'] = mutes[:200]
+        cfg['exposure_mutes'] = mutes
     resolved = 0
     if action == 'add':
         resolved = _resolve_alerts_for_events(_EXPOSURE_ALERT_EVENTS, match_rule=rule)

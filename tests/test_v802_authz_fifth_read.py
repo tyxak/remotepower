@@ -185,7 +185,7 @@ ml['alice_default_to'] = call('POST', '/api/tickets/%s/email' % tid, SESS['alice
 ml['alice_to_the_boss'] = mail(SESS['alice'], 'boss@acme.example')
 ml['alice_to_the_boss_in_other_case'] = mail(SESS['alice'], 'Boss@ACME.example')
 ml['operator_to_anyone'] = mail(A, 'anyone@example.org')
-ml['sent'] = sent
+ml['sent'] = list(sent)
 res['mail'] = ml
 
 
@@ -239,6 +239,72 @@ rows = [{'tenant_gate': 'acme'}] * 4 + [{'tenant_gate': None}] * 2 + [{'device_i
 _oor = getattr(api, '_org_of_row', None)          # (absent on the code before the fix: the demo that the tests fail there reads None)
 cp['org_of_rows'] = [_oor(r) for r in rows] if _oor else None
 res['caps'] = cp
+
+
+# ═══ 13. the recipients of a tenant's mail: what the poller wrote, and nothing that the tenant writes ═══
+hm = {}
+put('APIKEYS_FILE', {k: v for k, v in get('APIKEYS_FILE').items() if not k.startswith('fill')})      # the 50 that section 12 made are not this section's
+put('TICKETS_FILE', {'tickets': [], 'ticket_seq': 0})
+t1 = call('POST', '/api/tickets', SESS['alice'], {'subject': 'forged correspondents', 'device_id': 'acme1'})
+tid1 = ((t1[1] or {}).get('ticket') or {}).get('id') or (get('TICKETS_FILE')['tickets'] or [{}])[0].get('id')
+mail1 = lambda to: call('POST', '/api/tickets/%s/email' % tid1, SESS['alice'], {'to': to, 'body': 'hello'})[0]
+hm['before'] = mail1('victim@evil.example')
+mk3 = call('POST', '/api/apikeys', session('alice', stepped_up=True), {'name': 'addr-key', 'role': 'admin', 'user': 'victim@evil.example'})
+hm['key_made'] = mk3[0]
+forger = (mk3[1] or {}).get('key')
+hm['key_label'] = [v.get('user') for v in get('APIKEYS_FILE').values() if v.get('name') == 'addr-key']
+hm['forged_message'] = call('PATCH', '/api/tickets/' + str(tid1), forger, {'message': 'I wrote to this ticket', 'direction': 'in'})[0]
+hm['after_forged_message'] = mail1('victim@evil.example')
+hm['cmdb_edit'] = call('PUT', '/api/cmdb/acme1', SESS['alice'], {'documentation': 'owner: victim2@evil.example'})[0]
+hm['after_cmdb_text'] = mail1('victim2@evil.example')
+st = get('TICKETS_FILE')
+for t in st['tickets']:
+    t.setdefault('messages', []).append({'ts': now, 'author': 'Real Customer <customer@acme.example>', 'body': 'help', 'channel': 'email', 'direction': 'in'})
+put('TICKETS_FILE', st)
+hm['to_the_correspondent'] = mail1('customer@acme.example')
+res['mail_bypass'] = hm
+
+
+# ═══ 14. the exposure mute limit is the organisation's, and is refused and not cut ══════════
+api.MAX_EXPOSURE_MUTES = 3
+cfg = get('CONFIG_FILE')
+cfg['exposure_mutes'] = [{'process': 'op-fleet-rule'}]
+put('CONFIG_FILE', cfg)
+ex = {}
+ex['alice_adds'] = [call('POST', '/api/exposure/mute', SESS['alice'], {'device_id': 'acme1', 'process': 'p%d' % i, 'port': 9000 + i})[0] for i in range(5)]
+ex['operator_adds'] = call('POST', '/api/exposure/mute', A, {'device_id': 'web1', 'process': 'op-new', 'port': 443})[0]
+ex['bob_adds'] = call('POST', '/api/exposure/mute', SESS['bob'], {'device_id': 'glx1', 'process': 'bob-new', 'port': 7001})[0]
+stored = [m.get('process') for m in get('CONFIG_FILE')['exposure_mutes']]
+ex['stored'] = sorted(stored)
+ex['vera_reads'] = sorted(m.get('process') for m in ((call('GET', '/api/exposure', SESS['vera'])[1] or {}).get('mutes') or []))
+ex['alice_reads'] = sorted(m.get('process') for m in ((call('GET', '/api/exposure', SESS['alice'])[1] or {}).get('mutes') or []))
+res['exposure_cap'] = ex
+
+
+# ═══ 15. a limit is charged to who made the row ═════════════════════════════════════════════
+og = {}
+og['rows'] = [_oor(r) for r in ({'created_by': 'admin', 'device_ids': ['acme1', 'web1']}, {'created_by': 'alice', 'device_id': 'acme1'}, {'created_by': 'key:x', 'device_id': 'acme1'},
+                                {'created_by': 'nobody'}, {'tenant_gate': 'globex', 'created_by': 'admin'})] if _oor else None
+api.MAX_BACKUP_JOBS = 2
+put('BACKUP_JOBS_FILE', {'jobs': []})
+mixed = {'name': 'mixed', 'device_ids': ['acme1', 'web1'], 'type': 'command', 'command': 'echo hi'}
+og['operator_jobs'] = [call('POST', '/api/backup-jobs', A, dict(mixed, name='mixed%d' % i))[0] for i in range(2)]
+og['alice_job'] = call('POST', '/api/backup-jobs', SESS['alice'], {'name': 'mine', 'device_ids': ['acme1'], 'type': 'command', 'command': 'echo mine'})[0]
+og['alice_second'] = call('POST', '/api/backup-jobs', SESS['alice'], {'name': 'mine2', 'device_ids': ['acme1'], 'type': 'command', 'command': 'echo mine2'})[0]
+og['alice_third'] = call('POST', '/api/backup-jobs', SESS['alice'], {'name': 'mine3', 'device_ids': ['acme1'], 'type': 'command', 'command': 'echo mine3'})[0]
+og['operator_third'] = call('POST', '/api/backup-jobs', A, dict(mixed, name='mixed3'))[0]
+api.MAX_TUNNELS = 1
+put('TUNNELS_FILE', {})
+og['operator_tunnel'] = call('POST', '/api/network-map/tunnels', A, {'endpoints': ['web1', 'acme1']})[0]
+og['alice_tunnel'] = call('POST', '/api/network-map/tunnels', SESS['alice'], {'endpoints': ['acme1', 'acme2']})[0]
+og['operator_second_tunnel'] = call('POST', '/api/network-map/tunnels', A, {'endpoints': ['web1', 'db1']})[0]
+api.MAX_TICKETS = 2
+put('TICKETS_FILE', {'tickets': [], 'ticket_seq': 0})
+og['operator_tickets_for_acme1'] = [call('POST', '/api/tickets', A, {'subject': 'op for acme %d' % i, 'device_id': 'acme1'})[0] for i in range(2)]
+og['alice_sees'] = sorted(t['subject'] for t in ((call('GET', '/api/tickets', SESS['alice'])[1] or {}).get('tickets') or []))
+og['operator_hostless_ticket'] = call('POST', '/api/tickets', A, {'subject': 'operator, no host'})[0]
+og['alice_ticket_over_her_limit'] = call('POST', '/api/tickets', SESS['alice'], {'subject': 'alice, no host'})[0]
+res['org_attribution'] = og
 out['res'] = res
 '''
 
@@ -445,6 +511,72 @@ class TestTheLimitsAreCountedPerOrganisation(unittest.TestCase):
 
     def test_the_organisation_of_a_row(self):
         self.assertEqual(self.r['org_of_rows'], ['acme'] * 4 + ['default'] * 2 + ['globex', 'acme', 'globex', 'default'])
+
+
+class TestTheRecipientsOfATenantsMailAreWhatTheMailboxWroteAndNothingTheTenantWrites(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.r = _results()['mail_bypass']
+
+    def test_a_message_that_a_key_adds_from_the_page_is_not_an_address_that_wrote(self):
+        r = self.r
+        self.assertEqual(r['before'], 403)
+        self.assertEqual(r['key_made'], 201)
+        self.assertEqual(r['key_label'], ['key:victim@evil.example'])
+        self.assertEqual(r['forged_message'], 200, 'control: the message was added')
+        self.assertEqual(r['after_forged_message'], 403, 'the label of a key that reads as an address made it a correspondent')
+
+    def test_the_text_of_the_hosts_own_record_is_not_a_contact(self):
+        r = self.r
+        self.assertEqual(r['cmdb_edit'], 200)
+        self.assertEqual(r['after_cmdb_text'], 403, 'an address that the tenant wrote in the documentation of its host was a recipient')
+
+    def test_a_person_who_wrote_by_mail_is_mailed(self):
+        self.assertEqual(self.r['to_the_correspondent'], 200)
+
+
+class TestTheExposureMuteLimitIsTheOrganisationsAndIsRefusedNotCut(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.r = _results()['exposure_cap']
+
+    def test_a_tenant_that_fills_its_limit_does_not_drop_the_rules_of_the_others(self):
+        r = self.r
+        self.assertEqual(r['alice_adds'], [200, 200, 200, 400, 400])
+        self.assertEqual((r['operator_adds'], r['bob_adds']), (200, 200))
+        self.assertEqual(r['stored'], ['bob-new', 'op-fleet-rule', 'op-new', 'p0', 'p1', 'p2'], 'a rule that the answer lists was cut from the store')
+
+    def test_the_rules_for_every_host_are_read_by_the_operators_organisation_and_not_by_a_tenant(self):
+        r = self.r
+        self.assertEqual(r['vera_reads'], ['op-fleet-rule', 'op-new'], 'a viewer of the operator\'s reads the installation\'s own rules')
+        self.assertEqual(r['alice_reads'], ['p0', 'p1', 'p2'])
+
+
+class TestALimitIsChargedToWhoMadeTheRow(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.r = _results()['org_attribution']
+
+    def test_the_account_comes_before_the_host(self):
+        self.assertEqual(self.r['rows'], ['default', 'acme', 'acme', 'default', 'globex'])
+
+    def test_the_operators_jobs_that_name_a_tenants_host_do_not_use_up_the_tenants_limit(self):
+        r = self.r
+        self.assertEqual(r['operator_jobs'], [200, 200])
+        self.assertEqual((r['alice_job'], r['alice_second'], r['alice_third']), (200, 200, 400))
+        self.assertEqual(r['operator_third'], 400, 'control: the operator\'s own limit holds')
+
+    def test_the_operators_tunnel_does_not_use_up_the_tenants_limit(self):
+        r = self.r
+        self.assertEqual((r['operator_tunnel'], r['alice_tunnel']), (200, 200))
+        self.assertEqual(r['operator_second_tunnel'], 400, 'control: the operator\'s own limit holds')
+
+    def test_a_ticket_is_counted_where_it_is_read(self):
+        r = self.r
+        self.assertEqual(r['operator_tickets_for_acme1'], [200, 200])
+        self.assertEqual(r['alice_sees'], ['op for acme 0', 'op for acme 1'], 'the tenant reads the tickets about its host')
+        self.assertEqual(r['alice_ticket_over_her_limit'], 400, 'they are the tenant\'s for the limit too')
+        self.assertEqual(r['operator_hostless_ticket'], 200)
 
 
 if __name__ == '__main__':

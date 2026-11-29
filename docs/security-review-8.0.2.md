@@ -15,10 +15,10 @@ It found **fourteen High issues, twenty-three Medium issues and twelve Low issue
 them is fixed.** Nothing rated Medium or higher is open. The tests written for this review fail on the code without its fix. The list of things that are not attacks and stay as
 they are is at the end.
 
-Nine more rounds followed, each by someone who had not written what they read. They have a section each below: a last read of the newest commits and of the two newest features, a penetration test
+Ten more rounds followed, each by someone who had not written what they read. They have a section each below: a last read of the newest commits and of the two newest features, a penetration test
 of the product as a person who holds an administrator's session and not their password, a read of every store and every route for whose data the caller may touch (the access findings), two
 passes made from the code itself (the scanners and the lists made by syntax tree, and the guides and the data checked against the code), a read of everything that changed after the penetration
-test, and four reads of the fixes of that read. Every finding of them is fixed too. This is the count of each round:
+test, and five reads of the fixes of that read. Every finding of them is fixed too. This is the count of each round:
 
 | Round | Findings (high / medium / low) |
 |---|---|
@@ -33,7 +33,8 @@ test, and four reads of the fixes of that read. Every finding of them is fixed t
 | The second read of the fixes | 1 / 6 / 6 |
 | The third read of the fixes | 2 / 3 / 1 |
 | The fourth read of the fixes | 1 / 5 / 5 |
-| All of them | 31 / 123 / 105 |
+| The fifth read of the fixes | 0 / 4 / 2 |
+| All of them | 31 / 127 / 107 |
 
 The last read counts what each reviewer reported, and four pairs of its findings name one problem twice. One finding of the last read is rated Low to Medium and is counted as Low here. One finding of the third read of the fixes
 is rated High by one reader and Medium by the other (a tenant defines a smart group that the operator's scope names), and both readers found it: it is counted once, as Medium.
@@ -103,7 +104,7 @@ is rated High by one reader and Medium by the other (a tenant defines a smart gr
 | `POST /api/itsm/in/<token>` | a tenant's token (pinned to one of its hosts) closes the alerts of that tenant's hosts only, and counts only those | the operator's token closes any |
 | `GET /api/exposure`, `POST /api/exposure/mute` | the list of mutes holds the rules that name a host the caller sees; the rules for every host are the operator's | the platform operator |
 | every route that stores a row under a limit, and the ring of stored scans | the limit is counted over the caller's own organisation's rows (`_org_count`), and a new scan evicts that organisation's oldest finished scans | each organisation, for itself |
-| `POST /api/tickets`, `POST /api/tickets/<id>/email` | a ticket carries the tenant of the caller that opened it; a tenant mails the people who wrote to the ticket and the contact of its host | the operator mails anyone |
+| `POST /api/tickets`, `POST /api/tickets/<id>/email` | a ticket carries the tenant of the caller that opened it; a tenant mails the people who have written to the ticket by e-mail (what the mailbox poller recorded) and no one else | the operator mails anyone |
 | `PUT` and `DELETE` of `/api/maintenance/<id>` | a tenant's administrator changes the windows that its tenant owns, and is shown the operator's and cannot change them (404); the text for the status page is refused with or without `public` | the owner of the window; the platform operator |
 | `GET`, `PUT` and `DELETE` of `/api/tasks`, and `POST /api/tasks` | a task that names no host belongs to the tenant of its maker (`tenant_gate`, or the maker's account for a task made before); a tenant reads and changes its own board | the owner; the platform operator reads all |
 | a smart group named by a scope, a ring or a window | a group that a tenant made holds that tenant's hosts only (`_smart_group_applies`); the operator's group matches every host that its rules match; the rings of a rollout and of an auto-patch policy count as names in use | the platform operator for a group of the operator's |
@@ -1010,7 +1011,7 @@ for this round are in the same module as the last one, and 13 of its 40 tests fa
 Three more people each took a third of the 128 write handlers that a tenant's administrator reaches (a listing of the route table with the stores each one writes, not a sample), and drove every one of them as the administrator of one
 tenant, with its session and with a key that it had made, against rows made by the operator and by another tenant. The rule they held it to: **a tenant's administrator reads and changes what its own tenant owns, and nothing of the
 operator's or of another tenant.** The three shapes of the two rounds before came back in other stores, and one more: **a limit that is counted over the whole store**, so that one tenant fills it and nobody else can make one. The tests for
-this round are in `tests/test_v802_authz_fifth_read.py`, and 17 of its 20 tests fail on the code before.
+this round and the next are in `tests/test_v802_authz_fifth_read.py`, and 25 of its 29 tests fail on the code before the round.
 
 ### High
 
@@ -1031,7 +1032,7 @@ this round are in `tests/test_v802_authz_fifth_read.py`, and 17 of its 20 tests 
 - **A ticket that a tenant's key opened with no host belonged to the operator.** The ticket store reads a ticket's owner from its host, and then from the account that opened it, and a key is not an account: the tenant's text landed in the operator's
   helpdesk as an operator ticket, and the tenant could not read its own ticket. A ticket carries the tenant of the caller that opened it now, and the owner is read from that when there is no host. In 8.0.0.
 - **A tenant's administrator sent any mail from the operator's mail server.** The ticket's e-mail went through the operator's SMTP, from its address, with a body, attachments and a recipient of the caller's choosing ("your account will be closed, sign in at
-  ..." under the operator's name). A tenant mails the people who wrote to the ticket and the contact of its host now, and no one else (a `to_email` that the tenant typed when it opened the ticket is not an address that the ticket has heard from).
+  ..." under the operator's name). A tenant mails the people who have written to the ticket by e-mail now, and no one else (a `to_email` that the tenant typed when it opened the ticket, a message that it added from the page, and a contact that it wrote in its own record are not addresses that the ticket has heard from; the fifth read found the last two as ways round the first version).
   The operator mails anyone, as before. In 8.0.0.
 
 ### Low
@@ -1046,6 +1047,28 @@ this round are in `tests/test_v802_authz_fifth_read.py`, and 17 of its 20 tests 
   one of the tenant's ran the operator's command on the tenant's host, off its schedule. The run asks the same test as the list. In 8.0.0.
 - **Answers that told another organisation's id from one that does not exist.** A foreign scan schedule answered 403 where an unknown id answered 200 or 404; a foreign compose stack, a backup job and an alert (for a mute) answered with another text; and the image
   scan, the PII scan and the secrets scan answered 200 for a host of another tenant and 404 for an id that does not exist. They answer alike now. The ids are random, so this was hardening. In 8.0.0.
+
+## The fifth read of the fixes
+
+Two more people read the batch above. One attacked its diff (about 175 lines), and looked above all for a row that the new limits charge to the wrong organisation, and for a way round the rule for a tenant's mail. The other drove every handler that the
+last three batches changed as the principals that those batches had not been tried as (a tenant's viewer, the operator's viewer, a custom role for every host, a role limited to one group, a viewer key and an `mcp` key), and read every list for a row of
+another organisation. The second found one Low and said that no list showed a row of another organisation and that no write got through that should not have. The first found these:
+
+### Medium
+
+- **A tenant's key whose label reads as an address made that address a correspondent of the ticket.** The rule for a tenant's mail counted the addresses of the messages of the ticket that were marked as coming in. A message that a person adds from the page is
+  marked the same way, with the author's name, and the name of a key is its label: a key called `victim@evil.example` is `key:victim@evil.example`, which reads as that address. Only what the mailbox poller wrote (`channel: email`) counts now. In 8.0.0.
+- **The contact of the host was text that the tenant wrote.** The same rule let a tenant mail the contact of the ticket's host, and that is read from the documentation and the notes of the host's own record, which the tenant edits. With one edit of its own record
+  the rule was "any address". The contact of the host is not an address that the ticket has heard from. In 8.0.0.
+- **The limit on exposure mutes was cut after the answer was built.** The 200 were one list for the installation, kept with `[:200]` after the reply was made: a tenant that added 205 rules left the operator's and the other tenants' new rules dropped, and the answer said they were
+  stored. The limit is the organisation's, and the add is refused instead of cut. In 8.0.0.
+- **A limit was charged to the wrong organisation when a row names a host of another.** The row's owner was read from its first host before the account that made it: the operator's backup job for one of its own hosts and one of a tenant's (and a tunnel between them) was charged to
+  the tenant, which then could not make a job of its own and could not see the job in its list. The account comes before the host, and a backup job and a tunnel carry the tenant of their maker. In the new limits of this round.
+
+### Low
+
+- **A ticket was counted for one organisation and read by another.** The count read the stamp and the visibility read the host first, so the operator's tickets about a tenant's host were the tenant's to read and the operator's to count. One function decides both now. In the new limits of this round.
+- **The list of exposure mutes left out the operator's own rules for the operator's other users.** A viewer of the operator's organisation, and a role limited to part of the fleet, read the rules that name a host and not the rules for every host. They read both now; a tenant reads its own hosts' rules. In the first version of this round's fix.
 
 ## Open
 

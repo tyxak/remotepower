@@ -630,7 +630,10 @@ def handle_backup_job_create():
            'device_name': _backup_targets_summary(targets, devices),
            'type': jtype, 'command': command, 'spec': spec,
            'cron': cron or None, 'enabled': True, 'created': int(time.time()),
-           'created_by': actor, 'last_run': 0, 'last_fired_minute': int(time.time()) // 60 - 1}
+           'created_by': actor, 'last_run': 0, 'last_fired_minute': int(time.time()) // 60 - 1,
+           # 8.0.2 (the sixth read): whose job it is (None for the operator), for the limit that is counted per organisation: a job that names a host of its own and a host of a tenant is the
+           # operator's, and read by its first host it was charged to the tenant
+           'tenant_gate': A._tenant_gate()}
     with A._LockedUpdate(A.BACKUP_JOBS_FILE) as data:       # 8.0.2: the jobs are read and written under the lock (the cron sweep saves the same document)
         jobs = data.setdefault('jobs', [])
         if A._org_count(jobs) >= A.MAX_BACKUP_JOBS:      # 8.0.2 (the fifth read): per organisation
