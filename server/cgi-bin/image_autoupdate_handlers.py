@@ -201,6 +201,9 @@ def _apply_policy(policy, now):
     containers = A.load(A.CONTAINERS_FILE) or {}
     active, _note = _period_state(policy, now)
     decisions = IA.plan(A._image_update_view(), devices, policy, _receipts(store), period_active=active, online=_online(now))
+    # 8.0.2 (the seventeenth read): the plan is in the order of the host names, and a tenant writes the name of its hosts: one that named them to sort first took the slots of the run
+    # (`max_hosts_per_run`) every time and the operator's own hosts never came up. The operator's hosts go first (a stable sort keeps the order of the names inside each kind).
+    decisions.sort(key=lambda d: bool(A._tenant_confined_host(devices.get(d['device_id']))))
     todo = [d for d in decisions if d['action'] == 'queue'][:policy['max_hosts_per_run']]
     held = [{'device': d['device_name'], 'device_id': d['device_id'], 'dir': d['dir'], 'refs': d['refs'], 'reason': d['reason']}
             for d in decisions if d['action'] == 'skip'][:_SKIPPED_CAP]
@@ -235,6 +238,20 @@ def _apply_policy(policy, now):
 
 
 # ── routes ───────────────────────────────────────────────────────────────────────────────────────────────────────────────
+def _readable_digests(rows):
+    """The preview and the receipts as the caller may read them (8.0.2, the seventeenth read). Each carries `digests`, the registry digest of every image it names, taken from the cache of the image
+    check, and a digest that only the operator's registry credentials could fetch is not read by a person or a key of a tenant (it would say whether a private image of the operator's exists):
+    the container list of a host had been made to ask `_registry_digest_for_caller` and these two had not. What is hidden is decided by the row of the cache, not by whether it holds a value now."""
+    cache = (A.load(A.IMAGE_UPDATES_FILE) or {}).get('images') or {}
+    out = []
+    for row in rows:
+        row = dict(row)
+        if isinstance(row.get('digests'), dict):
+            row['digests'] = {ref: dig for ref, dig in row['digests'].items() if not A._registry_digest_hidden_from_caller(cache.get(ref))}
+        out.append(row)
+    return out
+
+
 def handle_image_autoupdate_get():
     """GET /api/image-updates/auto — the policy, the recent receipts, what the policy would do now, and the time periods to choose from."""
     A.require_auth()
@@ -250,6 +267,7 @@ def handle_image_autoupdate_get():
         decisions = IA.plan(A._image_update_view(), A._load_ro(A.DEVICES_FILE) or {}, policy, _receipts(store), period_active=active, online=_online(now))
         preview = [d for d in decisions if seen(d['device_id'])][:50]
     receipts = [r for r in reversed(_receipts(store)) if seen(r.get('device_id'))][:50]
+    preview, receipts = _readable_digests(preview), _readable_digests(receipts)
     block = store.get('autoupdate') if isinstance(store.get('autoupdate'), dict) else {}
     last_run = block.get('last_run') if isinstance(block.get('last_run'), dict) else None
     if last_run:

@@ -251,7 +251,7 @@ Two layers, both firing **`log_alert`**:
 ## Inbound receivers (syslog & SNMP traps)
 
 Hosts and appliances can push to tokenised, admin-created endpoints (tokens
-start with `rpwi_`, managed as inbound webhooks):
+start with `rpwi_`, managed as inbound webhooks; an organisation holds up to 200 of them):
 
 - **Syslog** — `POST /api/syslog/in/{token}` accepts `{lines:[…]}`, a bare JSON
   array, plain newline-separated text, or the JSON that CrowdSec's HTTP notification

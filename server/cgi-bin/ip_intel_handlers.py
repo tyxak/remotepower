@@ -686,6 +686,8 @@ def _add_spend(st, today, spent):
     st['budget'] = b
 
 
+MAX_MANUAL_BLOCKS_PER_HOST = 200     # 8.0.2 (the seventeenth read): the blocks that people make by hand, for one host ...
+MAX_MANUAL_BLOCKS_PER_ORG = 2000      # ... and for one organisation (`handle_ip_intel_block`)
 HOST_SHARE_MIN = 5   # the least of a day's lookups, and of its reports to one service, a host can count on; a fleet bigger than the limit cannot give every host more
 
 
@@ -2401,6 +2403,18 @@ def handle_ip_intel_block():
     except (TypeError, ValueError, OverflowError):
         hours = int(pol['block_ttl_hours'])
     now = int(time.time())
+    # 8.0.2 (the seventeenth read): the blocks that a person makes by hand are limited, for each host and for each organisation, and it is asked before the command is queued (the block is on the host
+    # when the command runs). Nothing stood in front of them: one tenant's administrator added 1,500 rows to the ledger of the installation, which every page of Threat Intel reads, and as many
+    # firewall rules to one host. The automatic blocks have their own limit (an hour's worth for each host) and are not counted here.
+    held = (A._load_ro(A.IPINTEL_FILE) or {}).get('blocks')
+    held = held if isinstance(held, dict) else {}
+    mine = held.get(dev_id) if isinstance(held.get(dev_id), dict) else {}
+    if ip not in mine:
+        hosts = A._load_ro(A.DEVICES_FILE) or {}
+        org = A._device_tenant(dev)
+        manual = lambda per: sum(1 for r in (per or {}).values() if isinstance(r, dict) and r.get('kind') == 'manual')       # noqa: E731
+        if manual(mine) >= MAX_MANUAL_BLOCKS_PER_HOST or sum(manual(per) for d, per in held.items() if isinstance(per, dict) and A._device_tenant(hosts.get(d) or {}) == org) >= MAX_MANUAL_BLOCKS_PER_ORG:
+            A.respond(400, {'error': 'block limit reached'})
     res = (A._queue_command_batch([dev_id], 'exec:' + ip_intel.block_command(ip), actor)
            or {}).get(dev_id) or {}
     if not res.get('ok'):

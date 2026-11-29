@@ -2235,6 +2235,8 @@ DEFAULT_TOKEN_TTL_SHORT  = 86400        # 24h — when "remember me" is unchecke
 DEFAULT_TOKEN_TTL_LONG   = 86400 * 30   # 30 days — when "remember me" is checked
 TOKEN_TTL                = 86400 * 7    # legacy fallback if config has neither
 PIN_TTL                  = 600
+MAX_LIVE_PINS_PER_ORG    = 20      # 8.0.2 (the seventeenth read): the enrolment PINs that one organisation may hold at a time (`handle_enroll_pin`)
+MAX_INBOUND_TOKENS_PER_ORG = 200   # 8.0.2 (the seventeenth read): the inbound webhook tokens of one organisation (`handle_inbound_webhooks_create`)
 # v2.1.1: bumped from 180→300 (3min→5min) so a device has to miss 5
 # heartbeats (at the default 60s poll) before it's marked offline. Field
 # reports of "device went offline" turning out to be brief network blips
@@ -21835,12 +21837,16 @@ def _enrol_tenant():
     return '' if t == DEFAULT_TENANT else t
 
 
-def _host_cap_refusal(devices, org):
+def _host_cap_refusal(devices, org, scope=None):
     """Why a NEW host cannot be made now, or None: ('fleet', the cap) or ('organisation', its limit). 8.0.2 (the sixteenth read): the cap of the installation (`max_devices`) was checked when a host
     enrolled and nowhere else, so a tenant's administrator made 300 agentless hosts in two seconds against a cap of 20, and nothing stopped it going on (the host store is read whole by every
     fleet page, and a store at its cap refuses the next enrolment of the operator and of every other tenant). The cap is now checked by every way of making a host, and one tenant may hold a
     fifth of it at most (never fewer than HOSTS_PER_TENANT_MIN), so that one customer cannot fill the installation and leave the operator and the others no room. The operator's own organisation
-    is held to the cap of the installation only. `devices` is the store as the caller holds it under the lock, `org` the organisation of the host about to be made ('' or the default tenant: the operator's)."""
+    is held to the cap of the installation only. `devices` is the store as the caller holds it under the lock, `org` the organisation of the host about to be made ('' or the default tenant: the operator's).
+
+    The seventeenth read: the tenants together may hold the cap less its last fifth (five tenants at a fifth each had used all of it), and a caller that a scope limits (a key limited to a group, a role) may
+    hold a fifth of it inside its scope (`scope`, read before the lock is taken: it asks the token store): a key limited to one group made hosts until the whole cap was used and refused the operator and
+    every tenant. The machines that enrol with a token that such a key made are held to the cap of the installation and to the share of their tenant."""
     try:
         cap = int(_config_ro().get('max_devices') or MAX_DEVICES)
     except (TypeError, ValueError, OverflowError):
@@ -21849,11 +21855,15 @@ def _host_cap_refusal(devices, org):
         return None
     if len(devices) >= cap:
         return 'fleet', cap
+    share = max(HOSTS_PER_TENANT_MIN, cap // HOSTS_PER_TENANT_SHARE)
+    if scope is not None and sum(1 for d in devices.values() if isinstance(d, dict) and _device_in_scope(scope, d)) >= share:
+        return 'scope', share
     org = org or DEFAULT_TENANT
     if org != DEFAULT_TENANT and _tenancy_enforced():
-        limit = max(HOSTS_PER_TENANT_MIN, cap // HOSTS_PER_TENANT_SHARE)
-        if sum(1 for d in devices.values() if isinstance(d, dict) and _device_tenant(d) == org) >= limit:
-            return 'organisation', limit
+        if sum(1 for d in devices.values() if isinstance(d, dict) and _device_tenant(d) == org) >= share:
+            return 'organisation', share
+        if sum(1 for d in devices.values() if isinstance(d, dict) and _device_tenant(d) != DEFAULT_TENANT) >= cap - max(1, cap // HOSTS_PER_TENANT_SHARE):
+            return 'fleet', cap
     return None
 
 
@@ -24774,7 +24784,6 @@ def handle_enroll_pin():
     # 8.0.2 (the readers' round): a PIN carries no group and no tags, so the host that enrols with it is placed by the operator's rules and by nothing the key can name. A key limited to part of
     # the fleet makes an enrolment token, which carries labels inside its scope.
     _refuse_instance_wide_for_limited_caller()
-    pin = ''.join([str(secrets.randbelow(10)) for _ in range(6)])
     now = int(time.time())
     # v5.8.0 (B3.1): store PINs HASHED at rest (like device/enroll tokens) so a
     # leaked pins.json can't be replayed to enroll a rogue device. The 6-digit
@@ -24791,8 +24800,22 @@ def handle_enroll_pin():
         for _stale in [k for k, v in pins.items()
                        if now - v.get('created', 0) >= PIN_TTL]:
             del pins[_stale]
-        pins[_hash_device_token(pin)] = ({'created': now, 'tenant': _pin_tenant}
-                                         if _pin_tenant else {'created': now})
+        # 8.0.2 (the seventeenth read): the PIN is drawn here, under the lock, and drawn again when its digits are in use. It was drawn first and stored under its hash without asking, so a PIN
+        # with the digits of one that somebody else had just been given (one in a million for each mint) took its place, and the new machine that enrolled with the PIN it had been shown joined the
+        # organisation of whoever had minted the second one: a tenant's administrator mints about 180 a second, which made it 1.6% for each PIN that lives 90 seconds, and it could then queue
+        # a command on the operator's new host. An organisation also holds MAX_LIVE_PINS_PER_ORG PINs at most, counted among its own, so that one cannot use up the six digits of the others.
+        _org = _pin_tenant or DEFAULT_TENANT
+        if sum(1 for v in pins.values() if isinstance(v, dict) and (v.get('tenant') or DEFAULT_TENANT) == _org) >= MAX_LIVE_PINS_PER_ORG:
+            respond(429, {'error': 'too many enrolment PINs are waiting'})
+        for _ in range(100):
+            pin = ''.join([str(secrets.randbelow(10)) for _ in range(6)])
+            _key = _hash_device_token(pin)
+            if _key not in pins and pin not in pins:       # (a PIN of a release before 5.8.0 is stored under its digits)
+                break
+        else:
+            respond(503, {'error': 'too many enrolment PINs are waiting'})
+        pins[_key] = ({'created': now, 'tenant': _pin_tenant}
+                      if _pin_tenant else {'created': now})
     audit_log(actor, 'enroll_pin_create', detail=f'valid for {PIN_TTL} s')      # the PIN itself is never written down
     respond(200, {'pin': pin, 'expires': now + PIN_TTL})
 
@@ -29996,9 +30019,15 @@ def _ups_shutdown_dependents(source_dev_id, ups_name, source_dev_name):
     if not cfg.get('ups_auto_shutdown_enabled'):
         return 0
     devices = load(DEVICES_FILE)
+    # 8.0.2 (the seventeenth read): the UPS of one organisation stops the hosts of that organisation, and the operator's stops those that the operator wired. The link lives in the record of the dependent,
+    # and it stayed there when the operator moved the UPS host to another tenant (or the dependent to one): the new owner's UPS report then queued a shutdown, without approval, on a host that
+    # was the first owner's. The hand-over cuts the link (`_host_changed_hands`) and this asks again when the link is used.
+    _enforced = bool(_tenancy_enforced())
+    _source_org = _device_tenant(devices.get(source_dev_id) or {})
     targets = [d for d, dev in devices.items()
                if isinstance(dev.get('ups_dependency'), dict)
-               and dev['ups_dependency'].get('source_device_id') == source_dev_id]
+               and dev['ups_dependency'].get('source_device_id') == source_dev_id
+               and (not _enforced or _source_org in (DEFAULT_TENANT, _device_tenant(dev)))]
     if not targets:
         return 0
     if _maintenance_active()[0]:
@@ -43580,7 +43609,9 @@ def _resolve_sla_target(targets, dev_id, dev):
     # what the operator sees and types. Fall back to matching by the internal
     # device_id so any override saved under the old id-keyed scheme still resolves.
     dname = str(dev.get('name') or '')
-    if dname and dname in devmap:
+    # 8.0.2 (the seventeenth read): the override that is keyed by a NAME is the operator's, and a tenant writes the name of its own hosts: a host of a tenant named like one of the operator's was measured
+    # against the operator's target for that name (and its page showed the number). A host of a tenant is matched by its id, its tags, its group and the default, as before.
+    if dname and dname in devmap and not _tenant_confined_host(dev):
         return _as_pct(devmap[dname])
     if dev_id in devmap:
         return _as_pct(devmap[dev_id])
@@ -48987,7 +49018,8 @@ def handle_agentless_create() -> None:
     # record carried no tenant, so it was the operator's, the administrator who made it could not see it, and the operator found a name, an address, a group and notes that a tenant had
     # written in its own list. A key limited to part of the fleet makes a host in a group and with tags that its scope names, and so one that it can see.
     new_tenant = _enrol_tenant()
-    _refuse_labels_beyond_scope(_caller_scope(), group=group, tags=tags)
+    _scope = _caller_scope()
+    _refuse_labels_beyond_scope(_scope, group=group, tags=tags)
     if not _new_host_in_caller_scope(group, tags):
         # 8.0.2 (the readers' round): "one that it can see" was only asked of the labels it wrote, and a host made with none (no group) is in no group's scope
         respond(400, {'error': 'A key limited to part of the fleet makes a host that it can see: give it a group, tags or a site that its scope names.', 'code': 'host_beyond_key_scope'})
@@ -48997,8 +49029,8 @@ def handle_agentless_create() -> None:
         if connected_to and connected_to not in _scope_filter_devices(devices):
             respond(400, {'error': f'connected_to: host {connected_to} not found'})
         # 8.0.2 (the sixteenth read): the cap of the installation, and the share of it that a tenant may hold, as when a host enrols (see `_host_cap_refusal`)
-        _refusal = _host_cap_refusal(devices, new_tenant)
-        if _refusal and _refusal[0] == 'fleet':
+        _refusal = _host_cap_refusal(devices, new_tenant, _scope)
+        if _refusal and _refusal[0] in ('fleet', 'scope'):
             respond(403, {'error': 'host limit reached'})
         if _refusal:
             respond(403, {'error': 'host limit of your organisation reached'})
@@ -50618,6 +50650,13 @@ def _host_changed_hands(dev_id, old_tenant, new_tenant):
                              or (not own and link == dev_id and _device_tenant(h) not in fine)):
                     h['connected_to'] = ''
                     cut += 1
+                # the seventeenth read: the UPS link too. A host that a UPS host's agent shuts down when its battery runs out is held to the same rule as `depends_on` (`_ups_shutdown_dependents` asks as well)
+                ups = h.get('ups_dependency')
+                if isinstance(ups, dict) and ups.get('source_device_id'):
+                    source = ups.get('source_device_id')
+                    if (own and not (isinstance(devices.get(source), dict) and _device_tenant(devices[source]) in fine)) or (not own and source == dev_id and _device_tenant(h) not in fine):
+                        h.pop('ups_dependency', None)
+                        cut += 1
             if cut:
                 done['links'] = cut
     except Exception as e:                                       # pragma: no cover
@@ -72333,11 +72372,20 @@ def handle_inbound_webhooks_create():
         'last_seen':         None,
         'hit_count':         0,
     }
+    over = False
     try:
         with _LockedUpdate(INBOUND_WEBHOOKS_FILE) as store:
-            store.setdefault('tokens', []).append(entry)
+            tokens = store.setdefault('tokens', [])
+            # 8.0.2 (the seventeenth read): a limit for each organisation. A tenant's administrator (and a key limited to a group) made 5,900 of them, and the store is read whole by every intake request:
+            # the operator's own alert token then took 55 milliseconds in place of 8. The refusal is answered below, outside the try: respond() raises, and the handler below would turn it into a 500.
+            if _org_count_new(tokens, entry) >= MAX_INBOUND_TOKENS_PER_ORG:
+                over = True
+            else:
+                tokens.append(entry)
     except Exception as e:
         respond(500, {'error': str(e)})
+    if over:
+        respond(400, {'error': 'inbound token limit reached'})
     audit_log(actor, 'inbound_webhook_create',
               f'id={entry["id"]} label={label} kind={kind} format={src_fmt}')
     # Returned ONCE — store it now or you lose it.
@@ -74645,6 +74693,13 @@ def _scan_images(refs, fleet, cfg, force=False):
                     timeout=IMAGE_SCAN_HTTP_TIMEOUT,
                     opener=_img_opener, url_guard=_img_guard)
                 authed = bool(dig and creds)
+            if dig and not authed:
+                # 8.0.2 (the seventeenth read): a registry on a private network answers the server and nobody else, so what it says about an image is the operator's to read whether or not the request carried
+                # credentials (an anonymous answer from 10.9.8.7 told a tenant which of the operator's images the operator runs)
+                try:
+                    authed = bool(_url_resolves_private(urllib.parse.urlparse(url)))
+                except Exception:
+                    authed = True       # a name that does not resolve now is not taken to be public
             entry['registry'] = registry
             entry['registry_digest'] = dig or ''
             entry['authed'] = authed
@@ -74727,9 +74782,15 @@ def _registry_digest_for_caller(cache_row):
     the flag existed counts as one, so the answer fails closed until the next scan) is not read by a person or a key of a tenant: it would say whether a private image of the operator's exists, and which of
     its tags the operator's hosts run. The operator's own people read what the scan found. Every reader that gives a digest, or a staleness made from one, to a caller that a tenant can be asks this."""
     reg = str((cache_row or {}).get('registry_digest') or '').strip()
-    if reg and (cache_row or {}).get('authed') is not False and _tenant_gate() not in (None, DEFAULT_TENANT):
+    if reg and _registry_digest_hidden_from_caller(cache_row):
         return ''
     return reg
+
+
+def _registry_digest_hidden_from_caller(cache_row):
+    """Whether the digest of this row of the image cache is one that the caller may not read: it was fetched with the operator's credentials, or the row is from before the flag, and the caller is a person or
+    a key of a tenant. Asked on its own where a digest that was recorded earlier (a receipt) is shown and the cache may have lost its value since."""
+    return (cache_row or {}).get('authed') is not False and _tenant_gate() not in (None, DEFAULT_TENANT)
 
 
 def _image_update_view():

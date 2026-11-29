@@ -756,7 +756,7 @@ that host, because the rule would not match.
 Blocking needs a Linux agent. You can also block or unblock by hand from the
 page (**Block** on a row, **Unblock** on the **Active blocks** tab), which needs
 the **command** permission on that host. A block by hand lasts as long as
-**Block for (hours)** says.
+**Block for (hours)** says. A host holds at most 200 blocks made by hand and an organisation 2,000; the automatic blocks have a limit of their own.
 
 With the [edge blocklist](#the-edge-blocklist) on and a list token and account id
 saved, an address that automatic blocking blocks is also banned at the edge for

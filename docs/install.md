@@ -54,7 +54,7 @@ about 60 seconds. The Windows line installs a machine-wide Python first if the h
 **Quick install command** hands you both lines with a fresh token that works for 24
 hours and enrols one host. To use one command on many hosts, see
 [One command for many hosts](#one-command-for-many-hosts). The **Enroll host** window also shows a 6-digit PIN that expires after 10 minutes,
-for installers that ask for one. (Windows details, service control, and the offline
+for installers that ask for one (an organisation holds 20 at a time). (Windows details, service control, and the offline
 `install-windows.ps1` script: [windows-client.md](windows-client.md). A Mac has its own installer,
 under [Client](#client-on-the-host-you-want-to-manage).)
 

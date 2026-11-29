@@ -15,10 +15,10 @@ It found **fourteen High issues, twenty-three Medium issues and twelve Low issue
 them is fixed.** Nothing rated Medium or higher is open. The tests written for this review fail on the code without its fix. The list of things that are not attacks and stay as
 they are is at the end.
 
-Twenty more rounds followed, each by someone who had not written what they read. They have a section each below: a last read of the newest commits and of the two newest features, a penetration test
+Twenty-one more rounds followed, each by someone who had not written what they read. They have a section each below: a last read of the newest commits and of the two newest features, a penetration test
 of the product as a person who holds an administrator's session and not their password, a read of every store and every route for whose data the caller may touch (the access findings), two
 passes made from the code itself (the scanners and the lists made by syntax tree, and the guides and the data checked against the code), a read of everything that changed after the penetration
-test, and fifteen reads of the fixes of that read. Every finding of them is fixed too. This is the count of each round:
+test, and sixteen reads of the fixes of that read. Every finding of them is fixed too. This is the count of each round:
 
 | Round | Findings (high / medium / low) |
 |---|---|
@@ -44,7 +44,8 @@ test, and fifteen reads of the fixes of that read. Every finding of them is fixe
 | The thirteenth read of the fixes | 1 / 5 / 2 |
 | The fourteenth read of the fixes | 0 / 6 / 1 |
 | The fifteenth read of the fixes | 0 / 3 / 5 |
-| All of them | 38 / 160 / 130 |
+| The sixteenth read of the fixes | 1 / 5 / 3 |
+| All of them | 39 / 165 / 133 |
 
 The last read counts what each reviewer reported, and four pairs of its findings name one problem twice. One finding of the last read is rated Low to Medium and is counted as Low here. One finding of the third read of the fixes
 is rated High by one reader and Medium by the other (a tenant defines a smart group that the operator's scope names), and both readers found it: it is counted once, as Medium.
@@ -1295,6 +1296,28 @@ One more person read the batch above, and the places that join hosts by a name o
 - **The suggested dependencies of your hosts could name a tenant's host.** (The reader read this and left it unconfirmed; it was driven here.) The suggestions use one index of addresses over every host that you see, which is every organisation's. A tenant that wrote the address of one of your hosts before you gave it to that host was offered to you as the upstream of the hosts that connect to it, and accepting the suggestion would have let that tenant silence the alerts of your host by taking its own host down. A peer address is matched to the hosts of the same organisation now. In 8.0.0.
 - **A dependency that you declare between one of your hosts and a tenant's host is never confirmed by the flow check.** The check reads one organisation at a time since the round before, so what your router exports about a tenant's host is not matched to it. This is the price of the fix and is listed under Known and unchanged.
 
+## The sixteenth read of the fixes
+
+One more person read the batch above. It listed the routes that add a row with nothing in front of them, and the places where the server uses something that is yours on behalf of a name that a tenant writes. It also read the functions that the round before had left unread: the lists in the tests say what was cleared and why. The High finding is the first below.
+
+### High
+
+- **A PIN that enrols a machine could take the place of another.** The PIN (six digits, valid for ten minutes) was drawn first and stored under its hash without asking whether those digits were in use, and nothing limited how many a person could make. A PIN with the digits of one that had just been given to you took its place, and the machine that you enrolled with the PIN you had been shown joined the organisation of whoever had made the second one. A tenant's administrator makes about 180 a second, which is 1.6% for each PIN that lives 90 seconds, and that administrator could then queue a command on your new host. The PIN is drawn under the lock and drawn again when its digits are in use, and an organisation holds 20 live PINs at most. In 8.0.0.
+
+### Medium
+
+- **A host handed to another tenant could be shut down by the first owner's UPS.** A host that depends on a UPS host keeps the link in its own record, and the hand-over cut `depends_on` and `connected_to` but not that link. After you moved the UPS host to another tenant, its new owner's UPS report queued a shutdown, without approval, on a host of the first owner. The hand-over cuts the link, and the shutdown asks again, when it fires, whether the two hosts belong to the same organisation (your own UPS still stops the hosts that you wired). In 8.0.0.
+- **A tenant read the digest of your private images in the preview and the receipts of the automatic updates.** The container list of a host had been made to hide a digest that your registry credentials fetched, and these two views of the same cache were not. They carry the digest of every image that they name, and read the cache with no caller. They hide it from a tenant now, by the same question. In 8.0.0.
+- **A key limited to one group could fill the host limit, and the tenants together could take the last fifth of it.** A key that you limit to a group made hosts until the whole limit of the installation was used, and refused you and every tenant after that. The key holds a fifth of the limit inside its scope now (never fewer than 10), and the tenants together may hold the limit less its last fifth, so that you always have room. In 8.0.0.
+- **Two more stores had no limit.** One tenant made 5,900 inbound webhook tokens, which every intake request reads whole (your own alert token then took 55 milliseconds in place of 8), and 1,500 blocks by hand in the Threat Intel ledger of the installation, and as many firewall rules on one host. An organisation holds 200 inbound tokens, and a host 200 blocks made by hand and an organisation 2,000 (the automatic blocks have a limit of their own and are not counted). In 8.0.0.
+- **Every administrator of a tenant reads, and can run, the playbooks that you store.** The writes are yours alone, and `run` is open on purpose (a tenant runs a playbook against its own hosts), so the YAML is read by whoever may run it. This is not changed and is listed under Known and unchanged, with the advice. In 8.0.0.
+
+### Low
+
+- **A registry on a private network was read as public.** An image that one of your hosts runs, on a registry that answers anyone who can reach it (a private address), was marked as readable by everybody, so the container list of a tenant's host said "update available" for the image that you run and not for one that you do not. A digest from a private address is yours to read now. In 8.0.0.
+- **A host of a tenant named like one of yours was measured against your target for that name.** The service-level target that you set for a host name was matched by name, and a tenant writes the name of its hosts: its page showed your number. A host of a tenant is matched by its id, its tags, its group and the default. In 8.0.0.
+- **A tenant that named its hosts to sort first took the slots of the automatic updates.** The plan is in the order of the host names, and each run updates a few hosts: one that sorted first every time left yours no turn. Your own hosts come first now. In 8.0.0.
+
 ## Open
 
 Nothing that is an attack. The remainders are in the next sections, and three feature gaps:
@@ -1308,6 +1331,8 @@ Nothing that is an attack. The remainders are in the next sections, and three fe
 
 ## Known and unchanged
 
+- **The playbooks that you store are a shared library.** Every administrator of a tenant reads the YAML of your playbooks and can run one against its own hosts; the writes are yours alone. A playbook is where addresses and variables live, so do not write a password or a token into one: it is read by every administrator of a tenant and by every role that may run playbooks.
+- **The machines that enrol with a token that a key limited to part of the fleet made count against the limit of the installation and the share of their tenant, not against a share of that key.** The key's own share (a fifth of the limit, inside its scope) applies to the hosts that it makes through the API.
 - **A dependency that you declare between one of your hosts and a tenant's host shows as "unverifiable".** The flow check reads the conversations of one organisation at a time, because the address of a host is text that its administrator writes: matching what your router exports to a tenant's host would let a tenant that wrote one of your addresses learn that your hosts talk. The edge you declared stays, the map draws it, and it is not confirmed by traffic. Declare it for the note, not for the check.
 - **A tenant's mail goes to the addresses that the mailbox recorded, and the From line of a message is the sender's own claim.** A message that names a ticket joins it only from an address that is on the ticket, and a tenant types the contact of a
   ticket it opens. A tenant that can send mail to the ticket mailbox with a forged From line (the address is read from the whole line by a strict reading, but the line itself is what the sender wrote) can therefore name an address that is on its own ticket as a correspondent, and then
