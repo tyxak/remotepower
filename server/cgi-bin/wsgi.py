@@ -211,7 +211,11 @@ def _note_a_body_not_read(environ, n):
 def _route_of(environ):
     """The request's path as nginx matches a location on it: slashes merged and `.` and `..` resolved. PATH_INFO is decoded already, and a trailing slash is dropped."""
     p = environ.get('PATH_INFO') or ''
-    return posixpath.normpath('/' + p.lstrip('/')) if p else ''
+    route = posixpath.normpath('/' + p.lstrip('/')) if p else ''
+    # as `api.path_info()` reads it, `/api/v1/*` is the same route as `/api/*`: the restore under the versioned base URL was not the restore here, and was read for any signed-in caller (8.0.2, the third read)
+    if route == '/api/v1' or route.startswith('/api/v1/'):
+        route = '/api' + route[len('/api/v1'):]
+    return route
 
 
 def _caller_of(environ):

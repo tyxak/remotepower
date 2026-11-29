@@ -76,7 +76,8 @@ out['viewer_session_small'] = probe(SESS['vera'], SMALL)
 
 # the same route written the other ways nginx maps to its location (its path is matched merged and resolved, and the application is handed it as it was written)
 for tag, p in (('dot', '/api/backup/./restore'), ('dotdot', '/api/x/../backup/restore'), ('slash', '/api/backup/restore/'), ('double', '/api//backup/restore'),
-               ('percent', '/api/backup/%72estore'), ('encodedslash', '/api/backup%2Frestore'), ('encodeddot', '/api/backup/%2e/restore')):
+               ('percent', '/api/backup/%72estore'), ('encodedslash', '/api/backup%2Frestore'), ('encodeddot', '/api/backup/%2e/restore'),
+               ('v1', '/api/v1/backup/restore'), ('v1dot', '/api/v1/backup/./restore')):      # the versioned base URL is the same route (8.0.2, the third read)
     out['restore_%s_anonymous' % tag] = probe(None, BIG, p)
     out['restore_%s_viewer' % tag] = probe(SESS['vera'], BIG, p)
     out['restore_%s_admin' % tag] = probe(SESS['admin'], BIG, p)
@@ -138,7 +139,7 @@ wsgi._large_body_is_read(_env, 3 * MB)
 out['cache_after_check'] = len(api._LOAD_CACHE._d())
 
 # the path as the module reads it
-out['routes'] = {p:wsgi._route_of({'PATH_INFO': p}) for p in ('/api/backup/restore', '/api/backup/./restore', '/api/x/../backup/restore', '/api/backup/restore/', '/api//backup/restore', '//api/backup/restore', '', '/')}
+out['routes'] = {p:wsgi._route_of({'PATH_INFO': p}) for p in ('/api/backup/restore', '/api/backup/./restore', '/api/x/../backup/restore', '/api/backup/restore/', '/api//backup/restore', '//api/backup/restore', '/api/v1/backup/restore', '', '/')}
 '''
 MB = 1024 * 1024
 BIG = 3 * MB
@@ -216,14 +217,14 @@ class TestTheRestoreWrittenTheOtherWaysNginxMapsToItsLocation(unittest.TestCase)
         self.assertEqual(self.res['routes'][''], '', 'no path, no route')
 
     def test_no_sign_in_and_a_viewer_get_no_body_read_for_any_of_them(self):
-        for tag in ('dot', 'dotdot', 'slash', 'double', 'percent', 'encodedslash', 'encodeddot'):
+        for tag in ('dot', 'dotdot', 'slash', 'double', 'percent', 'encodedslash', 'encodeddot', 'v1', 'v1dot'):
             for who in ('anonymous', 'viewer'):
                 r = self.res['restore_%s_%s' % (tag, who)]
                 self.assertEqual(r['reads'], [], 'restore_%s_%s: %r' % (tag, who, r))
 
     def test_an_administrator_is_read_wherever_the_request_goes(self):
         # The variants that the application's router does not know answer 404 after the body: what matters here is who is read, and that is the same caller as above.
-        for tag in ('dot', 'dotdot', 'slash', 'double', 'percent', 'encodedslash', 'encodeddot'):
+        for tag in ('dot', 'dotdot', 'slash', 'double', 'percent', 'encodedslash', 'encodeddot', 'v1', 'v1dot'):
             r = self.res['restore_%s_admin' % tag]
             self.assertEqual(r['reads'], [BIG], 'restore_%s_admin: %r' % (tag, r))
 
