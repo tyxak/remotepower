@@ -13539,6 +13539,10 @@ _PLATFORM_ROUTES = (
     ('/api/software-policy',         _WRITE_METHODS, ()),     # one ruleset, judged against every tenant's hosts
     # 8.0.2: the trap rules map an OID and a value to a severity, or to "ignore", for the traps of every host of every tenant. Reads too: the list and the dry run show the operator's rules.
     ('/api/snmp/trap-rules',         None,           ()),
+    # 8.0.2 (read after the penetration test): configuration as code. The export is every script, rule and setting of the installation, and `?apply=1` replaces whole collections of them (scripts, automation rules,
+    # auto-patch policies, maintenance windows, integrations) with no scope stamp and no validation: the table of the operator's organisation refused a tenant, and a key limited to one group
+    # took over every host through a rule of its own that ran a command on a host outside the group.
+    ('/api/config/declarative',      None,           ()),
 )
 
 
@@ -13563,6 +13567,10 @@ def _platform_route(pi, m):
 # the full backup and the export held every host, and an administrator key limited to one group downloaded both.
 _WHOLE_INSTALLATION_PREFIXES = ('/api/backup', '/api/export')
 
+# 8.0.2: platform routes whose READS carry what other scopes have: the host names and payloads of the delivery log and of the dead letters, and every script body and setting of the export of
+# configuration as code. A key limited to part of the fleet is refused them as well as the writes of the table; the rest of the table's reads stay as they were.
+_PLATFORM_READS_CLOSED_TO_LIMITED_ADMINS = ('/api/webhook/log', '/api/webhook/dlq', '/api/config/declarative')
+
 # 8.0.2: the platform routes that an administrator key limited to part of the fleet may still write to, because the handler decides by what is changed: it makes and changes roles that stay
 # inside the key's scope, and a trap rule for a host of its own. Every other write of the table is the operator's alone, tenants or not (the certificate, the audit key, the backup, the
 # logs, the monitored targets, the shared libraries). A new row of `_PLATFORM_ROUTES` is closed to such a key unless it is listed here, with the reason.
@@ -13583,7 +13591,8 @@ def _enforce_platform_routes(pi, m):
     route = _platform_route(pi, m)
     if route is None:
         return
-    if route in _WHOLE_INSTALLATION_PREFIXES or (m in _WRITE_METHODS and route not in _PLATFORM_ROUTES_OPEN_TO_LIMITED_ADMINS):
+    if (route in _WHOLE_INSTALLATION_PREFIXES or route in _PLATFORM_READS_CLOSED_TO_LIMITED_ADMINS
+            or (m in _WRITE_METHODS and route not in _PLATFORM_ROUTES_OPEN_TO_LIMITED_ADMINS)):
         _u, _r = verify_token(get_token_from_request())
         if _u and _resolve_role(_r).get('admin') and _caller_scope() is not None:
             respond(403, {'error': 'Your key is limited to part of the fleet, and this reaches beyond that part.',
@@ -13695,11 +13704,38 @@ def _caller_in_operator_org():
     return (not user) or _caller_effective_tenant(user) == DEFAULT_TENANT
 
 
-def _enforce_operator_org_routes(pi):
-    """403 a tenant user on an _OPERATOR_ORG_ROUTES request. Runs once per request from main(), beside the platform gate."""
-    if not pi.startswith('/api/') or not _tenancy_enforced():
+# 8.0.2 (read after the penetration test): the WRITES of the operator organisation's own data (the links, the calendar, the monitors, the Proxmox integration, Needs Attention suppressions, the
+# integrations, the business side, the portal's ticket queue, configuration as code) are closed to an administrator key or role that is limited to part of the fleet, as the writes of the
+# platform table are. Such a caller is not the operator of the installation, and none of these stores has a scope: each of them was served to a key limited to one group (the operator's
+# Needs Attention list emptied by one rule, the guests of a hypervisor powered off, a customer's site renamed). What stays open is what any signed-in browser sends. (prefix, methods).
+_OPERATOR_ORG_ROUTES_OPEN_TO_LIMITED_ADMINS = (
+    ('/api/client-error', ('POST',)),        # the browser's error beacon (the DELETE that empties the ring is the operator's)
+    ('/api/debug-log', ('POST',)),
+    ('/api/portal/csp-report', ('POST',)),
+    ('/api/ai/rag/search', ('POST',)),       # a read sent as a POST: the handler refuses a scoped key by its own rule (the index is built from every host)
+    ('/api/patch-snapshots', _WRITE_METHODS),   # the pin of a snapshot and its delete decide by the scope of the key inside the handler (tests/test_v802_authz_limited_key_instance_state.py)
+    ('/api/sites', ('DELETE',)),             # the delete of a site asks that the key's scope names it, inside the handler; making and renaming a site is the operator's
+)
+
+
+def _org_write_open_to_limited_admins(pi, m):
+    return any((pi == p or pi.startswith(p + '/')) and m in ms for p, ms in _OPERATOR_ORG_ROUTES_OPEN_TO_LIMITED_ADMINS)
+
+
+def _enforce_operator_org_routes(pi, m=None):
+    """403 a tenant user on an _OPERATOR_ORG_ROUTES request, and an administrator limited to part of the fleet on a write to it (with tenant isolation on or off).
+    Runs once per request from main(), beside the platform gate."""
+    if not pi.startswith('/api/'):
         return
     if _operator_org_route(pi) is None:
+        return
+    m = m or method()
+    if m in _WRITE_METHODS and not _org_write_open_to_limited_admins(pi, m):
+        _u, _r = verify_token(get_token_from_request())
+        if _u and _resolve_role(_r).get('admin') and _caller_scope() is not None:
+            respond(403, {'error': 'Your key is limited to part of the fleet, and this reaches beyond that part.',
+                          'code': 'beyond_key_scope'})
+    if not _tenancy_enforced():
         return
     if _caller_in_operator_org():
         return
@@ -19648,6 +19684,10 @@ def _resolve_site(value, sites=None):
     s = str(value or '').strip()
     if not s:
         return ''
+    if not _caller_in_operator_org():
+        # 8.0.2: the sites are the operator organisation's (the list of them is refused to the account of a tenant), so a box of a tenant takes none. A name that resolved told a tenant's
+        # administrator which of the operator's customers exist (an unknown name answered 400) and put the hosts of the tenant in a customer's site, whose report then listed them.
+        return None
     if sites is None:
         sites = _load_ro(SITES_FILE) or {}
     if s in sites:
@@ -21586,20 +21626,39 @@ def _ticket_tenant(t, devices=None):
     return _user_tenant(str(t.get('created_by') or ''))
 
 
+def _ticket_in_scope(t, devices, visible):
+    """8.0.2: whether a ticket is inside the scope of a caller limited to part of the fleet. `visible` is the set of host ids that scope reaches. A ticket that names hosts (its own and the
+    ones it affects) is inside when one of them is; a ticket that names none belongs to no host, and no host's scope excludes it."""
+    named = [x for x in ([t.get('device_id')] + list(t.get('affected_devices') or [])) if isinstance(x, str) and x in devices]
+    return not named or any(x in visible for x in named)
+
+
 def _ticket_visible(t, devices=None):
-    """Whether the caller may see this ticket: no isolation applies to them, or it is their tenant's."""
+    """Whether the caller may see this ticket: no isolation applies to them, or it is their tenant's, and it is inside the scope of a caller limited to part of the fleet."""
     gate = _tenant_gate()
-    return gate is None or _ticket_tenant(t, devices) == gate
+    if gate is not None and _ticket_tenant(t, devices) != gate:
+        return False
+    if _caller_scope() is not None and isinstance(t, dict):
+        hosts = devices if devices is not None else (_load_ro(DEVICES_FILE) or {})
+        return _ticket_in_scope(t, hosts, set(_scope_filter_devices(hosts)))
+    return True
 
 
 def _visible_tickets(tickets):
     """The tickets in a list that the caller may see. Resolves the gate and the host set once."""
     gate = _tenant_gate()
     rows = [t for t in (tickets or []) if isinstance(t, dict)]
-    if gate is None:
+    scope = _caller_scope()
+    if gate is None and scope is None:
         return rows
     devices = _load_ro(DEVICES_FILE) or {}
-    return [t for t in rows if _ticket_tenant(t, devices) == gate]
+    if gate is not None:
+        rows = [t for t in rows if _ticket_tenant(t, devices) == gate]
+    if scope is not None:
+        # 8.0.2: a role or a key limited to part of the fleet read the tickets of hosts it cannot see, with their internal notes (`/api/devices/<id>/tickets` refused it the same ticket)
+        visible = set(_scope_filter_devices(devices))
+        rows = [t for t in rows if _ticket_in_scope(t, devices, visible)]
+    return rows
 
 
 def handle_tenants_list():
@@ -40277,6 +40336,10 @@ def handle_signing_status():
     cfg = load(CONFIG_FILE) or {}
     fpr, pub = _signing_key_info()
     _sig_status, _sig_detail = _release_signature_status(with_detail=True)
+    # 8.0.2: the signatures of the Windows and macOS agents are checked with gpg, for each file, on every call. The page that shows them is the administrator's, so any other signed-in
+    # role gets an empty answer and the call costs it what it did before (it was 11 ms with one agent and 38 ms with three, for a viewer's key in a loop).
+    _su, _sr = verify_token(get_token_from_request())
+    _os_sigs = _os_agent_signature_status() if (_su and _resolve_role(_sr).get('admin')) else {}
     respond(200, {
         'gpg_available':    bool(shutil.which('gpg')),
         'enabled':          bool(cfg.get('agent_signing_enabled')),
@@ -40286,7 +40349,7 @@ def handle_signing_status():
         'agent_signed':     _AGENT_SIG_PATH.exists(),
         'signature_status': _sig_status,
         'signature_detail': _sig_detail,
-        'os_agents':        _os_agent_signature_status(),      # 8.0.2: the Windows and macOS agents' own signatures
+        'os_agents':        _os_sigs,                          # 8.0.2: the Windows and macOS agents' own signatures (an administrator's page)
     })
 
 
@@ -40891,7 +40954,31 @@ if (-not (Test-Path -LiteralPath $pythonw)) { $pythonw = $python }
 
 $installDir = Join-Path $env:ProgramFiles 'RemotePower'
 $dataDir    = Join-Path $env:ProgramData 'RemotePower'
+# 8.0.2: the data folder must be ours. A standard user may create a folder under %ProgramData% before the first install and then owns it, and an owner can always give itself access
+# again; the agent runs as SYSTEM and reads its server address, its CA and its keys from this folder. A folder that exists is taken only when its owner is SYSTEM, the Administrators
+# group, a service, a member of the Administrators group, or the administrator who runs this (a re-install); a link is never taken. Same check as client/install-windows.ps1.
+function Test-RpOwnerTrusted([string]$Sid) {
+  if (@('S-1-5-18', 'S-1-5-32-544') -contains $Sid -or $Sid -like 'S-1-5-80-*') { return $true }
+  if ($Sid -eq [Security.Principal.WindowsIdentity]::GetCurrent().User.Value) { return $true }
+  try {
+    $members = Get-LocalGroupMember -SID 'S-1-5-32-544' -ErrorAction Stop | ForEach-Object { $_.SID.Value }
+    return ($members -contains $Sid)
+  } catch { return $false }
+}
+if (Test-Path -LiteralPath $dataDir) {
+  $existing = Get-Item -LiteralPath $dataDir -Force
+  if ($existing.Attributes -band [IO.FileAttributes]::ReparsePoint) {
+    Write-Host "$dataDir is a link or a junction. Remove it and run this again: the agent must not read its settings from somewhere else." -ForegroundColor Red
+    return
+  }
+  $ownerSid = (Get-Acl -LiteralPath $dataDir).GetOwner([Security.Principal.SecurityIdentifier]).Value
+  if (-not (Test-RpOwnerTrusted $ownerSid)) {
+    Write-Host "The folder $dataDir already exists and is owned by $ownerSid, who is not an administrator. Its owner can change what the agent trusts. Delete the folder as an administrator, or take ownership of it and check what is in it, then run this again." -ForegroundColor Red
+    return
+  }
+}
 New-Item -ItemType Directory -Force -Path $installDir, $dataDir | Out-Null
+try { & (Join-Path $env:SystemRoot 'System32\icacls.exe') $dataDir /setowner '*S-1-5-32-544' | Out-Null } catch {}      # the folder belongs to the Administrators group, whoever made it
 
 Write-Host "Downloading the RemotePower agent from $Server ..."
 $agent = Join-Path $installDir 'remotepower-agent-win.py'
@@ -53341,7 +53428,9 @@ def _compliance_facts(devices=None):
         facts['dmarc_failing'] = dm_fail
         facts['dmarc_weak'] = dm_weak
         facts['dmarc_domains'] = len(dm_targets)
-        facts['dmarc_checked'] = sum(1 for tid in dm_targets if dm_results.get(tid))
+        # 8.0.2: a domain counts as checked when the check could grade it (ok, weak or fail). A check that could not look (the resolver failed: status `unknown`) is a stored result too, and counted
+        # as checked it made the control read Pass, "All monitored domains enforce DMARC", for a domain nobody had graded.
+        facts['dmarc_checked'] = sum(1 for tid in dm_targets if (dm_results.get(tid) or {}).get('status') in ('ok', 'weak', 'fail'))
     except Exception:
         facts['dmarc_failing'] = []
         facts['dmarc_weak'] = []
@@ -69922,6 +70011,10 @@ def handle_alert_mutes():
             _mdevs = load(DEVICES_FILE) or {}
             _mutes = [m for m in _mutes
                       if _device_tenant(_mdevs.get(m.get('device_id'), {})) == _mgate]
+        # 8.0.2: and a mute of a host outside the scope of a key or a role limited to part of the fleet is not listed (the host's name and the event it is silenced for)
+        _mvis = _confined_host_ids() if _caller_scope() is not None else None
+        if _mvis is not None:
+            _mutes = [m for m in _mutes if not m.get('device_id') or m.get('device_id') in _mvis]
         respond(200, {'ok': True, 'mutes': _mutes})
     if method() != 'POST':
         respond(405, {'error': 'Method not allowed'})
@@ -71289,6 +71382,9 @@ def handle_inbound_webhooks_create():
         # Unpinned tokens attribute across the whole fleet (by tag or payload).
         respond(403, {'error': 'Pick one of your hosts for this token. Tokens '
                                'without a host are managed by the platform operator.'})
+    else:
+        # 8.0.2: a key limited to part of the fleet is refused the unpinned token as well: a payload that names a host outside its scope put an alert on that host.
+        _refuse_instance_wide_for_limited_caller()
     scope_tag = _sanitize_str(body.get('scope_tag', ''), 64) or None
     kind = _sanitize_str(body.get('kind', 'alert'), 16) or 'alert'
     if kind not in ('alert', 'syslog', 'snmp_trap', 'flow', 'itsm'):
@@ -81569,6 +81665,10 @@ def handle_tasks_list():
 
     if _tenant_gate() is not None:
         tasks = [t for t in tasks if _task_tenant_visible(t)]
+    # 8.0.2: a task about a host outside the scope of a key or a role limited to part of the fleet is not listed (its title is free text written about that host)
+    _vis = _confined_host_ids() if _caller_scope() is not None else None
+    if _vis is not None:
+        tasks = [t for t in tasks if not t.get('device_id') or t.get('device_id') in _vis]
     if state_filter and state_filter in TASK_STATES:
         tasks = [t for t in tasks if t.get('state') == state_filter]
     if device_filter:
@@ -82056,11 +82156,14 @@ def handle_breakglass_list() -> None:
     # credential ("prod-db root password") and "reason" describes why someone
     # needs it right now. Resolved once per request rather than per row.
     gate = _tenant_gate()
+    visible = _confined_host_ids()      # 8.0.2: None for a caller nothing confines; else the hosts of its scope and tenant (a key limited to one group listed, and could sign for, a request about a host it cannot see)
     out = []
     for r in _breakglass_load().values():
         if r.get('status') == 'consumed':
             continue
         if now - int(r.get('created', 0)) > _BREAKGLASS_TTL * 8:
+            continue
+        if visible is not None and (r.get('device_id') or '') not in visible:
             continue
         if gate is not None:
             if _device_tenant(device_get(r.get('device_id') or '') or {}) != gate:
@@ -82091,6 +82194,10 @@ def handle_breakglass_approve(req_id: str) -> None:
     # 404 rather than 403: the request id is unguessable, and answering
     # "wrong tenant" would confirm that a given id exists.
     if not _tenant_visible(device_get(r.get('device_id') or '') or {}):
+        respond(404, {'error': 'break-glass request not found or expired'})
+    # 8.0.2: the same rule for a key or a role limited to part of the fleet: the second signature of a request about a host outside its scope is not its to give
+    _visible = _confined_host_ids()
+    if _visible is not None and (r.get('device_id') or '') not in _visible:
         respond(404, {'error': 'break-glass request not found or expired'})
     if r.get('status') == 'consumed':
         respond(400, {'error': 'this break-glass request was already used'})
@@ -84808,7 +84915,7 @@ def main():
     # tenancy. After the module gate, so a switched-off module still 404s.
     _enforce_platform_routes(pi, m)
     # 7.4.9: the operator's own monitors, links, calendar and business data are closed to the users of every other tenant.
-    _enforce_operator_org_routes(pi)
+    _enforce_operator_org_routes(pi, m)
 
     # v4.3.0: time the handler and record it if it ran past the slow threshold.
     # try/finally so the timing fires on every exit path (normal HTTPError

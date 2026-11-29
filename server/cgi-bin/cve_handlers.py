@@ -206,6 +206,8 @@ def handle_cve_scan():
         A._scope_block_device(target, strict=True)   # SEC: scans that device's packages
         spec = target
     else:
+        # 8.0.2: a scan of every host is the operator's. A key limited to part of the fleet names a host: with none it started the OSV requests and the cve_found alerts for all of them.
+        A._refuse_instance_wide_for_limited_caller()
         spec = A._CVE_SCAN_TENANT + gate if gate is not None else None
     now = int(A.time.time())
     # A look before the work of counting hosts: a refusal costs nothing. It decides nothing, since two requests can both see a
@@ -356,6 +358,7 @@ def handle_cve_campaigns():
     if A.method() != 'POST':
         A.respond(405, {'error': 'Method not allowed'})
     actor = A.require_admin_auth()
+    A._refuse_instance_wide_for_limited_caller()      # 8.0.2: a campaign is a row of the whole organisation (no scope); a key limited to part of the fleet does not make, edit or delete one
     body = A._read_valid(A.request_models.CveCampaignsRequest)
     name = A._sanitize_str(str(body.get('name', '')), 120).strip()
     if not name:
@@ -392,6 +395,7 @@ def handle_cve_campaign(cid):
     """PATCH /api/cve/campaigns/{id} — edit (admin). DELETE — remove (admin)."""
     if A.method() == 'DELETE':
         actor = A.require_admin_auth()
+        A._refuse_instance_wide_for_limited_caller()
         removed = False
         with A._LockedUpdate(A.CVE_CAMPAIGNS_FILE) as store:
             before = store.get('campaigns') or []
@@ -409,6 +413,7 @@ def handle_cve_campaign(cid):
     if A.method() not in ('PATCH', 'POST'):
         A.respond(405, {'error': 'Method not allowed'})
     actor = A.require_admin_auth()
+    A._refuse_instance_wide_for_limited_caller()
     body = A._read_valid(A.request_models.CveCampaignRequest)
     found = False
     with A._LockedUpdate(A.CVE_CAMPAIGNS_FILE) as store:

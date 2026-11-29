@@ -26,7 +26,8 @@ from srcpin import js_function, py_function  # noqa: E402
 
 _GPG = shutil.which('gpg')
 _NAMES = ('api', '_AGENT_BINARY_PATH', '_AGENT_SIG_PATH', '_AGENT_WIN_PATH', '_AGENT_WIN_SIG_PATH', '_AGENT_MAC_PATH', '_AGENT_MAC_SIG_PATH', '_SIGNING_GNUPGHOME',
-          'CONFIG_FILE', 'USERS_FILE', 'require_auth', 'require_admin_auth', 'require_instance_admin_auth', 'audit_log', 'respond', 'get_json_body', 'get_json_obj')
+          'CONFIG_FILE', 'USERS_FILE', 'require_auth', 'require_admin_auth', 'require_instance_admin_auth', 'audit_log', 'respond', 'get_json_body', 'get_json_obj',
+          'verify_token', 'get_token_from_request')
 
 
 @unittest.skipUnless(_GPG, 'gpg not installed')
@@ -42,6 +43,8 @@ class TestEveryPublishedAgentIsSigned(unittest.TestCase):
         api.require_auth = lambda *a, **k: 't'
         api.require_admin_auth = lambda *a, **k: 'admin'
         api.require_instance_admin_auth = lambda *a, **k: 'admin'
+        api.verify_token = lambda tok: ('admin', 'admin')            # 8.0.2: the status page reads the signatures of the other agents for an administrator only
+        api.get_token_from_request = lambda: 't'
         api.audit_log = self._audit
         self.audit = []
         api.respond = lambda status, body=None: (_ for _ in ()).throw(api.HTTPError(status, body))

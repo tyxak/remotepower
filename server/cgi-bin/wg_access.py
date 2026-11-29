@@ -43,7 +43,7 @@ CONNECTED_WINDOW_S = 180
 
 # ── Validation ─────────────────────────────────────────────────────────────────
 def valid_pubkey(s) -> bool:
-    return isinstance(s, str) and bool(_PUBKEY_RE.match(s))
+    return isinstance(s, str) and bool(_PUBKEY_RE.fullmatch(s))
 
 
 def valid_psk(s) -> bool:
@@ -55,11 +55,11 @@ def valid_psk(s) -> bool:
 
 
 def valid_iface(s) -> bool:
-    return isinstance(s, str) and bool(_IFACE_RE.match(s))
+    return isinstance(s, str) and bool(_IFACE_RE.fullmatch(s))
 
 
 def valid_name(s) -> bool:
-    return isinstance(s, str) and bool(_NAME_RE.match(s.strip()))
+    return isinstance(s, str) and bool(_NAME_RE.fullmatch(s.strip()))
 
 
 _HOST_LABEL_RE = re.compile(r"^[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?$")
@@ -72,7 +72,7 @@ def valid_endpoint_host(s) -> bool:
     if valid_host_ip(s):
         return True
     return (
-        all(_HOST_LABEL_RE.match(label) for label in s.rstrip(".").split("."))
+        all(_HOST_LABEL_RE.fullmatch(label) for label in s.rstrip(".").split("."))
         and not s.replace(".", "").isdigit()
     )
 
@@ -118,7 +118,7 @@ def next_iface(existing) -> str:
     """Lowest free rp-wgN given a list of in-use interface names."""
     used = set()
     for n in existing or []:
-        m = _IFACE_RE.match(str(n or ""))
+        m = _IFACE_RE.fullmatch(str(n or ""))
         if m:
             used.add(int(m.group(1)))
     i = 0

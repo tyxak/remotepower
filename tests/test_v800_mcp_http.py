@@ -940,7 +940,7 @@ class TestAReadThatNeedsABody(_Served):
                 setattr(api, g, f)
             api._dispatch = saved_dispatch
         self.assertEqual(order, list(gates))
-        self.assertEqual([m for m in methods if m is not None], ["POST"], "_enforce_platform_routes is told the method")
+        self.assertEqual([m for m in methods if m is not None], ["POST", "POST"], "_enforce_platform_routes and _enforce_operator_org_routes are told the method (the second refuses a write of a key limited to part of the fleet, 8.0.2)")
 
     def test_a_demo_server_refuses_the_post_by_the_same_gate_as_any_other_write(self):
         api._is_demo_read_only = lambda: True

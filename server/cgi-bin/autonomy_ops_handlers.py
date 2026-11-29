@@ -78,6 +78,9 @@ def handle_autonomy_policy():
         A.respond(405, {'error': 'Method not allowed'})
     # Changing the envelope is a control-plane act: admin only, and audited.
     actor = A.require_admin_auth()
+    # 8.0.2: the envelope is one document for the whole organisation (the actions that may run unattended, the blast radius, the approvals), so a key limited to part of the
+    # fleet is refused: it set the mode to enabled, turned the approvals off and allowed a reboot and the rotation of credentials on hosts beyond its scope.
+    A._refuse_instance_wide_for_limited_caller()
     tenant = A._tenant_gate() or A.DEFAULT_TENANT
     body = A.get_json_obj()
     # Merged over what this tenant already has, not over the shipped defaults:

@@ -1090,11 +1090,21 @@ def handle_backup_jobs_list():
     # legacy command text, which can embed secrets). run/restore/archives re-filter.
     view = _backup_visibility_view()
     jobs = [j for j in A._backup_jobs_load()['jobs'] if _backup_job_visible(j, view)]
+    # 8.0.2: the text of a command and the spec of a backup are code that runs as root and the place where an address and an environment prefix with a key end up (the comment above says so).
+    # They went to every signed-in role that sees the host, a viewer's session and the keys of the viewer, mcp, auditor and finance roles among them, while the script library has
+    # hidden its text from those roles since 8.0.2. An administrator and a role that may run commands read them, as in the script library; the rest read the job without them.
+    hide_text = not A._caller_may_read_code_text('command')
     for j in jobs:
         try:
             j['status'] = _backup_job_status(j)
         except Exception:
             j['status'] = {'state': 'unknown'}
+        if hide_text:
+            if 'command' in j:
+                j['command'] = ''
+            if j.get('spec') is not None:
+                j['spec'] = None
+            j['content_hidden'] = True
     A.respond(200, {'ok': True, 'jobs': jobs})
 
 

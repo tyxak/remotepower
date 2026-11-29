@@ -59,7 +59,7 @@ def _mcp_gates(pi, m):
     A._enforce_device_scope()
     A._enforce_module_gate(pi)
     A._enforce_platform_routes(pi, m)
-    A._enforce_operator_org_routes(pi)
+    A._enforce_operator_org_routes(pi, m)
 
 
 def _parse_cgi(raw):

@@ -1752,6 +1752,9 @@ def handle_scoped_credentials_add() -> None:
         A.respond(400, {'error': 'scope_value required'})
     if scope_type == 'site':
         scope_value = A._site_id_or_400(scope_value)     # 8.0.2: a host carries the id of its site; a name typed in the box is stored as that id, and one that names no site is refused
+    # 8.0.2: a key limited to part of the fleet stores a credential only for the scope it has itself (the list and the reveal ask the same of it: it saw only its own, and could store, and delete, any)
+    if not _caller_scope_covers_credential(scope_type, scope_value):
+        A.respond(403, {'error': 'Your key is limited to part of the fleet, and this reaches beyond that part.', 'code': 'beyond_key_scope'})
     if not label:
         A.respond(400, {'error': 'label required'})
     if not isinstance(password, str) or not password:
@@ -1797,6 +1800,10 @@ def handle_scoped_credentials_delete(cred_id: str) -> None:
     with A._LockedUpdate(A.SCOPED_VAULT_FILE) as store:
         creds = store.get('creds') if isinstance(store.get('creds'), list) else []
         before = len(creds)
+        # 8.0.2: and only one that the scope of a key limited to part of the fleet covers (it listed and revealed its own, and deleted the credential of another group)
+        for c in creds:
+            if c.get('id') == cred_id and _scoped_cred_visible(c) and not _caller_scope_covers_credential(c.get('scope_type'), c.get('scope_value')):
+                A.respond(403, {'error': 'Your key is limited to part of the fleet, and this reaches beyond that part.', 'code': 'beyond_key_scope'})
         # v6.4.3 (SECURITY): only delete a credential the caller may see —
         # otherwise a tenant admin could remove another tenant's.
         store['creds'] = [c for c in creds

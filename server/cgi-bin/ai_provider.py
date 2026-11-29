@@ -254,15 +254,28 @@ _BLOCKS = ((_JOURNAL_BLOCK_RE, 'send_journal', 'journal and log content'), (_OUT
 _MARK_RE = re.compile(r'\[\[/?rp:[a-z]+\]\]')
 
 
+def _without_markers(text):
+    """`text` with every block marker taken out, and none left behind. One pass is not enough: removing the marker inside `[[/rp:jou[[rp:q]]rnal]]` puts the two halves of a closing
+    marker next to each other, and a log line (an invalid user name in an SSH attempt is enough) closed the block early, so the rest of the log went to the provider with the switch off
+    (8.0.2). Each pass makes the text shorter, so the loop ends; a text that still holds the opening brackets after twenty passes (a nest that deep is made on purpose) has them broken."""
+    text = str(text)
+    for _ in range(20):
+        new = _MARK_RE.sub('', text)
+        if new == text:
+            return text
+        text = new
+    return text.replace('[[', '[ [').replace(']]', '] ]') if _MARK_RE.search(text) else text
+
+
 def mark(kind, text):
-    """`text` as a marked block of `kind` ('journal' or 'output'). A marker that the text already holds is removed first: a log line that held the closing marker
-    would end the block early and leave the rest of the log outside it."""
-    return '[[rp:%s]]%s[[/rp:%s]]' % (kind, _MARK_RE.sub('', str(text)), kind)
+    """`text` as a marked block of `kind` ('journal' or 'output'). A marker that the text already holds is removed first, and what removing it joins is removed too: a log line that held
+    the closing marker would end the block early and leave the rest of the log outside it."""
+    return '[[rp:%s]]%s[[/rp:%s]]' % (kind, _without_markers(text), kind)
 
 
 def strip_marks(text):
     """`text` without the block markers (for a page that shows a stored chunk to a person; nothing is removed but the markers)."""
-    return _MARK_RE.sub('', text) if isinstance(text, str) else text
+    return _without_markers(text) if isinstance(text, str) else text
 
 
 def _apply_blocks(text, privacy):
