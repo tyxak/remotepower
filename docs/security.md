@@ -322,6 +322,9 @@ unless the function is listed with the reason. [security-review-8.0.2.md](securi
   (a tag its scope names is its own), for a site, and for what other people made: it deletes the accounts, keys and roles that stay inside its scope, does not demote an administrator, and changes or
   deletes only a saved script that it made itself. A scope is a label, so such a key also writes only a group, tags and a site that its own scope names: on a host, in bulk, when it renames or merges a
   group, on a host it adds, in an enrolment token and in the tag of an automation rule. A group-limited key therefore cannot tag hosts; give that work to a key limited to the tags, or to a key with no limit.
+  Every write to the operator organisation's own records is closed to such a key by default (the links, the calendar, the monitors, the integrations, the business pages, the portal's ticket queue and
+  configuration as code), except the few that any signed-in browser sends, and a new route of that kind is closed until a person has read its handler and listed it. A key limited to part of the fleet
+  is also refused the delivery log, the dead letters and the export of configuration as code, a scan of an external target, and a scan of every host at once.
 - **The text of stored code goes to those who may run it** (8.0.2). The body of a saved script, the text of a monitoring script and a command snippet go to an administrator and to a role that holds
   the permission to run them, as the playbook list has done since 7.5.0. A viewer, an auditor, a finance account and an `mcp` key get the record without the text.
 - **A key made before 6.1.1 is tied to a tenant the first time it is used** (8.0.2). Its tenant used to be worked out from the account its label named at every request, so deleting that account, or
@@ -470,7 +473,10 @@ file check. The regular expression engine cannot be interrupted, so a pattern th
 - Unknown paths return 404 rather than the dashboard (the dashboard navigates by
   `#fragment`, so no route needs a catch-all).
 - Methods on `/api/` restricted to `GET POST PUT DELETE PATCH`.
-- Request body capped at 2 MB.
+- Request body capped at 2 MB on every route but one: the upload of a backup archive to `POST /api/backup/restore` has its own location with 64 MB and a 60-second idle timeout. The application
+  reads a body over 2 MB only for a request that carries a session or a key, and on the restore only for the administrator of the installation (8.0.2). Do not raise `client_max_body_size` for the
+  whole server to upload a backup. If a sender with no session or key must post more than 2 MB at once (a syslog or flow batch) and your nginx allows it, set `RP_PRE_AUTH_BODY_LIMIT_MB` in the
+  environment of the app server: it widens what such a request may send on every route but the restore, and the worker's error log names the requests that were answered without their body.
 - Static `.json` and `.tmp` files denied (defence against accidental data-dir exposure).
 - The `/cgi-bin/` path is denied as a static location (defence in depth — the
   Python backend lives there but is only ever imported by gunicorn, never

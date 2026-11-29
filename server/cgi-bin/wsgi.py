@@ -33,6 +33,9 @@ validated against this worker model):
 so gunicorn's existing ``wsgi:application`` target keeps working unchanged.
 """
 import io
+import os
+import posixpath
+import re
 import sys
 import time
 
@@ -170,20 +173,76 @@ _ensure_stdout_proxy()
 application = Flask(__name__, static_folder=None)
 
 
-# What the shipped nginx files let a request body carry on every route but one (`client_max_body_size 2m`). The upload of an archive to POST /api/backup/restore is given 64m, and the
-# whole body is read into memory below before the handler asks who is calling, so a caller with no sign-in made a worker hold up to 64 MB for each request it sent (8.0.2). A body
-# over this size is read only when the request carries a session or a key that belongs to an administrator; any other caller gets the handler's own answer (401 or 403) without it.
+# What the shipped nginx files let a request body carry: `client_max_body_size 2m` on every route but one, and 64m on the upload of an archive to POST /api/backup/restore. The whole body
+# is read into memory below before the handler asks who is calling, so a caller with no sign-in made a worker hold up to 64 MB for each request it sent (8.0.2). A body over 2 MiB is read
+# now only for a request that carries a session or a key, for the operator's administrator on the restore, and for the agent's own upload of a folder's archive in pieces, which carries the
+# host's token in the body. Any other caller gets the handler's own answer (401 or 403) without it, and the worker's error log says so once a minute. nginx gives the 64m to the path with its
+# slashes merged, its dot segments resolved and its escapes decoded, and hands the application the path as the client wrote it, so the route is read the same way here. What this module
+# does not recognise fails closed: a spelling of the agent's route that it does not know is not read.
+# An installation that raised the cap of its whole server for a sender that has no session or key (a syslog or flow batch of more than 2 MB) sets the same number in
+# RP_PRE_AUTH_BODY_LIMIT_MB. That widens what a caller who is nobody may send to the routes other than the restore, and nothing else.
 _PRE_AUTH_BODY_LIMIT = 2 * 1024 * 1024
+_RESTORE_ROUTE = '/api/backup/restore'
+# The file manager's archive of a folder is sent by the agent in pieces of 4 MiB (`_FILE_ARCHIVE_CHUNK`), as base64 in a JSON body: 5.6 MB with the JSON around it.
+_AGENT_CHUNK_BODY_LIMIT = 6 * 1024 * 1024
+_AGENT_CHUNK_ROUTE_RE = re.compile(r'^/api/devices/[^/]+/files/archive-chunk$')
+_DROPPED = {'at': 0.0, 'n': 0}
 
 
-def _may_send_a_large_body(environ):
-    """True when the request's token is an administrator's. Sets the request context from `environ` (the caller sets it again)."""
+def _anonymous_body_limit():
+    """What a request with no session or key may send on a route that is not the restore: 2 MiB, or what RP_PRE_AUTH_BODY_LIMIT_MB says (megabytes, never less than 2)."""
+    try:
+        return max(_PRE_AUTH_BODY_LIMIT, int(os.environ.get('RP_PRE_AUTH_BODY_LIMIT_MB') or 0) * 1024 * 1024)
+    except ValueError:
+        return _PRE_AUTH_BODY_LIMIT
+
+
+def _note_a_body_not_read(environ, n):
+    """One line a minute in the worker's error log, so that a sender whose body was answered without being read can find out why."""
+    _DROPPED['n'] += 1
+    now = time.time()
+    if now - _DROPPED['at'] < 60:
+        return
+    count, _DROPPED['n'], _DROPPED['at'] = _DROPPED['n'], 0, now
+    sys.stderr.write('[remotepower] requests with a body over %d MiB were answered without it: %d since the last line (the last one: %s, %d bytes). A body that large is read for a request with a '
+                     'session or a key, and RP_PRE_AUTH_BODY_LIMIT_MB sets the limit for a request without one\n' % (_PRE_AUTH_BODY_LIMIT >> 20, count, api._log_field(_route_of(environ), 80), n))
+
+
+def _route_of(environ):
+    """The request's path as nginx matches a location on it: slashes merged and `.` and `..` resolved. PATH_INFO is decoded already, and a trailing slash is dropped."""
+    p = environ.get('PATH_INFO') or ''
+    return posixpath.normpath('/' + p.lstrip('/')) if p else ''
+
+
+def _caller_of(environ):
+    """(signed in, operator) for the request's token: the operator is an administrator of the installation's own organisation whom nothing limits (the caller that the restore
+    admits). Sets the request context from `environ` (the caller sets it again)."""
     api._RCTX.environ = _cgi_env_from_wsgi(environ)
     try:
         user, role = api.verify_token(api.get_token_from_request())
-        return bool(user) and bool(api._resolve_role(role).get('admin'))
+        if not user:
+            return False, False
+        operator = bool(api._resolve_role(role).get('admin')) and api._caller_scope() is None and api._caller_in_operator_org()
+        return True, bool(operator)
+    except Exception:
+        return False, False
+
+
+def _large_body_is_read(environ, n):
+    """Whether a body of `n` bytes, over `_PRE_AUTH_BODY_LIMIT`, is read before the handler asks who is calling. It never raises (a failure is a body that is not read), and what it
+    loaded to find out who is calling is dropped again, so the request starts as any other does."""
+    try:
+        route = _route_of(environ)
+        if environ.get('REQUEST_METHOD') == 'POST' and _AGENT_CHUNK_ROUTE_RE.match(route):
+            return n <= _AGENT_CHUNK_BODY_LIMIT
+        if route != _RESTORE_ROUTE and n <= _anonymous_body_limit():
+            return True
+        signed_in, operator = _caller_of(environ)
+        return operator if route == _RESTORE_ROUTE else signed_in
     except Exception:
         return False
+    finally:
+        api._LOAD_CACHE.clear()
 
 
 def _run_request(environ):
@@ -195,7 +254,8 @@ def _run_request(environ):
         n = int(environ.get('CONTENT_LENGTH') or 0)
     except (TypeError, ValueError):
         n = 0
-    if n > _PRE_AUTH_BODY_LIMIT and not _may_send_a_large_body(environ):
+    if n > _PRE_AUTH_BODY_LIMIT and not _large_body_is_read(environ, n):
+        _note_a_body_not_read(environ, n)
         n = 0                          # the handler answers without it; the rest of the stream is never read
     body_in = environ['wsgi.input'].read(n) if n > 0 else b''
 

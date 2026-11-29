@@ -281,9 +281,12 @@ RemotePower can back up **itself** so you can rebuild the server after a loss.
   restore. For an encrypted
   archive (a file name ending in `.enc`) the page asks for the passphrase, which reaches
   the server as the `X-RP-Backup-Passphrase` header; leave it blank to use the server's
-  own. An uploaded archive can be at most 50 MB, and the nginx configuration that
-  RemotePower installs stops a request body at 2 MB (`client_max_body_size 2m`), so raise
-  that limit (up to 50m) before you upload more than that. **Restore from S3…** does not
+  own. An uploaded archive can be at most 50 MB. The nginx files that RemotePower installs
+  give this one route 64 MB (the `location = /api/backup/restore` block of
+  `remotepower-locations.conf`) and stop every other request body at 2 MB. If your nginx
+  files are older than 8.0.2, copy that block into them. Do not raise
+  `client_max_body_size` for the whole server instead: give the restore its own limit, so
+  that no other route takes a large body. **Restore from S3…** does not
   upload through the page and takes an archive up to 1 GiB. A restore:
   - saves a snapshot of the current state first, in the data directory's
     `restore-snapshots` folder (`pre-restore-<date>-<time>.tar.gz`, with `.enc` added

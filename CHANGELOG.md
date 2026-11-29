@@ -663,7 +663,10 @@ what it can see and reports the kernel it runs. The release page is [docs/v8.0.2
   against the operator's sites, told the tenant which customers exist and put its hosts into a customer's site. In 8.0.0 (the first), in code new in this release (the second). **Held by**
   `tests/test_v802_scan_targets_are_the_operators.py` and `tests/test_v802_authz_limited_key_org_writes.py`.
 - **A caller with no sign-in made a worker hold up to 64 MB per request.** The shipped nginx files give the upload of a restore 64 MB, and `wsgi._run_request` read the whole body before the handler looked at the token. A body over
-  2 MiB is read only for an administrator's token now, and the idle timeout of that upload is 60 seconds (it was 120). In code new in this release. **Held by**
+  2 MiB is read only for a request that carries a session or a key now, and on the restore only for the administrator of the installation (the path is read the way nginx reads it, so `/api/backup/./restore`
+  and `/api//backup/restore` are the restore too). The agent's piece of a folder's archive, which carries the host's token in its body, is the one body over 2 MiB that needs no header (up to 6 MiB). The idle
+  timeout of that upload is 60 seconds (it was 120). A sender with no session or key that posts more than 2 MB at once to an nginx that allows it (a syslog or flow batch) sets
+  `RP_PRE_AUTH_BODY_LIMIT_MB`, and the worker's error log names, once a minute, the requests that were answered without their body. In code new in this release. **Held by**
   `tests/test_v802_large_body_needs_an_administrator.py`.
 - **The Windows agent started programs by their bare name, and the Windows installers took a data folder that a standard user owned.** `route`, `ping`, `quser`, `w32tm` and `nvidia-smi` are found in System32 or Program Files by an
   absolute path, `gpg` (which decides whether a signed update or command may run) is found in Program Files only, and a host without a tool sends nothing. Both installers stop on a data folder that is a link or that a stranger owns,

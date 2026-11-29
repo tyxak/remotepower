@@ -81,7 +81,7 @@ The last read counts what each reviewer reported, and four pairs of its findings
 | `GET /api/tickets`, `/api/tasks`, `/api/alert-mutes` and a ticket's own routes | a role or key limited to part of the fleet sees only what names a host in its scope, or no host | a signed-in role, for its own hosts |
 | `GET /api/backup-jobs` | the `command` and `spec` of a job go to an administrator and to a role with the `command` permission; the rest get `content_hidden` | a signed-in role |
 | `POST /api/scans` and `POST /api/scan-schedules` with `scan_target_id`, and `POST /api/scans` with `vhost` | a verified external target is the platform operator's: a tenant's account and a key limited to part of the fleet answer 403, before the name is looked up | the platform operator |
-| a body over 2 MiB on any route (in practice `POST /api/backup/restore`) | read into memory only when the request's token is an administrator's | an administrator |
+| a body over 2 MiB on any route (in practice `POST /api/backup/restore`) | read into memory only for a request with a session or a key; on the restore, only for the administrator of the installation; a folder's archive that the agent sends in pieces is the one body over 2 MiB that needs no header | the administrator of the installation on the restore, a signed-in caller elsewhere |
 | the typed site of a rollout ring, the bulk edit and the other boxes that take a site | a tenant's box takes no site (the operator's sites are not its to name) | the operator's organisation |
 
 ## How it was done
@@ -782,8 +782,15 @@ and one more that came from driving the scan routes as a tenant's administrator.
   resolved a name against the operator's list of sites, which its own account may not read: a name that was a customer gave an answer and an unknown one gave another, and a host given a customer's site appeared in
   that customer's report. A tenant's box takes no site now. In code new in this release.
 - **A caller with no sign-in made a worker hold 64 MB of memory per request.** The upload of a backup archive to `POST /api/backup/restore` is given 64 MB by the shipped nginx files, and the application read the whole body
-  before it looked at the token. Eight requests at once took 400 MB of one worker, and the answer was a plain 401. A body over the 2 MB that every other route has is read only when the request's token is an
-  administrator's. The idle timeout of that upload is 60 seconds and not 120. In code new in this release; nginx itself was not run for it.
+  before it looked at the token. Eight requests at once took 400 MB of one worker, and the answer was a plain 401. A body over the 2 MB that every other route has is read now only for a request that carries
+  a session or a key, and on the restore only for the administrator of the installation (a tenant's administrator and a key limited to part of the fleet are refused by the dispatcher, so their archive is not read
+  either). The path is read the way nginx reads it, with its slashes merged and its dot segments resolved, because nginx hands the application the path as the client wrote it and gives the 64 MB to every
+  spelling of the restore. The one body over 2 MB that a request with no header may carry is the agent's piece of a folder's archive (`POST /api/devices/<id>/files/archive-chunk`, up to 6 MB, with the host's
+  token in the body). A server whose nginx was set to take more than 2 MB for every route had the same exposure on all of them, and has it no longer for a caller who is nobody; an operator who needs a sender
+  with no session or key to post more than 2 MB (a syslog or flow batch) sets `RP_PRE_AUTH_BODY_LIMIT_MB`, which never opens the restore. The idle timeout of that upload
+  is 60 seconds and not 120. In code new in this release. nginx 1.30.8 was run with the shipped locations file in front of a stand-in application, and a body of 3 MB reached the stand-in through
+  `/api/backup/restore`, `/api/backup/./restore`, `/api//backup/restore`, `/api/x/../backup/restore`, `/api/backup/%72estore` and `/api/backup/restore?x=1`, each with the path as the client wrote it, and was refused
+  (413) on `/api/backup/restore/`, `/api/backup/Restore` and `/api/backup/restore;a=b`; 64 MB passed and 65 MB did not.
 - **The Windows agent started a program by its bare name, and found the program that checks a signature on the path.** Four collectors added after the penetration test started `route`, `ping`, `quser` and `w32tm`, the
   GPU collector started `nvidia-smi`, and the check of a signed update or command found `gpg` through PATH, all in an agent that runs as SYSTEM. A folder on the path that a user can write to made whatever was put there run
   as SYSTEM, or say "valid". Each program is found in System32 or Program Files by an absolute path, and a host without it sends nothing. A syntax tree of the agent holds the class at zero. The Windows agent could not be run
@@ -818,7 +825,11 @@ and one more that came from driving the scan routes as a tenant's administrator.
 
 ## Open
 
-Nothing that is an attack. The remainders are in the next sections.
+Nothing that is an attack. The remainders are in the next sections, and one feature gap:
+
+- **The folder download of the file manager stops at about 1.5 MB with the shipped nginx files.** The agent sends the archive of a folder in pieces of 4 MiB, which is 5.6 MB as base64 with its JSON, and the
+  server block of the shipped files takes 2 MB: nginx 1.30.8 answered 413 to a piece of 5.6 MB and passed one of 1.9 MB. An installation whose nginx takes more than that is not affected. The fix is a smaller
+  piece in the agent (1 MiB), which changes what an agent sends, so it waits for the next release. In 8.0.0.
 
 ## Known and unchanged
 
@@ -978,6 +989,6 @@ The penetration test also tried these on its seeded copy, and they gave nothing 
   parse step of the library was run on hostile XML, and the glue around it was driven with the verify step replaced.
 - The tests behind the access findings, the scanner findings and the penetration test ran on the JSON and SQLite stores, and not on PostgreSQL.
 - The read after the penetration test: the Windows agent, both Windows installers and the macOS agent were read, and what could run on Linux was run (the lookups of programs against folders that stand in for
-  System32 and Program Files, and the judging of an owner with a real PowerShell); no Windows or macOS machine was used. The shipped nginx files were read for the body size and the idle timeout of the restore
-  upload, and the application's side was run with a stream that counts what it reads; nginx was not run for that change. The suite was run once on Python 3.15 (`make ci-parity` with `CI_PY=3.15`) and not on
+  System32 and Program Files, and the judging of an owner with a real PowerShell); no Windows or macOS machine was used. The shipped nginx files were run (nginx 1.30.8, in front of a stand-in application) for the body
+  size of the restore upload and of the other routes, and the application's side was run with a stream that counts what it reads; the idle timeout of 60 seconds was read from the file and not measured. The suite was run once on Python 3.15 (`make ci-parity` with `CI_PY=3.15`) and not on
   the whole tree afterwards: it found the SAML import and one test that used a function Python 3.15 removed, and the images are 3.14 again.
