@@ -24,13 +24,14 @@ REVIEWED = {
                          '/api/host-config /api/ip-intel /api/acme /api/webterm /api/logs /api/ignored /api/command-queue /api/confirmations /api/alerts /api/alert-mutes /api/ansible '
                          '/api/checks /api/tasks /api/tickets /api/ai /api/autonomy /api/cmdb',
     # what it makes carries the scope of the key, or it refuses what reaches beyond it (the label rule, the scripts and rules, the keys and roles, the tokens and the credentials)
-    'stamped or confined': '/api/scripts /api/custom-scripts /api/automation /api/autopatch /api/maintenance /api/rollouts /api/enrollment-tokens /api/enroll /api/apikeys /api/roles /api/users '
-                           '/api/snmp /api/inbound-webhooks /api/smart-groups /api/taxonomy /api/backup-jobs /api/scoped-credentials /api/config '
-                           '/api/patch-snapshots',      # a snapshot holds the packages of the hosts its maker may see (`_ps_build_entries` filters by scope); its pin and delete decide by scope
+    # (8.0.2, the readers' round: `/api/custom-scripts` and `/api/patch-snapshots` came off this list when `_enforce_shared_definitions` closed them to a key with a scope, and the person's own
+    # routes came off the next one when it closed them to every key; a smart group, a host profile and a role are changed by the operator only, and what the key makes of them is its own)
+    'stamped or confined': '/api/scripts /api/automation /api/autopatch /api/maintenance /api/rollouts /api/enrollment-tokens /api/enroll /api/apikeys /api/roles /api/users '
+                           '/api/snmp /api/inbound-webhooks /api/smart-groups /api/taxonomy /api/backup-jobs /api/scoped-credentials /api/config',
     # a definition, a suggestion or a query: it changes nothing on a host until a scope-checked action applies it, or it reads
     'a definition applied by a scoped action': '/api/device-profiles /api/monitoring-profiles /api/dependency-suggestions /api/lldp-suggestions /api/network-map /api/query',
     # the caller's own account, the browser's own beacons, and the AI brief of what the caller can see
-    'the caller\'s own': '/api/me /api/my /api/push /api/ui-prefs /api/webauthn /api/auth /api/client-error /api/csp-report /api/debug-log /api/portal /api/security',
+    'the caller\'s own': '/api/auth /api/client-error /api/csp-report /api/debug-log /api/portal /api/security /api/time-entries',
 }
 FAMILIES = {f: why for why, fams in REVIEWED.items() for f in fams.split()}
 

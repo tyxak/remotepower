@@ -103,10 +103,11 @@ class TestAKeyRemovesOnlyWhatStaysInsideItsScope(unittest.TestCase):
             self.assertEqual(row['unscoped_key_deletes_its_own'], [200, False], kind)
             self.assertEqual(row['person_deletes_a_persons'], [200, False], kind)
 
-    def test_cancelling_a_rollout_that_reaches_more_stays_open_to_the_key(self):
+    def test_cancelling_a_rollout_that_reaches_more_is_refused_to_the_key_too(self):
+        # 8.0.2 (the readers' round): it stayed open on the ground that cancelling only stops a rollout, and a key limited to a group then cancelled the operator's fleet-wide one, which is not resumed
         status, state = self.out['cancel_open']
-        self.assertEqual(status, 200)
-        self.assertEqual(state, 'cancelled')
+        self.assertEqual(status, 403)
+        self.assertNotEqual(state, 'cancelled')
 
 
 # ── the class, from the syntax tree ──────────────────────────────────────────────────────────────────────────────────────────────────

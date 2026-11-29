@@ -29,7 +29,8 @@ test. Every finding of them is fixed too. This is the count of each round:
 | The scanners and the lists made from the code | 0 / 6 / 5 |
 | The guides and the data checked against the code | 0 / 1 / 10 |
 | The read after the penetration test | 1 / 12 / 9 |
-| All of them | 22 / 98 / 88 |
+| The read of the fixes | 5 / 11 / 5 |
+| All of them | 27 / 109 / 93 |
 
 The last read counts what each reviewer reported, and four pairs of its findings name one problem twice. One finding of the last read is rated Low to Medium and is counted as Low here.
 
@@ -83,6 +84,13 @@ The last read counts what each reviewer reported, and four pairs of its findings
 | `POST /api/scans` and `POST /api/scan-schedules` with `scan_target_id`, and `POST /api/scans` with `vhost` | a verified external target is the platform operator's: a tenant's account and a key limited to part of the fleet answer 403, before the name is looked up | the platform operator |
 | a body over 2 MiB on any route (in practice `POST /api/backup/restore`) | read into memory only for a request with a session or a key; on the restore, only for the administrator of the installation; a folder's archive that the agent sends in pieces is the one body over 2 MiB that needs no header | the administrator of the installation on the restore, a signed-in caller elsewhere |
 | the typed site of a rollout ring, the bulk edit and the other boxes that take a site | a tenant's box takes no site (the operator's sites are not its to name) | the operator's organisation |
+| `/api/me/...`, `/api/my/...`, `/api/ui-prefs`, `/api/push/...`, `/api/webauthn/...`, `/api/fav`, and `POST /api/apikeys` | a request authenticated by an API key answers 403 `account_routes_need_a_person`; the label of a key that a tenant's administrator or a caller with a scope makes starts with `key:`; `GET /api/me` reads no account for a key | a signed-in person; the operator names its keys as it likes |
+| `PATCH` and `DELETE` of `/api/smart-groups/<name>`, `POST`, `PUT` and `DELETE` of `/api/custom-scripts`, `PATCH` and `DELETE` of `/api/device-profiles`, every route of `/api/patch-snapshots`, `PUT /api/roles/<name>` | refused to a key or a role with a scope (the role: unless its stored scope is inside the key's); applying a profile to hosts of its own stays open | an administrator with no limit |
+| `POST` and `DELETE` of `/api/cve/ignore` with a `global` record or a host beyond the scope, the list of accepted risks, `POST /api/logs/ack` with `scope: fleet` and its delete | the operator's records are not made, lifted or listed beyond the key's scope | an administrator with no limit |
+| the alerts that name no host, `DELETE /api/alerts`, `DELETE /api/ai/incident-memory`, `DELETE /api/autonomy/receipts`, `POST /api/ignored` and `/api/ignored/remove` of an item that names no host | read, not changed, by a caller with a scope | an administrator with no limit |
+| `POST /api/rollouts/<id>/pause` and `/cancel`, `POST`, `PUT` and `DELETE` of `/api/tasks` | the rollout must be inside the key's scope; the host of a task is in the caller's reach, and a task with no host is changed by whoever made it | an administrator with no limit; a signed-in role for its own hosts |
+| `POST /api/enroll/pin`, `POST /api/enrollment-tokens`, `POST /api/devices/agentless`, the list and the revoke of enrolment tokens, the list, edit and delete of inbound tokens, `GET` and `DELETE` of a saved query | a PIN is refused; a token or a host needs labels inside the scope and a token places its host without the operator's rules; a caller with a scope lists and revokes the tokens that such a caller made and sees the inbound tokens pinned to its own hosts; the private queries of others are not an administrator's | an administrator with no limit |
+| writes to the operator's own records, the calendar among them | refused to every caller with a scope, a role that is not an administrator included (time entries are the person's own) | an administrator with no limit |
 
 ## How it was done
 
@@ -823,6 +831,78 @@ and one more that came from driving the scan routes as a tenant's administrator.
   start in the container (the SAML library fails to import). The images are 3.14 again, as in 8.0.0, and a test holds the version of the images to the one of CI. It is counted here because the next
   release would have shipped it.
 
+## The read of the fixes
+
+The fixes of the round above were written by one person, and nobody else had read them. Four people did, in this order: one read the eight commits and ran what they had changed, then three more each took a third of
+the 130 write handlers that a key limited to one group still reaches (the census is a listing of the route table, not a sample), and read them with real bodies. Each had to show a finding with a script that ran against a
+seeded copy. The scripts were run again here. The finding is the same one as before, found in handlers that the first list had marked as read and fine: **a key limited to part of the fleet is not the operator of
+the installation**. What an administrator's rights and a scope leave such a key is the hosts of its scope, and what it makes carries that scope. What had no scope to carry (a smart group, a monitoring script, a
+host profile, a patch snapshot, a task, a rollout, a role, a token, an alert that names no host, an accepted risk for every host) was changed by it, because the handler asked for an administrator and the
+administrator's key said yes. The first list of reviewed families is shorter now (two families came off it) and the tests drive each of the routes below as such a key and as a tenant's administrator. The count
+is the readers' findings, with the gap in the Windows one-line installer that one of them pointed at and that was read in the code here.
+
+### High
+
+- **A key's label made it the owner of an account.** A key has a free-text `user` that `verify_token` hands back as the name of the caller, and every route that works on "the caller's own" found the account of that
+  name. A viewer key made by a key limited to one group, or by a tenant's administrator, with `user: admin` listed the operator's sessions, deleted its passkey, signed it out and put its own address on the
+  operator's notifications, so the alerts of the whole fleet went there. A key that is not made by the operator now gets a label that starts with `key:`, which no account name can, and the routes that act on an
+  account (`/api/me/...`, `/api/my/...`, `/api/ui-prefs`, `/api/push/...`, `/api/webauthn/...`, `/api/fav`) answer 403 to any key, whatever it is called. `GET /api/me` is still answered and no longer reads an
+  account by the label. In 8.0.0.
+- **A key limited to one group rewrote the rules of a smart group that other scopes name.** A role, a key, a rollout or an auto-patch policy can name `smart:<name>`, which means whatever the rules match now. The
+  key changed the rules of the operator's group, and a role limited to it then ran a command on a host outside the group; deleting the group took the reach away. Changing and deleting a smart group is the
+  operator's; a key limited to part of the fleet still makes a group of a new name. In 8.0.0.
+- **The same key made and lifted the operator's accepted risks, and listed those of other groups' hosts.** A `global` record silences a finding on every host, and the key made one (the same request for one host beyond
+  its scope was refused). The delete of an accepted risk used the tenant test and never the scope: it lifted the operator's record for a host of another group and the `global` one, and the findings and the alerts for the CVE
+  came back on every host. The list showed the host ids and the reasons of the records beyond its scope. A `global` record, and a record for a host beyond the scope, are the operator's to make and to lift, and the list
+  leaves out the records of hosts beyond the scope. In 8.0.0.
+- **The same key hid the installation's own Needs Attention items from everyone.** An item that names no host (a certificate watch, a monitor, an integration) is the installation's. The key read it in the digest
+  and ignored it, which hides it for the operator too, and lifted the operator's own ignores of such items. An item that names no host is ignored and un-ignored by an administrator with no limit only. In 8.0.0.
+- **The body of a monitoring script was the key's to change, and it ran as root on a host outside its scope.** A custom script carries no scope stamp. The key edited the body of a script assigned to its hosts (or
+  of one assigned to none), and the day the operator applied a monitoring profile to another host the body went with it. The monitoring scripts are the operator's: making, changing and deleting one is refused to a
+  key or a role with a scope, reading them is open. In 8.0.0.
+
+### Medium
+
+- **A fleet-wide acknowledgement of a log line, and its delete, were the key's.** `POST /api/logs/ack` with `scope: fleet` silenced the line on every host and closed the open alerts of all of them, and the delete
+  of an acknowledgement that names no host lifted the operator's. The same request for one host beyond the scope was refused. Both are the operator's now. In 8.0.0.
+- **The alerts that name no host were the key's to resolve, acknowledge, reopen, assign and delete.** The inbox lists them to a key limited to part of the fleet and always did. Its changes went to the installation's
+  alerts (a monitor, an integration), and the note it wrote on one went into the incident memory that the autonomy loop reads. It reads them and does not change them, as it already did not mute them. The clear of the
+  incident memory and of the receipts of the loop leaves the rows that name no host. In 8.0.0.
+- **A key limited to part of the fleet paused and cancelled the operator's rollout.** The start, the resume, the promote and the rollback asked that the rollout stay inside the key's scope, and the pause and the cancel
+  were left open because they only stop it. A cancelled rollout is not resumed. All six actions ask. In 8.0.0.
+- **It edited, moved, deleted and made tasks about the hosts of other groups.** The list was narrowed to the key's hosts; the edit, the move and the delete asked the tenant and nothing else, and a task was made for a
+  host that the key could not see. A task names a host of the caller's reach, and a task that names none is changed by whoever made it. In 8.0.0.
+- **A patch snapshot was read and deleted by it.** A snapshot is the package list of the hosts it was taken over. The operator's told the key which software runs on the hosts of other groups, and its delete removed
+  the operator's baseline. Every route of the snapshots is closed to a caller with a scope. In 8.0.0.
+- **It edited and deleted the operator's host profiles.** A profile sets what is watched on every host it is applied to (drift files, log watches, services, thresholds); the key's edit of the operator's profile
+  changed what is watched on the next host the operator applied it to. Editing and deleting one is the operator's, applying one to hosts of the key's own is open. In 8.0.0.
+- **It listed and deleted the operator's private saved queries.** The test of a saved query counted any administrator as one that reads all; an administrator with a scope is one that reads the shared queries and
+  its own. In 8.0.0.
+- **Hosts that came in with a limited key's token were placed by the operator's auto-placement rules, and a PIN had no labels at all.** A rule adds a group, tags and a site to a host by its name or address, so a machine
+  that the key controlled landed in the dev group and the `pci` tag, and what is sent there was sent to it. A token that such a caller makes places the host by its own labels, and a PIN is the operator's. The token
+  must make a host the key can see (a group, tags or a site of its scope), and the key lists and revokes only the tokens that a caller with a scope made. A host made with no group, by `POST /api/devices/agentless`, is
+  refused the same way. In 8.0.0.
+- **It switched off and deleted the operator's inbound token that has no host.** The tokens pinned to a host of the key were its own; the ones with no pin (which attribute a payload to any host it names, and the
+  create already refused to make for it) were listed to it and followed the same rules. They are the operator's. In 8.0.0.
+- **It rewrote a role that reaches beyond its scope.** The update of a role asked that the new scope stay inside the key's, and the old one was not asked. A key limited to prod turned the operator's role for the
+  whole fleet into a role for prod with no permissions, and the people who held it lost the fleet. The role that is replaced has to be inside the key's scope, as the delete asks. In 8.0.0.
+- **The one-line Windows installer did not lock the data folder.** `client/install-windows.ps1` takes the inherited rights off `%ProgramData%\RemotePower` before anything is written into it (7.5.0); the one-liner that
+  the server generates set the owner and no more, so a local user could put a file into the folder until the agent saved its credentials. It runs the same `icacls` call now. Windows could not be run for this: the order
+  of the steps is held by a test and both scripts are parsed by a real PowerShell. In 8.0.0.
+
+### Low
+
+- **A key limited to part of the fleet unpinned its own inbound token after making it.** The create refused a token with no host; the edit took the pin off. The edit asks the same. In 8.0.0.
+- **A ticket was made from an alert about a host outside the scope.** The alert's whole text became the ticket's first note, and the alert was acknowledged in the key's name. The alert has to be one the caller's inbox
+  shows. In 8.0.0.
+- **A role limited to a group that is not an administrator wrote the operator's calendar.** The refusal of writes to the operator's own records asked for an administrator's role and a scope, so a role with a
+  write permission passed. It asks for a scope. A person logs their own time as before. In 8.0.0.
+- **The pre-push hook compared its stamp with HEAD and not with what was pushed.** A push of another branch went through when the stamped commit was checked out, and a push of the stamped commit from another
+  checkout was refused. It reads the refs that git hands it, a tag as the commit it points at; a push that only deletes refs asks for `--no-verify`. This is a tool of the maintainers, not of the product.
+  In code new in this release.
+- **The secret scanner skipped the translation file by path.** A token pasted into `i18n.js` went unseen. The path stays (the dictionary holds the label of an OpenSSH key six times, which reads as a key),
+  and a test scans the file for everything else without it and finds the label and nothing more. In 8.0.0.
+
 ## Open
 
 Nothing that is an attack. The remainders are in the next sections, and one feature gap:
@@ -833,6 +913,9 @@ Nothing that is an attack. The remainders are in the next sections, and one feat
 
 ## Known and unchanged
 
+- **A key limited to part of the fleet cannot make a monitoring script, edit a host profile or read a patch snapshot.** The three have no scope stamp, and a stamp would let a key keep the ones it made. The
+  closed families cost a delegated key two things: monitoring scripts for its own hosts, and the baseline of a snapshot. A key with no scope does that work. A stamp on each object is the way to give them back,
+  and it is a change to the stores that this release does not make.
 - **Windows cannot close the file manager's last gap.** Windows has no way to open a file or a folder relative to a folder that you already hold. A listing, a new folder, a delete and the
   last step of a write have no open file to ask about. The agent looks at the path before and after, a listing after each entry, and answers that a folder on the way changed when it did. A swap
   that is made and undone between two looks is not seen. Under a test that swapped the folder thousands of times a second, one entry of an outside folder showed in one listing in nine thousand,
@@ -992,3 +1075,4 @@ The penetration test also tried these on its seeded copy, and they gave nothing 
   System32 and Program Files, and the judging of an owner with a real PowerShell); no Windows or macOS machine was used. The shipped nginx files were run (nginx 1.30.8, in front of a stand-in application) for the body
   size of the restore upload and of the other routes, and the application's side was run with a stream that counts what it reads; the idle timeout of 60 seconds was read from the file and not measured. The suite was run once on Python 3.15 (`make ci-parity` with `CI_PY=3.15`) and not on
   the whole tree afterwards: it found the SAML import and one test that used a function Python 3.15 removed, and the images are 3.14 again.
+- The read of the fixes drove the routes against the real application on the JSON store, as a key limited to one group and as the administrator of a tenant, with real bodies; the other stores and Windows were not used (the one-line installer's lock of the data folder is held by the order of its steps and by a parse in a real PowerShell). Some handlers were read and not driven, and the reviewers named them: the real run of an ansible playbook (a stub took its place), a rollout made with a real body, the compose and backup-job writes, the edit of an automation rule, an auto-patch policy and a maintenance window, and the cmdb vault.

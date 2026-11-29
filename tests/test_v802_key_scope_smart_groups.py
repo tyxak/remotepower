@@ -137,11 +137,12 @@ class TestAKeyCannotChangeWhatItsOwnScopeNames(unittest.TestCase):
         self.assertEqual(self.out['reach_after_the_attempts'], [403, 403])
         self.assertEqual(self.out['recreate_by_person'], 201)
 
-    def test_a_group_the_scope_does_not_name_is_the_keys_to_make_edit_and_delete(self):
+    def test_a_group_the_scope_does_not_name_is_the_keys_to_make_and_not_to_edit_or_delete(self):
+        # 8.0.2 (the readers' round): a role or a rollout can name any smart group, so changing or deleting one is the operator's; a key makes a group of a new name
         self.assertEqual(self.out['create_other_by_key'], [201, None])
-        self.assertEqual(self.out['patch_other_by_key'], 200)
-        self.assertEqual(self.out['rules_of_the_other'], {'group': 'dev'})
-        self.assertEqual(self.out['delete_other_by_key'], 200)
+        self.assertEqual(self.out['patch_other_by_key'], 403)
+        self.assertNotEqual(self.out['rules_of_the_other'], {'group': 'dev'}, 'the refused edit changed the rules')
+        self.assertEqual(self.out['delete_other_by_key'], 403)
         self.assertEqual(self.out['reach_after_the_other'], [200, 403], 'its own group was not touched')
 
     def test_the_key_can_still_list_read_and_preview(self):

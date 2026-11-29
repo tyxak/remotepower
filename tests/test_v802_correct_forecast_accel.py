@@ -238,6 +238,7 @@ class TestThePage(unittest.TestCase):
     def chart(self, mount):
         code = r"""
 const host = {innerHTML: ''};
+const window = {};      // the chart words its labels through window.RPi18n when the page has loaded it (8.0.2); with none they stay as written
 const document = {getElementById: (id) => (id === 'forecast-chart' ? host : null)};
 const _forecastRows = [%(row)s]; const _forecastSel = 0; let _forecastGradSeq = 0;
 const escHtml = (s) => String(s), escAttr = (s) => String(s), _fmtIsoDay = (t) => 'D' + t, _fmtDays = (d) => d + ' d';

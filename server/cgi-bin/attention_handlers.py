@@ -190,7 +190,9 @@ def _ignored_visible():
     operator. Only the operator's organisation sees and lifts it."""
     all_devs = A._load_ro(A.DEVICES_FILE) or {}
     visible = set(A._scope_filter_devices(all_devs))
-    operator = A._caller_in_operator_org()
+    # 8.0.2 (the readers' round): and not a key or a role limited to part of the fleet, which is an administrator that sees a part of the fleet: it listed and lifted the operator's ignores of
+    # items that name no host, and ignored such an item itself, which hides it from the operator's digest too.
+    operator = A._caller_in_operator_org() and A._caller_scope() is None
 
     def ok(cat, entry):
         did = _ignored_entry_device(cat, entry)
@@ -255,6 +257,8 @@ def handle_ignored_add():
         if cat == 'needs_attention':
             if na_item is not None:
                 host_id = str(na_item.get('device_id') or '')
+                if not host_id:
+                    A._refuse_instance_wide_for_limited_caller()      # 8.0.2: an item that names no host is the installation's, and an ignore of it hides it from everybody who reads the digest
                 existing = next((e for e in data['needs_attention']
                                  if e.get('key') == key and str(e.get('device_id') or '') == host_id), None)
             else:

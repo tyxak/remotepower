@@ -536,12 +536,17 @@ class TestAnApiKeyWithADeviceScope(_Base):
         api.run_smart_groups_if_due()
         self.assertEqual(self.read("SMART_GROUPS_FILE")["by-key"]["members"], stored, "the cadence stored another list")
         self.assertEqual([m["id"] for m in self.call(api.handle_smart_group, "by-key", method="GET")[1]["members"]], ["web1", "web2"])
+        # 8.0.2 (the readers' round): a key limited to part of the fleet makes a group and does not change one (a role or a rollout may name it by now): the edit is the operator's
+        status, _b = self.call(api.handle_smart_group, "by-key", method="PATCH", body={"rules": {"tag": "payroll"}})
+        self.assertEqual(status, 403)
+        self.assertEqual(self.read("SMART_GROUPS_FILE")["by-key"]["members"], stored, "the refused edit changed nothing")
+        self.token = "KEY-ALL"
         status, _b = self.call(api.handle_smart_group, "by-key", method="PATCH", body={"rules": {"tag": "payroll"}})
         self.assertEqual(status, 200)
         self.assertEqual(self.read("SMART_GROUPS_FILE")["by-key"]["members"], ["db1", "db2"], "an edit stores the tenant-wide list too")
-        self.assertEqual(self.call(api.handle_smart_group, "by-key", method="GET")[1]["members"], [])
-        self.token = "KEY-ALL"
         self.assertEqual([m["id"] for m in self.call(api.handle_smart_group, "by-key", method="GET")[1]["members"]], ["db1", "db2"])
+        self.token = "KEY-WEB"
+        self.assertEqual(self.call(api.handle_smart_group, "by-key", method="GET")[1]["members"], [])
 
     def test_a_key_scoped_to_a_smart_group_previews_the_hosts_that_group_matches(self):
         self.put("SMART_GROUPS_FILE", {"webs": {"rules": {"group": "web"}, "members": ["web1", "web2"], "tenant": api.DEFAULT_TENANT}})

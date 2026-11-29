@@ -54,6 +54,18 @@ class TestBothInstallersCheckTheOwner(unittest.TestCase):
     def test_the_two_copies_of_the_function_are_the_same(self):
         self.assertEqual(_function(_file_script()), _function(_generated_script()))
 
+    def test_each_script_takes_the_inherited_rights_off_the_folder_before_anything_is_written_into_it(self):
+        # the one-liner of the server lacked the step that the file installer has had since 7.5.0, so a local user could put a file into the new folder until the agent saved its credentials
+        lock = "/inheritance:r /grant:r '*S-1-5-18:(OI)(CI)F' '*S-1-5-32-544:(OI)(CI)F'"
+        for name, text, first_write in (('install-windows.ps1', _file_script(), "$caPath = Join-Path $dataDir 'ca.crt'"),
+                                        ('the generated installer', _generated_script(), '--enroll --server')):
+            self.assertIn(lock, text, name + ': the inherited rights are removed and SYSTEM and Administrators are the only ones granted')
+            create = text.index('New-Item -ItemType Directory -Force -Path $installDir, $dataDir')
+            locked = text.index(lock)
+            written = text.index(first_write)
+            self.assertLess(create, locked, name + ': after the folder exists')
+            self.assertLess(locked, written, name + ': before the first write into it')
+
 
 @unittest.skipUnless(PWSH, 'PowerShell (pwsh) is not installed')
 class TestWithARealPowerShell(unittest.TestCase):

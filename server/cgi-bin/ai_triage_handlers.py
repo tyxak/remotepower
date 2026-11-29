@@ -1180,7 +1180,9 @@ def handle_ai_incident_memory_clear():
     removed = 0
     with A._LockedUpdate(A.INCIDENT_MEMORY_FILE) as store:
         rows = store.get('outcomes') if isinstance(store.get('outcomes'), list) else []
-        mine = {id(o) for o in _visible_outcomes(rows)}
+        # 8.0.2 (the readers' round): a key or a role limited to part of the fleet reads the outcomes that name no host, and does not delete them: they are the installation's evidence
+        scoped = A._caller_scope() is not None
+        mine = {id(o) for o in _visible_outcomes(rows) if not scoped or o.get('device_id')}
         kept = []
         for o in rows:
             hit = id(o) in mine and (not want or o.get('alert_id') == want)

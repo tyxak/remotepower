@@ -43,6 +43,9 @@ EXEMPT = {
     '_enforce_platform_routes':
         'it refuses a tenant user a request that is on the list of the routes of the platform (a deny list, which does not hold /api/logout, and none of the routes a held session may '
         'use: the next test holds that), and it does not refuse a request with no signed-in user',
+    '_enforce_shared_definitions':
+        'it refuses a caller that is limited to part of the fleet the routes of the shared definitions that the table `_CLOSED_TO_LIMITED_ADMINS` names, and a request that is authenticated by an API key '
+        'the routes of a person\'s own account (a deny list, which does not hold /api/logout): a held session is a person, and none of the routes that a held session may use is on it',
     '_enforce_module_gate':
         'it answers 404 for the routes of a module that is switched off (the prefixes of the module table) and /api/logout belongs to no module, so it holds no session behind a step; '
         'the list it reads (`_MODULE_OPEN_PATHS`) names the routes of the local MCP bridge that stay open while the module is off',

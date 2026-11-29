@@ -220,6 +220,10 @@ def handle_log_ack_add():
     elif not A._resolve_role(A._caller_role()).get('admin'):
         # A fleet-wide silence is a fleet-wide decision.
         A.respond(403, {'error': 'a fleet-wide acknowledgement requires an admin'})
+    else:
+        # 8.0.2 (the second independent read): and the decision of the operator, not of a key limited to part of the fleet, which is an administrator that sees a part of it: the same
+        # request for one host outside its scope is refused, and with `scope: fleet` it silenced the line on every host and closed the open alerts of all of them.
+        A._refuse_instance_wide_for_limited_caller()
     try:
         days = int(body.get('days') or 0)
     except (TypeError, ValueError, OverflowError):
@@ -265,6 +269,8 @@ def handle_log_ack_delete():
         A._scope_block_device(did, strict=True)
     elif not A._resolve_role(A._caller_role()).get('admin'):
         A.respond(403, {'error': 'a fleet-wide acknowledgement requires an admin'})
+    else:
+        A._refuse_instance_wide_for_limited_caller()      # 8.0.2: lifting it is as much the operator's as making it was
     with A._LockedUpdate(A.LOG_ACKS_FILE) as store:
         if not (store.get('acks') or {}).pop(key, None):
             A.respond(404, {'error': 'acknowledgement not found'})

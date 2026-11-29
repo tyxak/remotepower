@@ -49,7 +49,7 @@ res['decl_get_tenant'] = call('GET', '/api/config/declarative', SESS['alice'])[0
 ORG = [('POST', '/api/na-suppress'), ('POST', '/api/na-suppress/remove'), ('POST', '/api/links'), ('POST', '/api/calendar'), ('POST', '/api/sites'), ('PUT', '/api/sites/x'),
        ('POST', '/api/contacts'), ('POST', '/api/incidents'), ('POST', '/api/racks'), ('POST', '/api/deadman'), ('POST', '/api/proxmox/lifecycle'),
        ('POST', '/api/proxmox/qemu/100/shutdown'), ('DELETE', '/api/proxmox/lxc/101'), ('POST', '/api/portal/ticket-queue/x'), ('POST', '/api/integrations'),
-       ('POST', '/api/monitor/run'), ('DELETE', '/api/client-error'), ('POST', '/api/time-entries')]
+       ('POST', '/api/monitor/run'), ('DELETE', '/api/client-error'), ('PUT', '/api/time-entries/x'), ('DELETE', '/api/time-entries/x')]   # POST /api/time-entries is a person's own, and open (8.0.2, the readers' round)
 res['org_limited'] = {m + ' ' + p: beyond(call(m, p, 'SKEY', {})) for m, p in ORG}
 res['org_unlimited_not_refused_by_the_key_gate'] = {m + ' ' + p: beyond(call(m, p, 'WIDE', {})) for m, p in ORG}
 res['org_open_beacon_limited'] = call('POST', '/api/client-error', 'SKEY', {'message': 'x', 'source': 's', 'line': 1})[0]

@@ -481,7 +481,7 @@ class TestWiring(unittest.TestCase):
     def test_every_reader_that_applies_the_service_rule_applies_it_to_this_event_too(self):
         src = (_ROOT / 'server' / 'cgi-bin' / 'api.py').read_text(encoding='utf-8')
         self.assertEqual(len(re.findall(r'in BS_EVENTS', src)), 0, 'a reader that asks only about the service events misses this one')
-        self.assertEqual(len(re.findall(r'in HOST_NAMING_EVENTS', src)), 4, '_account_may_see, the two feeds and the inbox filter')
+        self.assertEqual(len(re.findall(r'in HOST_NAMING_EVENTS', src)), 5, '_account_may_see, the two feeds, the inbox filter and the check of an alert that a caller with a scope may change')
         self.assertIn("'BS_EVENTS', 'HOST_NAMING_EVENTS')", src, 'the names are bound into api')
         self.assertEqual(api.HOST_NAMING_EVENTS, tuple(api.BS_EVENTS) + (EVENT,))
 

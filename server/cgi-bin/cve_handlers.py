@@ -831,6 +831,10 @@ def handle_cve_ignore_add():
     # and a finding could be marked accepted risk on another tenant's host.
     if scope != 'global':
         A._scope_block_device(scope, strict=True)
+    else:
+        # 8.0.2 (the second independent read): a `global` record silences the finding on every host of the organisation. A key limited to part of the fleet named a host it could see in its own
+        # records and a `global` one in this, and the host-scoped form of the same request is refused for a host outside its scope.
+        A._refuse_instance_wide_for_limited_caller()
 
     # Stamp the tenant that accepted the risk. The store is keyed by
     # vulnerability id alone, so without this a `global` record from one tenant
@@ -876,9 +880,20 @@ def handle_cve_ignore_delete(vuln_id):
     with A._LockedUpdate(A.CVE_IGNORE_FILE) as ignore_data:
         records = A.checks_mod.cve_ignore_records(ignore_data.get(vuln_id))
 
+        # None for a caller that has no scope (a tenant's administrator has none: its records are its own, the `global` ones too)
+        confined = A._confined_host_ids() if A._caller_scope() is not None else None
+
         def lifts(r):                  # the caller's own record of this id; an accepted host is lifted by the host's own route
-            return _ignore_entry_visible(r) and not A.checks_mod.is_host_accept(r)
+            if not (_ignore_entry_visible(r) and not A.checks_mod.is_host_accept(r)):
+                return False
+            if confined is None:
+                return True
+            # 8.0.2 (the second independent read): a key limited to part of the fleet lifts the acceptance of a host in its reach, and not a `global` record or one of another host
+            sc = r.get('scope') if isinstance(r, dict) else None
+            return bool(sc) and sc != 'global' and sc in confined
         mine = [r for r in records if lifts(r)]
+        if not mine and confined is not None and any(_ignore_entry_visible(r) and not A.checks_mod.is_host_accept(r) for r in records):
+            A.respond(403, {'error': 'Your key is limited to part of the fleet, and this reaches beyond that part.', 'code': 'beyond_key_scope'})
         if mine:
             removed = len(mine)
             packed = _pack_ignore_records([r for r in records if not lifts(r)])
@@ -909,6 +924,11 @@ def handle_cve_ignore_list():
     # unfiltered list handed every caller the other tenants' host ids.
     items = [{'vuln_id': k, **record} for k, v in ignore_data.items()
              for record in visible_ignore_records(v)]
+    # 8.0.2 (the readers' round): and, for a key or a role limited to part of the fleet, not the records of a host beyond its scope (the host id and the operator's reason): a record of a host that is
+    # gone, and a `global` one, stay in the list, since they apply to the hosts that the caller sees
+    confined = A._confined_host_ids() if A._caller_scope() is not None else None
+    if confined is not None:
+        items = [r for r in items if not isinstance(r.get('scope'), str) or r['scope'] in ('', 'global') or r['scope'] in confined or A.device_get(r['scope']) is None]
     items.sort(key=lambda x: -x.get('ts', 0))
     hosts, total = accepted_hosts(ignore_data)
     A.respond(200, {'ignores': items, 'accepted_hosts': hosts, 'accepted_hosts_total': total})

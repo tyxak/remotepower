@@ -676,6 +676,21 @@ what it can see and reports the kernel it runs. The release page is [docs/v8.0.2
   WireGuard module accepted a trailing line break; the signing status ran gpg three times for any role. **Held by** `tests/test_v802_authz_limited_key_org_writes.py`. The secret scanner of the commit hook let an OpenSSH private key
   through (a regex of its allowlist applied to every file) and did not read `docs/*.md` and `README.md`; the pre-push hook scanned HEAD and not the refs that are pushed (`tests/test_v802_gitleaks_stops_a_private_key.py`). The container
   agent drops its enrolment token from its environment, and the demo's two units cannot reach `/var/lib/remotepower` (`tests/test_v802_small_findings_of_the_read.py`).
+- **A key's label could make it the owner of an account.** The `user` of an API key is free text, and `verify_token` handed it back as the name of the caller, so a viewer key made with `user: admin` by a key with a
+  scope or by a tenant's administrator listed the operator's sessions, deleted its passkey, signed it out and put its own address on the operator's notifications. A key that such a caller makes is labelled `key:<name>`
+  (account names have no colon), the routes of a person's own account (`/api/me/...`, `/api/my/...`, `/api/ui-prefs`, `/api/push/...`, `/api/webauthn/...`, `/api/fav`) answer 403 `account_routes_need_a_person` to any key, and
+  `GET /api/me` does not read the account that the label names. In 8.0.0. **Held by** `tests/test_v802_authz_limited_key_readers_round.py`.
+- **A key limited to part of the fleet changed what other people's reach and findings are made of.** The rules of a smart group that a role or a rollout names, a monitoring script (root on every host it is assigned to), a
+  host profile, a patch snapshot (read too), the operator's private saved queries, the operator's role, an inbound token with no host, the tokens of enrolment that other callers made, the operator's `global` accepted
+  risks and fleet-wide acknowledged log lines (to make and to lift), its Needs Attention ignores of items that name no host, the alerts that name no host, the incident memory and the receipts of the loop that name no
+  host, the pause and the cancel of a rollout, and the tasks about hosts of other groups. Each is refused to such a key, or narrowed to its own hosts: the new gate `_enforce_shared_definitions` closes whole families (monitoring
+  scripts, host profiles' edit and delete, patch snapshots), the others ask in the handler. A PIN is the operator's; an enrolment token that such a key makes needs a group, tags or a site of its scope and places a host
+  by its own labels, with none of the auto-placement rules; `POST /api/devices/agentless` needs the same; a role limited to a group that is not an administrator does not write the operator's calendar. In 8.0.0.
+  **Held by** `tests/test_v802_authz_limited_key_shared_definitions.py` and `tests/test_v802_authz_limited_key_readers_round.py`.
+- **Smaller ones, of the second read.** A key limited to part of the fleet unpinned its own inbound token after making it, and made a ticket from an alert about a host outside its scope. The one-line Windows installer set the owner of
+  the data folder and did not take the inherited rights off it before the enrolment, as `install-windows.ps1` has since 7.5.0 (`tests/test_v802_win_installer_data_folder_owner.py`). The pre-push hook compared its stamp with
+  HEAD and not with the commits that are pushed, a tag included, and a test scans the translation file, which the secret scanner skips by path, for everything but the label of an OpenSSH key
+  (`tests/test_v802_gitleaks_stops_a_private_key.py`).
 
 ### Enrolment and sign-in
 

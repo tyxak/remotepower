@@ -244,7 +244,9 @@ def handle_tickets():
         # SEC (v6.2.3): don't let a cross-tenant alert_id be linked/auto-acked/
         # stamped — 404 to hide its existence (mirrors the alert mutation handlers).
         # 7.4.9: this runs before the lookup below, which would otherwise return another tenant's ticket for that alert.
-        if al and not A._alert_tenant_visible(al):
+        # 8.0.2 (the second independent read): and not an alert that the caller's scope does not show (the alert list is narrowed the same way): a key limited to part of the fleet made a ticket
+        # on another group's host, with the alert's whole text as its internal note, and the alert was acknowledged in its name.
+        if al and (not A._alert_tenant_visible(al) or not A._filter_alerts_for_caller([al])):
             A.respond(404, {'error': 'alert not found'})
         # one ticket per alert — return the existing one if present
         for t in A._visible_tickets((A.load(A.TICKETS_FILE) or {}).get('tickets') or []):

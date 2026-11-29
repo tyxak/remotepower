@@ -145,7 +145,8 @@ class TestOnTheRealStack(unittest.TestCase):
 
     def test_the_table_holds_the_tokens_of_hosts_in_reach_and_not_a_hosts_name_outside_it(self):
         self.assertEqual(self.out["scoped_list"][0], 200)
-        self.assertEqual(self.ids(self.out["scoped_list"]), ["iwh_fleet", "iwh_web"], "a token pinned to a database host was listed")
+        # 8.0.2 (the readers' round): the token with no pin is the operator's, so a key limited to part of the fleet is not shown it either
+        self.assertEqual(self.ids(self.out["scoped_list"]), ["iwh_web"], "a token pinned to a database host, or one with no pin, was listed")
         text = json.dumps(self.out["scoped_list"])
         for word in ("db-payroll", "10.9.9.9", "iwh_db"):
             self.assertNotIn(word, text, "the table told a web key about the database host")
@@ -189,13 +190,14 @@ class TestTheHelper(unittest.TestCase):
         for n, v in self._saved.items():
             setattr(api, n, v)
 
-    def test_a_pinned_token_follows_the_scope_and_an_unpinned_one_does_not(self):
+    def test_a_pinned_token_follows_the_scope_and_an_unpinned_one_is_not_seen_under_one(self):
         pinned_web, pinned_db, unpinned, gone = ({"scope_device_id": "web1"}, {"scope_device_id": "db1"}, {"scope_device_id": None},
                                                  {"scope_device_id": "gone"})
         api._caller_scope = lambda: None
         self.assertTrue(all(api._inbound_token_visible(t) for t in (pinned_web, pinned_db, unpinned, gone)), "nothing confines the caller")
         api._caller_scope = lambda: {"type": "groups", "values": ["web"]}
-        self.assertEqual([api._inbound_token_visible(t) for t in (pinned_web, pinned_db, unpinned, gone)], [True, False, True, False])
+        # 8.0.2 (the readers' round): a token with no pin attributes a payload to any host it names, and is the operator's: the key listed it, switched it off and deleted it
+        self.assertEqual([api._inbound_token_visible(t) for t in (pinned_web, pinned_db, unpinned, gone)], [True, False, False, False])
 
     def test_the_tenant_leg_is_still_there_under_a_scope(self):
         api._caller_scope = lambda: {"type": "groups", "values": ["web"]}

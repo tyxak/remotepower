@@ -886,9 +886,9 @@ def _rollout_start_approved(roll_id, actor):
     return {'ok': True}
 
 
-# The actions that send a rollout on to hosts. A key that is limited to part of the fleet takes them only for a rollout that stays inside
-# that part; pausing and cancelling only stop one, so they stay open.
-_ROLLOUT_REACH_ACTIONS = ('start', 'resume', 'promote', 'rollback')
+# The actions on a rollout. A key that is limited to part of the fleet takes them only for a rollout that stays inside that part. Pausing and cancelling were left open on the ground that
+# they only stop one (8.0.2 first version); a key limited to a group then paused the operator's fleet-wide rollout and cancelled it, and a cancelled rollout is not resumed.
+_ROLLOUT_REACH_ACTIONS = ('start', 'pause', 'resume', 'cancel', 'promote', 'rollback')
 
 
 def handle_rollout_action(roll_id, action):

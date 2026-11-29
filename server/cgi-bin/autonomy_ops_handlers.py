@@ -211,7 +211,9 @@ def handle_autonomy_receipts_clear():
             rows = []
         # Exactly what a GET would return — you cannot delete what you cannot
         # read, and the two must not be able to drift apart.
-        deletable = {id(r) for r in _visible_receipts(rows)}
+        # 8.0.2 (the readers' round): a key or a role limited to part of the fleet reads the receipts that name no host, and does not delete them
+        scoped = A._caller_scope() is not None
+        deletable = {id(r) for r in _visible_receipts(rows) if not scoped or r.get('device_id')}
         kept = []
         for r in rows:
             mine = id(r) in deletable

@@ -325,6 +325,9 @@ unless the function is listed with the reason. [security-review-8.0.2.md](securi
   Every write to the operator organisation's own records is closed to such a key by default (the links, the calendar, the monitors, the integrations, the business pages, the portal's ticket queue and
   configuration as code), except the few that any signed-in browser sends, and a new route of that kind is closed until a person has read its handler and listed it. A key limited to part of the fleet
   is also refused the delivery log, the dead letters and the export of configuration as code, a scan of an external target, and a scan of every host at once.
+  What has no scope to carry is the operator's too (8.0.2): a smart group that a role or a rollout can name, a monitoring script, a host profile's edit and delete, a patch snapshot, the operator's role, accepted risks,
+  acknowledged log lines and Needs Attention ignores that apply to every host, an inbound token with no host, and the alerts that name no host. Such a key reads some of them and changes none. A key does not act on
+  an account at all: the routes of a person's own sessions, passkeys, notification address and settings answer 403 to every key, and a key that a tenant's administrator or a key with a scope makes is labelled `key:<name>`.
 - **The text of stored code goes to those who may run it** (8.0.2). The body of a saved script, the text of a monitoring script and a command snippet go to an administrator and to a role that holds
   the permission to run them, as the playbook list has done since 7.5.0. A viewer, an auditor, a finance account and an `mcp` key get the record without the text.
 - **A key made before 6.1.1 is tied to a tenant the first time it is used** (8.0.2). Its tenant used to be worked out from the account its label named at every request, so deleting that account, or

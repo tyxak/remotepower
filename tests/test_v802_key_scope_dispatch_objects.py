@@ -385,9 +385,12 @@ class TestRollouts(unittest.TestCase):
         self.assertEqual(scope, {'type': 'groups', 'values': ['prod']})
         self.assertIsNone(tenant, 'the platform operator\'s own: no tenant gate, as the rollout it undoes')
 
-    def test_a_key_can_still_stop_a_rollout_that_reaches_more(self):
-        """Pausing and cancelling take nothing further: they only stop the dispatch."""
-        self.assertEqual(self.out['ro_key_cancels_wide'], [200, 'cancelled'])
+    def test_a_key_does_not_stop_a_rollout_that_reaches_more(self):
+        """8.0.2 (the readers' round): pausing and cancelling were left open because they only stop the dispatch, and a cancelled rollout is not resumed: the operator's fleet-wide upgrade was
+        stopped by a key limited to a group. They ask what the start asks."""
+        status, state = self.out['ro_key_cancels_wide']
+        self.assertEqual(status, 403)
+        self.assertNotEqual(state, 'cancelled')
 
     def test_a_refused_start_leaves_no_request_for_a_second_administrator(self):
         """With approval on, a start waits for a second administrator. The refusal comes first, so the key leaves nothing to approve, and a

@@ -85,19 +85,32 @@ repo_root=$(git rev-parse --show-toplevel)
 stamp_file="$repo_root/.pre-release-ok"
 stamp=$(cat "$stamp_file" 2>/dev/null)
 
-# Re-read the ref list from the hook's stdin is already consumed above for the
-# https case; for the ssh case we still need the pushed shas. POSIX sh has no
-# rewind, so we gate on HEAD: prod promotes are always a fast-forward of the
-# current checkout (CLAUDE.md two-remote model), so HEAD is what lands.
-head=$(git rev-parse HEAD)
+# 8.0.2: the stamp is held against the commits that are being pushed, which git handed over on stdin (read once, above; a tag is peeled to its commit), and not against HEAD. The check
+# used to read HEAD, so `git push prod other-branch:main` went through whenever the stamped commit was the one checked out, and a push of the stamped commit from a checkout of
+# another was refused. Run by hand with nothing on stdin the hook has nothing else to go on, and judges HEAD. A push that only deletes refs names no commit and needs --no-verify.
+if [ -n "$refs" ]; then
+    pushed=$(printf '%s\n' "$refs" | while read -r local_ref local_sha remote_ref remote_sha; do
+        [ -n "$local_sha" ] && [ "$local_sha" != "$zero" ] || continue
+        git rev-parse -q --verify "${local_sha}^{commit}" 2>/dev/null || echo "unreadable-$local_sha"
+    done)
+else
+    pushed=$(git rev-parse HEAD)
+fi
 
-if [ "$stamp" != "$head" ]; then
+wrong=""
+for c in $pushed; do
+    [ "$c" = "$stamp" ] || wrong="$wrong $c"
+done
+
+if [ -z "$pushed" ] || [ -z "$stamp" ] || [ -n "$wrong" ]; then
     echo "✗ pre-push: pushing to PROD ($remote_url) without a matching pre-release stamp." >&2
     echo "  Run:  make pre-release   (on this exact commit, clean tree)" >&2
-    if [ -n "$stamp" ]; then
-        echo "  Stamp is for $(echo "$stamp" | cut -c1-12), HEAD is $(echo "$head" | cut -c1-12)." >&2
-    else
+    if [ -z "$stamp" ]; then
         echo "  No stamp found (.pre-release-ok missing)." >&2
+    elif [ -z "$pushed" ]; then
+        echo "  The push names no commit (it deletes refs): that needs --no-verify." >&2
+    else
+        echo "  Stamp is for $(echo "$stamp" | cut -c1-12), the commit pushed is$(for c in $wrong; do printf ' %s' "$(echo "$c" | cut -c1-12)"; done)." >&2
     fi
     echo "  Emergency bypass: git push --no-verify" >&2
     exit 1

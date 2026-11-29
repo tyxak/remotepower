@@ -286,17 +286,19 @@ class TestALimitedKeyChangesOnlyWhatStaysInsideItsScope(unittest.TestCase):
         n = self.res['snapshots']
         self.assertEqual(n['group_key_promotes'], self.BEYOND, 'a key limited to a group paused auto-patch on every host with a tag')
         self.assertIsNone(n['not_promoted'])
-        self.assertEqual(n['tag_key_promotes_its_tag'], [200, 'web'])
+        # 8.0.2 (the readers' round): every route of the patch snapshots is closed to a caller with a scope, a pin of its own tag included (a snapshot is the package list of hosts, with no stamp)
+        self.assertEqual(n['tag_key_promotes_its_tag'], [403, None])
         self.assertEqual(n['tag_key_promotes_another'], self.BEYOND)
         self.assertIsNone(n['two_unpromoted'])
         for what in ('tag_key_moves_a_pin_of_another_tag', 'tag_key_removes_a_pin_of_another_tag', 'tag_key_deletes_a_pin_of_another_tag'):
             self.assertEqual(n[what], self.BEYOND, what)
         self.assertEqual(n['two_still_there'], 'db', 'a refused request changed the pin')
 
-    def test_deleting_a_snapshot_asks_only_when_it_is_pinned(self):
+    def test_deleting_a_snapshot_is_the_operators(self):
         n = self.res['snapshots']
-        self.assertEqual(n['tag_key_deletes_its_own_pin'], [200, 'missing'])
-        self.assertEqual(n['group_key_deletes_an_unpromoted'], [200, 'missing'])
+        # 8.0.2 (the readers' round): it asked only when the snapshot was pinned, and the key deleted the operator's baselines; a caller with a scope has no snapshot route now
+        self.assertEqual(n['tag_key_deletes_its_own_pin'], [403, None])
+        self.assertEqual(n['group_key_deletes_an_unpromoted'], [403, None])
         self.assertEqual(n['wide_moves_the_pin'], [200, 'web'])
 
     def test_a_key_deletes_a_site_only_when_its_scope_names_it(self):

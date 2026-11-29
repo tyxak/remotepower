@@ -7416,6 +7416,7 @@ def verify_token(token):
     """
     _RCTX.key_scope = None   # v5.4.1 (D6): cleared each call; set only on an API-key match
     _RCTX.apikey_tenant = None   # v6.1.1 (#16): ditto, for the key's own stored tenant_id
+    _RCTX.auth_by_key = False    # 8.0.2: ditto: whether the caller is a key (its `user` is a label, and no account is that caller)
     if not token:
         return None, None
 
@@ -7606,6 +7607,7 @@ def verify_token(token):
                 return None, None
             _RCTX.apikey_tenant = _kt
         _rls_narrow(matched_user, matched_role)   # v6.1.0 (Phase 6): DB-RLS tenant GUC
+        _RCTX.auth_by_key = True
         return matched_user, matched_role
 
     return None, None
@@ -13713,8 +13715,8 @@ _OPERATOR_ORG_ROUTES_OPEN_TO_LIMITED_ADMINS = (
     ('/api/debug-log', ('POST',)),
     ('/api/portal/csp-report', ('POST',)),
     ('/api/ai/rag/search', ('POST',)),       # a read sent as a POST: the handler refuses a scoped key by its own rule (the index is built from every host)
-    ('/api/patch-snapshots', _WRITE_METHODS),   # the pin of a snapshot and its delete decide by the scope of the key inside the handler (tests/test_v802_authz_limited_key_instance_state.py)
     ('/api/sites', ('DELETE',)),             # the delete of a site asks that the key's scope names it, inside the handler; making and renaming a site is the operator's
+    ('/api/time-entries', ('POST',)),        # a person logs their own time: the handler makes the entry for the caller (the edit and the delete of an entry are the operator's)
 )
 
 
@@ -13722,8 +13724,47 @@ def _org_write_open_to_limited_admins(pi, m):
     return any((pi == p or pi.startswith(p + '/')) and m in ms for p, ms in _OPERATOR_ORG_ROUTES_OPEN_TO_LIMITED_ADMINS)
 
 
+# 8.0.2 (the readers' round): shared definitions that a key or a role with an administrator's rights and a scope does not change, a tenant's own copy included. Each is a thing that other principals' reach or
+# findings are made of, or that runs on a host once somebody assigns it, and none carries a scope stamp: a monitoring script that such a key edited ran as root on a host outside its scope the day the operator
+# assigned it there, and the operator's host profile that it edited changed what is watched on every host that it was applied to. Reading them is open; so is applying a profile to hosts of the key's own.
+# (prefix, methods)
+_CLOSED_TO_LIMITED_ADMINS = (
+    ('/api/custom-scripts', ('POST', 'PUT', 'DELETE')),
+    ('/api/device-profiles', ('PATCH', 'DELETE')),
+)
+
+# What a caller with a scope neither reads nor changes, an administrator or not: a patch snapshot is the package list of the hosts it was taken over (the maker's, or the whole fleet's), kept under a
+# name with no scope stamp, so its entries tell a key limited to one group which software runs on the others, and its delete removed the operator's baseline. (prefix, methods)
+_CLOSED_TO_SCOPED_CALLERS = (
+    ('/api/patch-snapshots', ('GET', 'POST', 'PUT', 'PATCH', 'DELETE')),
+)
+
+# Routes that act on the account whose name `verify_token` hands back: the sessions, passkeys, notification address, push endpoints and interface settings of a person. A key has no account (its `user` is a
+# label), so these answer 403 to a request that is authenticated by a key, whatever the label is.
+_PERSON_ONLY_PREFIXES = ('/api/me/', '/api/my/', '/api/ui-prefs', '/api/push/', '/api/webauthn/', '/api/fav')
+
+
+def _enforce_shared_definitions(pi, m=None):
+    """403 an administrator with a scope on a write to `_CLOSED_TO_LIMITED_ADMINS`, and a request that is authenticated by a key on a route of `_PERSON_ONLY_PREFIXES`. Runs once per request from main()."""
+    if not pi.startswith('/api/'):
+        return
+    m = m or method()
+    closed = any((pi == p or pi.startswith(p + '/')) and m in ms for p, ms in _CLOSED_TO_LIMITED_ADMINS)
+    closed_all = any((pi == p or pi.startswith(p + '/')) and m in ms for p, ms in _CLOSED_TO_SCOPED_CALLERS)
+    person = any(pi.startswith(p) if p.endswith('/') else (pi == p or pi.startswith(p + '/')) for p in _PERSON_ONLY_PREFIXES)      # `/api/me` itself (who am I) is not one
+    if not (closed or closed_all or person):
+        return
+    _u, _r = verify_token(get_token_from_request())
+    if not _u:
+        return                                  # nobody: the handler answers 401 (or, for the sign-in routes, takes the request)
+    if (closed and _resolve_role(_r).get('admin') and _caller_scope() is not None) or (closed_all and _caller_scope() is not None):
+        respond(403, {'error': 'Your key is limited to part of the fleet, and this reaches beyond that part.', 'code': 'beyond_key_scope'})
+    if person and getattr(_RCTX, 'auth_by_key', False):
+        respond(403, {'error': 'This is for a signed-in person: an API key is not an account.', 'code': 'account_routes_need_a_person'})
+
+
 def _enforce_operator_org_routes(pi, m=None):
-    """403 a tenant user on an _OPERATOR_ORG_ROUTES request, and an administrator limited to part of the fleet on a write to it (with tenant isolation on or off).
+    """403 a tenant user on an _OPERATOR_ORG_ROUTES request, and a caller limited to part of the fleet on a write to it (with tenant isolation on or off).
     Runs once per request from main(), beside the platform gate."""
     if not pi.startswith('/api/'):
         return
@@ -13732,7 +13773,8 @@ def _enforce_operator_org_routes(pi, m=None):
     m = m or method()
     if m in _WRITE_METHODS and not _org_write_open_to_limited_admins(pi, m):
         _u, _r = verify_token(get_token_from_request())
-        if _u and _resolve_role(_r).get('admin') and _caller_scope() is not None:
+        # 8.0.2 (the readers' round): any caller with a scope, and not only an administrator: a role limited to part of the fleet that holds a write permission wrote the operator's calendar
+        if _u and _caller_scope() is not None:
             respond(403, {'error': 'Your key is limited to part of the fleet, and this reaches beyond that part.',
                           'code': 'beyond_key_scope'})
     if not _tenancy_enforced():
@@ -19588,6 +19630,12 @@ def handle_smart_group(name):
     handle_smart_groups); the members listed are the ones the caller can see."""
     actor = require_admin_auth()
     name = re.sub(r'[^a-z0-9_-]', '', str(name).lower())[:48]
+    if method() in ('DELETE', 'PATCH'):
+        # 8.0.2 (the second independent read): a smart group is a definition that other people's reach is made of. A role, a key, a rollout or an auto-patch policy can name it (`smart:<name>`), and what it
+        # names is whatever its rules match now, so a key limited to part of the fleet that rewrote the rules of the operator's group widened the scope of every principal that names it (a role limited to
+        # `smart:canary` then ran commands on hosts outside the group), and one that deleted the group took that reach away. Such a key makes a group (a new name that no scope names yet) and does not
+        # change or delete one: the operator does.
+        _refuse_instance_wide_for_limited_caller()
     if method() == 'DELETE':
         _refuse_scope_naming_smart_group(name)
         with _LockedUpdate(SMART_GROUPS_FILE) as store:
@@ -21465,9 +21513,26 @@ def _enrol_tenant():
 
 
 def _enrol_credential_visible(meta):
-    """Whether the caller may list or revoke this enrolment credential."""
+    """Whether the caller may list or revoke this enrolment credential. A caller limited to part of the fleet (8.0.2, the readers' round) sees and revokes the tokens that a caller with a scope made
+    and whose group and tags are inside its own: the operator's other tokens carry labels of other scopes (a golden image of the dev group), and it listed them and revoked one."""
     gate = _tenant_gate()
-    return gate is None or str((meta or {}).get('tenant') or DEFAULT_TENANT) == gate
+    if not (gate is None or str((meta or {}).get('tenant') or DEFAULT_TENANT) == gate):
+        return False
+    mine = _caller_scope()
+    if mine is None:
+        return True
+    if not isinstance(meta, dict) or not meta.get('scoped'):
+        return False
+    return _device_in_scope(mine, {'group': meta.get('default_group') or '', 'tags': list(meta.get('default_tags') or []), 'site': ''})
+
+
+def _new_host_in_caller_scope(group='', tags=(), site=''):
+    """Whether a host that is made with these labels is one that the caller can see (`_device_in_scope`). True for a caller that nothing confines. 8.0.2 (the readers' round): a key limited to part
+    of the fleet that made a host with no group, or with the group of another scope, made a host that it could not see, and that the operator's rules and other keys' scopes then took in."""
+    mine = _caller_scope()
+    if mine is None:
+        return True
+    return _device_in_scope(mine, {'group': group or '', 'tags': list(tags or []), 'site': site or ''})
 
 
 def require_instance_admin_auth(what='Instance settings'):
@@ -24345,6 +24410,9 @@ def handle_enroll_pin():
     _pin_tenant = _enrol_tenant()
     if method() != 'POST':
         respond(405, {'error': 'Method not allowed'})
+    # 8.0.2 (the readers' round): a PIN carries no group and no tags, so the host that enrols with it is placed by the operator's rules and by nothing the key can name. A key limited to part of
+    # the fleet makes an enrolment token, which carries labels inside its scope.
+    _refuse_instance_wide_for_limited_caller()
     pin = ''.join([str(secrets.randbelow(10)) for _ in range(6)])
     now = int(time.time())
     # v5.8.0 (B3.1): store PINs HASHED at rest (like device/enroll tokens) so a
@@ -24522,6 +24590,10 @@ def _mint_enroll_token(actor, ttl, label='', default_group='', default_tags=None
             'label':         label,
             'prefix':        token[:8],
         }
+        if _caller_scope() is not None:
+            # 8.0.2 (the readers' round): made by a key or a role limited to part of the fleet. A host that enrols with it gets the labels of the token and none of the operator's auto-placement rules
+            # (a rule added a group, tags and a site that its scope does not name), and only a caller with a scope sees and revokes it (`_enrol_credential_visible`).
+            tokens[_hash_device_token(token)]['scoped'] = True
         if allowed_cidrs:
             tokens[_hash_device_token(token)]['allowed_cidrs'] = allowed_cidrs
         if max_uses > 1:        # a single-use token keeps the row it always had
@@ -24589,6 +24661,10 @@ def handle_enroll_token_create():
     # 8.0.2: the group and the tags that a host gets when it enrols with this token. A key limited to part of the fleet makes a token for hosts that land inside its scope: a machine
     # that enrolled into another group would be sent what is sent to that group.
     _refuse_labels_beyond_scope(_caller_scope(), group=default_group, tags=clean_tags)
+    if not _new_host_in_caller_scope(default_group, clean_tags):
+        # 8.0.2 (the readers' round): taking a label off was never asked, so a token with no group made a host that the key limited to a group could not see
+        respond(400, {'error': 'A key limited to part of the fleet makes a token for hosts that it can see: give the token a group, tags or a site that its scope names.',
+                      'code': 'host_beyond_key_scope'})
 
     label = _sanitize_str(body.get('label', ''), 128)
     # 7.4.9: the networks the token may be used from (empty = anywhere, as before)
@@ -24793,6 +24869,7 @@ def handle_enroll_register():
     default_group = ''
     default_tags = []
     enrol_tenant = ''
+    no_placement_rules = False     # 8.0.2: a token that a caller limited to part of the fleet made places its hosts by its own labels only
     require_approval = False       # 8.0.2: the token asks that a host that enrols with it waits for approval
     _claim = None        # (token key, use number, cap, display prefix) once this request holds one use of a token
 
@@ -24845,6 +24922,7 @@ def handle_enroll_register():
         default_tags = meta.get('default_tags', []) or []
         enrol_tenant = str(meta.get('tenant') or '')
         require_approval = bool(meta.get('require_approval'))
+        no_placement_rules = bool(meta.get('scoped'))
     elif pin:
         # PIN path (existing flow).
         if not re.match(r'^\d{6}$', pin):
@@ -24948,8 +25026,11 @@ def handle_enroll_register():
                 new_token = secrets.token_urlsafe(32)
                 # W1-9: auto-placement rules fill group/site/tags (token
                 # defaults win; see _apply_enrol_rules). No-op when unconfigured.
-                _grp, _tags, _site = _apply_enrol_rules(
-                    hostname, ip, default_group, list(default_tags))
+                if no_placement_rules:
+                    _grp, _tags, _site = default_group, list(default_tags), ''      # the labels of the token, which its maker was held to its scope for
+                else:
+                    _grp, _tags, _site = _apply_enrol_rules(
+                        hostname, ip, default_group, list(default_tags))
                 dev_rec = {
                     'name': name, 'hostname': hostname, 'os': os_str,
                     'ip': ip, 'mac': mac, 'version': version,
@@ -38407,7 +38488,9 @@ def handle_query_templates():
     fallback _device_tenant() already uses."""
     actor = require_auth()
     _, role = verify_token(get_token_from_request())
-    is_admin = _resolve_role(role).get('admin')
+    # 8.0.2 (the readers' round): an administrator that is limited to part of the fleet reads the shared queries and its own, as any signed-in role does: the private queries of others carry the filters of
+    # the people who made them (a customer, a site, a CVE), and it listed and deleted the operator's
+    is_admin = _resolve_role(role).get('admin') and _caller_scope() is None
     gate = _tenant_gate()
     templates = load(QUERY_TEMPLATES_FILE) or {}
     # v6.4.2: filter by kind, defaulting to 'predicate'. THIS IS A REGRESSION
@@ -38519,8 +38602,8 @@ def handle_query_template_delete(tid):
         if gate is not None and (t.get('tenant') or DEFAULT_TENANT) != gate:
             respond(404, {'error': 'Template not found'})
         _, role = verify_token(get_token_from_request())
-        if t.get('owner') != actor and not _resolve_role(role).get('admin'):
-            respond(403, {'error': 'only the owner or an admin can delete this template'})
+        if t.get('owner') != actor and not (_resolve_role(role).get('admin') and _caller_scope() is None):
+            respond(403, {'error': 'only the owner or an admin can delete this template'})      # 8.0.2: an administrator that is limited to part of the fleet is not one here
         del templates[tid]
     respond(200, {'ok': True})
 
@@ -38542,7 +38625,7 @@ def _pinned_queries_widget():
         ids = list(dict.fromkeys(i for i in (pins if isinstance(pins, list) else []) if isinstance(i, str) and re.fullmatch(r'[0-9a-f]{16}', i)))[:MAX_HOME_QUERIES]
         if not ids:
             return {'items': []}
-        is_admin = bool(_resolve_role(role).get('admin'))
+        is_admin = bool(_resolve_role(role).get('admin')) and _caller_scope() is None      # 8.0.2: see handle_query_templates
         gate = _tenant_gate()
         templates = _load_ro(QUERY_TEMPLATES_FILE)
         templates = templates if isinstance(templates, dict) else {}
@@ -39300,10 +39383,16 @@ def handle_role_update(name):
     clean, err = _clean_role_body(body)
     if err: respond(400, {'error': err})
     _refuse_beyond_caller_scope(clean['scope'])      # ... and widens none past it
+    mine = _caller_scope()                           # read before the lock is taken: it checks the token
     with _LockedUpdate(ROLES_FILE) as store:
         roles = store.get('roles', [])
         if not any(r.get('name') == name for r in roles):
             respond(404, {'error': 'role not found'})
+        # 8.0.2 (the readers' round): the role that is replaced is held to the key's scope too, as the delete holds it. Only the new scope was asked, so a key limited to one group
+        # turned the operator's role for every host into a role for one group with no permissions (the people who hold it lost the fleet), and moved a role of another group onto its own
+        for r in roles:
+            if r.get('name') == name:
+                _refuse_beyond_scope(r.get('scope'), mine)
         store['roles'] = [clean if r.get('name') == name else r for r in roles]
     audit_log(actor, 'role_update', f"name={name}")
     respond(200, {'ok': True, 'role': clean})
@@ -40978,7 +41067,15 @@ if (Test-Path -LiteralPath $dataDir) {
   }
 }
 New-Item -ItemType Directory -Force -Path $installDir, $dataDir | Out-Null
-try { & (Join-Path $env:SystemRoot 'System32\icacls.exe') $dataDir /setowner '*S-1-5-32-544' | Out-Null } catch {}      # the folder belongs to the Administrators group, whoever made it
+# 8.0.2 (the second independent read): lock the data folder down before anything is written into it, as client/install-windows.ps1 has done since 7.5.0. A new folder under %ProgramData% lets every
+# local user create files in it, and the agent restricts it only when it first saves its credentials, which is after the enrolment has been through it. The same SIDs the agent uses
+# (SYSTEM and Administrators), so a language other than English does not matter. Best effort: icacls ships with Windows, and the agent does it again at the first save.
+try {
+  & (Join-Path $env:SystemRoot 'System32\icacls.exe') $dataDir /setowner '*S-1-5-32-544' | Out-Null      # the folder belongs to the Administrators group, whoever made it
+  & (Join-Path $env:SystemRoot 'System32\icacls.exe') $dataDir /inheritance:r /grant:r '*S-1-5-18:(OI)(CI)F' '*S-1-5-32-544:(OI)(CI)F' | Out-Null
+} catch {
+  Write-Warning "Could not restrict $dataDir to SYSTEM and Administrators: $($_.Exception.Message)"
+}
 
 Write-Host "Downloading the RemotePower agent from $Server ..."
 $agent = Join-Path $installDir 'remotepower-agent-win.py'
@@ -48454,6 +48551,9 @@ def handle_agentless_create() -> None:
     # written in its own list. A key limited to part of the fleet makes a host in a group and with tags that its scope names, and so one that it can see.
     new_tenant = _enrol_tenant()
     _refuse_labels_beyond_scope(_caller_scope(), group=group, tags=tags)
+    if not _new_host_in_caller_scope(group, tags):
+        # 8.0.2 (the readers' round): "one that it can see" was only asked of the labels it wrote, and a host made with none (no group) is in no group's scope
+        respond(400, {'error': 'A key limited to part of the fleet makes a host that it can see: give it a group, tags or a site that its scope names.', 'code': 'host_beyond_key_scope'})
 
     with _LockedUpdate(DEVICES_FILE) as devices:
         # 7.4.9: a host the caller may see (another tenant's host, or one outside the role scope, is an unknown id)
@@ -65033,7 +65133,13 @@ def handle_apikeys_create():
     if not _rm_ok: respond(400, {'error': _rm_err})
     name = _sanitize_str(body.get('name', ''), 64)
     role = body.get('role', 'admin')
-    user = _sanitize_str(body.get('user', 'api'), 32)
+    user = _sanitize_str(body.get('user', 'api'), 32) or 'api'
+    # 8.0.2 (the readers' round): the label is free text, and the name that `verify_token` hands back for a key. Every route that works on "the caller's own" objects found the account of that name,
+    # so a viewer key made with `user: admin` revoked the operator's sessions, deleted the operator's passkey and put its own address on the operator's notifications, and it took the objects
+    # that the account made (a saved script, a ticket) as its own. A caller that is not the operator (a tenant's administrator, a key or a role limited to part of the fleet) gets a label that no
+    # account can have: account names have no colon. The operator names its keys as it likes.
+    if _tenant_gate() is not None or _caller_scope() is not None:
+        user = ('key:' + user)[:32]
     if not name: respond(400, {'error': 'name required'})
     # v3.1.0: APIKEY_ROLES = {'admin', 'viewer', 'mcp'}. The 'mcp' role
     # grants read-only access PLUS the set of vetted write actions in
@@ -69197,7 +69303,10 @@ def _alert_mutable_by_caller(alert):
         return True
     did = alert.get('device_id')
     if not did:
-        return business_service_event_visible(alert.get('event'), alert.get('payload'))
+        # 8.0.2 (the readers' round): an alert that names no host belongs to the installation (a monitor, an integration, a certificate watch). A key or a role limited to part of the fleet reads
+        # it in the list, as it always did, and does not change it: it resolved, acknowledged, reopened, assigned and deleted the operator's alerts, and the note it wrote on one went into the
+        # incident memory. It is the rule that the mute of such an alert has had. The alerts that name hosts through a business service are the one kind that a scope can cover.
+        return alert.get('event') in HOST_NAMING_EVENTS and business_service_event_visible(alert.get('event'), alert.get('payload'))
     dev = device_get(did) or {}
     return _device_in_scope(scope, dev)
 
@@ -69307,7 +69416,8 @@ def handle_me():
     user, role = verify_token(get_token_from_request())
     if not user:
         respond(401, {'error': 'not authenticated'})
-    u = (load(USERS_FILE) or {}).get(user) or {}
+    # 8.0.2: a key's `user` is a label, and no account is the caller: a key labelled with the name of an account (one that was made before the label was bound) is not given that account's record
+    u = {} if getattr(_RCTX, 'auth_by_key', False) else ((load(USERS_FILE) or {}).get(user) or {})
     perms = _resolve_role(role)
     prefs = u.get('ui_prefs') or {}
     # v6.1.1 (#17/#15): resolve the caller's own tenant's branding override,
@@ -70903,6 +71013,9 @@ def handle_alerts_clear():
             # its ack/resolve siblings already have). No-op for an unscoped
             # single-tenant admin (filter returns the whole list).
             visible = {id(a) for a in _filter_alerts_for_caller(arr)}
+            if _caller_scope() is not None:
+                # 8.0.2: and of those only what the caller may change: the alerts that name no host are the installation's (see _alert_mutable_by_caller)
+                visible = {id(a) for a in arr if id(a) in visible and _alert_mutable_by_caller(a)}
             if scope == 'all':
                 kept = [a for a in arr if id(a) not in visible]
             else:
@@ -71314,11 +71427,15 @@ def _inbound_token_visible(t, scope=False):
     so a key scoped to the web servers could read a database host's name and
     address from the table, switch its ingest off and delete it."""
     did = str((t or {}).get('scope_device_id') or '')
+    if scope is False:
+        scope = _caller_scope()
     if did:
-        if scope is False:
-            scope = _caller_scope()
         if scope is not None and not _device_in_scope(scope, device_get(did) or {}):
             return False
+    elif scope is not None:
+        # 8.0.2 (the readers' round): a token with no pin attributes a payload to any host it names, the way the create refuses to make one for a key limited to part of the fleet. It is the
+        # operator's: the key listed the operator's fleet-wide intake and switched it off, or deleted it.
+        return False
     if _tenant_gate() is None:
         return True
     return bool(did) and _tenant_visible(device_get(did) or {})
@@ -71475,6 +71592,10 @@ def handle_inbound_webhook_toggle(token_id):
         elif _tenant_gate() is not None:
             respond(403, {'error': 'Tokens without a host are managed by the '
                                    'platform operator.'})
+        else:
+            # 8.0.2 (the second independent read): the create refuses an unpinned token to a key limited to part of the fleet, and this is the same write made in two steps: an unpinned token
+            # attributes a payload to any host it names, so the key made a token for a host of its own and then took the pin off.
+            _refuse_instance_wide_for_limited_caller()
     _visible_ids = _inbound_tokens_visible_ids()
     try:
         with _LockedUpdate(INBOUND_WEBHOOKS_FILE) as store:
@@ -81652,6 +81773,26 @@ def _task_tenant_visible(task):
     return _tenant_visible(device_get(dev_id) or {})
 
 
+def _task_in_caller_scope(task, actor):
+    """8.0.2 (the readers' round): whether a caller limited to part of the fleet may change this task. A task that names a host needs the host in the caller's reach; one that names none is the
+    caller's own to change when it made it, and the installation's otherwise. The list was narrowed to the caller's hosts; the edit, the move and the delete asked the tenant and nothing else,
+    so a key limited to one group rewrote and deleted the tasks about the hosts of another and moved a fleet-wide task onto one. True for a caller that nothing confines."""
+    vis = _confined_host_ids() if _caller_scope() is not None else None
+    if vis is None:
+        return True
+    did = (task or {}).get('device_id')
+    if did:
+        return did in vis
+    return (task or {}).get('created_by') == actor
+
+
+def _task_host_in_caller_reach(device_id):
+    """Whether a host id that a task is made for or moved to is one that a caller limited to part of the fleet sees. True for a caller that nothing confines, and for no host."""
+    if not device_id or _caller_scope() is None:
+        return True
+    return device_id in (_confined_host_ids() or ())
+
+
 def handle_tasks_list():
     """GET /api/tasks — all tasks with optional state / device filter, confined
     to the caller's tenant."""
@@ -81715,6 +81856,8 @@ def handle_tasks_add():
         if clean.get('device_id') and not _tenant_visible(
                 device_get(clean['device_id']) or {}):
             respond(404, {'error': 'Host not found'})
+        if not _task_host_in_caller_reach(clean.get('device_id')):
+            respond(404, {'error': 'Host not found'})      # 8.0.2: a task is made for a host of the caller's own
 
         now = int(time.time())
         task = {
@@ -81746,7 +81889,7 @@ def handle_tasks_update(task_id):
     if idx < 0:
         respond(404, {'error': 'task not found'})
     # v6.4.3 (SECURITY): tenancy, on BOTH sides of the edit.
-    if not _task_tenant_visible(tasks[idx]):
+    if not _task_tenant_visible(tasks[idx]) or not _task_in_caller_scope(tasks[idx], actor):
         respond(404, {'error': 'task not found'})
 
     body = get_json_body()
@@ -81760,12 +81903,14 @@ def handle_tasks_update(task_id):
     if clean.get('device_id') and not _tenant_visible(
             device_get(clean['device_id']) or {}):
         respond(404, {'error': 'Host not found'})
+    if not _task_host_in_caller_reach(clean.get('device_id')):
+        respond(404, {'error': 'Host not found'})          # 8.0.2: nor onto a host that the caller limited to part of the fleet cannot see
 
     with _LockedUpdate(TASKS_FILE) as store:
         # the row is found again under the lock: another request may have moved or removed it since the check above
         tasks = store.get('tasks') or []
         idx = next((i for i, t in enumerate(tasks) if t.get('id') == task_id), -1)
-        if idx < 0 or not _task_tenant_visible(tasks[idx]):
+        if idx < 0 or not _task_tenant_visible(tasks[idx]) or not _task_in_caller_scope(tasks[idx], actor):
             respond(404, {'error': 'task not found'})
         for k in ('title', 'description', 'state', 'device_id'):
             if k in clean:
@@ -81791,7 +81936,7 @@ def handle_tasks_delete(task_id):
         victim = next((t for t in tasks if t.get('id') == task_id), None)
         # v6.4.3 (SECURITY): tenancy — deleting another tenant's task is the most
         # destructive of the three and was the least guarded.
-        if victim is None or not _task_tenant_visible(victim):
+        if victim is None or not _task_tenant_visible(victim) or not _task_in_caller_scope(victim, actor):
             respond(404, {'error': 'task not found'})
         remaining = [t for t in tasks if t.get('id') != task_id]
         if len(remaining) == len(tasks):
@@ -84916,6 +85061,8 @@ def main():
     _enforce_platform_routes(pi, m)
     # 7.4.9: the operator's own monitors, links, calendar and business data are closed to the users of every other tenant.
     _enforce_operator_org_routes(pi, m)
+    # 8.0.2 (the readers' round): the shared definitions that a key with a scope does not change, and the routes that are a person's own.
+    _enforce_shared_definitions(pi, m)
 
     # v4.3.0: time the handler and record it if it ran past the slow threshold.
     # try/finally so the timing fires on every exit path (normal HTTPError

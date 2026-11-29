@@ -264,8 +264,10 @@ class TestAKeyWritesOnlyLabelsItsScopeNames(unittest.TestCase):
         self.assertEqual(k['group_beyond'], self.BEYOND)
         self.assertEqual(k['tags_beyond'], self.BEYOND)
         self.assertEqual(k['tag_key_another_tag'], self.BEYOND)
-        for name in ('group_named', 'no_labels', 'tag_key_its_tag', 'wide', 'person'):
+        for name in ('group_named', 'tag_key_its_tag', 'wide', 'person'):
             self.assertEqual(k[name], 201, name)
+        # 8.0.2 (the readers' round): taking a label off was never asked, and a token with none made a host that the key limited to a group could not see
+        self.assertEqual(k['no_labels'], 400, 'a token with no group, tags or site makes a host that a key limited to part of the fleet cannot see')
 
     def test_the_rename_and_the_merge_of_a_group(self):
         x = self.res['taxonomy']
