@@ -310,6 +310,21 @@ small['lim_checkout_of_its_own'] = call('POST', '/api/cmdb/vault/checkout', 'LIM
 small['op_checkout'] = call('POST', '/api/cmdb/vault/checkout', A, {'device_id': 'db1', 'cred_id': 'cred_db1aaa', 'reason': 'x'})[0]
 small['checkouts_after'] = sorted((v['device_id'], v['cred_id']) for v in (get('VAULT_CHECKOUTS_FILE') or {}).values())
 res['small'] = small
+
+
+# ═══ 9. the verdict of the AI triage of an alert that names no host ══════════════════════════
+verdict = lambda: {'summary': 'disk full', 'at': now, 'by': 'auto', 'rounds': 1, 'feedback': {'helpful': True, 'note': 'the operator rated it', 'by': 'admin', 'at': now}}
+put('ALERTS_FILE', {'alerts': [
+    {'id': 'a_nohost', 'event': 'integration_down', 'severity': 'high', 'ts': now - 600, 'device_id': '', 'payload': {}, 'acknowledged_at': None, 'resolved_at': None, 'ai_triage': verdict()},
+    {'id': 'a_web', 'event': 'device_offline', 'severity': 'high', 'ts': now - 600, 'device_id': 'web1', 'payload': {}, 'acknowledged_at': None, 'resolved_at': None, 'ai_triage': verdict()}]})
+tr = {}
+tr['lim_rates_nohost'] = call('POST', '/api/alerts/a_nohost/ai-triage/feedback', 'LIM', {'helpful': False, 'note': 'planted by the key'})[0]
+tr['lim_retriage_nohost'] = call('POST', '/api/alerts/a_nohost/ai-triage', 'LIM', {})[0]
+tr['nohost_feedback_after'] = [a for a in get('ALERTS_FILE')['alerts'] if a['id'] == 'a_nohost'][0]['ai_triage']['feedback']
+tr['lim_rates_web'] = call('POST', '/api/alerts/a_web/ai-triage/feedback', 'LIM', {'helpful': False, 'note': 'mine'})[0]
+tr['web_feedback_after'] = [a for a in get('ALERTS_FILE')['alerts'] if a['id'] == 'a_web'][0]['ai_triage']['feedback']['note']
+tr['op_rates_nohost'] = call('POST', '/api/alerts/a_nohost/ai-triage/feedback', A, {'helpful': False, 'note': 'operator'})[0]
+res['triage'] = tr
 out['res'] = res
 '''
 
@@ -528,6 +543,24 @@ class TestAHostThatDoesNotExistAndACredentialThatIsNotTheHosts(unittest.TestCase
         self.assertEqual(r['lim_checkout_of_its_own'], 200)
         self.assertEqual(r['op_checkout'], 200)
         self.assertEqual(r['checkouts_after'], [['db1', 'cred_db1aaa'], ['web1', 'cred_web1bbb']])
+
+
+class TestTheVerdictOfAnAlertThatNamesNoHostIsTheInstallations(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.r = _results()['triage']
+
+    def test_a_limited_key_neither_rates_nor_rewrites_the_verdict(self):
+        r = self.r
+        self.assertEqual(r['lim_rates_nohost'], 404)
+        self.assertEqual(r['lim_retriage_nohost'], 404, 'the provider was called, and the verdict replaced, for an alert that the key does not change')
+        self.assertEqual(r['nohost_feedback_after']['note'], 'the operator rated it')
+
+    def test_it_still_rates_the_verdict_of_an_alert_of_its_own_host_and_the_operator_rates_any(self):
+        r = self.r
+        self.assertEqual(r['lim_rates_web'], 200)
+        self.assertEqual(r['web_feedback_after'], 'mine')
+        self.assertEqual(r['op_rates_nohost'], 200)
 
 
 if __name__ == '__main__':

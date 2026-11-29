@@ -684,7 +684,9 @@ def handle_alert_ai_triage(alert_id):
     all_alerts = (A.load(A.ALERTS_FILE) or {}).get('alerts', [])
     visible = A._filter_alerts_for_caller(all_alerts)
     alert = next((a for a in visible if a.get('id') == alert_id), None)
-    if alert is None:
+    # 8.0.2 (the third read): a verdict is written on the alert, so the alert has to be one that the caller may change (an alert that names no host is the installation's: a key or a role
+    # limited to part of the fleet reads it and does not change it, as it does not acknowledge or resolve it)
+    if alert is None or not A._alert_mutable_by_caller(alert):
         A.respond(404, {'error': 'alert not found'})
         return
     dev_id = alert.get('device_id') or ''
@@ -748,7 +750,8 @@ def handle_alert_triage_feedback(alert_id):
     with A._LockedUpdate(A.ALERTS_FILE) as store:
         for a in store.get('alerts', []):
             if a.get('id') == alert_id:
-                if not A._alert_tenant_visible(a):
+                # 8.0.2 (the third read): the rating replaces the note on the verdict, so it asks what a change of the alert asks (tenant and scope, and no host-less alert for a limited caller)
+                if not A._alert_mutable_by_caller(a):
                     A.respond(404, {'error': 'alert not found'})
                     return
                 if not isinstance(a.get('ai_triage'), dict):
