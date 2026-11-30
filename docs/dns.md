@@ -42,7 +42,9 @@ tokens sit in the server's configuration, so for stronger handling at rest, set 
 - **Enter token manually**: store a token in the vault directly.
 - **Import from agent**: search for an enrolled Linux host whose `acme.sh` holds your DNS
   credentials and press the button (the vault has to be set up and unlocked first). On its
-  next check-in the host sends the saved credentials once. The page waits up to about five
+  next check-in the host sends the saved credentials once. The server stores what a host sends only
+  while you asked for an import from that host and only for a host of your own organisation; anything else
+  that an agent sends is ignored, and the audit log says so (`dns_creds_harvest_ignored`). The page waits up to about five
   minutes, encrypts each provider this page supports into the vault and removes the plaintext
   copy, so keep the page open until the toast appears. If you close it first, the credentials
   stay in the server's configuration like any other token, and **Import from config** moves

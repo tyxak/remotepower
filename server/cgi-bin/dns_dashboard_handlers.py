@@ -236,6 +236,9 @@ def handle_dns_vault_creds_set():
     A.respond(200, {'ok': True, 'updated_fields': changed})
 
 
+_HARVEST_IGNORED = {}      # host id -> when this process last wrote that a harvest that nobody asked for was ignored
+
+
 def _ingest_dns_creds_harvest(dev_id, harvest):
     """Store the DNS provider credentials an agent harvested from its acme.sh
     account.conf. ``harvest`` = {<ENV_NAME>: <value>} (e.g. {'CF_Token': '…'}).
@@ -249,6 +252,15 @@ def _ingest_dns_creds_harvest(dev_id, harvest):
         for f in fields:
             field_to_provider.setdefault(f['name'], prov)
     stored = []
+    # 8.0.2 (the twenty-second read): a harvest is the answer to an administrator's "Import from agent", which sets `dns_harvest_pending` on one host of the operator's. It was ingested from any heartbeat that carried
+    # one, and saved into `acme_dns_credentials`, the operator's one credential for a provider (not keyed by host): a tenant's agent replaced the Cloudflare token that the operator issues certificates with.
+    # What an agent sends that nobody asked for, or from a host that is not the operator's, is not stored; the audit log says so once an hour for a host.
+    _host = A.device_get(dev_id) or {}
+    if not _host.get('dns_harvest_pending') or A._device_tenant(_host) != A.DEFAULT_TENANT:
+        if time.time() - _HARVEST_IGNORED.get(dev_id, 0) >= 3600:
+            _HARVEST_IGNORED[dev_id] = time.time()
+            A.audit_log(f'agent:{dev_id}', 'dns_creds_harvest_ignored', detail='no import from this host was asked for, or the host is not the operator\'s: what it sent was not stored')
+        return stored
     with A._LockedUpdate(A.CONFIG_FILE) as cfg:
         if isinstance(harvest, dict) and harvest:
             store = cfg.setdefault('acme_dns_credentials', {})

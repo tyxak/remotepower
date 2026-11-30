@@ -15,10 +15,10 @@ It found **fourteen High issues, twenty-three Medium issues and twelve Low issue
 them is fixed.** Nothing rated Medium or higher is open. The tests written for this review fail on the code without its fix. The list of things that are not attacks and stay as
 they are is at the end.
 
-Twenty-five more rounds followed, each by someone who had not written what they read. They have a section each below: a last read of the newest commits and of the two newest features, a penetration test
+Twenty-six more rounds followed, each by someone who had not written what they read. They have a section each below: a last read of the newest commits and of the two newest features, a penetration test
 of the product as a person who holds an administrator's session and not their password, a read of every store and every route for whose data the caller may touch (the access findings), two
 passes made from the code itself (the scanners and the lists made by syntax tree, and the guides and the data checked against the code), a read of everything that changed after the penetration
-test, and twenty reads of the fixes of that read. Every finding of them is fixed too. This is the count of each round:
+test, and twenty-one reads of the fixes of that read. Every finding of them is fixed too. This is the count of each round:
 
 | Round | Findings (high / medium / low) |
 |---|---|
@@ -49,7 +49,8 @@ test, and twenty reads of the fixes of that read. Every finding of them is fixed
 | The eighteenth read of the fixes | 0 / 4 / 1 |
 | The nineteenth read of the fixes | 0 / 9 / 5 |
 | The twentieth read of the fixes | 0 / 3 / 2 |
-| All of them | 39 / 187 / 144 |
+| The twenty-first read of the fixes | 0 / 1 / 4 |
+| All of them | 39 / 188 / 148 |
 
 The last read counts what each reviewer reported, and four pairs of its findings name one problem twice. One finding of the last read is rated Low to Medium and is counted as Low here. One finding of the third read of the fixes
 is rated High by one reader and Medium by the other (a tenant defines a smart group that the operator's scope names), and both readers found it: it is counted once, as Medium.
@@ -1396,6 +1397,21 @@ One more person read the batch above. It drove the ledger of parked changes with
 
 - **An account that is not an administrator could rotate your lines out of the debug log.** While debug logging is on, any signed-in account may post, and a viewer of your own organisation that posted all it may (200 entries of 1 KB) took your marker out of both files in 53 requests. An administrator's browser may send 200 lines a request; any other account sends 20 lines a request and 20 requests in ten minutes, and the rest are dropped as when debug logging is off.
 - **The sessions of the SSH gateway were one list of 2,000 for the installation.** Threat Intel reads them as a reason never to block an address, and 2,000 sessions of a tenant's account took your session, and the protection of the address, out of the list. They are cut for each organisation now (each row carries its organisation). The module is off unless you turn it on.
+
+## The twenty-first read of the fixes
+
+One more person read the batch above. It drove the new limits as a tenant's administrator and as a key limited to a group, listed by syntax tree every handler that locks the settings document and that a tenant's administrator reaches (27 handlers and 20 other functions), and ran the parking race of the ledger and the checks on Postgres as well as on JSON and SQLite (the same results). One finding is not in the batch at all.
+
+### Medium
+
+- **A tenant's agent could replace the credential that you issue certificates with.** A heartbeat that carries `dns_creds_harvest` (the answer to "Import from agent" on the DNS page) was stored whether or not you had asked for an import from that host, in `acme_dns_credentials`, your one saved credential for a provider, which is not keyed by host. An ordinary heartbeat from a tenant's agent replaced your Cloudflare token with the tenant's: your certificate renewals then failed, or your DNS changes landed in an account that the tenant controls. A harvest is stored only while an import from that host was asked for and only for a host of yours, and what is ignored is written to the audit log once an hour for a host (`dns_creds_harvest_ignored`). In 8.0.0.
+
+### Low
+
+- **A mail that no ticket could be made of left its attachments on disk and a line in the audit log that said a ticket was opened.** When the organisation held the most tickets it may, the reply to a full ticket was dropped after its attachments were stored and after `ticket_reply_overflow` was written. Whether there is room is asked first now, nothing is stored for a mail that no ticket can be made of, and `ticket_mail_refused` says so once an hour for an organisation.
+- **A key limited to a group was not held to the debug log's limit.** An administrator key that a scope limits counted as an administrator and wrote 200 lines a request: it took your lines out of both files in 53 requests. Any caller that a scope limits writes 20 lines a request and 20 requests in ten minutes.
+- **The share of a key over the checks that a host has switched off counted the entries of every organisation.** A tenant's ten entries on its own host, which carried the group that your key is limited to, refused your key its first toggle, and your key's ten refused the tenant's key limited to the same group. The share counts the entries of the caller's own organisation on the hosts of its scope.
+- **The first owner's mute of a host's secrets, the checks it switched off and the apps it hid stayed on the host when you moved it to another tenant.** The new owner saw the host muted ("active 0") and could lift it. Moving a host clears them, as it clears the alert and exposure mutes.
 
 ## Open
 

@@ -1463,6 +1463,9 @@ def _reply_may_join(tk, frm_email, staff, tk_tenant):
     return who in ok or staff.get(who) in (A.DEFAULT_TENANT, tk_tenant)
 
 
+_MAIL_REFUSED = {}      # organisation -> when this process last wrote that a mail was not made into a ticket because the organisation holds the most it may
+
+
 def _fetch_ticket_replies():
     """Poll the dedicated ticket mailbox and append replies to their ticket by the
     #RP<number> subject token. LOOP-SAFE: skips auto-submitted / bulk / our own
@@ -1549,8 +1552,18 @@ def _fetch_ticket_replies():
             full = bool(joins) and not A._ticket_has_room(tk0, len(text))
             if full:
                 joins = False
-                A.audit_log('email', 'ticket_reply_overflow', f'ticket=#RP{number:06d}: the reply opened a ticket of its own')
             _org_new = A._ticket_tenant(tk0, _hosts) if full else A.DEFAULT_TENANT      # the organisation that the ticket made from this mail belongs to
+            if not joins:
+                # 8.0.2 (the twenty-second read): whether that organisation has room for one more ticket is asked BEFORE the attachments are stored and before the audit line says that a ticket was opened:
+                # a mail that no ticket could be made of left its attachments on disk with nothing that named them, and a line that said a ticket had been opened. It says so once an hour for an organisation.
+                _held_now = (A._load_ro(A.TICKETS_FILE) or {}).get('tickets') or []
+                if A._pool_full(_held_now, A.MAX_TICKETS, owner_of=A._ticket_tenant, org=_org_new):
+                    if time.time() - _MAIL_REFUSED.get(_org_new, 0) >= 3600:
+                        _MAIL_REFUSED[_org_new] = time.time()
+                        A.audit_log('email', 'ticket_mail_refused', f'the helpdesk of the organisation {_org_new} holds the most tickets it may: a mail was not made into a ticket')
+                    continue
+            if full:
+                A.audit_log('email', 'ticket_reply_overflow', f'ticket=#RP{number:06d}: the reply opened a ticket of its own')
             budget['skipped'] = 0
             atts = A._email_attachments(msg, budget)   # v5.4.1: store inbound attachments (8.0.2: inside what the folder may still take)
             if budget['skipped']:

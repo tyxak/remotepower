@@ -50694,6 +50694,16 @@ def _host_changed_hands(dev_id, old_tenant, new_tenant):
             if len(kept) != len(rules):
                 cfg['exposure_mutes'] = kept
                 done['exposure_mutes'] = len(rules) - len(kept)
+            # the twenty-second read: the first owner's other choices about the host, which silenced the second owner's findings and could not be lifted by the first: the mute of its secrets,
+            # the checks that it switched off and the apps that it hid
+            _sm = cfg.get('secrets_host_mutes')
+            if isinstance(_sm, list) and dev_id in _sm:
+                cfg['secrets_host_mutes'] = [h for h in _sm if h != dev_id]
+                done['secrets_host_mute'] = 1
+            for _key, _label in (('host_checks_disabled', 'disabled_checks'), ('app_discovery_dismissed', 'hidden_apps')):
+                if isinstance(cfg.get(_key), dict) and dev_id in cfg[_key]:
+                    cfg[_key].pop(dev_id)
+                    done[_label] = 1
     except Exception as e:                                       # pragma: no cover
         sys.stderr.write(f'[remotepower] hand-over of {dev_id}: the exposure mutes were not cleared: {e}\n')
     try:
@@ -58503,9 +58513,10 @@ def handle_checks_toggle():
             _org_of_host = _device_tenant(_hosts_now.get(did) or {})
             _all = [(h, v) for h, v in d.items() if isinstance(v, list)]
             _scope = _caller_scope()
+            _my_org = _tenant_gate() or DEFAULT_TENANT
             if (len(cur) >= MAX_DISABLED_CHECKS_PER_HOST
                     or sum(len(v) for h, v in _all if _device_tenant(_hosts_now.get(h) or {}) == _org_of_host) >= MAX_DISABLED_CHECKS_PER_ORG
-                    or (_scope is not None and sum(len(v) for h, v in _all if _device_in_scope(_scope, _hosts_now.get(h) or {})) >= max(10, MAX_DISABLED_CHECKS_PER_ORG // 5))):
+                    or (_scope is not None and sum(len(v) for h, v in _all if _device_in_scope(_scope, _hosts_now.get(h) or {}) and _device_tenant(_hosts_now.get(h) or {}) == _my_org) >= max(10, MAX_DISABLED_CHECKS_PER_ORG // 5))):
                 respond(400, {'error': 'disabled-check limit reached', 'max': MAX_DISABLED_CHECKS_PER_HOST})
             cur.add(chk)
         if cur:
@@ -86754,7 +86765,7 @@ def handle_debug_log_post():
     # 8.0.2 (the twenty-first read): every signed-in account may post here, the file is moved aside at 5 MB, and one viewer that posted all it may (200 entries of 1 KB a request) took the operator's lines
     # out of both files in 53 requests. An administrator's browser is what the file is for; any other account writes 20 entries a request and 20 requests in ten minutes (the rest are dropped, as when
     # debug logging is off: the page's flush must not fail)
-    _admin = _caller_is_admin()
+    _admin = _caller_is_admin() and _caller_scope() is None      # an administrator key that a scope limits is not the operator's browser
     if not _admin and not _ip_ratelimit('debug_log_post:' + str(_who), _get_client_ip(), max_per_window=20, window=600):
         respond(200, {'ok': True, 'logged': 0})
         return
