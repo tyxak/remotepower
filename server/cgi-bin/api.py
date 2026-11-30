@@ -1737,7 +1737,7 @@ _dd_spec.loader.exec_module(dns_dashboard_handlers_mod)
 dns_dashboard_handlers_mod.bind(globals())
 for _dd_name in (
         '_dns_vault_key_optional', '_dns_resolve_creds', '_dns_make_provider',
-        '_dns_target', '_dns_record_from_body', '_ingest_dns_creds_harvest',
+        '_dns_target', '_dns_record_from_body', '_ingest_dns_creds_harvest', '_harvest_wanted',
         '_dns_resolve_args', 'handle_dns_providers', 'handle_dns_vault_creds_set',
         'handle_dns_import_status', 'handle_dns_import_from_agent',
         'handle_dns_vault_import', 'handle_dns_zones', 'handle_dns_records',
@@ -14294,8 +14294,17 @@ def handle_portal_ticket_queue_decide(qid):
         respond(200, {'ok': True, 'decision': 'reject'})
     contact = {'id': item.get('contact_id', ''), 'name': item.get('contact_name', ''),
                'email': item.get('contact_email', '')}
-    tid, number = _create_portal_ticket(contact, item.get('site', ''),
-                                        item.get('subject', ''), item.get('message', ''))
+    try:
+        tid, number = _create_portal_ticket(contact, item.get('site', ''),
+                                            item.get('subject', ''), item.get('message', ''))
+    except Exception:
+        # 8.0.2 (the twenty-third read): the ticket could not be made (the helpdesk holds the most tickets it may, or the store failed). The request had been taken out of the queue first, so the customer's request was lost and
+        # nothing said so: it goes back to its place, an administrator can approve it again, and the audit log says what happened
+        with _LockedUpdate(PORTAL_TICKET_QUEUE_FILE) as q:
+            _again = q.setdefault('pending', [])
+            _again.insert(min(idx, len(_again)), item)
+        audit_log(actor, 'portal_ticket_approve_failed', f'id={qid}: the ticket could not be made (a full helpdesk is the usual reason), the request is back in the queue')
+        raise
     audit_log(actor, 'portal_ticket_approved', f'id={qid} -> #{number}')
     respond(200, {'ok': True, 'decision': 'approve', 'number': number})
 
@@ -15710,6 +15719,39 @@ def _quiet_hours_active(event, payload, cfg, now=None):
     if time_periods_mod.is_active(period, now or time.time()):
         return label
     return None
+
+
+_REFUSED_REPORTS = {}      # kind of report -> when this process last wrote that a report of a host was refused
+_REFUSED_HELD = {}      # kind of report -> how many refusals the line of the hour has not counted yet
+
+
+def _once_an_hour(table, key, window=3600, cap=2000):
+    """True when `key` may be written to the audit log now (it has not been for `window` seconds), and notes it. `table` is a dict of this process: key -> when it last spoke. 8.0.2 (the twenty-third read):
+    the four tables of this kind (a policy that found no room, a harvest that nobody asked for, a mail that was not made into a ticket, a report of a host that was refused) only grew, one key for every host
+    that ever sent one. A table keeps at most `cap` keys: the ones that have run out go first, and when all are young the oldest half goes (a key that is dropped speaks once more, which is the cost of the bound)."""
+    now = time.time()
+    if now - table.get(key, 0) < window:
+        return False
+    if len(table) >= cap:
+        for k in [k for k, ts in list(table.items()) if now - ts >= window]:
+            table.pop(k, None)
+        if len(table) >= cap:
+            for k, _ts in sorted(list(table.items()), key=lambda kv: kv[1])[:cap // 2]:
+                table.pop(k, None)
+    table[key] = now
+    return True
+
+
+def _note_refused_report(dev_id, kind, detail=''):
+    """8.0.2 (the twenty-third read): a heartbeat can carry a result for a monitor, a script, a scan or a collection that the host does not own. It is refused, and used to be refused without a trace: the audit log
+    says so once an hour for a kind of report (`agent_report_refused`), so that a host that sends what is not its own can be seen. One line for a kind, and not for a host: the live audit log holds 500 lines, and the
+    hosts of a tenant must not be able to turn it over. The line names the first host of the hour and counts the refusals that it holds back."""
+    held = _REFUSED_HELD.get(kind, 0) + 1
+    if _once_an_hour(_REFUSED_REPORTS, str(kind)):
+        _REFUSED_HELD[kind] = 0
+        audit_log(f'agent:{dev_id}', 'agent_report_refused', detail=f'{kind}: {detail} ({held} refused since the last line, from all hosts)'[:300])
+    else:
+        _REFUSED_HELD[kind] = held
 
 
 def _record_after_hours(event, payload, cfg):
@@ -17897,6 +17939,14 @@ def _csp_report_should_throttle(ip: str, per_minute: int) -> bool:
     bucket = _csp_report_rate.get(ip, [])
     # Drop entries older than 60 s.
     bucket = [t for t in bucket if now - t < 60.0]
+    if ip not in _csp_report_rate and len(_csp_report_rate) >= 2000:
+        # 8.0.2 (the twenty-third read): the route takes no sign-in, and the table kept a key for every address that had ever posted a report: a prefix of 2^64 addresses fills a process. The buckets
+        # that have run out go first (what is dropped is a window that is over, so the limit is the same), and when all are young the oldest half
+        for _k in [_k for _k, _b in list(_csp_report_rate.items()) if not _b or now - _b[-1] >= 60.0]:
+            _csp_report_rate.pop(_k, None)
+        if len(_csp_report_rate) >= 2000:
+            for _k, _b in sorted(list(_csp_report_rate.items()), key=lambda kv: kv[1][-1] if kv[1] else 0.0)[:1000]:
+                _csp_report_rate.pop(_k, None)
     if len(bucket) >= per_minute:
         _csp_report_rate[ip] = bucket
         return True
@@ -24143,8 +24193,7 @@ def _autopatch_spawn_rollout(pol, actor):
             _victim = next((i for i, r in enumerate(rolls) if _org_of_row(r) == _org and r.get('state') not in ('draft', 'running', 'paused')), None)
             if _victim is None:
                 # nothing that has finished to make room (a draft is somebody's work and is not removed): the next minute asks again, and the audit log says why nothing was spawned
-                if time.time() - _AUTOPATCH_SKIP_AUDITED.get(pol.get('id'), 0) >= 3600:      # 8.0.2 (the twentieth read): once an hour for a policy (a cron of every minute wrote 20 lines a minute for 20 policies)
-                    _AUTOPATCH_SKIP_AUDITED[pol.get('id')] = time.time()
+                if _once_an_hour(_AUTOPATCH_SKIP_AUDITED, pol.get('id')):      # 8.0.2 (the twentieth read): once an hour for a policy (a cron of every minute wrote 20 lines a minute for 20 policies)
                     audit_log('autopatch', 'autopatch_rollout_skipped', f'policy={pol.get("id")}: the organisation holds 100 rollouts that are drafts or have not finished')
                 return None
             rolls.pop(_victim)
@@ -25943,6 +25992,7 @@ def handle_heartbeat():
     metric_pending = []
     _delta_resend = []   # v6.2.2: omitted sysinfo fields we could not merge
     _iac_doc = None      # the IaC collection a host sent, written after the host-store lock is released
+    _iac_refused = False      # an answer to a collection that nobody asked this host for: said after the lock (the audit log takes a lock of its own)
     with _DeviceUpdate(dev_id) as devices:
         dev = devices.get(dev_id)
         if not dev or not _device_token_ok(dev, dev_token):
@@ -27388,6 +27438,8 @@ def handle_heartbeat():
             # out here. Before 8.0.2 any host could write documents of 1.9 MiB under names it picked, inside this lock, and nothing pruned them.
             rid = re.sub(r'[^a-zA-Z0-9_-]', '_', str(iac_data['request_id']))[:64]
             pend = dev.get('iac_pending') if isinstance(dev.get('iac_pending'), dict) else {}
+            if not (rid and rid in pend):
+                _iac_refused = True
             if rid and rid in pend:
                 pend.pop(rid, None)
                 if pend:
@@ -27405,6 +27457,8 @@ def handle_heartbeat():
         # devices is auto-saved here by _LockedUpdate.__exit__, atomically
         # under the same flock we acquired at __enter__.
 
+    if _iac_refused:
+        _note_refused_report(dev_id, 'iac_answer', 'an answer to a collection that nobody asked this host for')
     if _iac_doc is not None:
         try:
             # the record at rest holds no secret, even when the host runs an agent that masks nothing (8.0.2)
@@ -28640,7 +28694,8 @@ def handle_heartbeat():
     # cleared post-lock, so the projection above still sees it True) — otherwise
     # we'd ask for a redundant second harvest that re-populates the already-
     # consumed dns_harvest_result marker.
-    if saved_dev.get('dns_harvest_pending') and 'dns_creds_harvest' not in body:
+    # 8.0.2 (the twenty-third read): only while an import is waited for, and only a host of the operator's is asked (a tenant's agent was told to read its own acme.sh and send it)
+    if _harvest_wanted(saved_dev) and 'dns_creds_harvest' not in body:
         common_resp['harvest_dns_creds'] = True
 
     # v4.2.0 (B5 P3): agent-side host scan (lynis). Post-lock, own file lock.
@@ -28651,10 +28706,12 @@ def handle_heartbeat():
     if isinstance(_hsr, dict) and _hsr.get('id'):
         try:
             _hidx = _hsr.get('hardening_index')
-            _apply_scan_results(str(_hsr.get('id')), _hsr.get('status', 'done'),
+            _hs_ok, _hs_code = _apply_scan_results(str(_hsr.get('id')), _hsr.get('status', 'done'),
                                 _hsr.get('findings') or [], _hsr.get('error', ''),
                                 by=f'agent:{dev_id}', restrict_device=dev_id,
                                 hardening_index=_hidx if isinstance(_hidx, int) else None)
+            if not _hs_ok:
+                _note_refused_report(dev_id, 'scan_result', f'the scan was not running for this host (answer {_hs_code})')
         except Exception as _hse:
             sys.stderr.write(f'[remotepower] host_scan ingest failed: {_hse}\n')
     try:
@@ -28995,6 +29052,8 @@ def _record_metrics(dev_id, sysinfo):
                     for s in seed:
                         _m.metric_append(DATA_DIR, dev_id, int(s.get('ts') or now),
                                          s.get('cpu'), s.get('mem'), s.get('swap'), s.get('disk'))
+                if len(_METRIC_SEEDED) >= 20000:      # 8.0.2 (the twenty-third read): one id for every host that ever sent a heartbeat to this worker; a host that is let go is probed once more
+                    _METRIC_SEEDED.clear()
                 _METRIC_SEEDED.add(dev_id)
             _m.metric_append(DATA_DIR, dev_id, now, cpu, mem, swap, disk)
         except Exception:
@@ -50700,12 +50759,32 @@ def _host_changed_hands(dev_id, old_tenant, new_tenant):
             if isinstance(_sm, list) and dev_id in _sm:
                 cfg['secrets_host_mutes'] = [h for h in _sm if h != dev_id]
                 done['secrets_host_mute'] = 1
-            for _key, _label in (('host_checks_disabled', 'disabled_checks'), ('app_discovery_dismissed', 'hidden_apps')):
+            for _key, _label in (('host_checks_disabled', 'disabled_checks'), ('app_discovery_dismissed', 'hidden_apps'), ('dns_harvest_result', 'harvest_marker')):
                 if isinstance(cfg.get(_key), dict) and dev_id in cfg[_key]:
                     cfg[_key].pop(dev_id)
                     done[_label] = 1
     except Exception as e:                                       # pragma: no cover
         sys.stderr.write(f'[remotepower] hand-over of {dev_id}: the exposure mutes were not cleared: {e}\n')
+    try:
+        # the twenty-third read: an import of DNS credentials that an administrator asked for from this host is the first owner's ask
+        with _DeviceUpdate(dev_id) as devices:
+            _rec = devices.get(dev_id)
+            if isinstance(_rec, dict) and _rec.pop('dns_harvest_pending', None) is not None:
+                devices[dev_id] = _rec
+                done['harvest_ask'] = 1
+    except Exception as e:                                       # pragma: no cover
+        sys.stderr.write(f'[remotepower] hand-over of {dev_id}: the DNS import ask was not cleared: {e}\n')
+    try:
+        # the twenty-third read: an attempt of the automation ledger that carries no organisation (written before the stamp existed) is read through its host, so after the move the second owner read the names
+        # of the first owner's rules and scripts. It goes to the first owner with the host's history.
+        with _LockedUpdate(REMEDIATIONS_FILE) as _ledger:
+            _legacy = [a for a in (_ledger.get('attempts') or []) if isinstance(a, dict) and a.get('device_id') == dev_id and 'tenant' not in a]
+            for a in _legacy:
+                a['tenant'] = old_tenant or DEFAULT_TENANT
+            if _legacy:
+                done['attempts_kept'] = len(_legacy)
+    except Exception as e:                                       # pragma: no cover
+        sys.stderr.write(f'[remotepower] hand-over of {dev_id}: the automation attempts were not stamped: {e}\n')
     try:
         # the thirteenth read: a request that the first owner parked for a second signature is the first owner's, and the second owner, who sees the host now, approved it and it ran on its host
         with _LockedUpdate(CONFIRMATIONS_FILE) as store:
@@ -57246,6 +57325,7 @@ def _ingest_custom_script_results(dev_id, dev_name, results):
     # the recorders' try/except, silently dropping every OK↔FAIL alert + event.
     # Collect transitions inside the lock; fire after it exits.
     pending_webhooks = []
+    _refused_scripts = 0      # results for a script that is not assigned to this host (the twenty-third read: they are refused, and said once an hour)
 
     # v5.6.x perf: single-row _DeviceUpdate — mutates only devices[dev_id], so the
     # whole-fleet DEVICES_FILE lock (O(fleet) read + reconcile-save on Postgres)
@@ -57262,6 +57342,7 @@ def _ingest_custom_script_results(dev_id, dev_name, results):
             # Validate the script ID actually belongs to this device
             s = scripts.get(script_id)
             if not s or dev_id not in (s.get('assigned_devices') or []):
+                _refused_scripts += 1
                 continue  # reject results for unassigned scripts
 
             out   = str(raw.get('output', ''))[:MAX_SCRIPT_OUTPUT]
@@ -57338,6 +57419,8 @@ def _ingest_custom_script_results(dev_id, dev_name, results):
     # alert/fleet-event recorders can take their own locks safely.
     for event, payload in pending_webhooks:
         fire_webhook(event, payload)
+    if _refused_scripts:
+        _note_refused_report(dev_id, 'script_results', f'results for scripts that are not assigned to this host: {_refused_scripts}')
 
 
 def _ingest_lifecycle_events(dev_id):
@@ -58513,10 +58596,11 @@ def handle_checks_toggle():
             _org_of_host = _device_tenant(_hosts_now.get(did) or {})
             _all = [(h, v) for h, v in d.items() if isinstance(v, list)]
             _scope = _caller_scope()
-            _my_org = _tenant_gate() or DEFAULT_TENANT
+            # the share is counted in the pool that the entry goes into (the organisation of the host), over the hosts of the caller's scope. 8.0.2 (the twenty-third read): it was counted in the caller's
+            # own organisation, so a key of the operator's that is limited to a group which holds a tenant's hosts filled that tenant's pool (up to the organisation's limit) without ever reaching its share
             if (len(cur) >= MAX_DISABLED_CHECKS_PER_HOST
                     or sum(len(v) for h, v in _all if _device_tenant(_hosts_now.get(h) or {}) == _org_of_host) >= MAX_DISABLED_CHECKS_PER_ORG
-                    or (_scope is not None and sum(len(v) for h, v in _all if _device_in_scope(_scope, _hosts_now.get(h) or {}) and _device_tenant(_hosts_now.get(h) or {}) == _my_org) >= max(10, MAX_DISABLED_CHECKS_PER_ORG // 5))):
+                    or (_scope is not None and sum(len(v) for h, v in _all if _device_in_scope(_scope, _hosts_now.get(h) or {}) and _device_tenant(_hosts_now.get(h) or {}) == _org_of_host) >= max(10, MAX_DISABLED_CHECKS_PER_ORG // 5))):
                 respond(400, {'error': 'disabled-check limit reached', 'max': MAX_DISABLED_CHECKS_PER_HOST})
             cur.add(chk)
         if cur:

@@ -146,6 +146,7 @@ builtins = [
     "_flow_num",
     "_group_reference_report",
     "_guard_maintenance_active",
+    "_harvest_wanted",
     "_if_hist_enabled",
     "_if_key",
     "_if_rate_bps",

@@ -19,7 +19,7 @@ sortable, filterable table.
   hidden while *Hide muted / ignored* is on. For a custom check that goes further: it is dropped
   from the check set pushed to the agent, so the agent stops evaluating it (and, for guard checks,
   stops quarantining), and its open alert is resolved. A host keeps at most 500 checks switched off and the hosts of one organisation 5,000 together; a key limited to part of the fleet
-  holds a fifth of that over the hosts of its scope. Past the limit the request answers 400, and switching one back on makes room.
+  holds a fifth of that over the hosts of its scope, counted in the organisation that owns the host it switches a check off on. Past the limit the request answers 400, and switching one back on makes room.
 - **Reset baseline** on a row whose check holds a learned baseline (a file hash, a directory,
   outbound destinations or SSH source networks) takes the host's current state as the new
   known-good one. Use it only for a change you know is legitimate. See

@@ -67,11 +67,11 @@ res['ignored_lines_after_three_heartbeats'] = lines('dns_creds_harvest_ignored')
 hb('web1', 'tok-web1', evil)
 res['after_unasked_operator_host'] = saved()
 # a host of a tenant for which the flag was set (the operator asked on the wrong host): not stored either
-devs = get('DEVICES_FILE'); devs['acme1']['dns_harvest_pending'] = True; put('DEVICES_FILE', devs)
+devs = get('DEVICES_FILE'); devs['acme1']['dns_harvest_pending'] = int(now); put('DEVICES_FILE', devs)
 hb('acme1', 'tok-acme1', evil)
 res['after_pending_on_a_tenants_host'] = saved()
 # the real flow: the operator asked for an import from its own host, and the agent answers
-devs = get('DEVICES_FILE'); devs['web1']['dns_harvest_pending'] = True; put('DEVICES_FILE', devs)
+devs = get('DEVICES_FILE'); devs['web1']['dns_harvest_pending'] = int(now); put('DEVICES_FILE', devs)
 hb('web1', 'tok-web1', {'CF_Token': 'FROM-THE-OPERATORS-HOST', 'CF_Account_ID': 'host-acct'})
 res['after_the_asked_import'] = saved()
 res['pending_cleared'] = not get('DEVICES_FILE')['web1'].get('dns_harvest_pending')

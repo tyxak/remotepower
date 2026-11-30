@@ -130,6 +130,7 @@ CHUNK = 32 * 1024
 FAIL_WINDOW_S = 600
 FAIL_LIMIT = 20
 BAN_S = 600
+MAX_BANNED = 10000         # addresses held in the table of bans (the table of failures below is cut at the same figure)
 # asyncssh has no MaxAuthTries: left alone, one unauthenticated connection may
 # offer keys for the whole login timeout, and every offer is a request to the
 # API. Distinct (user, key) offers per connection, as OpenSSH counts them; an
@@ -675,6 +676,14 @@ class Gateway:
         while q and now - q[0] > FAIL_WINDOW_S:
             q.popleft()
         if len(q) >= FAIL_LIMIT:
+            if len(self._banned) >= MAX_BANNED:
+                # 8.0.2 (the twenty-third read): a ban was taken out only when the same address came back, so the table held every address that had ever been banned (a prefix of 2^64 addresses fills the
+                # daemon, and the gateway takes connections from anywhere). The bans whose time is over go first, and when all are running the half that ends soonest.
+                for k in [k for k, until in list(self._banned.items()) if until <= now]:
+                    self._banned.pop(k, None)
+                if len(self._banned) >= MAX_BANNED:
+                    for k, _until in sorted(self._banned.items(), key=lambda kv: kv[1])[:MAX_BANNED // 2]:
+                        self._banned.pop(k, None)
             self._banned[ip] = now + BAN_S
             q.clear()
             log.warning('throttling %s for %ds after %d failed logins', ip, BAN_S, FAIL_LIMIT)

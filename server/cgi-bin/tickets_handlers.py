@@ -1558,8 +1558,7 @@ def _fetch_ticket_replies():
                 # a mail that no ticket could be made of left its attachments on disk with nothing that named them, and a line that said a ticket had been opened. It says so once an hour for an organisation.
                 _held_now = (A._load_ro(A.TICKETS_FILE) or {}).get('tickets') or []
                 if A._pool_full(_held_now, A.MAX_TICKETS, owner_of=A._ticket_tenant, org=_org_new):
-                    if time.time() - _MAIL_REFUSED.get(_org_new, 0) >= 3600:
-                        _MAIL_REFUSED[_org_new] = time.time()
+                    if A._once_an_hour(_MAIL_REFUSED, _org_new):
                         A.audit_log('email', 'ticket_mail_refused', f'the helpdesk of the organisation {_org_new} holds the most tickets it may: a mail was not made into a ticket')
                     continue
             if full:

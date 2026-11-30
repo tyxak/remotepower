@@ -36,6 +36,9 @@ entry is written when the request arrives, so a request that is refused (a quara
 a server in maintenance mode) leaves its entry too. The command history keeps the command
 itself. A customer who opens a session from a portal link writes `portal_session_open`.
 
+What a host's agent sends and the server does not take is written down as well, once an hour for the installation. `agent_report_refused` says that a heartbeat carried the result of a monitor, a script, a scan or a collection
+that is not assigned to that host (one line for each kind; the actor is `agent:<host id>` of the first host of the hour, and the line counts the refusals that it holds back), and `dns_creds_harvest_ignored` that a heartbeat carried DNS credentials that nobody asked for.
+
 A file that a person takes away is written down too, because a download is the one read that
 removes data from the server. The entry says who, which kind of file, how many hosts and the
 format, and never a line of the data: `logs_export` (with the number of lines), `scap_report_download`

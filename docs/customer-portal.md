@@ -63,7 +63,7 @@ Customers then visit the portal URL, enter their email, and follow the link.
 With approval on, each new submission waits in **Portal submissions awaiting approval**, a card on
 the **Needs triage** tab of the **Tickets** page that only admins see. It shows the subject, the
 sender, the site and the start of the message. **Approve** creates the ticket exactly as if the
-customer had opened it with approval off. **Reject** drops the submission. The queue holds up to
+customer had opened it with approval off. When the helpdesk already holds the most tickets it may, **Approve** answers 400 and the submission stays in the queue where it was (the audit log says `portal_ticket_approve_failed`): close tickets, then approve it again. **Reject** drops the submission. The queue holds up to
 500 submissions, and one site holds at most a fifth of them (100). While the queue or the site's share is full, a customer who submits gets an error until an admin clears it, and the other sites'
 customers are not affected by one site's share.
 Replies to a ticket that already exists are not held.

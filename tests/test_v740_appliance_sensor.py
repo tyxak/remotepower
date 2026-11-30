@@ -475,6 +475,17 @@ class TestIdsThatSendsNoAlerts(_Fw):
         self.post(self.engine(7))
         self.assertEqual(self.row()['sources'][0]['own'], 17)
 
+    def test_the_table_of_the_last_status_writes_holds_the_hosts_of_the_last_minute(self):
+        # 8.0.2 (the twenty-third read): the table kept one key for every host that ever sent a line. A host that was not written for the interval is due anyway, so dropping it changes nothing.
+        noted = self.api.appliance_sensor_ingest.__globals__['_noted']
+        noted.clear()
+        long_ago = time.time() - 3600
+        noted.update({'host-%d' % i: long_ago for i in range(2500)})
+        self.post(self.engine(10))
+        self.assertLess(len(noted), 50, 'the hosts that were not written for an hour are due anyway and are not kept')
+        self.assertIn('fw1', noted)
+        self.assertEqual(self.row()['sources'][0]['own'], 10, 'the count of the host that wrote is not lost with them')
+
     def test_a_days_counts_written_before_the_fourth_number_existed_still_add_up(self):
         api = self.api
         api.save(api.IPINTEL_SCAN_FILE, {'fw1': {'day': time.strftime('%Y-%m-%d', time.gmtime()), 'at': int(time.time()),

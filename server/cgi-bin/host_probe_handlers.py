@@ -254,14 +254,18 @@ def host_probe_ingest(dev_id, raw):
     owned = {A._sanitize_str(m.get('label', m.get('target', '')), 128)
              for m in (cfg.get('monitors') or []) if isinstance(m, dict) and m.get('via_host') == dev_id}
     if not owned:
+        if raw:
+            A._note_refused_report(dev_id, 'monitor_results', 'results for monitors that are not assigned to this host')
         return 0
     now = int(A.time.time())
     results = []
+    refused = 0
     for r in raw[:MAX_RESULTS]:
         if not isinstance(r, dict):
             continue
         label = A._sanitize_str(str(r.get('label', '')), 128)
         if label not in owned:
+            refused += 1
             continue
         res = {'label': label, 'type': A._sanitize_str(str(r.get('type', 'ping')), 16),
                'target': A._sanitize_str(str(r.get('target', '')), 256), 'ok': r.get('ok') is True,
@@ -271,6 +275,8 @@ def host_probe_ingest(dev_id, raw):
         if lat is not None:
             res['latency_ms'] = lat
         results.append(res)
+    if refused:
+        A._note_refused_report(dev_id, 'monitor_results', f'results for monitors that are not assigned to this host: {refused}')
     if not results:
         return 0
     # 7.5.0: under the store's lock. Two hosts reporting in the same moment each read the whole document and wrote it back, and the

@@ -259,5 +259,9 @@ def appliance_sensor_ingest(dev_id, dev, lines, now=None):
         else:
             evs.append(ev)
     if evs or status_due:
+        if len(_noted) >= 2000:
+            # 8.0.2 (the twenty-third read): a host that was not written for the interval is due anyway, so dropping it changes nothing: the table holds the hosts of the last minute and not every host that ever sent a line
+            for _k in [_k for _k, _ts in list(_noted.items()) if now - _ts >= STATUS_EVERY_S]:
+                _noted.pop(_k, None)
         _noted[dev_id] = now
         A.ip_intel_note_evidence(dev_id, evs, {'sources': rows, 'ignored': ignored, 'dropped': 0}, now)

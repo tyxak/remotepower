@@ -48,6 +48,8 @@ _CONSUMED_INDIRECTLY: set[str] = {
     # _get_custom_scripts_for_device(dev_id, saved_dev) -> _job_may_act_on_host: a script is handed to the host only while its owner may act on it, and that is
     # the tenant that has the host (`tenant`) and, for an old script whose maker its row does not name, whether the host has changed hands since (`tenant_since`).
     'tenant', 'tenant_since',
+    # _harvest_wanted(saved_dev) decides whether the response asks the agent to read its acme.sh: the ask is the time of the request, and it runs out.
+    'dns_harvest_pending',
 }
 
 

@@ -264,8 +264,11 @@ def handle_remediation_log():
     tenant), plus summary counts for the Automations page."""
     A.require_auth()
     visible = A._scope_filter_devices(A._load_ro(A.DEVICES_FILE) or {})
+    # 8.0.2 (the twenty-third read): an attempt carries the organisation that made it (`tenant`), and a host that was handed to another tenant shows the second owner what the first one's rules did to it
+    # (the names of its rules and scripts). A caller that a tenant confines reads the attempts of its own organisation; one that has no stamp (a row from before it was written) is read by its host, as before.
+    gate = A._tenant_gate()
     attempts = [a for a in ((A.load(A.REMEDIATIONS_FILE) or {}).get('attempts') or [])
-                if a.get('device_id') in visible]
+                if a.get('device_id') in visible and (gate is None or 'tenant' not in a or a.get('tenant') == gate)]
     attempts = sorted(attempts, key=lambda a: -int(a.get('ts') or 0))[:200]
     counts = {}
     for a in attempts:

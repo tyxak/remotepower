@@ -12,6 +12,7 @@ import json
 import os
 import sys
 import tempfile
+import time
 import unittest
 from pathlib import Path
 
@@ -396,7 +397,7 @@ class TestDnsAgentHarvest(unittest.TestCase):
 
     def test_status_pending_then_ready_then_consumed(self):
         api.save(api.CONFIG_FILE, {})
-        api.save(api.DEVICES_FILE, {"dev1": {"name": "h", "dns_harvest_pending": True}})
+        api.save(api.DEVICES_FILE, {"dev1": {"name": "h", "dns_harvest_pending": int(time.time())}})
         api.require_admin_auth = lambda: "admin"
         os.environ["QUERY_STRING"] = "device_id=dev1"
 
@@ -416,7 +417,7 @@ class TestDnsAgentHarvest(unittest.TestCase):
     def test_status_empty_when_agent_finds_nothing(self):
         api.save(api.CONFIG_FILE, {})
         # an import was asked for (8.0.2, the twenty-second read: an agent that nobody asked is not believed, and leaves no marker)
-        api.save(api.DEVICES_FILE, {"dev1": {"name": "h", "dns_harvest_pending": True}})
+        api.save(api.DEVICES_FILE, {"dev1": {"name": "h", "dns_harvest_pending": int(time.time())}})
         api.require_admin_auth = lambda: "admin"
         api._ingest_dns_creds_harvest("dev1", {})              # delivered nothing
         os.environ["QUERY_STRING"] = "device_id=dev1"
@@ -448,7 +449,7 @@ class TestDnsAgentHarvest(unittest.TestCase):
 
     def test_ingest_maps_names_to_providers_and_clears_flag(self):
         api.save(api.CONFIG_FILE, {})
-        api.save(api.DEVICES_FILE, {"dev1": {"name": "h", "dns_harvest_pending": True}})
+        api.save(api.DEVICES_FILE, {"dev1": {"name": "h", "dns_harvest_pending": int(time.time())}})
         stored = api._ingest_dns_creds_harvest(
             "dev1", {"CF_Key": "k", "CF_Email": "e@x", "BOGUS": "z"})
         self.assertIn(("dns_cf", "CF_Key"), stored)

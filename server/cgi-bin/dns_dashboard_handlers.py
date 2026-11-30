@@ -172,7 +172,7 @@ def handle_dns_providers():
                       'online': (now - int(d.get('last_seen') or 0)) < 600,
                       'acme': bool((acme_state.get(did) or {}).get('available'))}
                      for did, d in devs.items()
-                     if isinstance(d, dict) and d.get('group') != 'agentless']
+                     if isinstance(d, dict) and d.get('group') != 'agentless' and _operators_host(d)]      # 8.0.2 (the twenty-third read): a host of a tenant is never asked (its credentials are its own), so it is not offered
     agent_devices.sort(key=lambda x: x['name'].lower())
     A.respond(200, {'providers': out,
                     'vault_configured': A.cmdb_vault.is_configured(A._cmdb_get_vault_meta()),
@@ -236,7 +236,30 @@ def handle_dns_vault_creds_set():
     A.respond(200, {'ok': True, 'updated_fields': changed})
 
 
-_HARVEST_IGNORED = {}      # host id -> when this process last wrote that a harvest that nobody asked for was ignored
+_HARVEST_IGNORED = {}      # 'any' -> when this process last wrote that a harvest that nobody asked for was ignored
+_HARVEST_IGNORED_HELD = [0]      # how many it has ignored since that line
+_HARVEST_ASK_TTL = 900      # an import that was asked for is waited for 15 minutes (the page waits five)
+
+
+def _harvest_asked(dev, now=None):
+    """Whether an import of DNS credentials is being waited for from this host: the time of the ask is on the host record and is not older than _HARVEST_ASK_TTL. 8.0.2 (the twenty-third read): the ask was a
+    flag that was never cleared unless the agent answered, so an agent that did not answer was told to harvest for ever, a host that was handed to a tenant was told to read its own acme.sh, and a harvest
+    that came hours later replaced the operator's credential. A flag of an older release (True, with no time) is not an ask that anybody is waiting for."""
+    v = dev.get('dns_harvest_pending') if isinstance(dev, dict) else None
+    if isinstance(v, bool) or not isinstance(v, (int, float)):
+        return False
+    return (time.time() if now is None else now) - v <= _HARVEST_ASK_TTL
+
+
+def _operators_host(dev):
+    """A host of the organisation that runs the installation (with tenancy off, every host is). Only such a host is asked for DNS credentials, or has them taken: they land in `acme_dns_credentials`, the operator's one
+    saved credential for a provider, and a host of a tenant has its own acme.sh account."""
+    return (not A._tenancy_enforced()) or A._device_tenant(dev) == A.DEFAULT_TENANT
+
+
+def _harvest_wanted(dev, now=None):
+    """An import of DNS credentials is waited for from this host: it was asked for lately, and the host is the operator's."""
+    return _harvest_asked(dev, now) and _operators_host(dev)
 
 
 def _ingest_dns_creds_harvest(dev_id, harvest):
@@ -254,12 +277,18 @@ def _ingest_dns_creds_harvest(dev_id, harvest):
     stored = []
     # 8.0.2 (the twenty-second read): a harvest is the answer to an administrator's "Import from agent", which sets `dns_harvest_pending` on one host of the operator's. It was ingested from any heartbeat that carried
     # one, and saved into `acme_dns_credentials`, the operator's one credential for a provider (not keyed by host): a tenant's agent replaced the Cloudflare token that the operator issues certificates with.
-    # What an agent sends that nobody asked for, or from a host that is not the operator's, is not stored; the audit log says so once an hour for a host.
+    # What an agent sends that nobody asked for, or from a host that is not the operator's, is not stored; the audit log says so once an hour for the installation.
     _host = A.device_get(dev_id) or {}
-    if not _host.get('dns_harvest_pending') or A._device_tenant(_host) != A.DEFAULT_TENANT:
-        if time.time() - _HARVEST_IGNORED.get(dev_id, 0) >= 3600:
-            _HARVEST_IGNORED[dev_id] = time.time()
-            A.audit_log(f'agent:{dev_id}', 'dns_creds_harvest_ignored', detail='no import from this host was asked for, or the host is not the operator\'s: what it sent was not stored')
+    if not _harvest_wanted(_host):
+        _held = _HARVEST_IGNORED_HELD[0] = _HARVEST_IGNORED_HELD[0] + 1
+        if A._once_an_hour(_HARVEST_IGNORED, 'any'):      # one line an hour for the installation, not one for each host: the live audit log holds 500 lines, and the hosts of a tenant must not turn it over
+            _HARVEST_IGNORED_HELD[0] = 0
+            A.audit_log(f'agent:{dev_id}', 'dns_creds_harvest_ignored', detail=f'no import from this host was asked for (or the ask has run out), or the host is not the operator\'s: what it sent was not stored ({_held} since the last line, from all hosts)')
+        if _host.get('dns_harvest_pending') is not None:          # a flag that has run out, or that a hand-over left: the agent is not asked again
+            with A._DeviceUpdate(dev_id) as devices:
+                dev = devices.get(dev_id)
+                if isinstance(dev, dict) and dev.pop('dns_harvest_pending', None) is not None:
+                    devices[dev_id] = dev
         return stored
     with A._LockedUpdate(A.CONFIG_FILE) as cfg:
         if isinstance(harvest, dict) and harvest:
@@ -306,7 +335,7 @@ def handle_dns_import_status():
     # POST sibling handle_dns_import_from_agent.
     A._scope_block_device(dev_id, strict=True)
     dev = A.device_get(dev_id) or {}
-    if dev.get('dns_harvest_pending'):
+    if _harvest_asked(dev):
         A.respond(200, {'state': 'pending'})
     cfg = A.load(A.CONFIG_FILE) or {}
     result = (cfg.get('dns_harvest_result') or {}).get(dev_id)
@@ -349,7 +378,9 @@ def handle_dns_import_from_agent():
             A.respond(400, {'error': 'DNS credential import reads acme.sh state on the '
                                      f'host and is implemented for Linux only — this is '
                                      f'a {_fam} host.'})
-        dev['dns_harvest_pending'] = True
+        if not _operators_host(dev):
+            A.respond(400, {'error': 'DNS credentials are imported from a host of the operator organisation only: this host belongs to a tenant.'})      # the agent of such a host is not asked, so a 200 here would be waited for in vain
+        dev['dns_harvest_pending'] = int(time.time())      # the time of the ask (8.0.2, the twenty-third read): it runs out
         devices[dev_id] = dev
     A.audit_log(actor, 'dns_import_from_agent_requested', detail=f'device={dev_id}')
     A.respond(200, {'ok': True, 'queued': True,

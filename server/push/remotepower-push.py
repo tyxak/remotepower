@@ -344,6 +344,7 @@ class PushServer:
         finally:
             if self.connections.get(dev_id) is websocket:
                 del self.connections[dev_id]
+                self._last_nudge.pop(dev_id, None)      # 8.0.2 (the twenty-third read): a host that is gone leaves nothing here (one entry for each host that ever connected stayed for the life of the daemon)
             log.info("push: %s disconnected (%d total)", dev_id, len(self.connections))
 
     @staticmethod
