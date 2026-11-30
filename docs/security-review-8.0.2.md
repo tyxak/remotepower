@@ -15,10 +15,10 @@ It found **fourteen High issues, twenty-three Medium issues and twelve Low issue
 them is fixed.** Nothing rated Medium or higher is open. The tests written for this review fail on the code without its fix. The list of things that are not attacks and stay as
 they are is at the end.
 
-Twenty-four more rounds followed, each by someone who had not written what they read. They have a section each below: a last read of the newest commits and of the two newest features, a penetration test
+Twenty-five more rounds followed, each by someone who had not written what they read. They have a section each below: a last read of the newest commits and of the two newest features, a penetration test
 of the product as a person who holds an administrator's session and not their password, a read of every store and every route for whose data the caller may touch (the access findings), two
 passes made from the code itself (the scanners and the lists made by syntax tree, and the guides and the data checked against the code), a read of everything that changed after the penetration
-test, and nineteen reads of the fixes of that read. Every finding of them is fixed too. This is the count of each round:
+test, and twenty reads of the fixes of that read. Every finding of them is fixed too. This is the count of each round:
 
 | Round | Findings (high / medium / low) |
 |---|---|
@@ -48,7 +48,8 @@ test, and nineteen reads of the fixes of that read. Every finding of them is fix
 | The seventeenth read of the fixes | 0 / 6 / 3 |
 | The eighteenth read of the fixes | 0 / 4 / 1 |
 | The nineteenth read of the fixes | 0 / 9 / 5 |
-| All of them | 39 / 184 / 142 |
+| The twentieth read of the fixes | 0 / 3 / 2 |
+| All of them | 39 / 187 / 144 |
 
 The last read counts what each reviewer reported, and four pairs of its findings name one problem twice. One finding of the last read is rated Low to Medium and is counted as Low here. One finding of the third read of the fixes
 is rated High by one reader and Medium by the other (a tenant defines a smart group that the operator's scope names), and both readers found it: it is counted once, as Medium.
@@ -1379,7 +1380,22 @@ One more person read the batch above. It listed every limit that counts a whole 
 - **The debug log was never rotated.** While debug logging is on, any signed-in account may post 200 entries of 1 KB to it in one request. The file is moved aside to `debug.log.1` at 5 MB.
 - **The two lists of muted secrets were cut after the answer was built.** The 2,001st fingerprint (and an organisation's 1,001st host) was answered "muted" and dropped. It is refused with 400 now. Found by the scan of the stores that are cut.
 
-What holds this. `tests/global_caps.py` lists, from the code, the functions that lock a store and refuse a request when a count of the whole store (a `len()`, or a sum or a counter over its rows) reaches a limit: 39 are left, and each is on the list in `tests/test_v802_global_caps_ratchet.py` with the reason that nobody who is not the operator adds to it, checked against the route tables the dispatcher uses (`_PLATFORM_ROUTES` and `_OPERATOR_ORG_ROUTES`), or with the share that it keeps. `tests/global_trims.py` lists the functions that cut a store to its newest rows: 48 are left, with 16 helpers that cut a list they are handed (the alert ledger among them), each with its kind, and the two stores that a rule's guard and a waiting receipt are read from are cut for each organisation. Both lists only shrink.
+What holds this. `tests/global_caps.py` lists, from the code, the functions that lock a store and refuse a request when a count of the whole store (a `len()`, or a sum or a counter over its rows) reaches a limit: 40 are left, and each is on the list in `tests/test_v802_global_caps_ratchet.py` with the reason that nobody who is not the operator adds to it, checked against the route tables the dispatcher uses (`_PLATFORM_ROUTES` and `_OPERATOR_ORG_ROUTES`), or with the share that it keeps. `tests/global_trims.py` lists the functions that cut a store to its newest rows: 47 are left, with 16 helpers that cut a list they are handed (the alert ledger among them), each with its kind, and the two stores that a rule's guard and a waiting receipt are read from are cut for each organisation. Both lists only shrink.
+
+## The twentieth read of the fixes
+
+One more person read the batch above. It drove the ledger of parked changes with eight processes on SQLite, drove every cap that the two scans list as "bound" or "gated" as a tenant's administrator, a viewer and a key limited to a group, and read the stores that the scans cannot see (a limit that is counted before the lock, a list that a helper is handed).
+
+### Medium
+
+- **A tenant could fill the settings document with names of checks.** `POST /api/checks/toggle` stored any text, up to 128 characters, as the name of a check that a host has switched off, with no bound. A tenant's administrator sent 3,000 of them for its own host: `config.json` went from 30 bytes to 393 KB, and nearly every request of the installation reads it (your read of the page about you took 6.7 ms instead of 1.0; the state that 40,000 leave, 5.3 MB, took 79 ms to read and 261 ms to write to). A host keeps at most 500 checks switched off, the hosts of one organisation 5,000 together, and a key limited to part of the fleet a fifth of that over the hosts of its scope. In 8.0.0.
+- **A tenant could fill your 1,000 mutes of hosts, and the mute of a deleted host stayed.** The mute of the secrets of a whole host is a list of host ids in the settings. Deleting a host did not take its id out of the list, so a tenant that made an agentless host, muted it and deleted it three times left three mutes that were counted for you (the host was gone, so the owner was read as the operator): a thousand such cycles took about 25 seconds and your next mute was answered "secret mute limit reached". The limit also counted the pool of whoever asked and not the pool of the organisation that owns the host: with your pool full you were refused a mute of a tenant's host that counted for the tenant. A mute goes with its host, and the limit counts where the host is. In 8.0.0.
+- **A customer's reply was dropped without a word once a ticket held 200,000 characters.** The mailbox poll skipped a reply to a full ticket and went on: the mail was marked as read, nothing was recorded and nobody was answered. A mail client that quotes the thread sends 8,000 characters, so 24 replies fill a ticket, which the limit of 1,000 messages never did. The reply opens a ticket of its own now, in the organisation of the full ticket, whose first line says which number it named; the sender gets the acknowledgement of a new ticket, and the audit log says `ticket_reply_overflow`. Since the previous batch.
+
+### Low
+
+- **An account that is not an administrator could rotate your lines out of the debug log.** While debug logging is on, any signed-in account may post, and a viewer of your own organisation that posted all it may (200 entries of 1 KB) took your marker out of both files in 53 requests. An administrator's browser may send 200 lines a request; any other account sends 20 lines a request and 20 requests in ten minutes, and the rest are dropped as when debug logging is off.
+- **The sessions of the SSH gateway were one list of 2,000 for the installation.** Threat Intel reads them as a reason never to block an address, and 2,000 sessions of a tenant's account took your session, and the protection of the address, out of the list. They are cut for each organisation now (each row carries its organisation). The module is off unless you turn it on.
 
 ## Open
 
@@ -1541,7 +1557,7 @@ Nothing that is an attack. The remainders are in the next sections, and three fe
   It needs the application user to have been compromised already. Advice: deploy from a clean state, and look at `signing-gpg` when you do.
 
 - **Smart group names are one namespace for the installation.** A tenant's administrator that makes a group with the name of one of yours is refused (409), and so learns that the name is taken. The groups themselves stay inside the scope that made them. Do not put anything in the name of a group that you would not tell a tenant. A name that is kept for each organisation would change what every rule, role and rollout that names a group refers to, so it is not built.
-- **The records that every organisation feeds are cut to their newest rows for the whole installation.** The inbound webhook log, the dead letters of your channels, the lines that a digest holds, the buffer of SNMP traps, the list of after-hours events, the gateway's session list and the memory of what fixed an incident drop the oldest rows of everybody when one organisation adds a lot. So does the alert ledger of 5,000: resolved alerts go first, and an open one goes only when all 5,000 are open at once. They are read as history, not as a state that something decides by. The audit log, the fleet events and the command history write what they cut to an archive first. What a guard or a person waits on (the ledger of parked changes, the acknowledged log lines, the ledger of automation attempts, the receipts of the autonomy loop) is cut for each organisation instead.
+- **The records that every organisation feeds are cut to their newest rows for the whole installation.** The inbound webhook log, the dead letters of your channels, the lines that a digest holds, the buffer of SNMP traps, the list of after-hours events and the memory of what fixed an incident drop the oldest rows of everybody when one organisation adds a lot. So does the alert ledger of 5,000: resolved alerts go first, and an open one goes only when all 5,000 are open at once. They are read as history, not as a state that something decides by. The audit log, the fleet events and the command history write what they cut to an archive first. What a guard or a person waits on (the ledger of parked changes, the acknowledged log lines, the ledger of automation attempts, the receipts of the autonomy loop) is cut for each organisation instead.
 
 ## Not found
 

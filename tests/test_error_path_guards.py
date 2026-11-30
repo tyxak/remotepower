@@ -265,6 +265,9 @@ class TestBareRequireAuthMutations(unittest.TestCase):
         # 8.0.2: the signing page's status. The signatures of the Windows and macOS agents (a gpg run for each file) are worked out for an administrator only, and the role lookup goes through
         # verify_token, which can expire a stale session. Flagged for that reason only; the handler writes nothing (tests/test_v802_authz_limited_key_org_writes.py).
         "handle_signing_status",
+        # 8.0.2 (the twenty-first read): the browser's debug beacon. Any signed-in account sends its page's lines to the debug log while debug logging is on, which is what the route is for; an account that is not
+        # an administrator is held to 20 lines a request and 20 requests in ten minutes (the bucket is keyed to the caller), and the file is moved aside at 5 MB. It changes no state of the fleet.
+        "handle_debug_log_post",
     }
 
     def test_new_bare_auth_mutating_handlers_get_reviewed(self):

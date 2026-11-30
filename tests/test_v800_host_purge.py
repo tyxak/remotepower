@@ -102,6 +102,7 @@ NOT_IN_THE_SEED = {
     ('ip_intel.json', 2): 'the demo has no address that two hosts added evidence to; tests/test_v802_ipintel_evidence_scope.py drives the rule with the real sweep',
     ('ip_intel.json', 3): 'the demo has no address that two hosts added evidence to; tests/test_v802_ipintel_evidence_scope.py drives the rule with the real sweep',
     ('config.json', 1): 'the demo seed has no exposure mute that names a host; tests/test_v802_authz_seventh_read.py deletes a host through the real purge with rules for two hosts and reads what is left',
+    ('config.json', 2): "the demo seed has no mute of the secrets of a host (8.0.2, the twenty-first read); tests/test_v802_authz_twenty_first_read.py deletes a host through the real purge and reads the list",
     ('dep_dismissed.json', 0): 'the demo seed has none of it (8.0.2, the seventeenth read); tests/test_v802_authz_eighteenth_read.py deletes a host through the real purge and reads the store',
     ('lldp_dismissed.json', 0): 'the demo seed has none of it (8.0.2, the seventeenth read); tests/test_v802_authz_eighteenth_read.py deletes a host through the real purge and reads the store',
     ('live_mode.json', 0): 'the demo seed has none of it (8.0.2, the seventeenth read); tests/test_v802_authz_eighteenth_read.py deletes a host through the real purge and reads the store',

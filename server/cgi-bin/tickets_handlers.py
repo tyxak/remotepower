@@ -1543,14 +1543,20 @@ def _fetch_ticket_replies():
             tk0 = (next((x for x in ((A._load_ro(A.TICKETS_FILE) or {}).get('tickets') or []) if x.get('number') == number), None)
                    if number is not None else None)
             joins = bool(tk0) and _reply_may_join(tk0, frm_email, staff, A._ticket_tenant(tk0, _hosts))
-            if joins and not A._ticket_has_room(tk0, len(text)):
-                continue          # a ticket keeps MAX_TICKET_MESSAGES messages and MAX_TICKET_CHARS characters of them: a reply past that is not added
+            # 8.0.2 (the twenty-first read): a ticket keeps MAX_TICKET_MESSAGES messages and MAX_TICKET_CHARS characters of them, and a reply past that was dropped: the mail was marked as read, nothing was
+            # recorded and nobody was answered (24 replies that quote the thread of 8,000 characters fill it). It opens a ticket of its own, in the organisation of the full one, and the first line says which
+            # number it named, as for an address that is not on the ticket; the sender gets the one-time acknowledgement of a new ticket
+            full = bool(joins) and not A._ticket_has_room(tk0, len(text))
+            if full:
+                joins = False
+                A.audit_log('email', 'ticket_reply_overflow', f'ticket=#RP{number:06d}: the reply opened a ticket of its own')
+            _org_new = A._ticket_tenant(tk0, _hosts) if full else A.DEFAULT_TENANT      # the organisation that the ticket made from this mail belongs to
             budget['skipped'] = 0
             atts = A._email_attachments(msg, budget)   # v5.4.1: store inbound attachments (8.0.2: inside what the folder may still take)
             if budget['skipped']:
                 text = (text + '\n\n[%s not stored: the attachment folder is full]' % textfmt.plural(budget['skipped'], 'attachment')).strip()
             if tk0 and not joins:
-                text = ('[This message named #RP%06d in its subject, from an address that is not on that ticket]\n\n' % number + text).strip()
+                text = ('[This message named #RP%06d in its subject, %s]\n\n' % (number, 'and that ticket holds as many messages as it can' if full else 'from an address that is not on that ticket') + text).strip()
             if not text and not atts:
                 continue
             now = int(time.time())
@@ -1572,7 +1578,7 @@ def _fetch_ticket_replies():
                     # above already skipped auto-submitted/bulk/our own (X-RP-Ticket)
                     # mail, so we never create a ticket from our own outbound.
                     tickets = st.setdefault('tickets', [])
-                    if not A._pool_full(tickets, A.MAX_TICKETS, owner_of=A._ticket_tenant, org=A.DEFAULT_TENANT):      # 8.0.2 (the fifth read): a ticket that comes in by mail is the operator's helpdesk's
+                    if not A._pool_full(tickets, A.MAX_TICKETS, owner_of=A._ticket_tenant, org=_org_new):      # 8.0.2 (the fifth read): a ticket that comes in by mail is the operator's helpdesk's, and one that a full ticket sends on stays with that ticket's organisation
                         seq = int(st.get('ticket_seq') or 0) + 1
                         st['ticket_seq'] = seq
                         tickets.append({
@@ -1587,7 +1593,7 @@ def _fetch_ticket_replies():
                             'created_by': 'email', 'created_at': now, 'updated_at': now,
                             # 8.0.2 (the eighth read): the operator's helpdesk. Nobody opened it, and the owner was read from the account named in `created_by`: a tenant's administrator
                             # that made an account called `email` read, changed and deleted every ticket that came in by mail
-                            'tenant_gate': None,
+                            'tenant_gate': (_org_new if _org_new != A.DEFAULT_TENANT else None),
                             'messages': [{'ts': now, 'author': frm, 'from_addr': frm_email, 'body': text,
                                           'channel': 'email', 'direction': 'in',
                                           'attachments': atts}],

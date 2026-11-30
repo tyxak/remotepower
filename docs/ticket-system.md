@@ -169,7 +169,8 @@ The ticket system sends and receives email through your existing mail servers.
   with one from another address, opens a new ticket (the second says which number it
   named), because anyone can write to the mailbox and the number is on every mail the
   ticket sent. A ticket keeps up to 1,000 messages and 200,000 characters of them, whoever adds one. A reply from the page, a mail sent from it and a customer's reply in the portal are refused when the ticket
-  is full (open a new ticket), and a reply that comes in by mail is not added. Attachments are kept (up to 10 per
+  is full (open a new ticket). A reply that comes in by mail opens a ticket of its own, which says which number it named and stays with the organisation of the full one, and the sender gets the
+  acknowledgement of a new ticket. Attachments are kept (up to 10 per
   message, 15 MB each; a larger file is skipped, and so is one that would take the
   attachment folder past 2 GB, which the message says). Auto-replies, bulk mail and the
   system's own outgoing messages are skipped, so nothing loops.

@@ -234,6 +234,8 @@ TICKET_ATTACH_DIR = DATA_DIR / 'ticket_attachments'
 MAX_ATTACH_BYTES = 15 * 1024 * 1024   # 15 MB per file
 MAX_ATTACH_PER_MSG = 10
 MAX_ATTACH_TOTAL_BYTES = 2 * 1024 * 1024 * 1024   # 8.0.2: what the attachment folder holds in all; past it an inbound attachment is not stored
+MAX_DISABLED_CHECKS_PER_HOST = 500                 # 8.0.2 (the twenty-first read): the checks that one host has switched off (the names are free text up to 128 characters in config.json, which nearly every request reads)
+MAX_DISABLED_CHECKS_PER_ORG = 5000                 # and the hosts of one organisation together; a caller that a scope limits holds a fifth of it, over the hosts of its scope
 MAX_TICKET_CHARS = 200000                          # 8.0.2 (the twentieth read): the text that the messages of one ticket hold (1,000 messages of 8,000 characters were 8 MB)
 MAX_ACCOUNTS_PER_ORG = 1000                        # 8.0.2 (the twentieth read): the accounts that the administrators of an organisation make by hand (`handle_user_create`)
 MAX_DEBUG_LOG_BYTES = 5 * 1024 * 1024              # 8.0.2 (the twentieth read): the debug log is moved aside to debug.log.1 at this size
@@ -21707,7 +21709,8 @@ def _org_of_row(row, hosts=None, users=None):
         return DEFAULT_TENANT
     for k in ('tenant_gate', 'tenant', 'tenant_id'):
         if k in row:
-            return row.get(k) or DEFAULT_TENANT
+            _v = row.get(k) or DEFAULT_TENANT
+            return _v if isinstance(_v, str) else DEFAULT_TENANT      # 8.0.2 (the twenty-first read): a stamp that is not text (a damaged store) is nobody's, and a list or a map is no key of a dict
     users = users if users is not None else (_load_ro(USERS_FILE) or {})
     who = row.get('created_by') or row.get('actor')
     if _account_label(who, users, _row_ts(row)):
@@ -21719,7 +21722,8 @@ def _org_of_row(row, hosts=None, users=None):
             named += list(row[k])
     for did in named:
         if isinstance(did, str) and did and isinstance(hosts.get(did), dict):
-            return _device_tenant(hosts[did])
+            _t = _device_tenant(hosts[did])
+            return _t if isinstance(_t, str) else DEFAULT_TENANT
     return DEFAULT_TENANT
 
 
@@ -58491,7 +58495,18 @@ def handle_checks_toggle():
         cur = set(d.get(did) or [])
         if enabled:
             cur.discard(chk)
-        else:
+        elif chk not in cur:
+            # 8.0.2 (the twenty-first read): any text was stored as a check name, with no bound: a tenant's administrator sent 3,000 names for its own host (config.json from 30 bytes to 393 KB, and every
+            # request of the installation reads it; 40,000 of them made 5.3 MB and a read of 79 ms). A host switches off at most MAX_DISABLED_CHECKS_PER_HOST checks, an organisation's hosts together
+            # MAX_DISABLED_CHECKS_PER_ORG, and a caller that a scope limits a fifth of that over the hosts of its scope
+            _hosts_now = _load_ro(DEVICES_FILE) or {}
+            _org_of_host = _device_tenant(_hosts_now.get(did) or {})
+            _all = [(h, v) for h, v in d.items() if isinstance(v, list)]
+            _scope = _caller_scope()
+            if (len(cur) >= MAX_DISABLED_CHECKS_PER_HOST
+                    or sum(len(v) for h, v in _all if _device_tenant(_hosts_now.get(h) or {}) == _org_of_host) >= MAX_DISABLED_CHECKS_PER_ORG
+                    or (_scope is not None and sum(len(v) for h, v in _all if _device_in_scope(_scope, _hosts_now.get(h) or {})) >= max(10, MAX_DISABLED_CHECKS_PER_ORG // 5))):
+                respond(400, {'error': 'disabled-check limit reached', 'max': MAX_DISABLED_CHECKS_PER_HOST})
             cur.add(chk)
         if cur:
             d[did] = sorted(cur)
@@ -77099,7 +77114,7 @@ def handle_secrets_host_mute():
             mutes = [m for m in mutes if m != did]
         elif did not in mutes:
             # 8.0.2 (the twentieth read): the organisation's own count of host mutes (a tenant's administrator mutes its own hosts into this list), refused and not cut after the answer was built
-            if _pool_full(mutes, 1000, owner_of=lambda m, hosts: _device_tenant(hosts.get(m) or {})):
+            if _pool_full(mutes, 1000, did, owner_of=lambda m, hosts: _device_tenant(hosts.get(m) or {})):      # the organisation of the host that is muted (an operator's mute of a tenant's host is counted for the tenant)
                 respond(400, {'error': 'secret mute limit reached', 'max': 1000})
             mutes.append(did)
         cfg['secrets_host_mutes'] = mutes
@@ -86730,12 +86745,20 @@ def handle_debug_log_post():
     """POST /api/debug-log — accept a batch of client-side log entries
     and append them to the server debug.log so we have a single timeline
     of UI events + server activity for diagnosing issues like this one."""
-    require_auth()
+    _who = require_auth()
     body = _read_valid(request_models.DebugLogPostRequest)
     entries = body.get('entries') or []
     if not isinstance(entries, list):
         respond(400, {'error': 'entries must be a list'})
         return
+    # 8.0.2 (the twenty-first read): every signed-in account may post here, the file is moved aside at 5 MB, and one viewer that posted all it may (200 entries of 1 KB a request) took the operator's lines
+    # out of both files in 53 requests. An administrator's browser is what the file is for; any other account writes 20 entries a request and 20 requests in ten minutes (the rest are dropped, as when
+    # debug logging is off: the page's flush must not fail)
+    _admin = _caller_is_admin()
+    if not _admin and not _ip_ratelimit('debug_log_post:' + str(_who), _get_client_ip(), max_per_window=20, window=600):
+        respond(200, {'ok': True, 'logged': 0})
+        return
+    _entry_cap = 200 if _admin else 20
     # Always check if debug logging is on — silently drop otherwise
     cfg = load(CONFIG_FILE) or {}
     if not cfg.get('debug_logging'):
@@ -86749,7 +86772,7 @@ def handle_debug_log_post():
     logged = 0
     try:
         with _debug_log_open() as f:
-            for entry in entries[:200]:
+            for entry in entries[:_entry_cap]:
                 tag = _sanitize_str(str(entry.get('tag', 'ui'))[:32], 32)
                 msg = _sanitize_str(str(entry.get('msg', ''))[:1024], 1024)
                 # v6.4.3 (SECURITY): `ts` was written RAW and UNBOUNDED while

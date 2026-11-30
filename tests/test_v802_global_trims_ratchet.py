@@ -35,7 +35,7 @@ KINDS = ('per-org', 'per-key', 'archived', 'server', 'history', 'text', 'request
 # 'file:function': (kind, reason, what the function must contain or None)
 # Fixed in this batch, and so no longer on READ (the scan lists a function that cuts a store with a slice, and these do not): the ledger that the guards of an automation rule read and the receipts of the
 # autonomy loop are cut for each organisation (`_trim_per_org`), and the two lists of muted secrets are refused at their limit and no longer cut after the answer was built.
-CUT_PER_ORGANISATION = ('remediation_handlers.py:_record_remediation_attempt', 'autonomy_ops_handlers.py:_append_receipt')
+CUT_PER_ORGANISATION = ('remediation_handlers.py:_record_remediation_attempt', 'autonomy_ops_handlers.py:_append_receipt', 'sshgw_handlers.py:handle_sshgw_audit')
 REFUSED_AT_THE_LIMIT = ('api.py:handle_secrets_mute', 'api.py:handle_secrets_host_mute')
 
 READ = {
@@ -85,7 +85,6 @@ READ = {
     'news_watch_handlers.py:poll_once': ('server', "the items that the server's own poll of the security news keeps", None),
     'reports_handlers.py:_archive_report': ('server', "the archive of the reports that the operator's schedules deliver", None),
     'sshgw_handlers.py:_stamp_state': ('per-key', 'the state of one host: the last time its tunnel was seen', None),
-    'sshgw_handlers.py:handle_sshgw_audit': ('history', "the sessions that the gateway's daemon reports, each with its organisation: a record of what was connected", None),
     'vpn_handlers.py:run_vpn_stats_if_due': ('per-key', 'the samples of one tunnel', None),
 }
 

@@ -112,7 +112,7 @@ Every route is also reachable under the permanent `/api/v1/...` alias.
 |--------|----------|------|-------------|
 | `GET` | `/api/checks` | | Fleet check matrix (OK/WARN/CRIT/UNKNOWN per host; `?status=critical\|warning`). `?problems=1` adds `problem` (`state`, `alerts_open`, `resolved_by`, `resolved_at`) to each failing check whose host and kind have alerts |
 | `GET` | `/api/devices/:id/checks` | | Check list + summary for one host |
-| `POST` | `/api/checks/toggle` | admin | Mute/unmute a check on a host (`{device_id, check, enabled}`) |
+| `POST` | `/api/checks/toggle` | admin | Mute/unmute a check on a host (`{device_id, check, enabled}`). A host switches off at most 500 checks, the hosts of one organisation 5,000 together, and a key limited to part of the fleet a fifth of that over its hosts; the next answers 400 |
 | `GET` | `/api/checks/custom` | | List custom-check definitions |
 | `POST` | `/api/checks/custom` | admin | Add/update a custom check (process/port/file/job/log; host/tag/group target) |
 | `POST` | `/api/checks/custom/delete` | admin | Remove a custom check (`{id}`) |

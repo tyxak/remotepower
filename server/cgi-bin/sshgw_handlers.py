@@ -515,7 +515,9 @@ def handle_sshgw_audit():
     with A._LockedUpdate(A.SSHGW_SESSIONS_FILE) as store:
         rows = store.get('sessions') if isinstance(store.get('sessions'), list) else []
         rows.append(row)
-        store['sessions'] = rows[-SESSIONS_CAP:]
+        # 8.0.2 (the twenty-first read): the newest SESSIONS_CAP of each organisation (the row carries `tenant`), and not of the installation: the Threat Intel page reads these sessions as one of the reasons that an
+        # address is never blocked, and a tenant's 2,000 sessions took the operator's out of the list (and the address with them)
+        store['sessions'] = A._trim_per_org(rows, SESSIONS_CAP)
     if row['device_id']:
         _stamp_state(row['device_id'], last_session=row['started'] + row['duration_s'])
     A.audit_log(row['username'] or 'unknown', 'sshgw_session',

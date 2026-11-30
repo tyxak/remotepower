@@ -173,6 +173,8 @@ RULES: dict[str, tuple[Rule, ...]] = {
     "config.json": (
         put("integrations", field="device_id", to={"device_id": ""}),
         drop("exposure_mutes", field="device_id"),
+        # 8.0.2: the mute of the secrets of a host that is gone (it counted against the limit of the operator's organisation)
+        unlist("secrets_host_mutes"),
     ),  # an integration that ran on the host is unbound; a rule that muted a port of the host goes with it (it counted against the limit of the organisation that the host belonged to)
 }
 

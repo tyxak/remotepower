@@ -203,7 +203,7 @@ decoy is armed.
 | GET  | `/api/fleet/secrets` | any signed-in user | Redacted findings per host, the active count and the enabled flag. Scoped to the hosts the caller can see. |
 | POST | `/api/secrets-scan/scan` | admin or an operator role | `{device_id?}`. Queues a one-shot scan (all agent hosts when omitted). Needs the scan enabled. |
 | POST | `/api/secrets/mute` | admin (platform operator under multi-tenancy) | `{fingerprint, unmute?}`. Mutes one finding. The list holds 2,000; the next one answers 400 instead of being dropped. |
-| POST | `/api/secrets/host-mute` | admin | `{device_id, unmute?}`. Mutes a whole host and closes its open alerts. Each organisation may mute 1,000 hosts; the next one answers 400 instead of being dropped. |
+| POST | `/api/secrets/host-mute` | admin | `{device_id, unmute?}`. Mutes a whole host and closes its open alerts. Each organisation may mute 1,000 hosts, counted for the organisation that owns the host that is muted; the next one answers 400 instead of being dropped. A mute goes when its host is deleted. |
 | POST | `/api/config` | admin | `secrets_scan_enabled`, `secrets_scan_paths`, `canary_files` (a list of `{path, content?}`, up to 50), and the stored mute lists `secrets_mutes` and `secrets_host_mutes`. |
 
 See also: [pii-scan.md](pii-scan.md) for the sibling scan for regulated data,
