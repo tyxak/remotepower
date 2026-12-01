@@ -36,6 +36,9 @@ REVIEWED = {
 FAMILIES = {f: why for why, fams in REVIEWED.items() for f in fams.split()}
 
 _DRIVER = r'''
+# The hosted runner has ansible-playbook and a laptop has not. Where it is there the route answers 404 for the playbook id the sweep made up, which this test reads as a refusal, and the
+# family dropped off the list on the runner only. The sweep asks the same question everywhere when the program is taken away.
+api._ansible_available = lambda: False
 add_key('LIM', 'svc', scope={'type': 'groups', 'values': ['prod']})
 WRITE = ('POST', 'PUT', 'PATCH', 'DELETE')
 routes = []

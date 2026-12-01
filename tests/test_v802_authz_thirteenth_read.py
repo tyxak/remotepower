@@ -73,7 +73,7 @@ cfg['last_agentless_ping'] = 0
 put('CONFIG_FILE', cfg)
 t0 = _t.time()
 api.run_agentless_reachability_if_due()
-res['stall'] = {'seconds': round(_t.time() - t0, 2), 'lookups': len(LOOKUPS)}
+res['stall'] = {'seconds': round(_t.time() - t0, 2), 'lookups': len([h for h in LOOKUPS if str(h).endswith('.example.test')]), 'names': sorted(set(map(str, LOOKUPS)))}
 socket.getaddrinfo = real_gai
 
 # ---- site-local IPv6 is a private network
@@ -198,7 +198,8 @@ class TestWhatAHostOfATenantWritesIsNotTheOperatorsAddress(unittest.TestCase):
 
     def test_a_host_of_a_tenant_costs_the_sweeps_no_lookup(self):
         s = self.r['stall']
-        self.assertEqual(s['lookups'], 0, 'the resolver was asked for names of a tenant\'s hosts')
+        # only the names the tenant wrote count (they all end in .example.test): another lookup in the process (a library asking for the machine's own name) is not the sweep's
+        self.assertEqual(s['lookups'], 0, 'the resolver was asked for names of a tenant\'s hosts (every name it was asked for: %s)' % s['names'])
         self.assertLess(s['seconds'], 1.0, 'twenty hosts of a tenant behind a slow nameserver stalled the sweep for %.1fs' % s['seconds'])
 
     def test_site_local_ipv6_is_a_private_network(self):

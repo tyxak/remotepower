@@ -42,7 +42,9 @@ jobs:
     # 42 minutes, although the same suite takes 33 minutes on a machine with 64 GB. The cause was memory, not time:
     # one process held about 15 GB by the end (558 test modules each load their own copy of api.py) and a runner has 16.
     # Each process holds a seventh now. The longer ceiling is headroom: a slow runner should be a late result, not a cancelled one.
-    timeout-minutes: 90
+    # 8.0.2: 150. The suite is 31,000 tests now and the seven processes took 86 minutes on a runner (slices of 18, 2, 6, 6, 10, 9 and 35 minutes), so 90 cancelled the
+    # staged-tree job of the release push while the test job was still on its last slice. A slow runner should be a late result, not a cancelled one.
+    timeout-minutes: 150
 
     # Postgres is the ENTERPRISE DEFAULT backend (v6.1.0), and until this job
     # existed no gate ran a line of it: `make check` covers JSON + SQLite, and
@@ -138,7 +140,7 @@ jobs:
   dist:
     runs-on: ubuntu-latest
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
-    timeout-minutes: 90  # the same ceiling as `test`, which runs the same suite in parallel
+    timeout-minutes: 150  # the same ceiling as `test`, which runs the same suite in parallel
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
