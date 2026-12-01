@@ -577,7 +577,7 @@ CI_DEPS := bcrypt cryptography dnspython webauthn pysaml2 flask gunicorn pydanti
 # and a browser exists.
 ci-parity:
 	@command -v uv >/dev/null 2>&1 || { echo "⚠ uv not installed — skipping CI-$(CI_PY) parity (pip install uv). Prod CI runs $(CI_PY); dev is $$(python3 --version)."; exit 0; }
-	@echo "==> CI parity: Python $(CI_PY) + the ci.yml dep list + the ci.yml runner (tools/unittest-chunks.sh: unittest discover in six processes)"
+	@echo "==> CI parity: Python $(CI_PY) + the ci.yml dep list + the ci.yml runner (tools/unittest-chunks.sh: unittest discover in seven processes)"
 	@uv python install $(CI_PY) >/dev/null 2>&1 || true
 	@rm -rf .ci-parity-venv
 	@uv venv --python $(CI_PY) .ci-parity-venv >/dev/null 2>&1

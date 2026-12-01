@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# Runs the whole suite as six `unittest discover` processes, one after the other, and fails when any of them does.
+# Runs the whole suite as seven `unittest discover` processes, one after the other, and fails when any of them does.
+# (Seven since 8.0.2: the last of six held 462 modules, and on the hosted runner the staged-tree job was ended with exit code 143 after 49 minutes.)
 #
 #   tools/unittest-chunks.sh [unittest options]        run it from the root of the tree to test (the repository or an extracted tarball)
 #   PYTHON=python3.14 tools/unittest-chunks.sh -v       the interpreter defaults to `python`
@@ -29,7 +30,8 @@ SLICES=(
   'test_v6*.py'
   'test_v7[0-3]*.py'
   'test_v7[4-9]*.py'
-  'test_v[8-9]*.py|test_v[!0-9]*.py|test_[w-z]*.py'
+  'test_v80[01]*.py'
+  'test_v80[2-9]*.py|test_v8[1-9]*.py|test_v9*.py|test_v[!0-9]*.py|test_[w-z]*.py'
 )
 
 mkdir -p "$LOGS" || exit 2

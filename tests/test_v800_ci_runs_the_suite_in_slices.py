@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
-"""8.0.0: CI runs the suite as six processes, and no test module can fall out of them.
+"""8.0.0: CI runs the suite as seven processes, and no test module can fall out of them.
 
 The 8.0.0 push to production was not red because a test failed. One `unittest discover` process imports every test module and keeps them: it held 12.3 GB at 7.5.0 and 14.9 GB at
 8.0.0 (558 modules each load their own copy of api.py, about 10 MB apiece), and a hosted runner for a public repository has 16 GB. Three of the four jobs of the push ran past their
 60 minutes, and in the fourth the test step was ended with exit code 143 after 42 minutes. The same suite takes 33 minutes on a machine with 64 GB, which is why every local gate
-was green. `tools/unittest-chunks.sh` runs it as six `unittest discover` processes, one after the other, each over a contiguous part of the alphabetical order.
+was green. `tools/unittest-chunks.sh` runs it as seven `unittest discover` processes, one after the other, each over a contiguous part of the alphabetical order.
 
 What has to hold, and the way each part is measured:
   * every `tests/test*.py` is matched by exactly one pattern of the script, and every slice matches files, or a module could stop running in CI with nothing failing;
@@ -124,9 +124,9 @@ class TestEveryTestFileIsInOneSlice(unittest.TestCase):
 
 
 class TestTheScriptRunOnASmallTree(unittest.TestCase):
-    """The script itself, over six small test modules, one for each slice."""
+    """The script itself, over seven small test modules, one for each slice."""
 
-    FILES = ['test_a_ok.py', 'test_v1_ok.py', 'test_v6_ok.py', 'test_v70_ok.py', 'test_v74_ok.py', 'test_v8_ok.py']
+    FILES = ['test_a_ok.py', 'test_v1_ok.py', 'test_v6_ok.py', 'test_v70_ok.py', 'test_v74_ok.py', 'test_v800_ok.py', 'test_v802_ok.py']
 
     def setUp(self):
         _require_sources(self)
@@ -161,7 +161,7 @@ class TestTheScriptRunOnASmallTree(unittest.TestCase):
         r = self._run()
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
         summary = r.stdout.split('=== the slices')[1]
-        self.assertEqual(len(re.findall(r'^slice \d/6: Ran 1 tests? in \d+s - OK \(skipped=0\)$', summary, re.M)), 6, r.stdout)
+        self.assertEqual(len(re.findall(r'^slice \d/7: Ran 1 tests? in \d+s - OK \(skipped=0\)$', summary, re.M)), 7, r.stdout)
         self.assertIn('every slice passed', r.stdout)
 
     def test_a_failing_slice_fails_the_run_and_the_slices_after_it_still_run(self):
@@ -169,9 +169,9 @@ class TestTheScriptRunOnASmallTree(unittest.TestCase):
         r = self._run()
         self.assertEqual(r.returncode, 1, r.stdout + r.stderr)
         self.assertRegex(r.stdout, r'(?m)^FAIL: test_it \(test_v6_ok\.', 'the heading of the failing test is printed')
-        self.assertRegex(r.stdout, r'(?m)^slice 3/6: .*FAILED', 'the summary names the slice that failed')
-        for later in (4, 5, 6):
-            self.assertRegex(r.stdout, r'(?m)^slice %d/6: Ran 1 tests? in .*OK' % later, 'slice %d ran after the failure' % later)
+        self.assertRegex(r.stdout, r'(?m)^slice 3/7: .*FAILED', 'the summary names the slice that failed')
+        for later in (4, 5, 6, 7):
+            self.assertRegex(r.stdout, r'(?m)^slice %d/7: Ran 1 tests? in .*OK' % later, 'slice %d ran after the failure' % later)
         self.assertIn('at least one slice failed', r.stdout)
 
     def test_a_slice_that_matches_no_file_is_a_failure_and_not_a_pass(self):
@@ -180,40 +180,40 @@ class TestTheScriptRunOnASmallTree(unittest.TestCase):
         (self.tree / 'tests' / 'test_v1_ok.py').unlink()
         r = self._run()
         self.assertNotEqual(r.returncode, 0, 'a slice of a pattern that names no file went through as a pass:\n' + r.stdout)
-        self.assertRegex(r.stdout, r'(?m)^slice 2/6: .*exit 5', r.stdout)
+        self.assertRegex(r.stdout, r'(?m)^slice 2/7: .*exit 5', r.stdout)
 
 
     def test_a_slice_of_several_patterns_gets_one_verdict_for_all_of_them(self):
-        """Slice 6 names three patterns. A skip in the first and one in the last are added up, and a failure in the first is not hidden behind the OK of the last."""
-        self._write('test_v8_ok.py', "self.skipTest('first pattern')")
+        """Slice 7 names five patterns. A skip in the first and one in the last are added up, and a failure in the first is not hidden behind the OK of the last."""
+        self._write('test_v802_ok.py', "self.skipTest('first pattern')")
         self._write('test_zz_ok.py', "self.skipTest('last pattern')")
         r = self._run()
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
-        self.assertRegex(r.stdout, r'(?m)^slice 6/6: Ran 2 tests in \d+s - OK \(skipped=2\)$')
-        self._write('test_v8_ok.py', "self.fail('first pattern')")
+        self.assertRegex(r.stdout, r'(?m)^slice 7/7: Ran 2 tests in \d+s - OK \(skipped=2\)$')
+        self._write('test_v802_ok.py', "self.fail('first pattern')")
         r = self._run()
         self.assertEqual(r.returncode, 1, r.stdout + r.stderr)
-        self.assertRegex(r.stdout, r'(?m)^slice 6/6: Ran 2 tests in \d+s - FAILED \(failures=1\)')
+        self.assertRegex(r.stdout, r'(?m)^slice 7/7: Ran 2 tests in \d+s - FAILED \(failures=1\)')
 
     def test_what_failed_is_kept_in_a_file_and_is_the_report_of_the_run_that_failed(self):
         """The 8.0.0 push on the runner: two slices failed, ci.yml shows the last 60 lines of the output, so the first failure was cut off, and the second slice's last 40
         log lines were the OK run of its last pattern, not the report of the failure. The file holds both reports, by slice, whatever the end of the output shows."""
         self._write('test_v6_ok.py', "self.assertEqual(0, 1)")
-        self._write('test_v8_ok.py', "self.fail('first pattern of slice 6')")
-        self._write('test_zz_ok.py', "self.assertTrue(True)")             # the last pattern of slice 6 passes, so the log ends with an OK
+        self._write('test_v802_ok.py', "self.fail('first pattern of slice 7')")
+        self._write('test_zz_ok.py', "self.assertTrue(True)")             # the last pattern of slice 7 passes, so the log ends with an OK
         r = self._run()
         self.assertEqual(r.returncode, 1, r.stdout + r.stderr)
         digest = (self.tree / 'logs' / 'failures.txt').read_text()
-        self.assertRegex(digest, r'(?m)^--- slice 3/6: what failed')
-        self.assertRegex(digest, r'(?m)^--- slice 6/6: what failed')
+        self.assertRegex(digest, r'(?m)^--- slice 3/7: what failed')
+        self.assertRegex(digest, r'(?m)^--- slice 7/7: what failed')
         self.assertRegex(digest, r'(?m)^FAIL: test_it \(test_v6_ok\.')
-        self.assertRegex(digest, r'(?m)^FAIL: test_it \(test_v8_ok\.')
+        self.assertRegex(digest, r'(?m)^FAIL: test_it \(test_v802_ok\.')
         self.assertIn('AssertionError: 0 != 1', digest, 'the assertion message of slice 3 is in the report')
-        self.assertIn('first pattern of slice 6', digest, 'the message of slice 6 is in the report although its log ends with the OK of the last pattern')
+        self.assertIn('first pattern of slice 7', digest, 'the message of slice 7 is in the report although its log ends with the OK of the last pattern')
         # the same lines are printed too, and the file is rewritten by the next run: a pass leaves it empty
         self.assertIn('AssertionError: 0 != 1', r.stdout)
         self._write('test_v6_ok.py', 'self.assertTrue(True)')
-        self._write('test_v8_ok.py', 'self.assertTrue(True)')
+        self._write('test_v802_ok.py', 'self.assertTrue(True)')
         self.assertEqual(self._run().returncode, 0)
         self.assertEqual((self.tree / 'logs' / 'failures.txt').read_text(), '')
 

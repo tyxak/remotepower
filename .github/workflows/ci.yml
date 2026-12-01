@@ -37,11 +37,11 @@ jobs:
     # 20,234 and needs about 34, so the 30-minute limit cancelled both ("exceeded the maximum execution
     # time of 30m0s"). A cancelled run shows nothing (the suite's output goes through `tail -40`), so
     # the ceiling is the only warning: 60 minutes, so the next release does not meet it again.
-    # 8.0.0: 90, and the suite runs as six processes (tools/unittest-chunks.sh). The 8.0.0 push met the 60 minutes
+    # 8.0.0: 90, and the suite runs as seven processes (tools/unittest-chunks.sh). The 8.0.0 push met the 60 minutes
     # in three of its four jobs (two attempts) and in the fourth the test step was ended with exit code 143 after
     # 42 minutes, although the same suite takes 33 minutes on a machine with 64 GB. The cause was memory, not time:
     # one process held about 15 GB by the end (558 test modules each load their own copy of api.py) and a runner has 16.
-    # Each process holds a sixth now. The longer ceiling is headroom: a slow runner should be a late result, not a cancelled one.
+    # Each process holds a seventh now. The longer ceiling is headroom: a slow runner should be a late result, not a cancelled one.
     timeout-minutes: 90
 
     # Postgres is the ENTERPRISE DEFAULT backend (v6.1.0), and until this job
@@ -167,7 +167,7 @@ jobs:
           # make dist builds the tarball AND runs the suite against the
           # extracted staged tree — the "ships fine on dev, breaks on a fresh
           # checkout" catch that `unittest discover` alone can't make.
-          # The staged-tree suite runs as six processes too (tools/unittest-chunks.sh, called from the Makefile recipe).
+          # The staged-tree suite runs as seven processes too (tools/unittest-chunks.sh, called from the Makefile recipe).
           make dist
           ls -lh dist/
 
