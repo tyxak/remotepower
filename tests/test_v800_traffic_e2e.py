@@ -207,6 +207,12 @@ class TestTrafficInTheBrowser(unittest.TestCase):
 
     def test_the_tab_adds_the_fleet_up_and_the_busiest_address_comes_first(self):
         self.open_tab()
+        # setUp has put the saved interval back (60), and under load the server can still hold the 90 that the test before saved: ask again until the page shows the file
+        for _ in range(10):
+            if "60 s" in self.page.inner_text("#traffic-stats"):
+                break
+            self.page.wait_for_timeout(1500)
+            self.page.evaluate("async () => { await loadTraffic(); }")
         stats = self.page.inner_text("#traffic-stats")
         self.assertIn("10 / 14", stats, "ten of the fourteen hosts that run an agent are sampling")
         self.assertIn("60 s", stats)

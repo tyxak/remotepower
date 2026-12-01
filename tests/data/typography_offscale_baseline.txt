@@ -14,8 +14,7 @@
 10px|span.kanban-card-device  # host name on a task card
 10px|span.up-kind.*  # kind tag of an upcoming item on Home (maintenance, job, ...: the kind is a class of the tag)
 11px|div.bp-folder  # folder path under a blueprint name
-11px|div.cal-event.color-blue  # event text in a calendar cell, which is 90px wide
-11px|div.cal-event.color-red  # event text in a calendar cell, which is 90px wide
+11px|div.cal-event.*  # event text in a calendar cell, which is 90px wide (the colour is a class, and the colours on the page depend on the month the seeded events fall in)
 11px|div.isl-159  # weekday heads of the calendar, uppercase like a table head
 11px|div.isl-195  # column heads of the thresholds dialog grid, uppercase like a table head
 11px|div.isl-499  # monospace link target under a link name
