@@ -182,7 +182,8 @@ class TestTheWalkSpendsOneBudget(Tree):
         spent = time.perf_counter() - t
         self.assertTrue(cut)
         self.assertEqual(sorted(r['name'] for r in rows if not r.get('in_user_folder')), ['Safari'], 'what the system holds is in the list')
-        self.assertLess(spent, 12.0, 'twelve megabytes of property lists, not 150')
+        # twelve megabytes take seconds, a hundred and fifty take minutes; the limit leaves room for six test processes on one machine (15 s measured in the CI-like run)
+        self.assertLess(spent, 60.0, 'twelve megabytes of property lists, not 150')
 
 
 class TestNothingIsKeptUntilTheEnd(Tree):

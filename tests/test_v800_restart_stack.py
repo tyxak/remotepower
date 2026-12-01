@@ -256,7 +256,8 @@ class TestTheListOfUnitsReadsInTheLanguageOfThePage(unittest.TestCase):
         self.assertEqual(self._join(), 'the app workers, the scan worker and the KMIP key server')
 
     def test_a_browser_without_list_format_or_with_a_tag_it_does_not_know_falls_back_to_english(self):
-        self.ctx.eval("window.RPi18n = { current: 'de', t: function (s) { return 'x'; } };")        # no Intl at all in this V8
+        # no Intl at all: some builds of this V8 have one (the runner's does), so the test takes it away
+        self.ctx.eval("var Intl = undefined; window.RPi18n = { current: 'de', t: function (s) { return 'x'; } };")
         self.assertEqual(self._join(), 'the app workers, the scan worker and the KMIP key server')
         self.ctx.eval(self.FAKE + "window.RPi18n = { current: 'xx', t: function (s) { return 'x'; } };")
         self.assertEqual(self._join(), 'the app workers, the scan worker and the KMIP key server')
