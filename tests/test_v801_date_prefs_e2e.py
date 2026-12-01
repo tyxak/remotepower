@@ -157,6 +157,11 @@ class TestTheDatePreferencesInABrowser(unittest.TestCase):
     # ── the controls ─────────────────────────────────────────────────────────────────────────────────────────────────────────
     def test_the_two_selects_follow_the_language_picker_and_start_on_automatic(self):
         page = self.login()
+        # an earlier test's save can land after its own reset when the machine is loaded: start from the stored default, and read the page again
+        self.reset(page)
+        page.reload()
+        page.wait_for_selector("#app", state="visible", timeout=90000)
+        page.wait_for_timeout(3500)
         self.account(page)
         values = page.evaluate("() => ({ order: document.getElementById('acct-date-order').value, clock: document.getElementById('acct-clock').value,"
                                " orderOptions: [...document.querySelectorAll('#acct-date-order option')].map(o => o.value),"

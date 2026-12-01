@@ -131,7 +131,10 @@ def _until(fn, seconds=20, step=0.25):
     deadline = time.time() + seconds
     last = None
     while time.time() < deadline:
-        last = fn()
+        try:
+            last = fn()
+        except Exception:                                # a page that navigates (the change of a password signs the person in again) aborts the fetch that was in flight: ask again
+            last = None
         if last:
             return last
         time.sleep(step)
