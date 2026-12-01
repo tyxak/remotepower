@@ -243,14 +243,17 @@ class TestTheSchedulerAsksEveryTick(unittest.TestCase):
         self.saved = os.environ.get('RP_STORAGE_BACKEND')
         os.environ['RP_STORAGE_BACKEND'] = 'postgres'
         self.calls = []
-        self._orig = (storage_pg.lease, storage_pg.release_lease)
+        # the scheduler imports storage_pg when it asks, so the copy to patch is the one sys.modules holds now (a module that popped it earlier leaves a newer one)
+        import importlib
+        self.pg = importlib.import_module('storage_pg')
+        self._orig = (self.pg.lease, self.pg.release_lease)
         self.answer = [True]
-        storage_pg.lease = lambda name, holder, ttl: (self.calls.append(('lease', name, holder, ttl)) or self.answer[0])
-        storage_pg.release_lease = lambda name, holder: self.calls.append(('release', name, holder))
+        self.pg.lease = lambda name, holder, ttl: (self.calls.append(('lease', name, holder, ttl)) or self.answer[0])
+        self.pg.release_lease = lambda name, holder: self.calls.append(('release', name, holder))
         self.addCleanup(self.restore)
 
     def restore(self):
-        storage_pg.lease, storage_pg.release_lease = self._orig
+        self.pg.lease, self.pg.release_lease = self._orig
         if self.saved is None:
             os.environ.pop('RP_STORAGE_BACKEND', None)
         else:
@@ -268,7 +271,7 @@ class TestTheSchedulerAsksEveryTick(unittest.TestCase):
     def test_a_database_that_cannot_be_reached_falls_back_to_the_host_lock(self):
         def boom(*a, **k):
             raise RuntimeError('no database')
-        storage_pg.lease = boom
+        self.pg.lease = boom
         self.assertEqual(scheduler.acquire_pg_leader_lock(), 'n/a')
 
     def test_without_postgres_there_is_nothing_to_elect(self):
