@@ -1627,10 +1627,12 @@ The penetration test also tried these on its seeded copy, and they gave nothing 
 
 - The shipped nginx snippets were checked as text and against a model of nginx's location rules by the first part of the review, not on a running nginx: none is installed on the machine. The
   penetration test ran them on a real nginx (1.30, unpacked from the distribution's package and run as an ordinary user) in front of the application.
-- The full release gate was not run on the tree that the review read. The modules of the areas above, the guards that cover the whole product (the ratchets, the shape registry, the host purge,
-  the translations, the JavaScript budget) and the reproductions were. It was run once the fixes were in, on the last tree of the release: every test module on the JSON store (30,913 tests)
-  and on SQLite (29,710 tests), with no failure. The third store, PostgreSQL, was run on an earlier tree of the same release (29 tests) and not on the last commits, none of which touch
-  storage.
+- The full release gate was not run on the tree that each round read. The modules of the areas, the guards that cover the whole product (the ratchets, the shape registry, the host purge,
+  the translations, the JavaScript budget) and the reproductions were. The gate was run once the fixes of every round were in, on the commit `e98affe6`. That commit differs from the
+  release commit in the date of the release in the CHANGELOG and in this sentence, and in nothing else. It ran every test module in six processes on the JSON store (30,370 tests) and on SQLite (30,370 tests),
+  the suite inside the staged release tarball, the suite as the CI runner runs it (Python 3.14, the dependency list of `ci.yml`, six processes), bandit and a CodeQL scan with the configuration that
+  production uses, with no failure. The PostgreSQL tests (29) were not run on that commit, for the machine had no PostgreSQL server: they were run on an earlier tree of the release, and nothing in
+  the storage code has changed since. The authorization matrix was run over HTTP on earlier trees of the release and not again on the last commits, each of which has tests that drive the real stack.
 - The agents were exercised against stand-ins for the registry, the event log, `wevtutil`, plists and Homebrew, not against a Windows or macOS machine.
 - The library's own checks of a SAML response (the signature, the audience and the validity window) were not run: the machine has no `xmlsec1`, and a binary that was fetched to run it was refused. The
   parse step of the library was run on hostile XML, and the glue around it was driven with the verify step replaced.

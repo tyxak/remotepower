@@ -5,7 +5,7 @@ All notable changes to RemotePower. Newest first.
 Per-release notes (`docs/vX.Y.Z.md`) and security reviews are kept for the last three
 releases only; for an older release the entry below is the record.
 
-## v8.0.2 — "C0verMatters" — unreleased (test)
+## v8.0.2 — "C0verMatters" — 2026-12-01
 
 A release that fills in what was missing from pages you already use. One enrolment token can enrol many hosts, passwords can be remembered and can
 age, and each person can choose how dates and the clock are written. A smart group can be previewed before you save it, the Patches page shows how
