@@ -71,9 +71,16 @@ put('DEVICES_FILE', d2)
 cfg = get('CONFIG_FILE')
 cfg['last_agentless_ping'] = 0
 put('CONFIG_FILE', cfg)
+# The sweep also probes the host of acme that has a public address (8.8.4.4). A runner has a network, so the real probe waits for its answer for seconds, where a laptop without a route
+# fails at once: the probe is taken out and records what it was asked for, so the time measured is the sweep's own and the test can say which addresses and names were probed.
+PROBED = []
+real_ping = api._ping_host
+api._ping_host = lambda host, *a, **k: (PROBED.append(str(host)) or False)
 t0 = _t.time()
 api.run_agentless_reachability_if_due()
-res['stall'] = {'seconds': round(_t.time() - t0, 2), 'lookups': len([h for h in LOOKUPS if str(h).endswith('.example.test')]), 'names': sorted(set(map(str, LOOKUPS)))}
+res['stall'] = {'seconds': round(_t.time() - t0, 2), 'lookups': len([h for h in LOOKUPS if str(h).endswith('.example.test')]), 'names': sorted(set(map(str, LOOKUPS))),
+                'probed_names': sorted(h for h in PROBED if h.endswith('.example.test')), 'probed': sorted(set(PROBED))}
+api._ping_host = real_ping
 socket.getaddrinfo = real_gai
 
 # ---- site-local IPv6 is a private network
@@ -200,7 +207,8 @@ class TestWhatAHostOfATenantWritesIsNotTheOperatorsAddress(unittest.TestCase):
         s = self.r['stall']
         # only the names the tenant wrote count (they all end in .example.test): another lookup in the process (a library asking for the machine's own name) is not the sweep's
         self.assertEqual(s['lookups'], 0, 'the resolver was asked for names of a tenant\'s hosts (every name it was asked for: %s)' % s['names'])
-        self.assertLess(s['seconds'], 1.0, 'twenty hosts of a tenant behind a slow nameserver stalled the sweep for %.1fs' % s['seconds'])
+        self.assertEqual(s['probed_names'], [], 'a host of a tenant that has only a name was probed by that name')
+        self.assertLess(s['seconds'], 1.0, 'twenty hosts of a tenant behind a slow nameserver stalled the sweep for %.1fs (probed: %s)' % (s['seconds'], s['probed']))
 
     def test_site_local_ipv6_is_a_private_network(self):
         s = self.r['site_local']

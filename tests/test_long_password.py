@@ -476,6 +476,10 @@ class TestEveryPlaceThatHashesWithBcryptIsListedAndGuarded(unittest.TestCase):
             paths = [_ROOT / rel for rel in out if rel]
         except (OSError, subprocess.SubprocessError):
             paths = []
+        if not paths:
+            # no repository, or the repository of a folder further up: the staged tree of `make dist` is extracted under the checkout's own (ignored) dist/, git finds the checkout and lists
+            # nothing for the folder, and the two tests below then saw no place at all on the runner
+            paths = []
             for dirpath, dirs, files in os.walk(_ROOT):
                 dirs[:] = [d for d in dirs if d not in self.SKIP_DIRS]
                 paths.extend(Path(dirpath) / name for name in files)
