@@ -64,8 +64,10 @@ class TestVersionBumps(unittest.TestCase):
         self.assertIn(f"version-{V}-blue", (_ROOT / "README.md").read_text())
 
     def test_changelog_header_is_newest(self):
+        # The "Unreleased (test)" section above the newest release is where work on test is written down before its version
+        # is chosen (tests/test_v600.py and its siblings read past it the same way).
         first = [l for l in (_ROOT / "CHANGELOG.md").read_text().splitlines()
-                 if l.startswith("## ")][0]
+                 if l.startswith("## ") and not l.startswith("## Unreleased")][0]
         self.assertTrue(first.startswith(f'## v{V} — "{CODENAME}"'), first)
 
     def test_the_previous_release_is_a_shipped_one(self):

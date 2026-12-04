@@ -5,6 +5,42 @@ All notable changes to RemotePower. Newest first.
 Per-release notes (`docs/vX.Y.Z.md`) and security reviews are kept for the last three
 releases only; for an older release the entry below is the record.
 
+## Unreleased (test)
+
+Post-quantum cryptography, after the NSA's advice of December 2026 to move to the CNSA 2.0 algorithms now. A large quantum
+computer would break the RSA and elliptic-curve keys in use today, and traffic recorded today can be decrypted then, so the
+key exchange is changed first and the signatures that hosts trust get a post-quantum partner.
+
+### Signed agent updates and commands: ML-DSA-87
+- Agent updates could already be signed with the server's GPG key (Ed25519), and a host that pins `release.pub` refuses an
+  update or a command without a valid signature. Every release and command can now also carry an **ML-DSA-87** signature
+  (FIPS 204). Pin `release-mldsa.pub` on a host and it requires that one too; with both pinned, both must verify. Create
+  `require-pq-signatures` to refuse anything without a valid ML-DSA-87 signature. The agents check it with the Python
+  standard library, so no host needs a new package.
+- **Generate signing key** makes the ML-DSA key beside the GPG key (a server that already has the GPG key keeps it, so the
+  `release.pub` your hosts pinned stays valid). A server without `gpg` can sign with ML-DSA alone. **Sign current agent** and
+  `deploy-server.sh` write `<agent>.mldsa` beside each `.asc`. `tools/pq-sign.py` makes a key and signs off the server.
+- Release Signing shows the ML-DSA key, the signature of each agent, the key to pin, and a **post-quantum readiness** view:
+  which hosts pin an ML-DSA key, which sshd and OpenSSL offer a post-quantum key exchange, and which TLS targets agree one.
+
+### Key exchange and certificates
+- The Docker image's nginx and the bare-metal TLS template offer the hybrid **X25519MLKEM768** and **SecP384r1MLKEM1024**
+  groups first (the bare-metal installer writes the line only when the machine's OpenSSL is 3.5 or later), with the
+  classical groups after them for older clients. AES-256 comes first among the TLS 1.2 ciphers.
+- The certificates the product makes move to **P-384 with SHA-384**: the built-in CA and its server certificate (Settings
+  and `tools/gen-ca.sh`) and the scanner satellite's self-signed certificate. The KMIP CA's leaf certificates are RSA-3072,
+  signed with SHA-384. Existing CAs keep their keys until you rotate them.
+- The **TLS monitor** records the TLS version, the cipher, the certificate's key and signature algorithm, and whether the
+  server agrees a hybrid ML-KEM key exchange (asked through the openssl program, 3.5 or later on the RemotePower server).
+  A server that offers only SecP384r1MLKEM1024 has no group in common with Python's TLS library; its certificate is now read
+  through openssl, marked "not verified". The certificate chain, which the detail view had a section for, is now sent to it.
+
+### Hosts
+- The Linux agent reports sshd's key-exchange algorithms, the OpenSSH version and the OpenSSL version. With Security
+  hardening on, two check rows join the others: `linux_ssh_pq_kex` (no post-quantum key exchange in sshd) and
+  `linux_openssl_pq` (OpenSSL older than 3.5).
+- All three agents report which update and command keys they pin (names only).
+
 ## v8.0.2 — "C0verMatters" — 2026-12-01
 
 A release that fills in what was missing from pages you already use. One enrolment token can enrol many hosts, passwords can be remembered and can

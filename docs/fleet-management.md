@@ -130,6 +130,10 @@ standard library, so no host needs a new package.
   for you to copy next to the published agents. Give the server the public key as
   `release_mldsa_pubkey` in `POST /api/config` so its own check can read the signatures.
   `tools/pq-sign.py verify` checks a signature with the standard library alone.
+- **Post-quantum readiness:** the Release Signing page counts how many hosts pin an ML-DSA-87
+  key (each agent from 8.0.3 reports which keys it pins, by name only), how many sshd and
+  OpenSSL installations can do a post-quantum key exchange, and how many TLS targets agree a
+  hybrid ML-KEM key exchange. It lists the hosts and targets to act on.
 
 When the server holds a signing key, it signs every command it sends with the same key; see
 [agent-commands.md](agent-commands.md#signed-commands). A signed release that is older than

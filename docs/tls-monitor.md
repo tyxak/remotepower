@@ -72,6 +72,20 @@ For each target, the server runs:
    `tls_error`) so you can distinguish "cert is expired" from
    "cert is fine but issued by an internal CA."
 8. **DANE** — when the target has it switched on, see below.
+9. **Post-quantum key exchange** (8.0.3) — one more handshake, made by the
+   `openssl` program on the RemotePower server, to the same address. It offers
+   the hybrid groups `X25519MLKEM768`, `SecP384r1MLKEM1024` and
+   `SecP256r1MLKEM768` first and the classical groups after them, as a current
+   browser does, and records the group the server picks. The detail shows
+   **Post-quantum key exchange**: *Yes* (a hybrid ML-KEM group), *No* (a
+   classical group, or TLS 1.2) or *Unknown* with the reason. The server needs
+   OpenSSL 3.5 or later for this; with an older one every target reads
+   *Unknown*. The detail also shows the TLS version, the cipher, the
+   certificate's key and its signature algorithm.
+
+A server that offers only `SecP384r1MLKEM1024` has no group in common with
+Python's TLS library, so steps 4 and 7 fail on it. The certificate is then read
+from the openssl handshake instead and the detail says it was not verified.
 
 Each probe is bounded at ~10 seconds in the worst case (5s connect
 + 5s handshake) plus a separate verification pass of similar cost.
