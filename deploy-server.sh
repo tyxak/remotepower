@@ -461,6 +461,23 @@ PYEOF
     fi
 fi
 
+# 8.0.3: the ML-DSA-87 (post-quantum) signatures, the same way. A host that pinned release-mldsa.pub refuses an update whose
+# .mldsa signature does not match the new file, so a deploy that leaves the old one would stop every such host updating.
+# The public key in config does not change: it is the same server key.
+if [[ -f "$RP_DATA_DIR_DEPLOY/signing-mldsa/key.seed" ]]; then
+    info "Re-signing published agents with the server's ML-DSA-87 key…"
+    _rp_pq_files=()
+    for _rp_pq_agent in remotepower-agent remotepower-agent-win.py remotepower-agent-mac.py; do
+        [[ -f "/var/www/remotepower/agent/$_rp_pq_agent" ]] && _rp_pq_files+=("/var/www/remotepower/agent/$_rp_pq_agent")
+    done
+    if python3 "$SCRIPT_DIR/tools/pq-sign.py" sign --dir "$RP_DATA_DIR_DEPLOY/signing-mldsa" "${_rp_pq_files[@]}" >/dev/null; then
+        chmod 644 /var/www/remotepower/agent/*.mldsa 2>/dev/null || true
+        echo "      → ML-DSA-87 signatures written"
+    else
+        echo "      → WARNING: ML-DSA re-sign failed; use Sign current agent in the Release Signing page" >&2
+    fi
+fi
+
 info "Updating versions in config.json..."
 python3 - << 'PYEOF'
 import json, re

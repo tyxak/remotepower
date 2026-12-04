@@ -90,6 +90,13 @@ sudo touch /etc/remotepower/require-signed-commands
 #  macOS:   same /etc/remotepower paths (needs gpg: `brew install gnupg`)
 ```
 
+**Post-quantum signatures (8.0.3).** When the server also holds an ML-DSA-87 key (see
+[fleet-management.md](fleet-management.md#post-quantum-signatures-ml-dsa-87)), each command
+carries a second signature over the same text and time. Pin that key as `release-mldsa.pub`
+in the same folder and the agent checks it too; with both keys pinned, both signatures must
+verify. Create `require-pq-signatures` instead of, or beside, `require-signed-commands` to
+refuse every command without a valid ML-DSA-87 signature.
+
 With the flag set, the agent **refuses** any command that is unsigned, fails
 verification, targets a different host, carries a timestamp outside a 15-minute window,
 or repeats a command it already accepted. It reports the refusal as the command's output
