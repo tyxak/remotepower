@@ -119,7 +119,8 @@ class TestTheMacUpdateStillWorks(unittest.TestCase):
         m = re.search(r'pubkey = _release_pubkey_mac\(\)(.{0,900})', body, re.S)
         self.assertTrue(m, 'the gate moved')
         seg = m.group(1)
-        self.assertIn('if pubkey:', seg,
+        # 8.0.3: a pinned ML-DSA key (release-mldsa.pub) is the second key that turns verification on.
+        self.assertIn('if pubkey or pq_pub is not None:', seg,
                       'verification must be conditional on a key being pinned — '
                       'unpinned hosts keep the sha256-only behaviour')
         self.assertIn('_require_signed_updates_mac()', seg)

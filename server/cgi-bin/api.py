@@ -2202,6 +2202,8 @@ import resolver_health as resolver_health_mod
 # v5.0.0 CTRLMatters #C2: at-rest AES-256-GCM encryption for DR backup tarballs
 # (passphrase from RP_BACKUP_PASSPHRASE env — never persisted in the data dir).
 import backup_crypto
+# 8.0.3: ML-DSA-87 (post-quantum) signatures for the agent release and command channels, beside the GPG key.
+import pq_sign
 
 # v2.1.3: AI assistant — OpenAI-compatible + Anthropic adapters.
 import ai_provider
@@ -28831,11 +28833,13 @@ def handle_heartbeat():
         # agents pinning release.pub + require-signed-commands can verify
         # fail-closed. No key configured → fields are None and old/unpinned
         # agents ignore them (additive).
-        _cmd_sig = _cmd_sig_ts = None
+        _cmd_sig = _cmd_sig_ts = _cmd_sig_pq = None
         if dispatch_cmd is not None:
             _cmd_sig, _cmd_sig_ts = _sign_command_for_agent(dev_id, dispatch_cmd)
+            # 8.0.3: the ML-DSA-87 signature over the same text and the same time stamp.
+            _cmd_sig_pq, _cmd_sig_ts = _pq_sign_command(dev_id, dispatch_cmd, _cmd_sig_ts)
         respond(200, {'command': dispatch_cmd, 'command_sig': _cmd_sig,
-                      'command_sig_ts': _cmd_sig_ts, **common_resp})
+                      'command_sig_ts': _cmd_sig_ts, 'command_sig_pq': _cmd_sig_pq, **common_resp})
     else:
         if _uninstall_waiting:
             _settle_uninstall_mark(dev_id, now, False, True, False)   # asked for, and nothing is queued any more
@@ -36370,6 +36374,13 @@ def handle_config_save():
     if 'release_key_fingerprint' in body:
         fpr = re.sub(r'[^0-9A-Fa-f]', '', str(body.get('release_key_fingerprint', '')))[:40]
         cfg['release_key_fingerprint'] = fpr.upper()
+    # 8.0.3: the ML-DSA-87 public key of an off-server release key (tools/pq-sign.py), one base64 line. A value that is not an
+    # ML-DSA-87 public key is refused rather than stored, since a host that pins it could then never update.
+    if 'release_mldsa_pubkey' in body:
+        _pq_pub = ''.join(str(body.get('release_mldsa_pubkey') or '').split())
+        if _pq_pub and not pq_sign.decode_public(_pq_pub):
+            respond(400, {'error': 'release_mldsa_pubkey is not an ML-DSA-87 public key (one base64 line of 2592 bytes)'})
+        cfg['release_mldsa_pubkey'] = _pq_pub
 
     # v3.4.2: software metering — [{name, limit}] tracked software + allowance.
     if 'software_meters' in body:
@@ -40881,6 +40892,9 @@ def handle_agent_version():
         # agent with a pinned key knows to require + check it.
         'signed':          _AGENT_SIG_PATH.exists(),
         'key_fingerprint': str(cfg.get('release_key_fingerprint') or '').upper(),
+        # 8.0.3: the ML-DSA-87 (post-quantum) signature beside the GPG one.
+        'pq_signed':          _pq_sig_path(_AGENT_SIG_PATH).exists(),
+        'pq_key_fingerprint': pq_sign.fingerprint(_pq_release_pubkey(cfg)),
     })
 
 
@@ -40888,19 +40902,62 @@ def handle_agent_version():
 _AGENT_SIG_PATH = _AGENT_BINARY_PATH.parent / 'remotepower-agent.asc'
 
 
+def _pq_sig_path(sig_path):
+    """8.0.3: where the ML-DSA-87 signature (base64) of a file lives: beside its GPG signature, `.asc` replaced by `.mldsa`.
+    Derived at call time, so anything that moves the GPG signature moves this one with it."""
+    name = sig_path.name
+    return sig_path.with_name((name[:-4] if name.endswith('.asc') else name) + '.mldsa')
+
+
+def _pq_release_pubkey(cfg=None):
+    """The ML-DSA-87 release public key the server checks published signatures against (base64), or ''."""
+    cfg = cfg if cfg is not None else (load(CONFIG_FILE) or {})
+    return str(cfg.get('release_mldsa_pubkey') or '')
+
+
+def _read_sig_file(path):
+    try:
+        return path.read_text().strip() if path.exists() else ''
+    except OSError:
+        return ''
+
+
+def _signature_answer(sig_path, pq_sig_path, label):
+    """The body of a signature route: the GPG signature and the ML-DSA-87 one, each '' when that file is absent. 404 only when
+    neither exists, so a release signed with ML-DSA alone is still served."""
+    sig, pq_sig = _read_sig_file(sig_path), _read_sig_file(pq_sig_path)
+    if not sig and not pq_sig:
+        respond(404, {'error': f'{label} release is not signed'})
+    cfg = load(CONFIG_FILE) or {}
+    respond(200, {'signature': sig,
+                  'key_fingerprint': str(cfg.get('release_key_fingerprint') or '').upper(),
+                  'mldsa_signature': pq_sig,
+                  'pq_key_fingerprint': pq_sign.fingerprint(_pq_release_pubkey(cfg))})
+
+
+def _pq_signature_status(binpath, pq_sig_path, cfg=None):
+    """'valid' | 'invalid' | 'unsigned' | 'unverifiable' (no ML-DSA public key set) | 'not published', for one agent file."""
+    if not binpath.exists():
+        return 'not published'
+    pq_sig = _read_sig_file(pq_sig_path)
+    if not pq_sig:
+        return 'unsigned'
+    pub = _pq_release_pubkey(cfg)
+    if not pub:
+        return 'unverifiable'
+    try:
+        data = binpath.read_bytes()
+    except OSError:
+        return 'invalid'
+    return 'valid' if pq_sign.verify(pub, data, pq_sig, pq_sign.CTX_RELEASE) else 'invalid'
+
+
 def handle_agent_signature():
     """GET /api/agent/signature — the armored detached signature over the
-    canonical agent binary, or 404 if the release isn't signed. Public-ish like
+    canonical agent binary and (8.0.3) its ML-DSA-87 signature, or 404 if the release isn't signed. Public-ish like
     the binary download; the signature itself is not a secret."""
     require_auth()
-    if not _AGENT_SIG_PATH.exists():
-        respond(404, {'error': 'agent release is not signed'})
-    try:
-        sig = _AGENT_SIG_PATH.read_text()
-    except OSError:
-        respond(404, {'error': 'agent release is not signed'})
-    respond(200, {'signature': sig,
-                  'key_fingerprint': str(load(CONFIG_FILE).get('release_key_fingerprint') or '').upper()})
+    _signature_answer(_AGENT_SIG_PATH, _pq_sig_path(_AGENT_SIG_PATH), 'agent')
 
 
 def _release_signature_status(with_detail=False):
@@ -41006,6 +41063,11 @@ def _gpg_verify_detached(data_bytes, sig_text, pubkey_armored, expected_fpr=''):
 _SIGNING_GNUPGHOME = DATA_DIR / 'signing-gpg'
 
 
+def _pq_key_dir():
+    """8.0.3: the ML-DSA-87 seed of the same convenience mode (pq_sign.py; 0700 folder, 0600 file), beside the GPG home."""
+    return _SIGNING_GNUPGHOME.parent / 'signing-mldsa'
+
+
 def _signing_key_info():
     """(fingerprint, armored_public_key) of the server signing key, or (None, None)."""
     gpg = shutil.which('gpg')
@@ -41058,6 +41120,20 @@ def _sign_command_for_agent(dev_id, cmd):
         return None, None
 
 
+def _pq_sign_command(dev_id, cmd, ts=None):
+    """8.0.3: ML-DSA-87 signature over the canonical command text `rp-cmd\\nv1\\n{dev_id}\\n{ts}\\n{cmd}`, the same bytes the GPG
+    signature covers, with the command context string. `ts` is the GPG signature's time stamp when there is one, so both
+    signatures cover the same text. Returns (signature_b64 or None, ts); never raises into the heartbeat path."""
+    try:
+        if not pq_sign.has_key(_pq_key_dir()):
+            return None, ts
+        ts = int(ts) if ts is not None else int(time.time())
+        return pq_sign.sign(_pq_key_dir(), pq_sign.command_payload(dev_id, ts, cmd), pq_sign.CTX_COMMAND), ts
+    except Exception as e:
+        sys.stderr.write(f'[remotepower] ML-DSA command signing error: {e}\n')
+        return None, ts
+
+
 def handle_signing_status():
     """GET /api/signing/status — server-side signing state for the UI."""
     require_auth()
@@ -41067,7 +41143,16 @@ def handle_signing_status():
     # 8.0.2: the signatures of the Windows and macOS agents are checked with gpg, for each file, on every call. The page that shows them is the administrator's, so any other signed-in
     # role gets an empty answer and the call costs it what it did before (it was 11 ms with one agent and 38 ms with three, for a viewer's key in a loop).
     _su, _sr = verify_token(get_token_from_request())
-    _os_sigs = _os_agent_signature_status() if (_su and _resolve_role(_sr).get('admin')) else {}
+    _is_admin = bool(_su and _resolve_role(_sr).get('admin'))
+    _os_sigs = _os_agent_signature_status() if _is_admin else {}
+    # 8.0.3: the ML-DSA-87 key and signatures. Checking a signature costs about as much as the gpg one, so the per-file
+    # answers are for an administrator, like os_agents.
+    _pq_pub = _pq_release_pubkey(cfg)
+    _pq_files = {}
+    if _is_admin:
+        for _label, _bin, _psig in (('linux', _AGENT_BINARY_PATH, _pq_sig_path(_AGENT_SIG_PATH)), ('windows', _AGENT_WIN_PATH, _pq_sig_path(_AGENT_WIN_SIG_PATH)),
+                                    ('macos', _AGENT_MAC_PATH, _pq_sig_path(_AGENT_MAC_SIG_PATH))):
+            _pq_files[_label] = _pq_signature_status(_bin, _psig, cfg)
     respond(200, {
         'gpg_available':    bool(shutil.which('gpg')),
         'enabled':          bool(cfg.get('agent_signing_enabled')),
@@ -41078,6 +41163,11 @@ def handle_signing_status():
         'signature_status': _sig_status,
         'signature_detail': _sig_detail,
         'os_agents':        _os_sigs,                          # 8.0.2: the Windows and macOS agents' own signatures (an administrator's page)
+        'pq_available':     pq_sign.available(),
+        'pq_has_key':       pq_sign.has_key(_pq_key_dir()),
+        'pq_public_key':    _pq_pub,
+        'pq_fingerprint':   pq_sign.fingerprint(_pq_pub),
+        'pq_agents':        _pq_files,
     })
 
 
@@ -41089,32 +41179,50 @@ def handle_signing_generate():
     actor = require_instance_admin_auth('Agent release signing')
     if method() != 'POST':
         respond(405, {'error': 'Method not allowed'})
+    force = bool((get_json_obj()).get('force'))
     gpg = shutil.which('gpg')
-    if not gpg:
-        respond(400, {'error': 'gpg is not installed on the server'})
+    pq_ok = pq_sign.available()
+    if not gpg and not pq_ok:
+        respond(400, {'error': 'gpg is not installed on the server and its cryptography package cannot make ML-DSA keys'})
     fpr, _ = _signing_key_info()
-    if fpr and not (get_json_obj()).get('force'):
+    pq_had = pq_sign.has_key(_pq_key_dir())
+    # 8.0.3: the two keys are made together. A server that has the GPG key from an earlier release and no ML-DSA key gets
+    # only the ML-DSA key on a plain Generate, so its pinned GPG key stays valid on the hosts.
+    want_gpg = bool(gpg) and (not fpr or force)
+    want_pq = pq_ok and (not pq_had or force)
+    if not want_gpg and not want_pq:
         respond(400, {'error': 'a signing key already exists; pass force=true to replace it'})
-    if fpr:
-        shutil.rmtree(_SIGNING_GNUPGHOME, ignore_errors=True)
-    _SIGNING_GNUPGHOME.mkdir(parents=True, exist_ok=True)
-    os.chmod(_SIGNING_GNUPGHOME, 0o700)
-    env = dict(os.environ, GNUPGHOME=str(_SIGNING_GNUPGHOME))
-    params = ("%no-protection\nKey-Type: eddsa\nKey-Curve: ed25519\n"
-              "Key-Usage: sign\nName-Real: RemotePower Release\n"
-              "Expire-Date: 0\n%commit\n")
-    r = subprocess.run([gpg, '--batch', '--gen-key'], input=params.encode(),
-                       env=env, capture_output=True, timeout=120)
-    if r.returncode != 0:
-        respond(500, {'error': 'key generation failed: '
-                               + r.stderr.decode('utf-8', 'replace')[:200]})
-    fpr, pub = _signing_key_info()
+    pub = None
+    if want_gpg:
+        if fpr:
+            shutil.rmtree(_SIGNING_GNUPGHOME, ignore_errors=True)
+        _SIGNING_GNUPGHOME.mkdir(parents=True, exist_ok=True)
+        os.chmod(_SIGNING_GNUPGHOME, 0o700)
+        env = dict(os.environ, GNUPGHOME=str(_SIGNING_GNUPGHOME))
+        params = ("%no-protection\nKey-Type: eddsa\nKey-Curve: ed25519\n"
+                  "Key-Usage: sign\nName-Real: RemotePower Release\n"
+                  "Expire-Date: 0\n%commit\n")
+        r = subprocess.run([gpg, '--batch', '--gen-key'], input=params.encode(),
+                           env=env, capture_output=True, timeout=120)
+        if r.returncode != 0:
+            respond(500, {'error': 'key generation failed: '
+                                   + r.stderr.decode('utf-8', 'replace')[:200]})
+        fpr, pub = _signing_key_info()
+    pq_pub = pq_sign.generate(_pq_key_dir()) if want_pq else pq_sign.public_key_b64(_pq_key_dir())
     with _LockedUpdate(CONFIG_FILE) as cfg:
-        cfg['release_pubkey'] = pub or ''
-        cfg['release_key_fingerprint'] = (fpr or '').upper()
+        if want_gpg:
+            cfg['release_pubkey'] = pub or ''
+            cfg['release_key_fingerprint'] = (fpr or '').upper()
+        if want_pq:
+            cfg['release_mldsa_pubkey'] = pq_pub
         cfg['agent_signing_enabled'] = True
-    audit_log(actor, 'signing_key_generate', f'fingerprint={fpr}')
-    respond(200, {'ok': True, 'fingerprint': (fpr or '').upper(), 'public_key': pub or ''})
+    audit_log(actor, 'signing_key_generate',
+              f'fingerprint={fpr if want_gpg else "-"} mldsa={pq_sign.fingerprint(pq_pub)[:16] if want_pq else "-"}')
+    if pub is None:
+        fpr, pub = _signing_key_info()
+    respond(200, {'ok': True, 'fingerprint': (fpr or '').upper(), 'public_key': pub or '',
+                  'pq_fingerprint': pq_sign.fingerprint(pq_pub), 'pq_public_key': pq_pub,
+                  'generated': [k for k, v in (('gpg', want_gpg), ('mldsa', want_pq)) if v]})
 
 
 def handle_signing_sign():
@@ -41132,25 +41240,42 @@ def handle_signing_sign():
         respond(403, {'error': 'password required to sign the agent release'})
     gpg = shutil.which('gpg')
     fpr, pub = _signing_key_info()
-    if not gpg or not fpr:
+    has_gpg = bool(gpg and fpr)
+    has_pq = pq_sign.has_key(_pq_key_dir())
+    if not has_gpg and not has_pq:
         respond(400, {'error': 'no server signing key — generate one first'})
     if not _AGENT_BINARY_PATH.exists():
         respond(400, {'error': 'no published agent binary to sign'})
     env = dict(os.environ, GNUPGHOME=str(_SIGNING_GNUPGHOME))
     # 8.0.2: every published agent is signed, not the Linux agent alone. A Windows or macOS host with a pinned release key refuses an update without a valid signature
     # (fail-closed), and nothing made theirs, so such a host could never update. A file that is not published is skipped.
+    # 8.0.3: each file gets an ML-DSA-87 signature too when the server has that key. A host that pinned both keys checks both.
     signed = []
-    for label, binpath, sigpath in (('linux', _AGENT_BINARY_PATH, _AGENT_SIG_PATH), ('windows', _AGENT_WIN_PATH, _AGENT_WIN_SIG_PATH),
-                                    ('macos', _AGENT_MAC_PATH, _AGENT_MAC_SIG_PATH)):
+    for label, binpath, sigpath, pq_sigpath in (('linux', _AGENT_BINARY_PATH, _AGENT_SIG_PATH, _pq_sig_path(_AGENT_SIG_PATH)),
+                                                ('windows', _AGENT_WIN_PATH, _AGENT_WIN_SIG_PATH, _pq_sig_path(_AGENT_WIN_SIG_PATH)),
+                                                ('macos', _AGENT_MAC_PATH, _AGENT_MAC_SIG_PATH, _pq_sig_path(_AGENT_MAC_SIG_PATH))):
         if not binpath.exists():
             continue
-        r = subprocess.run([gpg, '--batch', '--yes', '--armor', '--detach-sign',
-                            '-u', fpr, '-o', str(sigpath), str(binpath)],
-                           env=env, capture_output=True, timeout=60)
-        if r.returncode != 0:
-            respond(500, {'error': ('signing failed: ' if label == 'linux' else f'signing the {label} agent failed: ')
-                                   + r.stderr.decode('utf-8', 'replace')[:200]})
+        if has_gpg:
+            r = subprocess.run([gpg, '--batch', '--yes', '--armor', '--detach-sign',
+                                '-u', fpr, '-o', str(sigpath), str(binpath)],
+                               env=env, capture_output=True, timeout=60)
+            if r.returncode != 0:
+                respond(500, {'error': ('signing failed: ' if label == 'linux' else f'signing the {label} agent failed: ')
+                                       + r.stderr.decode('utf-8', 'replace')[:200]})
+        if has_pq:
+            try:
+                _pq_sig = pq_sign.sign(_pq_key_dir(), binpath.read_bytes(), pq_sign.CTX_RELEASE)
+                _pq_tmp = pq_sigpath.with_name(pq_sigpath.name + '.tmp')
+                _pq_tmp.write_text((_pq_sig or '') + '\n')
+                os.replace(_pq_tmp, pq_sigpath)
+            except OSError as e:
+                respond(500, {'error': f'ML-DSA signing of the {label} agent failed: {e}'})
         signed.append(label)
+    if has_pq:
+        _pq_pub_now = pq_sign.public_key_b64(_pq_key_dir())
+        with _LockedUpdate(CONFIG_FILE) as cfg:
+            cfg['release_mldsa_pubkey'] = _pq_pub_now
     # Re-sync the configured release public key + fingerprint to the key we just
     # signed with. The self-check (and the verify status) compares the signature
     # against cfg['release_pubkey']; if that ever drifted from the actual signing
@@ -41163,9 +41288,12 @@ def handle_signing_sign():
             cfg['release_pubkey'] = pub
             cfg['release_key_fingerprint'] = (fpr or '').upper()
     audit_log(actor, 'agent_release_signed',
-              f'fingerprint={fpr} sha={(_get_agent_sha256() or "")[:12]} agents={",".join(signed)}')
+              f'fingerprint={fpr if has_gpg else "-"} mldsa={"yes" if has_pq else "no"} '
+              f'sha={(_get_agent_sha256() or "")[:12]} agents={",".join(signed)}')
+    _cfg_now = load(CONFIG_FILE) or {}
     respond(200, {'ok': True, 'signature_status': _release_signature_status(), 'signed': signed,
-                  'os_agents': _os_agent_signature_status()})
+                  'os_agents': _os_agent_signature_status(),
+                  'pq_signature_status': _pq_signature_status(_AGENT_BINARY_PATH, _pq_sig_path(_AGENT_SIG_PATH), _cfg_now)})
 
 
 def handle_signing_toggle():
@@ -41337,6 +41465,7 @@ def handle_win_agent_version():
     # secret (it ships to every managed host). Registered in the IP-allowlist
     # exempt list alongside its Linux sibling.
     path, sig_path, _fn, _label = _os_agent_dist()
+    pq_sig_path = _pq_sig_path(sig_path)
     sha = _sha256_file(path)
     if sha is None:
         respond(200, {'version': None, 'sha256': None, 'size': None})
@@ -41351,21 +41480,17 @@ def handle_win_agent_version():
         'size':    size,
         'signed':  sig_path.exists(),
         'key_fingerprint': str(cfg.get('release_key_fingerprint') or '').upper(),
+        'pq_signed': pq_sig_path.exists(),
+        'pq_key_fingerprint': pq_sign.fingerprint(_pq_release_pubkey(cfg)),
     })
 
 
 def handle_win_agent_signature():
-    """GET /api/agent/{win|mac}/signature — detached signature over that agent."""
+    """GET /api/agent/{win|mac}/signature — detached signatures (GPG and ML-DSA-87) over that agent."""
     require_auth()
-    _path, sig_path, _fn, label = _os_agent_dist()
-    if not sig_path.exists():
-        respond(404, {'error': f'{label} agent release is not signed'})
-    try:
-        sig = sig_path.read_text()
-    except OSError:
-        respond(404, {'error': f'{label} agent release is not signed'})
-    respond(200, {'signature': sig,
-                  'key_fingerprint': str(load(CONFIG_FILE).get('release_key_fingerprint') or '').upper()})
+    path, sig_path, _fn, label = _os_agent_dist()
+    pq_sig_path = _pq_sig_path(sig_path)
+    _signature_answer(sig_path, pq_sig_path, f'{label} agent')
 
 
 def handle_win_agent_download():

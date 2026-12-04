@@ -41,6 +41,10 @@ MAC = _ROOT / 'client' / 'remotepower-agent-mac.py'
 
 # Must stay byte-identical between the Windows and macOS agents.
 TWINNED = {
+    # 8.0.3: the ML-DSA-87 verifier, copied into all three agents by tools/sync-mldsa-verify.py from server/cgi-bin/mldsa_verify.py
+    # (test_v803_mldsa holds the Linux copy too).
+    '_mldsa_brv8', '_mldsa_expand_a', '_mldsa_hint_unpack', '_mldsa_ntt', '_mldsa_ntt_inv', '_mldsa_rej_ntt_poly',
+    '_mldsa_sample_in_ball', '_mldsa_shake', '_mldsa_unpack', '_mldsa_use_hint', 'mldsa87_verify',
     # heartbeat delta protocol
     '_apply_sysinfo_delta', '_commit_sysinfo_delta',
     # canary / honeytoken files. `_canary_path_safe` (v7.0.2) is the LOCATION
