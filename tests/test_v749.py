@@ -53,14 +53,15 @@ class TestVersionBumps(unittest.TestCase):
         changelog = (_ROOT / "CHANGELOG.md").read_text()
         self.assertIn(f'## v{V} \u2014 "{CODENAME}" \u2014 folded into v7.5.0 (no standalone release)', changelog)
 
-    def test_its_notes_and_card_left_but_the_readme_bullet_and_the_search_stay(self):
+    def test_its_notes_card_and_readme_bullet_left_but_the_search_stays(self):
+        """The README bullet left the five Recent releases at the v8.0.3 bump; the CHANGELOG entry is the record."""
         vers = sorted(p.stem for p in (_ROOT / "docs").glob("v*.md") if re.fullmatch(r"v\d+\.\d+\.\d+", p.stem))
         self.assertEqual(len(vers), 3, vers)
         self.assertNotIn(f"v{V}", vers)
         readme = (_ROOT / "README.md").read_text()
         block = readme[readme.index("### Recent releases"):]
         block = block[:block.index("\n## ")] if "\n## " in block else block
-        self.assertIn(V, re.findall(r"^- \*\*v(\d+\.\d+\.\d+)", block, re.M))
+        self.assertNotIn(V, re.findall(r"^- \*\*v(\d+\.\d+\.\d+)", block, re.M))
         html = _html()
         self.assertNotIn(V, re.findall(r"What's new \u2014 v(\d+\.\d+\.\d+)", html))
         older = html[html.index("older versions history"):]

@@ -11,7 +11,7 @@ installation.
 It found **one High issue, nine Medium issues, eight Low or hardening items and one informational item. Every one of them is fixed.** Nothing rated
 Medium or higher is open. Each fix has tests, and each test was run against the code with its fix taken out.
 
-Update the agents for the agent fixes (the agent version is 8.0.0). The server fixes need no action except where [v8.0.0.md](v8.0.0.md) says so.
+Update the agents for the agent fixes (the agent version is 8.0.0). The server fixes need no action except where the 8.0.0 entry of the CHANGELOG says so.
 
 ## What changed that a reviewer should look at
 

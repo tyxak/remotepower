@@ -5,11 +5,12 @@ All notable changes to RemotePower. Newest first.
 Per-release notes (`docs/vX.Y.Z.md`) and security reviews are kept for the last three
 releases only; for an older release the entry below is the record.
 
-## Unreleased (test)
+## v8.0.3 — "Crypt0Matters" — unreleased (test)
 
 Post-quantum cryptography, after the NSA's advice of December 2026 to move to the CNSA 2.0 algorithms now. A large quantum
 computer would break the RSA and elliptic-curve keys in use today, and traffic recorded today can be decrypted then, so the
-key exchange is changed first and the signatures that hosts trust get a post-quantum partner.
+key exchange is changed first and the signatures that hosts trust get a post-quantum partner. The release page is
+[docs/v8.0.3.md](docs/v8.0.3.md).
 
 ### Signed agent updates and commands: ML-DSA-87
 - Agent updates could already be signed with the server's GPG key (Ed25519), and a host that pins `release.pub` refuses an

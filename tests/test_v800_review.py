@@ -67,7 +67,8 @@ class TestTheSecurityReview(unittest.TestCase):
             self.assertTrue((_ROOT / "tests" / ("%s.py" % name)).exists(), name)
 
     def test_the_other_places_quote_the_same_counts(self):
-        for rel in ("docs/v8.0.0.md", "README.md", "server/html/index.html"):
+        # docs/v8.0.0.md and the What's new card left the kept windows at the v8.0.3 bump; the README bullet still quotes the counts.
+        for rel in ("README.md",):
             self.assertIn(HEADLINE.lower(), re.sub(r"\s+", " ", (_ROOT / rel).read_text()).lower(), rel)
         for rel in ("docs/security.md", "docs/README.md"):
             body = re.sub(r"\s+", " ", (_ROOT / rel).read_text()).lower()
@@ -96,22 +97,22 @@ class TestTheSecurityReview(unittest.TestCase):
             self.assertNotIn(stub, raw(), stub)
 
     def test_it_reveals_no_command_for_the_attack_and_no_infrastructure(self):
-        for rel in (DOC, "docs/v8.0.0.md"):
+        for rel in (DOC,):
             body = (_ROOT / rel).read_text()
             for needle in ("curl", "X-Token", "wget", "nc -", "tv" + "ipper", "ja" + "ove", "/home/", "10.0.0.", "ssh -i"):
                 self.assertNotIn(needle, body, (rel, needle))
 
     def test_it_keeps_clear_of_the_words_the_house_style_drops(self):
-        for rel in (DOC, "docs/v8.0.0.md"):
+        for rel in (DOC,):
             body = (_ROOT / rel).read_text().lower()
             for word in ("genuine", "verbatim", "deliberate"):
                 self.assertNotIn(word, body, (rel, word))
 
-    def test_the_card_links_the_review(self):
+    def test_the_review_stays_indexed_after_its_card_left(self):
+        """The 8.0.0 card left at the v8.0.3 bump. The review is kept (the last three) and the docs index still links it."""
         html = (_ROOT / "server" / "html" / "index.html").read_text()
-        card = html[html.index("What's new — v8.0.0"):]
-        card = card[:card.index("</details>")]
-        self.assertIn("docs/security-review-8.0.0.md", card)
+        self.assertNotIn("What's new — v8.0.0", html)
+        self.assertIn("security-review-8.0.0.md", (_ROOT / "docs" / "README.md").read_text())
 
 
 if __name__ == "__main__":

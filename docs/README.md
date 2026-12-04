@@ -77,6 +77,8 @@ holds long-form docs that don't fit there.
   code applied in most places and missed in one or two: four-eyes approval on every command, a step-up on the restores, playbook
   content for the roles that may edit it, flaws in the agents, and the server code added since 7.4.0. Fifteen medium, twenty-one
   low and three informational findings, all fixed, the scans and the mutation checks behind them, and what is still open.
+- **[v8.0.3.md](v8.0.3.md)** — "Crypt0Matters": post-quantum signatures for agent updates and commands, a hybrid key exchange,
+  P-384 certificates and a readiness view.
 - **[v8.0.2.md](v8.0.2.md)** — "C0verMatters": one enrolment token for many hosts, password history and age, software lists for Windows and macOS hosts,
   more from Windows hosts, refreshing package lists, what a CVE scan checked, a security news watch, browser extensions, SQL Server and the BIOS of a host,
   reports as Excel or PDF, and a fix for a tenant administrator who reached other tenants' data.
@@ -84,8 +86,6 @@ holds long-form docs that don't fit there.
   answer is no longer counted against your daily limits, each service has limits of its own, a Request log shows what was sent to AbuseIPDB and
   SniffCat and what your hosts' sensors sent, and an address a ban engine banned can be blocked without a score. The CVE scan checks Debian
   and Ubuntu hosts by source package and shows RPM and Alpine hosts the findings that an epoch or a revision used to hide.
-- **[v8.0.0.md](v8.0.0.md)** — "Pil0tMatters": the text size from 80% to 300%, tabs and named layouts, ten wizards, the apps
-  the agent finds on a host, three connectors and four monitor types, a read-only MCP endpoint, automatic image updates and a Traffic view of what each host talks to.
 - **[cmdb.md](cmdb.md)** — Per-asset metadata, Markdown documentation,
  and the encrypted credential vault (AES-GCM + PBKDF2). Threat model,
  API reference, backup story, disaster recovery.

@@ -797,6 +797,15 @@ def _demo_enrich_sysinfo(dev, rng, si):
             'x11_forwarding': 'no',
             'source': 'sshd -T',
         }
+        # 8.0.3: sshd's key exchange and the OpenSSH and OpenSSL versions (the post-quantum readiness view and the two
+        # opt-in check rows). About a third of the hosts are on OpenSSH 10 / OpenSSL 3.5, the rest on the 22.04 versions. Taken from
+        # the host id, not drawn, so every later draw of the host stays what it was.
+        _pq = sum(map(ord, dev['id'])) % 3 == 0
+        si['ssh_config']['openssh_version'] = '10.0p2' if _pq else '8.9p1'
+        si['ssh_config']['kex_algorithms'] = (
+            'mlkem768x25519-sha256,sntrup761x25519-sha512,curve25519-sha256' if _pq
+            else 'curve25519-sha256,ecdh-sha2-nistp256,diffie-hellman-group16-sha512')
+        si['openssl_version'] = '3.5.1' if _pq else '3.0.2'
 
     # ── v5.0.0: per-interface network throughput (Network Metrics page) ──
     # The agent reports rx/tx bits-per-second + lifetime totals per NIC; the
@@ -1820,6 +1829,13 @@ def build_devices() -> dict:
         _demo_record_fidelity(dev, rec)
         # 8.0.2, second half: what the agents of the 8.0.2 release report beyond the first half (no draw: nothing else of the host moves)
         _demo_second_half_signals(dev, rec)
+        # 8.0.3: the update and command keys each agent pins (agent_release_pins, names only). No draw, so nothing else of the host
+        # moves: two hosts require the post-quantum key, some pin both keys, some GPG alone and the rest nothing, so the readiness
+        # view on the Release Signing page has every kind of row.
+        _pins_ix = sum(map(ord, dev['id'])) % 5
+        rec['agent_release_pins'] = ('gpg,mldsa,require-pq' if dev['id'] in ('ng01', 'gt01')
+                                     else 'gpg,mldsa' if _pins_ix == 0
+                                     else 'gpg,require-signed-updates' if _pins_ix in (1, 2) else '')
         out[dev['id']] = rec
     return out
 

@@ -30,8 +30,8 @@ def _server_version():
 
 
 class TestVersionBumps(unittest.TestCase):
-    """Loosened at the v8.0.1 bump. The STRICT pins for the current release live in tests/test_v801.py; what stays here is the shape: the
-    surfaces must still agree with each other, whatever version they carry, and 8.0.0 is inside the kept windows."""
+    """Loosened at the v8.0.1 bump. Its notes and its What's new card left the kept windows at the v8.0.3 bump; its CHANGELOG entry, its review
+    and its README bullet stay, and doc search finds it through the Older releases card."""
 
     def test_readme_badge_matches_the_server(self):
         self.assertIn(f"version-{_server_version()}-blue", (_ROOT / "README.md").read_text())
@@ -40,15 +40,11 @@ class TestVersionBumps(unittest.TestCase):
         first = [l for l in (_ROOT / "CHANGELOG.md").read_text().splitlines() if l.startswith("## v")][0]
         self.assertTrue(first.startswith(f'## v{_server_version()} \u2014 "'), first)
 
-    def test_version_doc_exists_and_is_titled(self):
-        p = _ROOT / f"docs/v{V}.md"
-        self.assertTrue(p.exists(), f"docs/v{V}.md missing")
-        self.assertIn(f'# RemotePower v{V} \u2014 "{CODENAME}"', p.read_text())
+    def test_version_doc_has_left_the_keep_three_window(self):
+        """docs/v8.0.0.md went at the v8.0.3 bump. The CHANGELOG entry is the record now."""
+        self.assertFalse((_ROOT / f"docs/v{V}.md").exists(), f"docs/v{V}.md should be gone")
 
-    def test_version_doc_has_no_template_left(self):
-        body = (_ROOT / f"docs/v{V}.md").read_text()
-        for stub in ("CODENAME", "One-paragraph release summary", "## Section", "- **Change.**"):
-            self.assertNotIn(stub, body, f"unfilled template stub: {stub}")
+    def test_changelog_entry_has_no_template_left(self):
         changelog = (_ROOT / "CHANGELOG.md").read_text()
         top = changelog[changelog.index(f"## v{V}"):changelog.index(f"\n## v{PREVIOUS}")]
         for stub in ("CODENAME", "YYYY-MM-DD", "One-paragraph release summary", "Headline change"):
@@ -60,10 +56,10 @@ class TestVersionBumps(unittest.TestCase):
             self.skipTest("excluded from dist tree")
         self.assertNotIn(CODENAME, p.read_text())
 
-    def test_it_is_still_in_the_kept_windows(self):
+    def test_its_notes_and_card_left_but_the_readme_bullet_and_the_search_stay(self):
         vers = sorted(p.stem for p in (_ROOT / "docs").glob("v*.md") if re.fullmatch(r"v\d+\.\d+\.\d+", p.stem))
         self.assertEqual(len(vers), 3, f"keep exactly 3 version docs: {vers}")
-        self.assertIn(f"v{V}", vers)
+        self.assertNotIn(f"v{V}", vers)
         readme = (_ROOT / "README.md").read_text()
         block = readme[readme.index("### Recent releases"):]
         block = block[:block.index("\n## ")] if "\n## " in block else block
@@ -74,13 +70,13 @@ class TestVersionBumps(unittest.TestCase):
         html = _html()
         cards = re.findall(r"What's new \u2014 v(\d+\.\d+\.\d+)", html)
         self.assertEqual(len(cards), 3, f"cap the cards at 3: {cards}")
-        self.assertIn(V, cards)
-        head = html[:html.index(f"What's new \u2014 v{V}")]
-        self.assertIn(CODENAME.lower(), head[head.rindex('data-keywords="'):].lower())
+        self.assertNotIn(V, cards)
+        older = html[html.index("older versions history"):]
+        self.assertIn(CODENAME.lower(), older[:older.index('"')].lower(), "doc search still finds it by its codename")
 
     def test_no_dangling_links_to_the_dropped_docs(self):
         for dropped in ("v7.3.0.md", "v7.4.0.md", "v7.4.1.md", "v7.4.2.md", "v7.4.3.md", "v7.4.4.md", "v7.4.5.md",
-                        "v7.4.6.md", "v7.4.7.md", "v7.4.8.md", "v7.4.9.md"):
+                        "v7.4.6.md", "v7.4.7.md", "v7.4.8.md", "v7.4.9.md", "v8.0.0.md"):
             for rel in ("README.md", "docs/README.md", "docs/security.md", "server/html/index.html", "docs/features.md"):
                 p = _ROOT / rel
                 if p.exists():

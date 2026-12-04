@@ -436,7 +436,12 @@ class TestEagerJsPayload(unittest.TestCase):
         # and about 2,100 of them are this form, all in app.js: the table of what each provider shows (`_CLOUD_FORM`), the visibility of the input groups, the add with a refusal for
         # each provider that says what is missing, and the list row that shows the subscription or the project. The rest came with main's own changes. The labels are in index.html and the
         # translations in i18n.js, which this sum does not count. The budget is 2_854_000, 2,366 over what is measured.
-        self.assertLess(total, 2_854_000,
+        # 8.0.3 the post-quantum part of the Release Signing page: 2_864_000. The payload was 2_851_634 at the last measurement and is 2_860_285 now, 8,651 bytes
+        # more. About 6,000 are this page, all in app.js: the ML-DSA-87 key's fingerprint and public key, a row for each agent's ML-DSA signature, the Generate
+        # button for a server with one key of the two, and the readiness section (`_loadPqReadiness`, `_renderPqReadiness` with its two sortable tables);
+        # app-network.js holds the TLS monitor's protocol, key and post-quantum rows (`_tlsPqHtml`). The Release Signing page is in the eager core with the rest
+        # of Settings. The markup is in index.html and the translations in i18n.js, which this sum does not count. The budget is 2_864_000, 3,715 over.
+        self.assertLess(total, 2_864_000,
                         'the eager JS payload regressed past its budget')
 
 
