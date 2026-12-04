@@ -26150,12 +26150,20 @@ def handle_heartbeat():
             if isinstance(_sc, dict):
                 safe_sc = {}
                 for _sk in ('permit_root_login', 'password_authentication',
-                            'permit_empty_passwords', 'x11_forwarding', 'source'):
+                            'permit_empty_passwords', 'x11_forwarding', 'source', 'openssh_version'):
                     _sv = _sc.get(_sk)
                     if isinstance(_sv, str) and _sv:
                         safe_sc[_sk] = _sanitize_str(_sv, 32)
+                # 8.0.3: the key exchange sshd offers (a comma list), for the post-quantum check.
+                _kx = _sc.get('kex_algorithms')
+                if isinstance(_kx, str) and _kx:
+                    safe_sc['kex_algorithms'] = _sanitize_str(_kx, 1024)
                 if safe_sc:
                     safe_si['ssh_config'] = safe_sc
+            # 8.0.3: the host's OpenSSL version (3.5 is the first with ML-KEM).
+            _osv = si.get('openssl_version')
+            if isinstance(_osv, str) and re.fullmatch(r'[0-9]+\.[0-9]+\.[0-9]+[0-9A-Za-z.-]{0,16}', _osv):
+                safe_si['openssl_version'] = _osv
             # v6.4.3: the host's own hostname. All three agents send it on
             # every heartbeat and safe_si dropped it, so `dev['hostname']` was
             # whatever the host was called at ENROLMENT — frozen for the life

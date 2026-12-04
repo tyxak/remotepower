@@ -11981,9 +11981,44 @@ def get_ssh_config():
             v = defaults.get(key)
         if v:
             out[field] = str(v).split()[0][:32]
+    # 8.0.3: the key exchange sshd offers, for the post-quantum check. `sshd -T` lists the compiled-in default when the file sets
+    # nothing; from the file alone an absent line means "the default of this OpenSSH", which the version below decides.
+    kex = vals.get('kexalgorithms')
+    if kex:
+        out['kex_algorithms'] = ','.join(a.strip() for a in str(kex).split(',') if a.strip())[:1024]
+    ver = _openssh_version()
+    if ver:
+        out['openssh_version'] = ver
     if out:
         out['source'] = 'sshd -T' if not from_file else 'sshd_config'
     return out
+
+
+def _openssh_version():
+    """8.0.3: "9.9p1" from `ssh -V` ("OpenSSH_9.9p1, OpenSSL 3.5.0 8 Apr 2025", on stderr), or ''."""
+    ssh = _which('ssh')
+    if not ssh:
+        return ''
+    try:
+        r = subprocess.run([ssh, '-V'], capture_output=True, text=True, timeout=10)
+    except Exception:
+        return ''
+    m = re.search(r'OpenSSH_([0-9][0-9A-Za-z.]*)', (r.stderr or '') + (r.stdout or ''))
+    return m.group(1)[:16] if m else ''
+
+
+def get_openssl_version():
+    """8.0.3: the host's OpenSSL, "3.5.0", or ''. 3.5 is the first release with ML-KEM, so it decides whether the services
+    that link it (nginx, Apache, Postfix, ...) can offer a post-quantum key exchange."""
+    openssl = _which('openssl')
+    if not openssl:
+        return ''
+    try:
+        r = subprocess.run([openssl, 'version'], capture_output=True, text=True, timeout=10)
+    except Exception:
+        return ''
+    m = re.match(r'\s*OpenSSL\s+([0-9]+\.[0-9]+\.[0-9]+[0-9A-Za-z.-]*)', r.stdout or '')
+    return m.group(1)[:24] if m else ''
 
 
 def get_network_gateway():
@@ -19469,6 +19504,12 @@ def heartbeat(creds, interval=POLL_INTERVAL):
                     sysinfo['ssh_config'] = sc
             except Exception as e:
                 log.debug(f'ssh_config probe error: {e}')
+            try:
+                _osv = get_openssl_version()
+                if _osv:
+                    sysinfo['openssl_version'] = _osv
+            except Exception as e:
+                log.debug(f'openssl version probe error: {e}')
             try:
                 hk = get_ssh_hostkeys()
                 if hk:

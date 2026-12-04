@@ -68,7 +68,13 @@ sortable, filterable table.
     dnf-automatic and friends) are **opt-in**: they only render when *Security
     hardening* is enabled under Settings → Security, because password SSH and
     manual patching are reasonable choices on plenty of fleets, and an advisory
-    nobody asked for is an advisory that gets muted. `linux_disk_encryption`
+    nobody asked for is an advisory that gets muted. Two more rows join them
+    under the same switch from 8.0.3: `linux_ssh_pq_kex` warns when sshd offers
+    no post-quantum key exchange (`mlkem768x25519-sha256` or
+    `sntrup761x25519-sha512`; OpenSSH 9.0 and later offer one by default), and
+    `linux_openssl_pq` warns when the host's OpenSSL is older than 3.5, the
+    first release with ML-KEM, so the TLS services that link it cannot offer a
+    post-quantum key exchange either. `linux_disk_encryption`
     (dm-crypt / LUKS) is opt-in too, under its own *Disk encryption checks*
     setting — BitLocker and FileVault are the platform default, so their absence
     is always worth reporting, whereas an unencrypted Linux root is the norm.

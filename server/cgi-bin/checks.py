@@ -183,6 +183,60 @@ def posture_flags(si):
 # api.py) and keeps `err_delta`, their unscaled sum, as it always was.
 
 
+# 8.0.3: post-quantum readiness of a host's own crypto. Pure, so the Checks page and the readiness report read the same answer.
+SSH_PQ_KEX = ("mlkem768x25519-sha256", "sntrup761x25519-sha512", "sntrup761x25519-sha512@openssh.com")
+
+
+def _version_tuple(text):
+    """(9, 9) from "9.9p1", (3, 5, 0) from "3.5.0"; () when it does not start with a number."""
+    parts = []
+    for piece in str(text or "").split("."):
+        digits = ""
+        for ch in piece:
+            if not ch.isascii() or not ch.isdigit():
+                break
+            digits += ch
+        if not digits:
+            break
+        parts.append(int(digits))
+        if len(digits) != len(piece):
+            break
+    return tuple(parts)
+
+
+def ssh_pq_kex(sc):
+    """Whether sshd offers a post-quantum key exchange: (True | False | None, detail).
+
+    From the algorithm list when the agent read one (`sshd -T` always lists it). Without one, the compiled-in default of the
+    OpenSSH version decides: sntrup761x25519 is the default from 9.0 and mlkem768x25519 from 10.0. None when neither is known.
+    """
+    if not isinstance(sc, dict) or not sc:
+        return None, ""
+    kex = [a.strip().lower() for a in str(sc.get("kex_algorithms") or "").split(",") if a.strip()]
+    ver = str(sc.get("openssh_version") or "")
+    if kex:
+        pq = [a for a in kex if a in SSH_PQ_KEX]
+        if pq:
+            return True, "offers " + ", ".join(pq)
+        return False, "no post-quantum key exchange offered" + (f" (OpenSSH {ver})" if ver else "")
+    vt = _version_tuple(ver)
+    if not vt:
+        return None, ""
+    if vt >= (9, 0):
+        return True, f"OpenSSH {ver}: post-quantum key exchange on by default"
+    return False, f"OpenSSH {ver} has no post-quantum key exchange (9.0 or later is needed)"
+
+
+def openssl_pq(version):
+    """Whether the host's OpenSSL can do ML-KEM (3.5 or later): (True | False | None, detail)."""
+    vt = _version_tuple(version)
+    if not vt:
+        return None, ""
+    if vt >= (3, 5):
+        return True, f"OpenSSL {version} has ML-KEM"
+    return False, f"OpenSSL {version} has no ML-KEM (3.5 or later is needed for a post-quantum TLS key exchange)"
+
+
 def _is_count(v):
     return isinstance(v, (int, float)) and not isinstance(v, bool) and v == v and abs(v) < 1e12
 
@@ -1460,6 +1514,17 @@ def _host_checks(
             status,
             "; ".join(issues) if issues else "root password login and empty passwords disallowed",
         )
+
+    # 8.0.3: post-quantum key exchange in sshd and in the host's OpenSSL. Opt-in with the rest of Security hardening: traffic
+    # recorded today can be decrypted once a large quantum computer exists, so a classical-only key exchange is advice to act
+    # on, not an outage.
+    if security_hardening:
+        ok, detail = ssh_pq_kex(si.get("ssh_config"))
+        if ok is not None:
+            add("linux_ssh_pq_kex", "SSH post-quantum key exchange", "security", "ok" if ok else "warning", detail)
+        ok, detail = openssl_pq(si.get("openssl_version"))
+        if ok is not None:
+            add("linux_openssl_pq", "OpenSSL post-quantum support", "security", "ok" if ok else "warning", detail)
 
     # Automatic security updates — the Linux twin of mac_auto_update above.
     # v6.4.2: OPT-IN — many operators manage patching , so this
