@@ -9,6 +9,7 @@ import sys as _cj_sys
 from pathlib import Path as _cj_Path
 _cj_sys.path.insert(0, str(_cj_Path(__file__).resolve().parent))
 from clientjs import client_js
+import srcpin  # noqa: E402
 import re, sys, unittest
 from pathlib import Path
 
@@ -279,8 +280,11 @@ class TestV380SSRF(unittest.TestCase):
     def test_agent_require_signed_updates_fail_closed(self):
         self.assertIn('def _require_signed_updates', self.AGENT)
         self.assertIn('require-signed-updates', self.AGENT)
-        seg = self.AGENT[self.AGENT.index('pubkey = _release_pubkey()'):]
-        seg = seg[:seg.index('if pubkey:')]
+        # 8.0.3: read inside check_for_update (the command check also starts with this line now), up to the branch that
+        # verifies when a key is pinned; a pinned ML-DSA key (pq_pub) is the second key that turns it on.
+        upd = srcpin.py_function(self.AGENT, 'check_for_update')
+        seg = upd[upd.index('pubkey = _release_pubkey()'):]
+        seg = seg[:seg.index('if pubkey or pq_pub is not None:')]
         self.assertIn('_require_signed_updates()', seg)
         self.assertIn('return False', seg)
 

@@ -30481,7 +30481,11 @@ async function loadSigning() {
   if (!s) { box.innerHTML = '<div class="c-red">Failed to load signing status.</div>'; return; }
   const pk = document.getElementById('signing-pubkey');
   if (pk) pk.value = s.public_key || '';
-  if (!s.gpg_available) {
+  const pqk = document.getElementById('signing-pq-pubkey');
+  if (pqk) pqk.value = s.pq_public_key || '';
+  _loadPqReadiness();
+  // 8.0.3: without gpg the server can still sign with its ML-DSA-87 key, so the page only stops when neither works.
+  if (!s.gpg_available && !s.pq_available) {
     box.innerHTML = '<div class="settings-section"><p class="c-red">gpg is not installed on the server — server-side signing is unavailable. Install gpg, or sign off-server in CI.</p></div>';
     return;
   }
@@ -30499,16 +30503,25 @@ async function loadSigning() {
   // The Windows and macOS agents carry a signature of their own: one row each for the files that are published
   const osSig = ['windows', 'macos'].filter(k => s.os_agents && s.os_agents[k] && s.os_agents[k] !== 'not published')
     .map(k => `<div class="row-8-center mb-12"><strong>${k === 'windows' ? 'Windows agent' : 'macOS agent'}</strong> ${sigPills[s.os_agents[k]] || ''}</div>`).join('');
+  // 8.0.3: the ML-DSA-87 signature of each published agent
+  const pqNames = { linux: 'Linux agent', windows: 'Windows agent', macos: 'macOS agent' };
+  const pqSig = s.pq_has_key ? ['linux', 'windows', 'macos'].filter(k => s.pq_agents && s.pq_agents[k] && s.pq_agents[k] !== 'not published')
+    .map(k => `<div class="row-8-center mb-12"><strong>${pqNames[k]}</strong> <span class="fs-12 c-muted">ML-DSA-87</span> ${sigPills[s.pq_agents[k]] || ''}</div>`).join('') : '';
   box.innerHTML = `<div class="settings-section">
     <div class="row-8-center mb-12"><strong>Current release</strong> ${sigPill}</div>
     ${sigWhy}
     ${osSig}
+    ${pqSig}
     <div class="fs-14 c-muted mb-12">${s.has_key
       ? `Server signing key: <code class="ff-mono">${escHtml(s.fingerprint)}</code>`
       : 'No server signing key yet.'}</div>
+    <div class="fs-14 c-muted mb-12">${s.pq_has_key
+      ? `ML-DSA-87 key: <code class="ff-mono">${escHtml(s.pq_fingerprint || '')}</code>`
+      : (s.pq_available ? 'No ML-DSA-87 key yet.' : 'This server cannot make ML-DSA-87 keys (its cryptography package is older than 50).')}</div>
     <div class="row-8-center">
-      ${s.has_key
+      ${(s.has_key || s.pq_has_key)
         ? `<button class="btn-primary" data-action="signingSignNow">Sign current agent</button>
+           ${(s.pq_available && !s.pq_has_key) || (s.gpg_available && !s.has_key) ? '<button class="btn-secondary" data-action="signingGenerate" data-arg="">Generate signing key</button>' : ''}
            <button class="btn-secondary" data-action="signingGenerate" data-arg="force">Regenerate key</button>`
         : `<button class="btn-primary" data-action="signingGenerate" data-arg="">Generate signing key</button>`}
       <span id="signing-action-status" class="fs-12 c-muted"></span>
@@ -30516,6 +30529,50 @@ async function loadSigning() {
   </div>
   <div id="signing-rejections"></div>`;
   _loadSigningRejections();
+}
+
+// 8.0.3: post-quantum readiness: the server's keys, the TLS targets and the hosts (GET /api/signing/pq-readiness).
+async function _loadPqReadiness() {
+  const out = document.getElementById('signing-pq-readiness');
+  if (!out) return;
+  const r = await api('GET', '/signing/pq-readiness').catch(() => null);
+  if (!r || r.error) { out.innerHTML = '<div class="c-muted">Not available.</div>'; return; }
+  _pqReadiness = r;
+  _renderPqReadiness();
+}
+
+let _pqReadiness = null;
+function _renderPqReadiness() {
+  const out = document.getElementById('signing-pq-readiness');
+  const r = _pqReadiness;
+  if (!out || !r) return;
+  const n = v => escHtml(String(v || 0));
+  const h = r.hosts || {}, uk = h.update_keys || {}, ssh = h.ssh_pq_kex || {}, ossl = h.openssl_mlkem || {}, tls = r.tls || {}, sg = r.signing || {};
+  const yesNo = v => v ? '<span class="c-green">Yes</span>' : '<span class="c-amber">No</span>';
+  const word = { yes: '<span class="c-green">Yes</span>', no: '<span class="c-amber">No</span>', unknown: '<span class="c-muted">Unknown</span>' };
+  const keyWord = { mldsa: 'ML-DSA-87', gpg: 'GPG only', none: 'None', not_reported: 'Not reported' };
+  const hostSorted = tableCtl.sortRows('pq_hosts', r.host_rows || [], x => ({
+    name: String(x.name || '').toLowerCase(), keys: x.update_keys, ssh: x.ssh_pq_kex, openssl: x.openssl_mlkem }));
+  const tlsSorted = tableCtl.sortRows('pq_tls', r.tls_rows || [], x => ({
+    target: `${x.host}:${x.port}`, hybrid: x.pq_kex, group: x.kex_group || '', reason: x.reason || '' }));
+  const hostRows = hostSorted.map(x => `<tr><td>${escHtml(x.name)}</td><td>${escHtml(keyWord[x.update_keys] || x.update_keys)}${x.require_pq ? ' · require-pq' : ''}</td>
+      <td>${word[x.ssh_pq_kex] || ''}</td><td>${word[x.openssl_mlkem] || ''} <span class="ff-mono c-muted">${escHtml(x.openssl_version || '')}</span></td></tr>`).join('');
+  const tlsRows = tlsSorted.map(x => `<tr><td class="ff-mono">${escHtml(x.host)}:${escHtml(String(x.port))}</td><td>${word[x.pq_kex] || ''}</td>
+      <td class="ff-mono">${escHtml(x.kex_group || '—')}</td><td class="fs-12 c-muted">${escHtml(x.reason || '')}</td></tr>`).join('');
+  out.innerHTML = `
+    <div class="isl-486">
+      <div class="c-muted">ML-DSA-87 signing key</div><div>${yesNo(sg.mldsa_key)}</div>
+      <div class="c-muted">Server OpenSSL</div><div>${yesNo(sg.server_openssl_mlkem)} <span class="ff-mono c-muted">${escHtml(sg.server_openssl || '')}</span></div>
+      <div class="c-muted">Hosts that pin an ML-DSA-87 key</div><div>${n(uk.mldsa)} / ${n(h.total)} <span class="fs-12 c-muted">(GPG only ${n(uk.gpg)}, none ${n(uk.none)}, not reported ${n(uk.not_reported)}; require-pq ${n(h.require_pq)})</span></div>
+      <div class="c-muted">SSH post-quantum key exchange</div><div>${n(ssh.yes)} yes · ${n(ssh.no)} no · ${n(ssh.unknown)} unknown</div>
+      <div class="c-muted">Host OpenSSL with ML-KEM</div><div>${n(ossl.yes)} yes · ${n(ossl.no)} no · ${n(ossl.unknown)} unknown</div>
+      <div class="c-muted">TLS targets with a hybrid key exchange</div><div>${n(tls.yes)} / ${n(tls.total)} <span class="fs-12 c-muted">(${n(tls.unknown)} unknown)</span></div>
+    </div>
+    ${hostRows ? `<div class="section-title mt-12">Hosts to act on</div><div class="scrollable-table-wrap audit-scroll"><table><thead id="pq-hosts-head"><tr><th data-col="name">Host</th><th data-col="keys">Update keys</th><th data-col="ssh">SSH</th><th data-col="openssl">OpenSSL</th></tr></thead><tbody>${hostRows}</tbody></table></div>` : ''}
+    ${tlsRows ? `<div class="section-title mt-12">TLS targets to act on</div><div class="scrollable-table-wrap audit-scroll"><table><thead id="pq-tls-head"><tr><th data-col="target">Target</th><th data-col="hybrid">Hybrid</th><th data-col="group">Group</th><th data-col="reason">Reason</th></tr></thead><tbody>${tlsRows}</tbody></table></div>` : ''}`;
+
+  tableCtl.wireSortOnly('pq-hosts-head', 'pq_hosts', _renderPqReadiness);
+  tableCtl.wireSortOnly('pq-tls-head', 'pq_tls', _renderPqReadiness);
 }
 
 async function _loadSigningRejections() {

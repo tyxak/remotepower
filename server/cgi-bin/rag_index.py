@@ -624,7 +624,7 @@ def build_live_state_corpus(devices, facets=None, now=0, drift_by_dev=None):
         for k in ('os', 'os_pretty', 'group'):
             if dev.get(k):
                 summary.append(f"{k}: {dev[k]}")
-        for k in ('kernel', 'platform', 'os_pretty'):
+        for k in ('kernel', 'platform', 'os_pretty', 'openssl_version'):   # 8.0.3: openssl_version changes with a package update only
             if si.get(k):
                 summary.append(f"{k}: {si[k]}")
         # 8.0.2: the build a Windows host reports, as one label ("Windows 11 Pro 23H2 (build 22631.3593)"). The `os` text above is what the agent

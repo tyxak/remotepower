@@ -1228,6 +1228,16 @@ for _ri_name in (
     globals()[_ri_name] = getattr(rack_ipam_handlers_mod, _ri_name)
 del _ri_name
 
+# 8.0.3: post-quantum readiness of the fleet: the server's keys, TLS targets, host crypto and pinned keys
+_pq_spec = _tk_ilu.spec_from_file_location(
+    'pqc_handlers', Path(__file__).parent / 'pqc_handlers.py')
+pqc_handlers_mod = _tk_ilu.module_from_spec(_pq_spec)
+_pq_spec.loader.exec_module(pqc_handlers_mod)
+pqc_handlers_mod.bind(globals())
+for _pq_name in ('handle_pq_readiness',):
+    globals()[_pq_name] = getattr(pqc_handlers_mod, _pq_name)
+del _pq_name
+
 # (#56) one list of problems, joined from Alerts, Needs attention and Checks. A new route, so a bound
 # module; the join itself is the pure problems.py.
 _pr_spec = _tk_ilu.spec_from_file_location(
@@ -25778,6 +25788,10 @@ def _agent_mtls_ok(dev_id):
 # once per (worker, device) instead of every beat. Per-worker by design.
 _METRIC_SEEDED = set()
 
+# 8.0.3: the names an agent may report in agent_release_pins (anything else is dropped).
+_RELEASE_PIN_NAMES = frozenset({'gpg', 'mldsa', 'mldsa-unusable', 'require-signed-updates', 'require-signed-commands',
+                                'require-pq'})
+
 _DELTA_SYSINFO_FIELDS = ('packages', 'listening_ports', 'network',
                          'ssh_hostkeys', 'usb', 'autoupdate', 'ssh_config', 'capabilities')
 
@@ -26078,6 +26092,11 @@ def handle_heartbeat():
             dev['agent_update_rejected'] = _sanitize_str(_rej, 200)
         else:
             dev.pop('agent_update_rejected', None)
+        # 8.0.3: the update and command keys the host pins (names only), for the post-quantum readiness view. An agent before
+        # 8.0.3 sends nothing and the field stays absent ("not reported"); an empty string means "nothing pinned".
+        _pins = body.get('agent_release_pins')
+        if isinstance(_pins, str):
+            dev['agent_release_pins'] = ','.join(sorted({p for p in _pins.split(',') if p in _RELEASE_PIN_NAMES}))
 
         if 'sysinfo' in body and isinstance(body['sysinfo'], dict):
             si = body['sysinfo']
@@ -84413,6 +84432,7 @@ def _build_exact_routes():
         ('GET', '/api/agent/mac/signature'): handle_win_agent_signature,
         ('GET', '/api/agent/mac/download'): handle_win_agent_download,
         ('GET', '/api/signing/status'): handle_signing_status,
+        ('GET', '/api/signing/pq-readiness'): handle_pq_readiness,
         ('POST', '/api/signing/generate'): handle_signing_generate,
         ('POST', '/api/signing/sign'): handle_signing_sign,
         ('POST', '/api/signing/toggle'): handle_signing_toggle,

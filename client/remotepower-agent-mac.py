@@ -336,6 +336,28 @@ def _release_mldsa_pubkey_mac():
     return raw if len(raw) == MLDSA87_PUBLIC_KEY_BYTES else b''
 
 
+def _release_pins_mac():
+    """8.0.3: which update and command keys this host pins, for the server's post-quantum readiness view: a comma list of
+    gpg, mldsa (mldsa-unusable for a file that is not a key), require-signed-updates, require-signed-commands, require-pq.
+    Names only; the keys themselves are not sent."""
+    out = []
+    try:
+        if _release_pubkey_mac():
+            out.append('gpg')
+        pq = _release_mldsa_pubkey_mac()
+        if pq is not None:
+            out.append('mldsa' if pq else 'mldsa-unusable')
+        if _require_signed_updates_mac():
+            out.append('require-signed-updates')
+        if _require_signed_commands_mac():
+            out.append('require-signed-commands')
+        if _require_pq_signatures_mac():
+            out.append('require-pq')
+    except Exception:
+        pass
+    return ','.join(out)
+
+
 def _require_pq_signatures_mac():
     try:
         return os.path.exists(_REQUIRE_PQ_MAC)
@@ -4249,6 +4271,7 @@ def build_heartbeat(creds, poll_count, pending_output=None):
         'os':           get_os_info(),
         'version':      VERSION,
         'agent_sha256': self_sha256(),
+        'agent_release_pins': _release_pins_mac(),
     }
     global _force_sysinfo
     if poll_count <= 1 or poll_count % 12 == 0 or _force_sysinfo:

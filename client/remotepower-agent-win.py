@@ -806,11 +806,34 @@ def mldsa87_verify(public_key, message, signature, context=b''):
 # --- END mldsa87-verify ---
 
 
+def _release_pins_win():
+    """8.0.3: which update and command keys this host pins, for the server's post-quantum readiness view: a comma list of
+    gpg, mldsa (mldsa-unusable for a file that is not a key), require-signed-updates, require-signed-commands, require-pq.
+    Names only; the keys themselves are not sent."""
+    out = []
+    try:
+        if _release_pubkey_win():
+            out.append('gpg')
+        pq = _release_mldsa_pubkey_win()
+        if pq is not None:
+            out.append('mldsa' if pq else 'mldsa-unusable')
+        if _require_signed_updates_win():
+            out.append('require-signed-updates')
+        if _require_signed_commands_win():
+            out.append('require-signed-commands')
+        if _require_pq_signatures_win():
+            out.append('require-pq')
+    except Exception:
+        pass
+    return ','.join(out)
+
+
 # v6.3.1: signed COMMAND channel — parity with the Linux agent. Create
 # `require-signed-commands` in ProgramData\RemotePower and every dispatched
 # command must carry a valid detached signature (release.pub key) binding the
 # command to THIS device + a fresh timestamp. Fail-closed.
 _CMD_SIG_MAX_AGE_S = 900
+
 
 
 def _require_signed_commands_win():
@@ -7537,6 +7560,7 @@ def build_heartbeat(creds, poll_count, pending_output=None):
         'os':           get_os_info(),
         'version':      VERSION,
         'agent_sha256': self_sha256(),
+        'agent_release_pins': _release_pins_win(),
     }
     # sysinfo on a slower cadence (every ~12 polls), like the Linux agent.
     global _force_sysinfo

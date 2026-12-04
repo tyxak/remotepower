@@ -158,6 +158,7 @@ global.document = {getElementById: (id) => els[id] || null};
 global.api = async () => STATUS;
 global.escHtml = (s) => String(s);
 global._loadSigningRejections = () => {};
+global._loadPqReadiness = () => {};
 %s
 loadSigning().then(() => { process.stdout.write(box.innerHTML); });
 '''
@@ -191,6 +192,23 @@ class TestThePageDrawsEachOsAgent(unittest.TestCase):
         self.assertNotIn('Windows agent', html)
         self.assertIn('macOS agent', html)
         self.assertIn('>unsigned<', html)
+
+    def test_the_mldsa_signature_of_each_agent_has_its_own_row(self):
+        # 8.0.3
+        html = self.draw(pq_available=True, pq_has_key=True, pq_fingerprint='CD' * 32,
+                         pq_agents={'linux': 'valid', 'windows': 'invalid', 'macos': 'not published'})
+        self.assertIn('ML-DSA-87 key: <code class="ff-mono">' + 'CD' * 32, html)
+        i = html.index('Linux agent</strong> <span class="fs-12 c-muted">ML-DSA-87</span>')
+        self.assertIn('signed &amp; valid', html[i:i + 200])
+        self.assertIn('Windows agent</strong> <span class="fs-12 c-muted">ML-DSA-87</span> <span class="sev-pill sev-critical">', html)
+        self.assertNotIn('macOS agent</strong> <span class="fs-12 c-muted">ML-DSA-87', html)
+
+    def test_a_server_without_gpg_can_still_sign_with_mldsa(self):
+        html = self.draw(gpg_available=False, has_key=False, pq_available=True, pq_has_key=True, pq_fingerprint='EF' * 32)
+        self.assertNotIn('gpg is not installed', html)
+        self.assertIn('Sign current agent', html)
+        html = self.draw(gpg_available=False, has_key=False, pq_available=False)
+        self.assertIn('gpg is not installed', html)
 
     def test_a_server_that_sends_no_os_agents_draws_the_page_as_before(self):
         html = self.draw()

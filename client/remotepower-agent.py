@@ -522,6 +522,28 @@ def _is_downgrade(running, offered):
     return bool(a and b and b < a)
 
 
+def _release_pins():
+    """8.0.3: which update and command keys this host pins, for the server's post-quantum readiness view: a comma list of
+    gpg, mldsa (mldsa-unusable for a file that is not a key), require-signed-updates, require-signed-commands, require-pq.
+    Names only; the keys themselves are not sent."""
+    out = []
+    try:
+        if _release_pubkey():
+            out.append('gpg')
+        pq = _release_mldsa_pubkey()
+        if pq is not None:
+            out.append('mldsa' if pq else 'mldsa-unusable')
+        if _require_signed_updates():
+            out.append('require-signed-updates')
+        if _require_signed_commands():
+            out.append('require-signed-commands')
+        if _require_pq_signatures():
+            out.append('require-pq')
+    except Exception:
+        pass
+    return ','.join(out)
+
+
 def _require_signed_commands():
     try:
         return REQUIRE_SIGNED_CMDS_FILE.exists()
@@ -18954,6 +18976,7 @@ def heartbeat(creds, interval=POLL_INTERVAL):
         _rej = _safe_state_read('update-rejected')
         if _rej:
             payload['agent_update_rejected'] = _rej[:200]
+        payload['agent_release_pins'] = _release_pins()
 
         # v3.0.0: if the previous heartbeat asked us to collect IaC data,
         # run the requested collectors now and attach the result.
