@@ -148,6 +148,17 @@ class TestCertificatesAreP384(unittest.TestCase):
         finally:
             shutil.rmtree(work, ignore_errors=True)
 
+    def test_the_kmip_ca_and_its_leaves_are_rsa_3072_with_sha384(self):
+        spec = importlib.util.spec_from_file_location("api_v803_pqc_kmip", _CGI / "api.py")
+        api = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(api)
+        ca_pem, ca_key, _fp, _na = api._kmip_gen_ca()
+        leaf_pem = api._kmip_issue_cert("nas01", ca_pem, ca_key, 30)[0]
+        for pem in (ca_pem, leaf_pem):
+            cert = x509.load_pem_x509_certificate(pem.encode())
+            self.assertGreaterEqual(cert.public_key().key_size, 3072)
+            self.assertEqual(cert.signature_hash_algorithm.name, "sha384")
+
     def test_the_satellite_self_signed_certificate(self):
         text = (_ROOT / "packaging" / "satellite-setup.sh").read_text()
         self.assertIn("ec_paramgen_curve:P-384 -sha384", text)

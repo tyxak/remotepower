@@ -266,7 +266,7 @@ def _kmip_san_label(cn):
 
 
 def _kmip_gen_ca():
-    """Fresh RSA-3072 CA. Returns (cert_pem, key_pem, sha256_fp, not_after)."""
+    """Fresh RSA-3072 CA signed with SHA-384. Returns (cert_pem, key_pem, sha256_fp, not_after)."""
     x509, hashes, ser, rsa, NameOID, _eku, dt = _kmip_x509()
     key = rsa.generate_private_key(public_exponent=65537, key_size=3072)
     name = x509.Name([
@@ -297,7 +297,7 @@ def _kmip_gen_ca():
             # refused to import this as a CA.
             .add_extension(x509.AuthorityKeyIdentifier.from_issuer_public_key(
                 key.public_key()), critical=False)
-            .sign(key, hashes.SHA256()))
+            .sign(key, hashes.SHA384()))
     cert_pem = cert.public_bytes(ser.Encoding.PEM).decode()
     key_pem = key.private_bytes(
         ser.Encoding.PEM, ser.PrivateFormat.PKCS8,
@@ -308,13 +308,14 @@ def _kmip_gen_ca():
 
 def _kmip_issue_cert(cn, ca_cert_pem, ca_key_pem, days, server=False,
                      san_hosts=None):
-    """RSA-2048 leaf signed by the KMIP CA. Returns (cert_pem, key_pem,
+    """RSA-3072 leaf signed by the KMIP CA with SHA-384 (RSA because the storage appliances expect it; 3072
+    bits and SHA-384 are the CNSA 2.0 floor for RSA). Returns (cert_pem, key_pem,
     sha256_fingerprint, not_after_epoch)."""
     import ipaddress
     x509, hashes, ser, rsa, NameOID, ExtendedKeyUsageOID, dt = _kmip_x509()
     ca_cert = x509.load_pem_x509_certificate(ca_cert_pem.encode())
     ca_key = ser.load_pem_private_key(ca_key_pem.encode(), password=None)
-    key = rsa.generate_private_key(public_exponent=65537, key_size=2048)
+    key = rsa.generate_private_key(public_exponent=65537, key_size=3072)
     name = x509.Name([
         x509.NameAttribute(NameOID.ORGANIZATION_NAME, 'RemotePower'),
         x509.NameAttribute(NameOID.COMMON_NAME, str(cn)[:64] or 'kmip')])
@@ -358,7 +359,7 @@ def _kmip_issue_cert(cn, ca_cert_pem, ca_key_pem, days, server=False,
         sans = [x509.DNSName(_kmip_san_label(cn))]
     builder = builder.add_extension(
         x509.SubjectAlternativeName(sans), critical=False)
-    cert = builder.sign(ca_key, hashes.SHA256())
+    cert = builder.sign(ca_key, hashes.SHA384())
     cert_pem = cert.public_bytes(ser.Encoding.PEM).decode()
     key_pem = key.private_bytes(
         ser.Encoding.PEM, ser.PrivateFormat.PKCS8,
