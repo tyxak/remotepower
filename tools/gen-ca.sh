@@ -28,7 +28,7 @@
 #   --dir DIR          Output dir for ca.crt/ca.key/server.crt/server.key
 #                      (default: /etc/remotepower/tls)
 #   --renew            Re-issue ONLY the leaf from the existing CA (clients keep trust).
-#   --rsa              Use RSA-3072 instead of ECDSA P-256 (only for old clients).
+#   --rsa              Use RSA-3072 instead of ECDSA P-384 (only for old clients).
 #   --days-ca N        CA validity in days (default 3650 ≈ 10y).
 #   --days-leaf N      Leaf validity in days (default 397 — CA/Browser max; renew yearly).
 #   --nginx            Write the nginx TLS snippets (ssl directives + /ca.crt) to
@@ -120,7 +120,7 @@ genkey() {  # $1=outfile
   if [ "$USE_RSA" -eq 1 ]; then
     openssl genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:3072 -out "$1" 2>/dev/null
   else
-    openssl genpkey -algorithm EC -pkeyopt ec_paramgen_curve:P-256 -out "$1" 2>/dev/null
+    openssl genpkey -algorithm EC -pkeyopt ec_paramgen_curve:P-384 -out "$1" 2>/dev/null
   fi
   chmod 0600 "$1"
 }
@@ -146,7 +146,7 @@ basicConstraints = critical, CA:TRUE, pathlen:0
 keyUsage = critical, keyCertSign, cRLSign
 subjectKeyIdentifier = hash
 EOF
-  openssl req -x509 -new -key "$CA_KEY" -sha256 -days "$DAYS_CA" \
+  openssl req -x509 -new -key "$CA_KEY" -sha384 -days "$DAYS_CA" \
     -config "$TMP/ca.cnf" -out "$CA_CRT"
   chmod 0644 "$CA_CRT"
 fi
@@ -180,7 +180,7 @@ authorityKeyIdentifier = keyid:always
 EOF
 openssl req -new -key "$LEAF_KEY" -config "$TMP/leaf.cnf" -out "$TMP/leaf.csr"
 openssl x509 -req -in "$TMP/leaf.csr" -CA "$CA_CRT" -CAkey "$CA_KEY" \
-  -CAcreateserial -days "$DAYS_LEAF" -sha256 \
+  -CAcreateserial -days "$DAYS_LEAF" -sha384 \
   -extfile "$TMP/leaf.cnf" -extensions v3_leaf -out "$LEAF_CRT" 2>"$TMP/x509.err" \
   || die "could not issue the server certificate: $(tr '\n' ' ' < "$TMP/x509.err")"
 chmod 0644 "$LEAF_CRT"
@@ -192,12 +192,20 @@ openssl verify -x509_strict -CAfile "$CA_CRT" "$LEAF_CRT" >/dev/null \
 # ── optional nginx wiring ───────────────────────────────────────────────────
 if [ "$DO_NGINX" -eq 1 ]; then
   mkdir -p "$NGINX_SNIPPET_DIR"
+  # Post-quantum key exchange needs OpenSSL 3.5 or later. An older OpenSSL refuses the hybrid group names and nginx
+  # would not start, so the line is written only when this machine's OpenSSL lists ML-KEM.
+  PQ_GROUPS_LINE="# ssl_ecdh_curve: this OpenSSL has no ML-KEM (3.5 or later adds it); nginx uses its classical default."
+  if openssl list -kem-algorithms 2>/dev/null | grep -qi 'mlkem768'; then
+    PQ_GROUPS_LINE="ssl_ecdh_curve      X25519MLKEM768:SecP384r1MLKEM1024:X25519:secp384r1:prime256v1;"
+  fi
   cat > "$NGINX_SNIPPET_DIR/remotepower-ssl.conf" <<EOF
 # Managed by tools/gen-ca.sh — RemotePower self-signed TLS.
 ssl_certificate     $LEAF_CRT;
 ssl_certificate_key $LEAF_KEY;
 ssl_protocols       TLSv1.2 TLSv1.3;
-ssl_ciphers         ECDHE-ECDSA-AES128-GCM-SHA256:ECDHE-RSA-AES128-GCM-SHA256:ECDHE-ECDSA-CHACHA20-POLY1305:ECDHE-RSA-CHACHA20-POLY1305:ECDHE-ECDSA-AES256-GCM-SHA384:ECDHE-RSA-AES256-GCM-SHA384;
+# Hybrid ML-KEM groups first, so recorded traffic cannot be decrypted later by a quantum computer.
+$PQ_GROUPS_LINE
+ssl_ciphers         ECDHE-ECDSA-AES256-GCM-SHA384:ECDHE-RSA-AES256-GCM-SHA384:ECDHE-ECDSA-CHACHA20-POLY1305:ECDHE-RSA-CHACHA20-POLY1305:ECDHE-ECDSA-AES128-GCM-SHA256:ECDHE-RSA-AES128-GCM-SHA256;
 ssl_prefer_server_ciphers off;
 ssl_session_cache   shared:RPTLS:10m;
 ssl_session_tickets off;

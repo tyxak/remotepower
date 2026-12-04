@@ -42851,7 +42851,8 @@ def _valid_tls_host(h):
 def _tls_gen_self_signed(hosts, out_dir):
     """Create (or reuse) a private CA and (re)issue a server leaf for `hosts`,
     in Python via the cryptography library — the web user needs no root and no
-    openssl CLI. Mirrors tools/gen-ca.sh: ECDSA P-256, SAN (DNS+IP), serverAuth
+    openssl CLI. Mirrors tools/gen-ca.sh: ECDSA P-384 signed with SHA-384 (the CNSA 2.0 choice
+    until browsers accept ML-DSA certificates), SAN (DNS+IP), serverAuth
     EKU, CA ~10y / leaf 397d. Reusing the CA keeps enrolled agents' trust across
     a re-issue. Returns the CA SHA-256 fingerprint + the written paths."""
     import datetime
@@ -42884,7 +42885,7 @@ def _tls_gen_self_signed(hosts, out_dir):
         ca_cert = x509.load_pem_x509_certificate(ca_crt_p.read_bytes())
         ca_key = serialization.load_pem_private_key(ca_key_p.read_bytes(), password=None)
     else:
-        ca_key = ec.generate_private_key(ec.SECP256R1())
+        ca_key = ec.generate_private_key(ec.SECP384R1())
         ca_name = x509.Name([
             x509.NameAttribute(NameOID.COMMON_NAME, 'RemotePower Internal CA'),
             x509.NameAttribute(NameOID.ORGANIZATION_NAME, 'RemotePower')])
@@ -42900,7 +42901,7 @@ def _tls_gen_self_signed(hosts, out_dir):
                 data_encipherment=False, key_agreement=False, key_cert_sign=True,
                 crl_sign=True, encipher_only=False, decipher_only=False), critical=True)
             .add_extension(x509.SubjectKeyIdentifier.from_public_key(ca_key.public_key()), critical=False)
-            .sign(ca_key, hashes.SHA256()))
+            .sign(ca_key, hashes.SHA384()))
         _write(ca_crt_p, ca_cert.public_bytes(serialization.Encoding.PEM), 0o644)
         _write(ca_key_p, ca_key.private_bytes(
             serialization.Encoding.PEM, serialization.PrivateFormat.PKCS8,
@@ -42927,7 +42928,7 @@ def _tls_gen_self_signed(hosts, out_dir):
     except x509.ExtensionNotFound:
         akid = x509.AuthorityKeyIdentifier.from_issuer_public_key(ca_key.public_key())
 
-    leaf_key = ec.generate_private_key(ec.SECP256R1())
+    leaf_key = ec.generate_private_key(ec.SECP384R1())
     leaf_cert = (x509.CertificateBuilder()
         .subject_name(x509.Name([
             x509.NameAttribute(NameOID.COMMON_NAME, cn),
@@ -42946,7 +42947,7 @@ def _tls_gen_self_signed(hosts, out_dir):
             crl_sign=False, encipher_only=False, decipher_only=False), critical=True)
         .add_extension(x509.SubjectKeyIdentifier.from_public_key(leaf_key.public_key()), critical=False)
         .add_extension(akid, critical=False)
-        .sign(ca_key, hashes.SHA256()))
+        .sign(ca_key, hashes.SHA384()))
     _write(leaf_crt_p, leaf_cert.public_bytes(serialization.Encoding.PEM), 0o644)
     _write(leaf_key_p, leaf_key.private_bytes(
         serialization.Encoding.PEM, serialization.PrivateFormat.PKCS8,

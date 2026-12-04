@@ -69,7 +69,7 @@ if [ -n "$SELF_SIGNED_CN" ]; then
   RP_TLS_KEY="$CONF/satellite.key"
   if [ ! -f "$RP_TLS_CERT" ]; then
     log "Generating self-signed cert for CN=${SELF_SIGNED_CN}"
-    openssl req -x509 -newkey rsa:2048 -nodes -days 825 \
+    openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:P-384 -sha384 -nodes -days 825 \
       -keyout "$RP_TLS_KEY" -out "$RP_TLS_CERT" \
       -subj "/CN=${SELF_SIGNED_CN}" \
       -addext "subjectAltName=DNS:${SELF_SIGNED_CN}" >/dev/null 2>&1
