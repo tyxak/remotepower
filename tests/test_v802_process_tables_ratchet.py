@@ -46,6 +46,7 @@ READ = {
     ('appliance_sensor_handlers.py', '_pending'): ('hosts', 'the day\'s counts of a host that have not been written; taken out when they are written'),
     ('ip_intel_handlers.py', '_REQLOG_PENDING'): ('bounded', 'the request samples that wait for the write; swapped out when it is made'),
     ('oncall_handlers.py', '_last_escalation_tick'): ('scalar', 'a stamp of one element'),
+    ('tls_monitor.py', '_OPENSSL_PQ'): ('scalar', 'one element: the path of an openssl that can offer ML-KEM, found once per process (8.0.3)'),
     ('scheduler.py', '_LEADER'): ('scalar', 'which worker runs the scheduler'),
     ('snmp.py', '_V3_ENGINE_CACHE'): ('config', 'the engine of each SNMPv3 target (host, port, user) that a monitor names; dropped when it fails'),
     ('storage.py', '_CONNS'): ('code keys', 'one connection for each data directory'),

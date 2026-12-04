@@ -112,6 +112,18 @@ def handle_tls_list() -> None:
             'dane_status':     r.get('dane_status', 'not_checked'),
             'dane_records':    r.get('dane_records', []),
             'dane_error':      r.get('dane_error', ''),
+            # The detail view has drawn a "Full chain" section since the probe started reading the chain; the field never
+            # reached it (8.0.3).
+            'chain':           r.get('chain', []) if isinstance(r.get('chain'), list) else [],
+            # 8.0.3: post-quantum readiness of the connection and the certificate
+            'tls_version':     r.get('tls_version', ''),
+            'cipher':          r.get('cipher', ''),
+            'key_type':        r.get('key_type', ''),
+            'key_bits':        r.get('key_bits', 0),
+            'sig_alg':         r.get('sig_alg', ''),
+            'pq_kex':          r.get('pq_kex', 'unknown'),
+            'kex_group':       r.get('kex_group', ''),
+            'pq_error':        r.get('pq_error', ''),
         })
     out.sort(key=lambda x: (x['status'] != 'critical',
                             x['status'] != 'warning',

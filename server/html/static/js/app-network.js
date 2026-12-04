@@ -1033,6 +1033,15 @@ async function tlsScanNow() {
   loadTLS();
 }
 
+// 8.0.3: does the server agree a hybrid ML-KEM key exchange when it is offered one. "Unknown" carries the reason (an
+// openssl older than 3.5 on the RemotePower server, a failed connection).
+function _tlsPqHtml(t) {
+  const g = t.kex_group ? ` <span class="ff-mono c-muted">${escHtml(t.kex_group)}</span>` : '';
+  if (t.pq_kex === 'yes') return `<span class="c-green">Yes</span>${g}`;
+  if (t.pq_kex === 'no') return `<span class="c-amber">No</span>${g}${t.pq_error ? ` <span class="c-muted">${escHtml(t.pq_error)}</span>` : ''}`;
+  return `<span class="c-muted">Unknown${t.pq_error ? ': ' + escHtml(t.pq_error) : ''}</span>`;
+}
+
 function tlsDetailOpen(id) {
   const t = _tlsTargets.find(x => x.id === id);
   if (!t) return;
@@ -1155,6 +1164,9 @@ function tlsDetailOpen(id) {
       <div class="c-muted">SAN</div><div>${sans}</div>
       <div class="c-muted">DNS A/AAAA</div><div class="ff-mono">${(t.addresses || []).map(escHtml).join(', ') || '—'}</div>
       <div class="c-muted">Warn / Critical</div><div>${t.warn_days}d / ${t.crit_days}d</div>
+      <div class="c-muted">Protocol</div><div class="ff-mono">${fmt(t.tls_version, '—')}${t.cipher ? ' · ' + escHtml(t.cipher) : ''}</div>
+      <div class="c-muted">Certificate key</div><div class="ff-mono">${fmt(t.key_type, '—')}${t.key_bits && !String(t.key_type || '').startsWith('EC') ? ' ' + escHtml(String(t.key_bits)) : ''}${t.sig_alg ? ' · ' + escHtml(t.sig_alg) : ''}</div>
+      <div class="c-muted">Post-quantum key exchange</div><div>${_tlsPqHtml(t)}</div>
     </div>
     ${errs}
     ${chainHtml}

@@ -36,11 +36,15 @@ the rest of the project's storage.
 
 from __future__ import annotations
 
+import base64
 import ipaddress
 
 import ssrf_ip
 import socket
+import re
+import shutil
 import ssl
+import subprocess  # nosec B404 — openssl s_client with an argument list, for the key-exchange probe
 import time
 from typing import Any
 
@@ -259,6 +263,131 @@ def _parse_cert_der(der: bytes) -> dict:
     except Exception:  # noqa: BLE001 — extension absent or parse error
         out["san"] = []
 
+    # 8.0.3: the key and the signature algorithm, for the post-quantum view. A quantum computer breaks RSA and elliptic-curve
+    # keys alike; what CNSA 2.0 asks of a classical certificate in the meantime is P-384 or RSA-3072 and SHA-384.
+    out["key_type"], out["key_bits"] = _cert_key(cert)
+    try:
+        out["sig_alg"] = str(cert.signature_algorithm_oid._name or cert.signature_algorithm_oid.dotted_string)
+    except Exception:  # noqa: BLE001
+        out["sig_alg"] = ""
+
+    return out
+
+
+def _cert_key(cert) -> tuple[str, int]:
+    """(``key_type``, ``key_bits``) of a certificate's public key: ``RSA``, ``EC P-384``, ``Ed25519``, ``ML-DSA-87``, ..."""
+    try:
+        from cryptography.hazmat.primitives.asymmetric import ec, ed448, ed25519, rsa
+        key = cert.public_key()
+    except Exception:  # noqa: BLE001 — a key type this cryptography does not know
+        return "", 0
+    if isinstance(key, rsa.RSAPublicKey):
+        return "RSA", int(key.key_size)
+    if isinstance(key, ec.EllipticCurvePublicKey):
+        names = {"secp256r1": "P-256", "secp384r1": "P-384", "secp521r1": "P-521"}
+        return "EC " + names.get(key.curve.name, key.curve.name), int(key.key_size)
+    if isinstance(key, ed25519.Ed25519PublicKey):
+        return "Ed25519", 256
+    if isinstance(key, ed448.Ed448PublicKey):
+        return "Ed448", 456
+    name = type(key).__name__.replace("PublicKey", "").lstrip("_")
+    if name.upper().startswith("MLDSA"):
+        return "ML-DSA-" + name[5:], 0
+    return name, 0
+
+
+# 8.0.3: the key exchange a server agrees to. Python's ssl module cannot offer a group or read the one that was agreed, so this
+# asks the openssl program: it offers the hybrid ML-KEM groups first and the classical ones after, as a current browser does, and
+# reads back the group the server picked. A server that picks a classical group (or speaks TLS 1.2) gets "no".
+PQ_HYBRID_GROUPS = ("X25519MLKEM768", "SecP384r1MLKEM1024", "SecP256r1MLKEM768")
+_PQ_OFFER = ":".join(PQ_HYBRID_GROUPS + ("X25519", "secp384r1", "prime256v1"))
+_OPENSSL_PQ: list = []      # [path or ""], filled once per process
+
+
+def _openssl_with_mlkem() -> str:
+    """The path of an openssl program that can offer ML-KEM (3.5 or later), or ""."""
+    if not _OPENSSL_PQ:
+        path = shutil.which("openssl") or ""
+        if path:
+            try:
+                r = subprocess.run([path, "list", "-kem-algorithms"], capture_output=True, text=True,
+                                   timeout=10)  # nosec B603 — fixed arguments
+                if "mlkem768" not in (r.stdout or "").lower():
+                    path = ""
+            except (OSError, subprocess.SubprocessError):
+                path = ""
+        _OPENSSL_PQ.append(path)
+    return _OPENSSL_PQ[0]
+
+
+def _probe_pq_kex(connect_ip: str, port: int, host: str, starttls: str = "none") -> dict:
+    """Which key-exchange group the server agrees when it is offered the hybrid ML-KEM groups first.
+
+    Returns ``{"pq_kex": "yes"|"no"|"unknown", "kex_group": str, "pq_error": str}`` and, for the caller only, ``_der`` (the
+    leaf certificate), ``_version`` and ``_cipher`` as openssl saw them: a server that only offers SecP384r1MLKEM1024 (the
+    CNSA 2.0 choice) has no group in common with Python's ssl module, and this is then the only way to read its certificate.
+    ``connect_ip`` is the address the main probe already vetted (an IP literal), so this connects where that one did.
+    Never raises.
+    """
+    out = {"pq_kex": "unknown", "kex_group": "", "pq_error": "", "_der": b"", "_version": "", "_cipher": ""}
+    openssl = _openssl_with_mlkem()
+    if not openssl:
+        out["pq_error"] = "the server's openssl cannot offer ML-KEM (OpenSSL 3.5 or later is needed)"
+        return out
+    try:
+        ipaddress.ip_address(connect_ip)
+    except ValueError:
+        out["pq_error"] = "no vetted address"
+        return out
+    target = f"[{connect_ip}]:{port}" if ":" in connect_ip else f"{connect_ip}:{port}"
+    cmd = [openssl, "s_client", "-connect", target, "-groups", _PQ_OFFER, "-showcerts"]
+    try:
+        ipaddress.ip_address(host)
+        cmd.append("-noservername")
+    except ValueError:
+        if host.startswith("-"):
+            out["pq_error"] = "host name not usable"
+            return out
+        cmd += ["-servername", host]
+    if starttls and starttls != "none":
+        cmd += ["-starttls", starttls]
+    try:
+        r = subprocess.run(cmd, input="", capture_output=True, text=True,
+                           timeout=CONNECT_TIMEOUT_S + HANDSHAKE_TIMEOUT_S)  # nosec B603 — argument list, vetted address
+    except subprocess.TimeoutExpired:
+        out["pq_error"] = "timed out"
+        return out
+    except OSError as e:
+        out["pq_error"] = f"openssl did not run: {e}"
+        return out
+    text = (r.stdout or "") + "\n" + (r.stderr or "")
+    pem = re.search(r"-----BEGIN CERTIFICATE-----\s*(.+?)\s*-----END CERTIFICATE-----", text, re.S)
+    if pem:
+        try:
+            out["_der"] = base64.b64decode("".join(pem.group(1).split()), validate=True)
+        except ValueError:
+            pass
+    m = re.search(r"(?m)^New, (TLSv[0-9.]+), Cipher is (\S+)", text)
+    if m:
+        out["_version"], out["_cipher"] = m.group(1), m.group(2)
+    # OpenSSL names a KEM group (the hybrids) on one line and an elliptic-curve group on another:
+    #   "Negotiated TLS1.3 group: SecP384r1MLKEM1024" / "Peer Temp Key: X25519, 253 bits" / "Peer Temp Key: ECDH, secp384r1, 384 bits"
+    m = re.search(r"Negotiated TLS1\.3 group:\s*(\S+)", text)
+    group = m.group(1) if m else ""
+    if not group:
+        m = re.search(r"(?m)^(?:Peer|Server) Temp Key:\s*(?:ECDH,\s*)?([^,\s]+)", text)
+        group = m.group(1) if m else ""
+    if out["_version"] and out["_version"] != "TLSv1.3":
+        out["pq_kex"] = "no"
+        out["kex_group"] = group
+        out["pq_error"] = f"{out['_version']} has no post-quantum key exchange"
+        return out
+    if group:
+        out["kex_group"] = group
+        out["pq_kex"] = "yes" if "mlkem" in group.lower() else "no"
+        return out
+    last = [ln.strip() for ln in text.splitlines() if ln.strip() and ln.strip() != "DONE"]
+    out["pq_error"] = (last[-1] if last else f"openssl exited {r.returncode}")[:200]
     return out
 
 
@@ -453,6 +582,15 @@ def _probe_tls(host: str, port: int, connect_address: str = "",
         "dane_status": "not_checked",
         "dane_records": [],
         "dane_error": "",
+        # 8.0.3: what the connection and the certificate use (post-quantum readiness)
+        "tls_version": "",
+        "cipher": "",
+        "key_type": "",
+        "key_bits": 0,
+        "sig_alg": "",
+        "pq_kex": "unknown",      # yes / no / unknown: does the server agree a hybrid ML-KEM key exchange
+        "kex_group": "",
+        "pq_error": "",
     }
     if dns_err:
         return result
@@ -497,6 +635,12 @@ def _probe_tls(host: str, port: int, connect_address: str = "",
         chain_ders = []
         with ctx.wrap_socket(sock, server_hostname=host) as tls:
             der = tls.getpeercert(binary_form=True) or b""
+            try:
+                result["tls_version"] = tls.version() or ""
+                _ci = tls.cipher()
+                result["cipher"] = (_ci[0] if _ci else "") or ""
+            except Exception:  # noqa: BLE001
+                pass
             # master-improvement-scoping #99: full-chain view where the stdlib
             # exposes it (get_unverified_chain(), a provisional API added in
             # Python 3.13 -- absent/erroring on older Python or an odd TLS
@@ -517,13 +661,15 @@ def _probe_tls(host: str, port: int, connect_address: str = "",
         return result
     except ssl.SSLError as e:
         result["tls_error"] = f"TLS error: {e}"
-        return result
+        pq_only = True
     except OSError as e:
         result["tls_error"] = f"connection failed: {e}"
         return result
     except Exception as e:  # noqa: BLE001
         result["tls_error"] = f"unexpected error: {e}"
         return result
+    else:
+        pq_only = False
     finally:
         if sock is not None:
             try:
@@ -531,11 +677,29 @@ def _probe_tls(host: str, port: int, connect_address: str = "",
             except Exception:  # noqa: BLE001
                 pass
 
+    # 8.0.3: the key exchange, through openssl (see _probe_pq_kex).
+    pq = _probe_pq_kex(connect_ip, port, host, starttls)
+    pq_der, pq_version, pq_cipher = pq.pop("_der"), pq.pop("_version"), pq.pop("_cipher")
+    result.update(pq)
+    if pq_only:
+        # Python's ssl module could not agree a group with the server. A server that offers only SecP384r1MLKEM1024 is
+        # one; openssl can, and its copy of the certificate is the same certificate.
+        if not pq_der:
+            return result
+        der = pq_der
+        result["tls_error"] = ""
+        result["tls_version"], result["cipher"] = pq_version, pq_cipher
+        result["verify_error"] = ("not verified: Python's TLS library has no key exchange in common with this server "
+                                  f"(it agreed {result['kex_group'] or 'a group'} with openssl)")
+
     parsed = _parse_cert_der(der)
     result["expires_at"] = parsed.get("expires_at", 0)
     result["issuer"] = parsed.get("issuer", "")
     result["subject"] = parsed.get("subject", "")
     result["san"] = parsed.get("san", [])
+    result["key_type"] = parsed.get("key_type", "")
+    result["key_bits"] = parsed.get("key_bits", 0)
+    result["sig_alg"] = parsed.get("sig_alg", "")
     # master-improvement-scoping #99: intermediates + root, when the stdlib
     # exposed them above. Leaf is NOT repeated here (already the top-level
     # subject/issuer/expires_at) -- an empty list just means either the
@@ -557,6 +721,9 @@ def _probe_tls(host: str, port: int, connect_address: str = "",
     # Stash the DER for the caller — used by DANE comparison if requested.
     # Not exposed in the API response (it's binary).
     result["_der"] = der
+
+    if pq_only:
+        return result
 
     # Second pass: verify against the system trust store. Errors here
     # become ``verify_error`` rather than ``tls_error`` so an internal
