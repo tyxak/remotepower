@@ -257,6 +257,15 @@ class TestTheDebugLog(_Hunt):
         self.assertNotIn(PUB, row['sent'], 'the entry holds the prompt as it left')
         self.assertTrue(row['answer'])
 
+    def test_it_says_what_each_log_gave_and_only_the_newest_keep_the_whole_prompt(self):
+        for i in range(5):
+            self.hunt({'enabled': True, 'daily_cap': 50}, journal=[f'a failed line number {i} ' + 'x' * 300] + [f'run {i} failed {n} ' + 'y' * 300 for n in range(20)])
+            self.run_once()
+        rows = [r for r in self.log() if r.get('sent')]
+        self.assertEqual(rows[-1]['files'][0], ['journal', 21, 21])
+        self.assertEqual([bool(r.get('cut')) for r in rows], [True, True, False, False, False])
+        self.assertGreater(len(rows[-1]['sent']), self.mod.LOG_TEXT_CHARS)
+
     def test_a_failed_call_and_a_run_with_nothing_new_are_entries(self):
         self.reply = {'ok': False, 'error': 'no model'}
         self.run_once()

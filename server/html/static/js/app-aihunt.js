@@ -67,13 +67,17 @@ function _ahLogDetail(r) {
     out.push(`<div class="hint">${escHtml(r.provider || '')} ${escHtml(r.model || '')} · ${escHtml(String(r.seconds))} s</div>`);
     out.push(`<div class="hint"><span>Lines sent</span>: ${escHtml(String(r.lines))} / ${escHtml(String(r.held))}</div>`);
   }
+  if ((r.files || []).length) {
+    const rows = r.files.map(f => `<div class="mono-12 text-break">${escHtml(String(f[0]))}: ${escHtml(String(f[1]))} / ${escHtml(String(f[2]))}</div>`).join('');
+    out.push(`<details><summary>Logs read</summary><div class="scroll-cap-sm">${rows}</div></details>`);
+  }
   if (r.reported !== undefined) {
     out.push(`<div class="hint"><span>Findings in the answer</span>: ${escHtml(String(r.reported))} · <span>kept</span>: ${escHtml(String(r.kept))} · <span>alerts</span>: ${escHtml(String(r.alerts))}</div>`);
     if (!r.auto_block) out.push('<div class="hint">Auto-block is off.</div>');
   }
   for (const b of r.blocks || []) out.push(`<div class="hint"><span class="mono-12">${escHtml(b.ip || '')}</span> ${escHtml(b.done || '')} ${escHtml(b.why || '')}</div>`);
   if (r.answer) out.push(`<details><summary>Answer</summary><div class="mono-12 text-break scroll-cap">${escHtml(r.answer)}</div></details>`);
-  if (r.sent) out.push(`<details><summary>Prompt</summary><div class="mono-12 text-break scroll-cap">${r.sent.split('\n').map(escHtml).join('<br>')}</div></details>`);
+  if (r.sent) out.push(`<details><summary>Prompt</summary>${r.cut ? '<div class="hint">Only the start of an older prompt is kept.</div>' : ''}<div class="mono-12 text-break scroll-cap">${r.sent.split('\n').map(escHtml).join('<br>')}</div></details>`);
   return out.join('');
 }
 

@@ -194,13 +194,23 @@ def select_lines(sources, seen):
                 continue
             taken.add(key)
             fresh.append((len(fresh), str(name)[:80], text))
-    ranked = sorted(fresh, key=lambda r: (0 if _SUSPECT.search(r[2]) else 1, -r[0]))
+    # each source takes a turn, its suspicious lines first and then its newest, so one noisy log does not fill the run
+    queues = {}
+    for row in sorted(fresh, key=lambda r: (0 if _SUSPECT.search(r[2]) else 1, -r[0])):
+        queues.setdefault(row[1], []).append(row)
     picked, size = [], 0
-    for row in ranked:
-        if len(picked) >= LINES_PER_RUN or size + len(row[2]) > CHARS_PER_RUN:
-            break
-        picked.append(row)
-        size += len(row[2]) + 1
+    turns = [iter(q) for q in queues.values()]
+    while turns:
+        for turn in list(turns):
+            row = next(turn, None)
+            if row is None or size + len(row[2]) > CHARS_PER_RUN:
+                turns.remove(turn)
+                continue
+            if len(picked) >= LINES_PER_RUN:
+                turns = []
+                break
+            picked.append(row)
+            size += len(row[2]) + 1
     return [(name, text) for _i, name, text in sorted(picked)]
 
 

@@ -24,7 +24,7 @@ The hunt runs under `remotepower-scheduler`. The page says so when the scheduler
 
 ## What it reads
 
-For one host at a time: its journal, the lines your [log watch rules](log-watch.md) collected, and the latest sweep of `/var/log`. The hunt asks the host for a new sweep when the stored one is older than the interval.
+For one host at a time: its journal, the lines your [log watch rules](log-watch.md) collected, and the latest sweep of `/var/log`. The hunt asks the host for a new sweep when the stored one is older than the interval. The lines of one run are shared between the logs, so one noisy log does not fill it. A Linux agent from 8.0.4 always puts up to eight web access logs in the sweep; the sweep looks at files directly under `/var/log` and one folder down that changed in the last day.
 
 - A line is sent once. A run with no new lines makes no model call.
 - A run sends at most 220 lines, the suspicious ones first.
@@ -78,7 +78,7 @@ The Threat Intel never-block list protects its addresses from the hunt too.
 
 ## Debug log
 
-The **Debug log** card under the settings lists what each run did, newest first: why it could not run, which host it read, how many lines it sent, the prompt and the model's answer, how many findings held up and what was blocked or why not. It keeps the last 40 entries, with up to 3,000 characters of the prompt and of the answer in each. Only the platform operator sees it. The prompt holds log lines of your hosts, with addresses swapped for placeholders.
+The **Debug log** card under the settings lists what each run did, newest first: why it could not run, which host it read, how many lines it sent, the prompt and the model's answer, how many findings held up and what was blocked or why not. It keeps the last 40 entries, with the lines sent and held for each log. The three newest entries keep the whole prompt, older ones its first 3,000 characters, and the answer is cut at 3,000. Only the platform operator sees it. The prompt holds log lines of your hosts, with addresses swapped for placeholders.
 
 The **Filter hosts** box above the host list narrows a long list. Hosts you ticked stay ticked while they are filtered away.
 

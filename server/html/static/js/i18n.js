@@ -2642,6 +2642,8 @@
     "rule, address or severity": { "zh": "规则、地址或严重级别", "hi": "नियम, पता या गंभीरता", "es": "regla, dirección o severidad", "ar": "قاعدة أو عنوان أو خطورة", "de": "Regel, Adresse oder Schweregrad", "fr": "règle, adresse ou gravité" },
     "Detection": { "zh": "检测", "hi": "डिटेक्शन", "es": "Detección", "ar": "كشف", "de": "Erkennung", "fr": "Détection" },
     // 8.0.4: the AI hunt (its tab of the Threat Intel page, its answers and the event's label)
+    "Logs read": { "zh": "读取的日志", "hi": "पढ़े गए लॉग", "es": "Registros leídos", "ar": "السجلات المقروءة", "de": "Gelesene Logs", "fr": "Journaux lus" },
+    "Only the start of an older prompt is kept.": { "zh": "较早的提示词只保留开头部分。", "hi": "पुराने प्रॉम्प्ट का केवल आरंभ रखा जाता है।", "es": "De un prompt anterior solo se conserva el principio.", "ar": "لا يُحتفظ من الموجّه الأقدم إلا ببدايته.", "de": "Von einem älteren Prompt wird nur der Anfang behalten.", "fr": "Seul le début d’une invite plus ancienne est conservé." },
     "Hostile (24 h)": { "zh": "恶意（24 小时）", "hi": "शत्रुतापूर्ण (24 घं)", "es": "Hostiles (24 h)", "ar": "العدائية (24 س)", "de": "Feindlich (24 h)", "fr": "Hostiles (24 h)" },
     "Debug log": { "zh": "调试日志", "hi": "डीबग लॉग", "es": "Registro de depuración", "ar": "سجل التصحيح", "de": "Debug-Protokoll", "fr": "Journal de débogage" },
     "Filter by host or result…": { "zh": "按主机或结果筛选…", "hi": "होस्ट या परिणाम से छाँटें…", "es": "Filtrar por host o resultado…", "ar": "تصفية حسب المضيف أو النتيجة…", "de": "Nach Host oder Ergebnis filtern…", "fr": "Filtrer par hôte ou résultat…" },

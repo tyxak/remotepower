@@ -8304,6 +8304,19 @@ _LOG_SWEEP_ERR_RX = re.compile(
     r'oom|killed|corrupt)\b')
 
 
+LOG_SWEEP_WEB_FILES = 8              # web access logs that are in the sweep whatever their score
+_LOG_SWEEP_WEB_RX = re.compile(r'/(nginx|apache2|httpd)/[^/]*access[^/]*$|/[^/]*access[._-]log$')
+
+
+def _log_sweep_order(candidates):
+    """The sweep's files in the order they are taken into its budget: up to LOG_SWEEP_WEB_FILES web access logs first (the
+    busiest by error words and recency), then everything else by score. An access log holds few error words and ranked last,
+    so on a busy host the logs that show who is attacking a web server did not fit."""
+    ranked = sorted(candidates, key=lambda c: -c['score'])
+    web = [c for c in ranked if _LOG_SWEEP_WEB_RX.search(c['path'])][:LOG_SWEEP_WEB_FILES]
+    return web + [c for c in ranked if c not in web]
+
+
 def collect_log_sweep():
     """One-shot 'hail-mary' sweep of /var/log/* and /var/log/*/*.
 
@@ -8373,7 +8386,7 @@ def collect_log_sweep():
         except Exception as e:
             log.debug(f'log sweep: {p}: {e}')
             skipped += 1
-    candidates.sort(key=lambda c: -c['score'])
+    candidates = _log_sweep_order(candidates)
     files, total = [], 0
     for c in candidates[:LOG_SWEEP_MAX_FILES]:
         kept = []

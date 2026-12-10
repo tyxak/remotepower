@@ -49,6 +49,8 @@ SWEEP_WAIT_S = 900        # how long a requested log sweep is waited for before 
 KEEP_FINDINGS_S = 30 * 86400
 LOG_KEEP = 40             # debug log entries kept
 LOG_TEXT_CHARS = 3000     # of the prompt and of the answer, in one entry
+LOG_WHOLE_ENTRIES = 3     # the newest entries that keep the whole prompt
+LOG_WHOLE_CHARS = 30000
 LOG_REPEAT_S = 300        # a tick that ends like the last one is written again after this long
 
 
@@ -121,6 +123,9 @@ def _note(outcome, now, dev_id="", why="", **detail):
             log[-1]["at"] = now
         else:
             log.append(dict(detail, at=now, since=now, outcome=outcome, device_id=dev_id, why=why))
+        for row in [r for r in log if r.get("sent")][:-LOG_WHOLE_ENTRIES]:
+            if len(row["sent"]) > LOG_TEXT_CHARS:
+                row["sent"], row["cut"] = row["sent"][:LOG_TEXT_CHARS], True
         st["log"] = A._trim_per_org(log, LOG_KEEP)
 
 
@@ -209,12 +214,20 @@ def run_ai_hunt_if_due():
             st["calls"] = int(st.get("calls") or 0) + 1
             st["last_call"] = now
     if lines:
-        _hunt(cfg, dev_id, dev, lines, devices, now, total)
+        _hunt(cfg, dev_id, dev, lines, devices, now, sources)
     else:
         _note("nothing", now, dev_id, "every line the server holds for this host was read before" if total else "the server holds no log lines for this host")
 
 
-def _hunt(cfg, dev_id, dev, lines, devices, now, total):
+def _per_file(sources, lines):
+    """[[source, lines sent, lines held]] for the debug log, so a log that gave nothing is seen to be there or not."""
+    sent = {}
+    for name, _text in lines:
+        sent[name] = sent.get(name, 0) + 1
+    return [[str(name)[:120], sent.get(str(name)[:80], 0), len(rows)] for name, rows in sources][:60]
+
+
+def _hunt(cfg, dev_id, dev, lines, devices, now, sources):
     """One model call over `lines`, and what follows from its answer. The lines count as read only when the answer could be used."""
     tokenised, names = H.tokenise(lines)
     prov = _provider_cfg(cfg)
@@ -225,8 +238,8 @@ def _hunt(cfg, dev_id, dev, lines, devices, now, total):
     except Exception as exc:
         res = {"ok": False, "error": f"{type(exc).__name__}: {exc}"}
     raw = H.parse_answer(res.get("text")) if res.get("ok") else None
-    trace = {"provider": str(prov.get("provider") or ""), "model": str(res.get("model") or prov.get("model") or "")[:80], "held": total, "lines": len(lines),
-             "seconds": round(time.monotonic() - started, 1), "sent": body[:LOG_TEXT_CHARS], "answer": str(res.get("text") or "")[:LOG_TEXT_CHARS]}
+    trace = {"provider": str(prov.get("provider") or ""), "model": str(res.get("model") or prov.get("model") or "")[:80], "held": sum(len(rows) for _name, rows in sources), "lines": len(lines), "files": _per_file(sources, lines),
+             "seconds": round(time.monotonic() - started, 1), "sent": body[:LOG_WHOLE_CHARS], "answer": str(res.get("text") or "")[:LOG_TEXT_CHARS]}
     if raw is None:
         why = str(res.get("error") or "the answer was not the JSON that was asked for")[:300]
         sys.stderr.write(f"[remotepower] ai hunt failed dev={dev_id}: {why}\n")

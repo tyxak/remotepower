@@ -67,6 +67,28 @@ class TestTheServerAddsItUp(_Hunt):
         self.assertEqual(sorted(clean[0]), ['events', 'kind', 'lines', 'parsed', 'path', 'state'])
 
 
+class TestWebLogsReachTheHunt(unittest.TestCase):
+
+    def test_a_noisy_journal_does_not_crowd_out_the_access_log(self):
+        import aihunt as H
+        journal = [f'sshd[{i}]: Failed password for root' for i in range(600)]
+        access = [f'93.184.216.34 "GET /page/{i} HTTP/1.1" 200' for i in range(300)]
+        got = H.select_lines([('journal', journal), ('/var/log/nginx/access.log', access)], [])
+        per = {name: sum(1 for n, _t in got if n == name) for name in ('journal', '/var/log/nginx/access.log')}
+        self.assertEqual(sum(per.values()), H.LINES_PER_RUN)
+        self.assertEqual(per, {'journal': H.LINES_PER_RUN // 2, '/var/log/nginx/access.log': H.LINES_PER_RUN // 2})
+
+    def test_the_sweep_takes_a_quiet_access_log_before_the_error_files(self):
+        out, timed_out = run_child('''
+            files = [{'path': f'/var/log/app{i}/error.log', 'score': 11.0} for i in range(45)]
+            files += [{'path': '/var/log/nginx/shop.access.log', 'score': 2.0}, {'path': '/var/log/apache2/access.log', 'score': 1.0},
+                      {'path': '/var/log/nginx/access.log', 'score': 1.5}]
+            print(' '.join(c['path'] for c in agent._log_sweep_order(files)[:3]))
+        ''', 60)
+        self.assertFalse(timed_out)
+        self.assertEqual(out.split(), ['/var/log/nginx/shop.access.log', '/var/log/nginx/access.log', '/var/log/apache2/access.log'])
+
+
 class TestTheHuntInThreatIntel(_Hunt):
 
     def test_a_finding_is_in_the_attackers_table(self):
