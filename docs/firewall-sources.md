@@ -393,7 +393,7 @@ shown as `syslog`:
 
 For a firewall the three numbers are the day's totals since midnight UTC. **Lines
 read** counts every line of that kind, **Understood** those the reader could
-parse, and **Hostile** the addresses it queued from them: scans, decoy hits and
+parse, and **Hostile (24 h)** the addresses it queued from them: scans, decoy hits and
 alerts. **Reading**
 means lines were understood. **Not understood** means lines of that kind arrived
 and none could be read, which is the sign of a format the reader does not know.

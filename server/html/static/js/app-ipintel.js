@@ -557,7 +557,8 @@ function _ipiEvidenceText(a) {
   const e = a.evidence || {};
   return [(e.classes || []).map(c => _ipiClassName(c.id)).join(' '), (e.jails || []).join(' '),
     (e.cves || []).join(' '), (e.rules || []).join(' '), (e.scenarios || []).map(s => s.id).join(' '),
-    (e.samples || []).map(s => s.p).join(' '), Object.keys((a.listed || {}).lists || {}).join(' ')].join(' ');
+    (e.samples || []).map(s => s.p).join(' '), Object.keys((a.listed || {}).lists || {}).join(' '),
+    (a.ai || []).map(f => f.title).join(' ')].join(' ');
 }
 
 // Reputation lists a firewall's intrusion detection matched the address against ("Spamhaus ×3").
@@ -576,7 +577,8 @@ function _ipiEvidenceWeight(a) {
 
 function _ipiEvidenceHtml(a) {
   const e = a.evidence;
-  if (!e && !a.listed) return '<span class="hint">—</span>';
+  const ai = (a.ai || []).map(f => `<div class="hint fs-11"><span class="ipi-chip">${_ipiPhrase('AI hunt')}</span> ${escHtml(f.title)} <span class="hint">(${escHtml(f.name)})</span></div>`).join('');
+  if (!e && !a.listed) return ai || '<span class="hint">—</span>';
   const chips = ((e || {}).classes || []).slice(0, 3).map(c =>
     `<span class="ipi-chip">${_ipiPhrase(_ipiClassName(c.id))} <span class="hint">×${escHtml(String(c.n))}</span></span>`).join('');
   const notes = [];
@@ -588,7 +590,7 @@ function _ipiEvidenceHtml(a) {
   }
   if (e && e.ans) notes.push(`<span class="c-amber">${_ipiPhrase('answered')} ${escHtml(String(e.ans))}</span>`);
   const open = _ipiOpen.has(a.ip);
-  return `${chips}${notes.length ? `<div class="hint fs-11">${notes.join(' · ')}</div>` : ''}` +
+  return `${ai}${chips}${notes.length ? `<div class="hint fs-11">${notes.join(' · ')}</div>` : ''}` +
     `<button class="btn-icon" data-ipi-toggle="${escAttr(a.ip)}" aria-expanded="${open}">${_ipiPhrase(open ? 'Hide details' : 'Details')}</button>`;
 }
 
@@ -780,7 +782,7 @@ function _ipiRenderSources() {
   }
   rows = tableCtl.sortRows('ipintel-src', rows, r => ({
     host: r.host || '', kind: r.kind || '', path: r.path || '', fmt: r.fmt || '',
-    lines: r.lines || 0, parsed: r.lines ? (r.parsed || 0) / r.lines : 1, events: r.events || 0,
+    lines: r.lines || 0, parsed: r.lines ? (r.parsed || 0) / r.lines : 1, events: r.events_day || 0,
     at: r.at || 0, state: r.state || '',
   }));
   if (!rows.length) {
@@ -798,7 +800,7 @@ function _ipiRenderSources() {
       <td>${r.fmt ? _ipiPhrase(_IPI_FMT[r.fmt] || r.fmt) : ''}</td>
       <td>${escHtml(String(r.lines || 0))}</td>
       <td>${escHtml(String(r.parsed || 0))}</td>
-      <td>${escHtml(String(r.events || 0))}</td>
+      <td>${escHtml(String(r.events_day || 0))}</td>
       <td>${timeAgoHtml(r.at)}</td>
       <td class="${_IPI_STATE_CLASS[r.state] || 'hint'}">${_ipiPhrase(_IPI_STATE[r.state] || r.state || '')}</td>
     </tr>`).join('');
@@ -857,7 +859,7 @@ function _ipiRenderBlocks() {
       <td class="ff-mono">${escHtml(b.ip)}</td>
       <td>${escHtml(b.name || b.device_id)}</td>
       <td>${escHtml(b.score == null ? '—' : String(b.score))}</td>
-      <td>${b.by === 'auto' ? _ipiPhrase('automatic') : escHtml(b.by || '')}${b.why ? ` · ${_ipiPhrase(String(b.why))}` : ''}</td>
+      <td>${b.by === 'auto' ? _ipiPhrase('automatic') : b.by === 'ai-hunt' ? _ipiPhrase('AI hunt') : escHtml(b.by || '')}${b.why ? ` · ${_ipiPhrase(String(b.why))}` : ''}</td>
       <td>${timeAgoHtml(b.at)}</td>
       <td>${escHtml(left < 60 ? '< 1m' : _fmtDuration(left))}</td>
       <td><button class="btn-icon" data-ip="${escAttr(b.ip)}" data-dev="${escAttr(b.device_id)}" aria-label="Lift block"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="14" height="14" stroke-linecap="round" stroke-linejoin="round"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg> Unblock</button></td>

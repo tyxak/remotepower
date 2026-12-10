@@ -18672,6 +18672,13 @@ def _ts_submit(creds, events, sources, dropped, now):
         return 'retry'
 
 
+def _ts_should_report(events, sources, sig, state, now):
+    """Whether a pass is sent. A pass with hostile requests is sent even when no address reached the minimum: the server adds up each
+    log's count, and a count that is not sent is gone, because the log is not read twice."""
+    return bool(events) or any(s.get('events') for s in sources) or sig != state.get('sig') \
+        or now - int(state.get('status_at') or 0) >= THREAT_STATUS_EVERY_S
+
+
 def _threat_sensor_thread(creds, holder, stop_event, every=THREAT_EVERY_S, first_wait=5):
     """Background thread: one pass every `every` seconds until stop_event is set.
     `holder['cfg']` is the server's latest `threat_sensor` setting. A failed pass
@@ -18691,8 +18698,7 @@ def _threat_sensor_thread(creds, holder, stop_event, every=THREAT_EVERY_S, first
             now = int(time.time())
             events, sources, dropped, new_state = collect_threat_events(cfg, state, now)
             sig = _stable_hash([[s['kind'], s['path'], s['state']] for s in sources])
-            report = bool(events) or sig != state.get('sig') \
-                or now - int(state.get('status_at') or 0) >= THREAT_STATUS_EVERY_S
+            report = _ts_should_report(events, sources, sig, state, now)
             outcome = _ts_submit(creds, events, sources, dropped, now) if report else 'ok'
             if events:
                 # The addresses this pass carried and what became of the post: the host's half of the trail that

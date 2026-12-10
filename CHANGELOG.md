@@ -19,6 +19,11 @@ and the attacking address can be blocked. The release page is [docs/v8.0.4.md](d
 - **Auto-block**, off by default: the host firewall, the Cloudflare edge list, or both, for high or critical findings. By
   default only an address that Threat Intel also knows as hostile. Blocks expire.
 - **Ignore list** of addresses and networks, with an **Ignore** button on a finding that also lifts the block.
+- **Part of Threat Intel:** addresses from findings are in the *Attackers* table (marked *AI hunt*, never reported or listed at
+  Cloudflare on the model's word) and the hunt's blocks in *Active blocks*.
+- **Fixed: *Hostile* under *Log sources* was almost always 0.** Each report replaced the counts of the one before, and an agent
+  reports every ten minutes with nothing new. The column is now the total of the last 24 hours; update the Linux agents so a
+  look with only one or two hostile requests is sent too.
 - **Debug log** on the tab (platform operator): the outcome of each run, the prompt, the model's answer and the blocks. The
   host list has a filter box.
 

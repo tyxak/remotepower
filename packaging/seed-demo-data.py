@@ -1329,6 +1329,8 @@ def _ip_intel_documents() -> tuple:
             r['fmt'] = fmt
         if proxied is not None:
             r['proxied'] = proxied
+        if events and path != 'syslog':      # 8.0.4: what the server added up over the last day
+            r['day'] = [[now() // 3600, events]]
         return r
     sensors = {}
     for k, d in enumerate(linux):
@@ -6568,8 +6570,8 @@ def build_ai_hunt() -> dict:
     now = int(time.time())
     out = {'hosts': {}, 'findings': [], 'last_run': now - 1800}
     samples = (
-        ('high', 'Password guessing followed by a sign-in', 'Many failed passwords for root from one address, then an accepted one.', '203.0.113.7',
-         ('journal', 'sshd[812]: Failed password for root from 203.0.113.7 port 40022 ssh2'), ('journal', 'sshd[812]: Accepted password for root from 203.0.113.7 port 40031 ssh2')),
+        ('high', 'Password guessing followed by a sign-in', 'Many failed passwords for root from one address, then an accepted one.', '185.220.101.45',
+         ('journal', 'sshd[812]: Failed password for root from 185.220.101.45 port 40022 ssh2'), ('journal', 'sshd[812]: Accepted password for root from 185.220.101.45 port 40031 ssh2')),
         ('medium', 'Requests probing for configuration files', 'One address asked for environment and version-control files.', '198.51.100.23',
          ('/var/log/nginx/access.log', '198.51.100.23 "GET /.env HTTP/1.1" 404'), ('/var/log/nginx/access.log', '198.51.100.23 "GET /.git/config HTTP/1.1" 404')),
     )

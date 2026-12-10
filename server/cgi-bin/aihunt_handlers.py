@@ -252,6 +252,7 @@ def _hunt(cfg, dev_id, dev, lines, devices, now, total):
         st["findings"] = A._trim_per_org(kept + found[::-1], FINDINGS_KEEP)
         st["last_run"] = now
         st.pop("last_error", None)
+    _into_attackers(found, dev_id, dev, devices, ignore, now)
     alerts = 0
     for f in found:
         if cfg["alerts"] and H.RANK[f["severity"]] <= H.RANK[cfg["alert_min_severity"]]:
@@ -269,6 +270,46 @@ def _hunt(cfg, dev_id, dev, lines, devices, now, total):
                 sys.stderr.write(f"[remotepower] ai hunt alert failed dev={dev_id}: {type(e).__name__}: {e}\n")
     blocks = [{"ip": a["ip"], "done": a["done"], "why": a["why"]} for f in found for a in f["actions"]]
     _note("ok", now, dev_id, reported=len(raw), kept=len(found), alerts=alerts, auto_block=cfg["auto_block"], blocks=blocks[:20], **trace)
+
+
+def _into_attackers(found, dev_id, dev, devices, ignore, now):
+    """Put the addresses of the findings in Threat Intel's attackers table, beside the ones the host's sensors saw. Such a row has
+    no reputation score and no log evidence of the sensor's kind, so Threat Intel neither reports it nor lists it at Cloudflare on
+    the model's word."""
+    seen = {}
+    for f in found:
+        for ip in f["ips"]:
+            seen[ip] = max(seen.get(ip, 0), sum(1 for e in f["evidence"] if ip in e["line"]), 1)
+    if not seen:
+        return
+    th = A.ip_intel_handlers_mod
+    protected = th._protected_networks(th._policy(), devices, {A._device_tenant(dev)})
+    seen = {ip: n for ip, n in seen.items()
+            if ip_intel.is_public(ip) and not ip_intel.in_any(ip, ignore) and not ip_intel.in_any(ip, protected)}
+    if not seen:
+        return
+    with A._LockedUpdate(A.IPINTEL_FILE) as st:
+        atts = st.setdefault("attackers", {})
+        for ip, n in seen.items():
+            att = atts.setdefault(ip, {"first_seen": now, "devices": {}})
+            att["last_seen"] = now
+            att.setdefault("devices", {}).setdefault(dev_id, {"count": n, "unit": "ai-hunt"})["at"] = now
+        for old in sorted(atts, key=lambda k: int((atts[k] or {}).get("last_seen") or 0))[: max(0, len(atts) - th.ATTACKER_CAP)]:
+            atts.pop(old)
+
+
+def by_address(visible):
+    """{address: [{title, severity, at, name}]} of the findings on the hosts the caller sees, newest first, three at most each."""
+    out = {}
+    for f in reversed(_store_ro().get("findings") or []):
+        if not isinstance(f, dict) or f.get("device_id") not in visible:
+            continue
+        for ip in f.get("ips") or []:
+            rows = out.setdefault(ip, [])
+            if len(rows) < 3:
+                rows.append({"title": f.get("title") or "", "severity": f.get("severity") or "", "at": f.get("ts"),
+                             "name": (visible[f["device_id"]] or {}).get("name") or f["device_id"]})
+    return out
 
 
 def _act(cfg, finding, dev_id, dev, devices, ignore, now):

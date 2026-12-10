@@ -120,6 +120,13 @@ or `ModSecurity native`, and a web error log shows `nginx` or `apache`.
 standard one and a tolerant reader. A host sends this list when something
 changes and at least every ten minutes, so **Last report** can be minutes old.
 
+**Lines read** and **Understood** are for the agent's last look at the log, so they are often small or 0. **Hostile (24 h)** is the total
+of hostile requests over the last 24 hours. Update the Linux agent to 8.0.4: an older one does not send a look that found only one or two
+hostile requests, so they are missing from the total.
+
+The [AI hunt](ai-hunt.md) tab, the sixth one with a result of its own, adds what it finds to the **Attackers** table, marked **AI hunt**,
+and its blocks to **Active blocks**. A host sensor reports what matches known patterns; the hunt reads the same hosts' logs with a model.
+
 ### The firewall log
 
 The agent reads `/var/log/ufw.log`, or `/var/log/kern.log` when there is no

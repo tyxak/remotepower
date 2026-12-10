@@ -22773,7 +22773,7 @@ function _renderHomeActivity(fleetEvents) {
       // The subject is whatever identifies the specific thing the
       // event is about — the same fields the row renderer shows.
       const subject = p.path || p.unit || p.metric || p.cve_id
-                      || p.pattern || p.command || (e.event === 'detection_found' || e.event === 'ai_hunt_finding' ? p.detail :e.event === 'security_news_critical' ? p.title : e.event.startsWith('security_news_feed_') ? p.label : '') || '';   // 8.0.0: two findings on one host are two rows; 8.0.2: so are two headlines
+                      || p.pattern || p.command || (e.event === 'ai_hunt_finding' ? p.detail : e.event === 'detection_found' ? p.detail : e.event === 'security_news_critical' ? p.title : e.event.startsWith('security_news_feed_') ? p.label : '') || '';   // 8.0.0: two findings on one host are two rows; 8.0.2: so are two headlines
       const key = `${e.event}|${host}|${subject}`;
       if (_seenActivity.has(key)) return false;
       _seenActivity.add(key);

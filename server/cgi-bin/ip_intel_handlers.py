@@ -292,6 +292,43 @@ def _intake_adopt(intake):
     return intake
 
 
+def _with_day_counts(old, new, hour):
+    """The source rows of a host's report, each carrying what it counted as hostile in each of the last 24 hours (`day`: [[hour, n]]).
+    An agent counts what it read since its last look and reports again within ten minutes, so the newest report alone almost
+    always says 0. A firewall's syslog row is counted for the whole day already."""
+    held = {(r.get('kind'), r.get('path')): r.get('day') for r in old or [] if isinstance(r, dict)}
+    out = []
+    for row in new or []:
+        if isinstance(row, dict) and row.get('path') != 'syslog':
+            day = _recent_hours(held.get((row.get('kind'), row.get('path'))), hour)
+            n = row.get('events')
+            if isinstance(n, int) and n > 0:
+                if day and day[-1][0] == hour:
+                    day[-1] = [hour, day[-1][1] + n]
+                else:
+                    day.append([hour, n])
+            row = dict(row, day=day) if day else {k: v for k, v in row.items() if k != 'day'}
+        out.append(row)
+    return out
+
+
+def _recent_hours(day, hour):
+    return [[h, n] for h, n in (p for p in (day if isinstance(day, list) else []) if isinstance(p, list) and len(p) == 2)
+            if isinstance(h, int) and isinstance(n, int) and 0 <= hour - h < 24]
+
+
+def _source_view(src, at, now):
+    """`_aged`, with the hourly counts added up into `events_day`."""
+    row = _aged(src, at, now)
+    if not isinstance(row, dict):
+        return row
+    if row.get('path') == 'syslog':
+        total = row.get('events') if now - int(at or 0) <= SYSLOG_ROW_FRESH_S else 0
+    else:
+        total = sum(n for _h, n in _recent_hours(row.get('day'), now // 3600))
+    return dict({k: v for k, v in row.items() if k != 'day'}, events_day=total or 0)
+
+
 def _note_evidence_into(intake, dev_id, events, status=None, now=None):
     """The queueing half of ip_intel_note_evidence, over an intake dict the caller
     already holds the lock on, so a caller that has more to write (the edge
@@ -347,7 +384,7 @@ def _note_evidence_into(intake, dev_id, events, status=None, now=None):
         intake['log'] = log[-INTAKE_LOG_KEEP:]
     if not edge:
         sensors[dev_id] = {
-            'at': now, 'sources': list(status.get('sources') or []),
+            'at': now, 'sources': _with_day_counts(rec.get('sources'), status.get('sources'), hour),
             'events': queued, 'throttled': throttled,
             'dropped': int(status.get('dropped') or 0),
             'ignored': ignored,
@@ -1847,7 +1884,7 @@ def _sensor_rows(intake, visible):
         if dev_id not in visible or not isinstance(rec, dict):
             continue
         rows.append({'device_id': dev_id, 'name': (visible[dev_id] or {}).get('name') or dev_id,
-                     'at': rec.get('at'), 'sources': [_aged(x, rec.get('at'), now) for x in (rec.get('sources') or [])],
+                     'at': rec.get('at'), 'sources': [_source_view(x, rec.get('at'), now) for x in (rec.get('sources') or [])],
                      'events': rec.get('events'), 'dropped': rec.get('dropped'),
                      'throttled': rec.get('throttled'), 'ignored': dict(rec.get('ignored') or {})})
     rows.sort(key=lambda r: str(r['name']).lower())
@@ -2108,6 +2145,7 @@ def handle_ip_intel():
     # sign-in source, so only the operator reads it; the others read the row without it.
     hide_protected = bool(A._tenancy_enforced() and not operator)
     attackers = []
+    hunted = A.aihunt_handlers_mod.by_address(visible)
     for ip, a in (st.get('attackers') or {}).items():
         if not isinstance(a, dict):
             continue
@@ -2133,6 +2171,7 @@ def handle_ip_intel():
             'evidence': _evidence_view(a, places),
             'listed': _listed_view(listed.get(ip), visible),
             'report_log': _report_log_view(a, places),
+            'ai': hunted.get(ip, []),
         })
     attackers.sort(key=lambda r: int(r.get('last_seen') or 0), reverse=True)
     rows = []

@@ -114,7 +114,7 @@ class TestVersionBumps(unittest.TestCase):
         self.assertIn("v8.0.1 and earlier", html[i:html.index("</summary>", i)])
 
     def test_the_release_carries_its_guards_and_its_guide(self):
-        for rel in ("tests/test_v804.py", "tests/test_v804_ai_hunt.py", "docs/ai-hunt.md"):
+        for rel in ("tests/test_v804.py", "tests/test_v804_ai_hunt.py", "tests/test_v804_threatintel.py", "docs/ai-hunt.md"):
             self.assertTrue((_ROOT / rel).exists(), rel)
         self.assertIn("ai-hunt.md", (_ROOT / "docs/README.md").read_text())
 

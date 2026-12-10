@@ -166,7 +166,8 @@ class TestWhatIsLetThrough(_Intake):
         got = self.queue()[0]['evidence']
         self.assertEqual((got['src'], got['tok']), ({'ids': 12}, {'ids': {'ids:rce': 12}}))
         self.assertEqual((got['rep'], got['trp']), (0, 0))
-        self.assertEqual(self.store()['sensors']['d1']['sources'], [src])
+        stored = self.store()['sensors']['d1']['sources']
+        self.assertEqual([{k: v for k, v in r.items() if k != 'day'} for r in stored], [src])      # 8.0.4: `day`, the server's own hourly counts
 
     def test_the_vocabulary_is_enforced(self):
         ev = raw_event(tok={'web': {'req:probe': 4, 'req:drop table': 9, 'jail:x\ny': 3, 'req:probe\n': 2}},
@@ -198,6 +199,7 @@ class TestWhatIsLetThrough(_Intake):
         self.post([raw_event()], sources=messy)
         rows = self.store()['sensors']['d1']['sources']
         self.assertEqual([r['kind'] for r in rows], ['web', 'waf', 'cs', 'f2b'])
+        self.assertEqual([n for _hour, n in rows[0].pop('day')], [3])     # 8.0.4: the server's own hourly counts
         self.assertEqual(rows[0], {'kind': 'web', 'path': '/var/log/nginx/access.log', 'state': 'ok', 'lines': 10,
                                    'parsed': 9, 'events': 3, 'fmt': 'custom', 'proxied': True})
         self.assertEqual((rows[1]['state'], rows[1]['lines'], rows[1]['parsed'], rows[1]['events']),
