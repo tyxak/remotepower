@@ -243,6 +243,45 @@ class TestBlocking(_Hunt):
         self.assertIn(PUB, self.cfg()['ai_hunt']['ignore'])
 
 
+class TestTheDebugLog(_Hunt):
+
+    def log(self):
+        return self.store().get('log') or []
+
+    def test_a_run_says_what_was_sent_what_came_back_and_what_followed(self):
+        self.run_once()
+        row = self.log()[-1]
+        self.assertEqual((row['outcome'], row['device_id'], row['reported'], row['kept'], row['alerts']), ('ok', 'web01', 1, 1, 1))
+        self.assertEqual((row['lines'], row['held']), (len(LOG), len(LOG)))
+        self.assertIn('IP1', row['sent'])
+        self.assertNotIn(PUB, row['sent'], 'the entry holds the prompt as it left')
+        self.assertTrue(row['answer'])
+
+    def test_a_failed_call_and_a_run_with_nothing_new_are_entries(self):
+        self.reply = {'ok': False, 'error': 'no model'}
+        self.run_once()
+        self.assertEqual((self.log()[-1]['outcome'], self.log()[-1]['why']), ('failed', 'no model'))
+        self.reply = answer()
+        self.run_once()
+        self.run_once()
+        self.assertEqual(self.log()[-1]['outcome'], 'nothing')
+
+    def test_a_hunt_that_cannot_run_says_why_and_does_not_fill_the_log(self):
+        self.put({'web01': device(journal=LOG)}, ai=dict(AI, privacy={}), ai_hunt={'enabled': True})
+        self.run_once()
+        self.run_once()
+        self.run_once()
+        self.assertEqual([r['outcome'] for r in self.log()], ['blocked'])
+        self.assertIn('Send journal / log content', self.log()[0]['why'])
+
+    def test_only_the_operator_reads_it(self):
+        self.run_once()
+        _, got = self.call(self.api.handle_ai_hunt_get)
+        self.assertEqual(got['log'][0]['outcome'], 'ok')
+        _, got = self.call(self.api.handle_ai_hunt_get, token='v')
+        self.assertNotIn('log', got)
+
+
 class TestTheRoutes(_Hunt):
 
     def test_only_the_operator_changes_settings_and_the_key_is_never_sent(self):

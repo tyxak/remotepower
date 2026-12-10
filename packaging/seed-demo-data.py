@@ -6579,6 +6579,7 @@ def build_ai_hunt() -> dict:
         out['findings'].append({'id': f'h-demo{i}', 'ts': ts, 'device_id': dev_id, 'severity': severity, 'title': title, 'why': why, 'ips': [ip], 'actions': [],
                                 'model': 'demo', 'evidence': [{'source': s, 'line': line} for s, line in lines]})
     out['findings'].reverse()          # oldest first, as the server stores them
+    out['log'] = [{'at': now - 1800, 'since': now - 1800, 'outcome': 'nothing', 'device_id': hosts[0] if hosts else '', 'why': 'every line the server holds for this host was read before'}]
     return out
 
 

@@ -47,6 +47,9 @@ MIN_GAP_S = 60            # between two model calls
 FINDINGS_KEEP = 200
 SWEEP_WAIT_S = 900        # how long a requested log sweep is waited for before the hunt reads what it has
 KEEP_FINDINGS_S = 30 * 86400
+LOG_KEEP = 40             # debug log entries kept
+LOG_TEXT_CHARS = 3000     # of the prompt and of the answer, in one entry
+LOG_REPEAT_S = 300        # a tick that ends like the last one is written again after this long
 
 
 def _cfg():
@@ -103,6 +106,24 @@ def _eligible(cfg, devices, now):
     return out
 
 
+def _note(outcome, now, dev_id="", why="", **detail):
+    """One entry of the debug log the platform operator reads. A tick that ends the same way as the last one moves that entry's
+    time, at most every five minutes, so a hunt that cannot run does not fill the log or write the store on every tick."""
+    def same(row):
+        return not detail and "sent" not in row and (row.get("outcome"), row.get("device_id"), row.get("why")) == (outcome, dev_id, why)
+
+    last = (_store_ro().get("log") or [None])[-1]
+    if isinstance(last, dict) and same(last) and now - int(last.get("at") or 0) < LOG_REPEAT_S:
+        return
+    with A._LockedUpdate(A.AIHUNT_FILE) as st:
+        log = [r for r in st.get("log") or [] if isinstance(r, dict)]
+        if log and same(log[-1]):
+            log[-1]["at"] = now
+        else:
+            log.append(dict(detail, at=now, since=now, outcome=outcome, device_id=dev_id, why=why))
+        st["log"] = A._trim_per_org(log, LOG_KEEP)
+
+
 def _request_sweep(dev_id, now):
     with A._LockedUpdate(A.DEVICES_FILE) as devices:
         if dev_id not in devices:
@@ -143,6 +164,7 @@ def _pick_host(cfg, store, devices, now):
         asked = int(sweep.get("requested_at") or 0)
         if now - asked > max(SWEEP_WAIT_S * 2, interval):
             _request_sweep(dev_id, now)
+            _note("sweep", now, dev_id, "the stored log sweep is older than the interval, so the host was asked for a new one")
         elif now - asked >= SWEEP_WAIT_S:
             return dev_id
     return None
@@ -159,16 +181,23 @@ def run_ai_hunt_if_due():
     if now - int(store.get("last_call") or 0) < MIN_GAP_S:
         return
     if store.get("day") == today and int(store.get("calls") or 0) >= cfg["daily_cap"]:
+        _note("capped", now, why=f"the daily cap of {cfg['daily_cap']} model calls is reached")
         return
-    if _blocked_reason(cfg):
+    blocked = _blocked_reason(cfg)
+    if blocked:
+        _note("blocked", now, why=blocked)
         return
     devices = A._load_ro(A.DEVICES_FILE) or {}
     dev_id = _pick_host(cfg, store, devices, now)
     if not dev_id:
+        if not _eligible(cfg, devices, now):
+            _note("idle", now, why="no host can be read: each is offline, unmonitored, agentless or not ticked")
         return
     dev = devices.get(dev_id) or {}
     held = ((store.get("hosts") or {}).get(dev_id) or {}).get("seen") or []
-    lines = H.select_lines(_sources(dev_id, dev), held)
+    sources = _sources(dev_id, dev)
+    total = sum(len(rows) for _name, rows in sources)
+    lines = H.select_lines(sources, held)
     with A._LockedUpdate(A.AIHUNT_FILE) as st:
         host = st.setdefault("hosts", {}).setdefault(dev_id, {})
         if now - int(host.get("last") or 0) < cfg["interval_minutes"] * 60:
@@ -180,24 +209,30 @@ def run_ai_hunt_if_due():
             st["calls"] = int(st.get("calls") or 0) + 1
             st["last_call"] = now
     if lines:
-        _hunt(cfg, dev_id, dev, lines, devices, now)
+        _hunt(cfg, dev_id, dev, lines, devices, now, total)
+    else:
+        _note("nothing", now, dev_id, "every line the server holds for this host was read before" if total else "the server holds no log lines for this host")
 
 
-def _hunt(cfg, dev_id, dev, lines, devices, now):
+def _hunt(cfg, dev_id, dev, lines, devices, now, total):
     """One model call over `lines`, and what follows from its answer. The lines count as read only when the answer could be used."""
     tokenised, names = H.tokenise(lines)
     prov = _provider_cfg(cfg)
     body = ai_provider.mark("journal", H.prompt(lines, tokenised))
+    started = time.monotonic()
     try:
         res = ai_provider.chat(prov, [{"role": "user", "content": body}], system=H.SYSTEM, max_tokens=4000)
     except Exception as exc:
         res = {"ok": False, "error": f"{type(exc).__name__}: {exc}"}
     raw = H.parse_answer(res.get("text")) if res.get("ok") else None
+    trace = {"provider": str(prov.get("provider") or ""), "model": str(res.get("model") or prov.get("model") or "")[:80], "held": total, "lines": len(lines),
+             "seconds": round(time.monotonic() - started, 1), "sent": body[:LOG_TEXT_CHARS], "answer": str(res.get("text") or "")[:LOG_TEXT_CHARS]}
     if raw is None:
         why = str(res.get("error") or "the answer was not the JSON that was asked for")[:300]
         sys.stderr.write(f"[remotepower] ai hunt failed dev={dev_id}: {why}\n")
         with A._LockedUpdate(A.AIHUNT_FILE) as st:
             st["last_error"] = {"at": now, "device_id": dev_id, "error": why}
+        _note("failed", now, dev_id, why, **trace)
         return
     name = dev.get("name") or dev_id
     ignore = ip_intel.parse_cidrs(cfg["ignore"])
@@ -217,6 +252,7 @@ def _hunt(cfg, dev_id, dev, lines, devices, now):
         st["findings"] = A._trim_per_org(kept + found[::-1], FINDINGS_KEEP)
         st["last_run"] = now
         st.pop("last_error", None)
+    alerts = 0
     for f in found:
         if cfg["alerts"] and H.RANK[f["severity"]] <= H.RANK[cfg["alert_min_severity"]]:
             blocked = [a for a in f["actions"] if a.get("done")]
@@ -228,8 +264,11 @@ def _hunt(cfg, dev_id, dev, lines, devices, now):
                 payload["ip"] = f["ips"][0]
             try:
                 A.fire_webhook("ai_hunt_finding", payload)
+                alerts += 1
             except Exception as e:
                 sys.stderr.write(f"[remotepower] ai hunt alert failed dev={dev_id}: {type(e).__name__}: {e}\n")
+    blocks = [{"ip": a["ip"], "done": a["done"], "why": a["why"]} for f in found for a in f["actions"]]
+    _note("ok", now, dev_id, reported=len(raw), kept=len(found), alerts=alerts, auto_block=cfg["auto_block"], blocks=blocks[:20], **trace)
 
 
 def _act(cfg, finding, dev_id, dev, devices, ignore, now):
@@ -354,6 +393,8 @@ def handle_ai_hunt_get():
             },
             calls_today=int(store.get("calls") or 0) if store.get("day") == today else 0,
             last_error=store.get("last_error"),
+            log=[dict(r, name=(devices.get(r.get("device_id")) or {}).get("name") or r.get("device_id") or "")
+                 for r in reversed(store.get("log") or []) if isinstance(r, dict)],      # newest first
             hosts=sorted(({"id": d, "name": v.get("name") or d} for d, v in devices.items() if not v.get("agentless")), key=lambda h: h["name"].lower()),
         )
     A.respond(200, out)
@@ -402,6 +443,7 @@ def handle_ai_hunt_run():
             host["last"] = 0
         st["last_call"] = 0
     A.audit_log(actor, "ai_hunt_run", "all hosts due")
+    _note("requested", int(time.time()), why="Run now was pressed")
     A.respond(200, {"ok": True})
 
 

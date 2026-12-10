@@ -72,6 +72,12 @@ Write addresses and networks, one to a line, under **Addresses and networks to i
 
 The Threat Intel never-block list protects its addresses from the hunt too.
 
+## Debug log
+
+The **Debug log** card under the settings lists what each run did, newest first: why it could not run, which host it read, how many lines it sent, the prompt and the model's answer, how many findings held up and what was blocked or why not. It keeps the last 40 entries, with up to 3,000 characters of the prompt and of the answer in each. Only the platform operator sees it. The prompt holds log lines of your hosts, with addresses swapped for placeholders.
+
+The **Filter hosts** box above the host list narrows a long list. Hosts you ticked stay ticked while they are filtered away.
+
 ## Who can change it
 
 The platform operator changes the settings. Everyone else sees the findings for the hosts they can see.

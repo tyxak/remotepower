@@ -4901,6 +4901,7 @@ body.sidebar-collapsed.sidebar-alert-pinned .sidebar .nav-fav-empty { display: b
    filters, event-kind pickers) ran off the viewport with no way to reach
    the overflow — its sibling .toolbar has always wrapped. */
 .row-8-center { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.row-8-center.d-none { display: none; }   /* the flex rule above comes after .d-none and beat it */
 .flex-between { justify-content: space-between; }
 .toolbar { display: flex; gap: 10px; margin-bottom: 16px; flex-wrap: wrap; align-items: center; }
 .toolbar-mb24 { display: flex; gap: 10px; margin-bottom: 24px; flex-wrap: wrap; align-items: center; }

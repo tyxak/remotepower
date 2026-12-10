@@ -19,6 +19,11 @@ let _ahDirty = false;         // the operator changed a setting and has not save
 
 const _AH_SEV = { critical: ['Critical', 'crit', 0], high: ['High', 'crit', 1], medium: ['Medium', 'warn', 2], low: ['Low', '', 3] };
 
+const _AH_OUTCOMES = {
+  ok: 'Lines read', failed: 'Failed', blocked: 'Cannot run', capped: 'Daily cap reached', idle: 'No host to read', sweep: 'Log sweep requested',
+  nothing: 'Nothing new', requested: 'Run requested',
+};
+
 // [element id, settings key, kind]
 const _AH_FIELDS = [
   ['aihunt-enabled', 'enabled', 'bool'], ['aihunt-provider', 'provider', 'text'], ['aihunt-model', 'model', 'text'], ['aihunt-local-kind', 'local_kind', 'text'],
@@ -55,6 +60,33 @@ function _ahRow(f) {
   </tr>`;
 }
 
+function _ahLogDetail(r) {
+  const out = [];
+  if (r.why) out.push(`<div>${escHtml(r.why)}</div>`);
+  if (r.lines !== undefined) {
+    out.push(`<div class="hint">${escHtml(r.provider || '')} ${escHtml(r.model || '')} · ${escHtml(String(r.seconds))} s</div>`);
+    out.push(`<div class="hint"><span>Lines sent</span>: ${escHtml(String(r.lines))} / ${escHtml(String(r.held))}</div>`);
+  }
+  if (r.reported !== undefined) {
+    out.push(`<div class="hint"><span>Findings in the answer</span>: ${escHtml(String(r.reported))} · <span>kept</span>: ${escHtml(String(r.kept))} · <span>alerts</span>: ${escHtml(String(r.alerts))}</div>`);
+    if (!r.auto_block) out.push('<div class="hint">Auto-block is off.</div>');
+  }
+  for (const b of r.blocks || []) out.push(`<div class="hint"><span class="mono-12">${escHtml(b.ip || '')}</span> ${escHtml(b.done || '')} ${escHtml(b.why || '')}</div>`);
+  if (r.answer) out.push(`<details><summary>Answer</summary><div class="mono-12 text-break scroll-cap">${escHtml(r.answer)}</div></details>`);
+  if (r.sent) out.push(`<details><summary>Prompt</summary><div class="mono-12 text-break scroll-cap">${r.sent.split('\n').map(escHtml).join('<br>')}</div></details>`);
+  return out.join('');
+}
+
+function _ahLogRow(r) {
+  const cls = r.outcome === 'failed' || r.outcome === 'blocked' ? ' c-amber' : '';
+  return `<tr>
+    <td class="hint-nowrap">${r.at ? timeAgoHtml(r.at) : '—'}</td>
+    <td class="fw-500">${escHtml(r.name || '—')}</td>
+    <td class="fw-500${cls}">${escHtml(_AH_OUTCOMES[r.outcome] || r.outcome || '')}</td>
+    <td>${_ahLogDetail(r)}</td>
+  </tr>`;
+}
+
 function _ahRegister() {
   if (_ahRegistered) return;
   _ahRegistered = true;
@@ -66,9 +98,19 @@ function _ahRegister() {
     row: _ahRow,
     emptyMsg: 'Nothing found.',
   });
+  tableCtl.register({
+    name: 'aihunt-log', tbody: 'aihunt-log-tbody', sortHeaders: 'aihunt-log-thead', filterInput: 'aihunt-log-filter', colspan: 4,
+    columns: ['when', 'host', 'result', 'detail'],
+    getColumns: (r) => ({ when: r.at || 0, host: r.name || '', result: _AH_OUTCOMES[r.outcome] || r.outcome || '', detail: r.why || '' }),
+    match: (r, q) => [r.name, _AH_OUTCOMES[r.outcome], r.why].join(' ').toLowerCase().includes(q),
+    row: _ahLogRow,
+    emptyMsg: 'No runs yet.',
+  });
   const box = document.getElementById('aihunt-settings');
-  if (box) box.addEventListener('input', () => { _ahDirty = true; _ahShowRows(); });
-  if (box) box.addEventListener('change', () => { _ahDirty = true; _ahShowRows(); });
+  // typing in the host filter changes no setting
+  const changed = (e) => { if (e.target.id === 'aihunt-host-filter') return; _ahDirty = true; _ahShowRows(); };
+  if (box) box.addEventListener('input', changed);
+  if (box) box.addEventListener('change', changed);
 }
 
 // The rows that belong to one provider only.
@@ -128,6 +170,8 @@ function _ahPaintSettings(d) {
     const wanted = new Set(s.hosts || []);
     hosts.innerHTML = (d.hosts || []).map(h =>
       `<label class="form-label"><input type="checkbox" data-aihunt-host="${escAttr(h.id)}"${wanted.has(h.id) ? ' checked' : ''}> <span>${escHtml(h.name)}</span></label> `).join('');
+    const find = document.getElementById('aihunt-host-filter');
+    if (find) filterRows(find);                  // a redraw keeps the filter that is typed
   }
   _ahShowRows();
 }
@@ -147,6 +191,9 @@ async function loadAiHunt() {
   _ahRows = (d.findings || []).map(f => Object.assign({ _editable: d.editable }, f));
   _ahStatus(d);
   tableCtl.render('aihunt', _ahRows);
+  const debug = document.getElementById('aihunt-debug');
+  if (debug) debug.hidden = !d.editable;
+  if (d.editable) tableCtl.render('aihunt-log', d.log || []);
   _ahPaintSettings(d);
 }
 

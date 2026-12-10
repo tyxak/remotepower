@@ -19,6 +19,8 @@ and the attacking address can be blocked. The release page is [docs/v8.0.4.md](d
 - **Auto-block**, off by default: the host firewall, the Cloudflare edge list, or both, for high or critical findings. By
   default only an address that Threat Intel also knows as hostile. Blocks expire.
 - **Ignore list** of addresses and networks, with an **Ignore** button on a finding that also lifts the block.
+- **Debug log** on the tab (platform operator): the outcome of each run, the prompt, the model's answer and the blocks. The
+  host list has a filter box.
 
 ## v8.0.3 — "Crypt0Matters" — unreleased (test)
 
