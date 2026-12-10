@@ -91,6 +91,7 @@ CADENCE = (
     'run_image_scan_if_due',
     'run_image_autoupdate_if_due',
     'run_detections_if_due',             # 8.0.0 opt-in Detections sweep
+    'run_ai_hunt_if_due',                # 8.0.4 opt-in AI hunt over new log lines
     'run_news_watch_if_due',             # 8.0.2 opt-in security news watch
     'run_winapp_cve_if_due',             # 8.0.2 CVEs of the Windows applications, from the NVD
     'refresh_kev_epss_if_due',

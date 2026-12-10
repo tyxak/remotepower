@@ -34,7 +34,7 @@ import urllib.error
 import urllib.parse
 from pathlib import Path
 
-SERVER_VERSION = '8.0.3'
+SERVER_VERSION = '8.0.4'
 
 DATA_DIR         = Path(os.environ.get('RP_DATA_DIR', '/var/lib/remotepower'))
 USERS_FILE       = DATA_DIR / 'users.json'
@@ -471,7 +471,8 @@ DISK_NAMES_FILE  = DATA_DIR / 'disk_names.json'        # v7.4.3 (#47): {device_i
 DISKIO_HIST_FILE = DATA_DIR / 'diskio_history.json'    # v7.4.3 (#49): {device_id: {disk: [[ts, busy%, read MB/s, write MB/s, IOPS, await ms], ...]}}
 TRAFFIC_FILE = DATA_DIR / 'traffic.json'                  # 8.0.0: {device_id: {first, at, sample, series, seen, seen_out, alerted}} -- what a host's TCP connections moved (traffic.py)
 DETECTIONS_FILE = DATA_DIR / 'detections.json'            # 8.0.0: {device_id: {found, alerted}} -- what the Detections rules found at the last sweep and when each was raised (detections.py)
-NEWS_WATCH_FILE = DATA_DIR / 'news_watch.json'            # 8.0.2: {feeds: {url: {seen, baselined, ...}}, items, last_run, last_scan_at} -- what the security news watch has read and the critical items it found (news_watch.py)
+AIHUNT_FILE = DATA_DIR / 'aihunt.json'                    # 8.0.4: {hosts: {device_id: {last, seen, read}}, findings, day, calls, edge} -- what the AI hunt has read and found (aihunt_handlers.py)
+NEWS_WATCH_FILE = DATA_DIR / 'news_watch.json'          # 8.0.2: {feeds: {url: {seen, baselined, ...}}, items, last_run, last_scan_at} -- what the security news watch has read and the critical items it found (news_watch.py)
 PERSISTENCE_FILE = DATA_DIR / 'persistence.json'          # {device_id: {v, ts, baseline, alert_ts, inv, log}} -- what starts by itself on a Windows host and what was added and removed (persistence.py)
 _DISKIO_HIST_MIN_GAP = 60       # seconds between two samples of one disk
 _DISKIO_HIST_MAX = 120          # samples kept per disk
@@ -1327,6 +1328,18 @@ for _dt_name in (
 ):
     globals()[_dt_name] = getattr(detections_handlers_mod, _dt_name)
 del _dt_name
+
+# 8.0.4: the AI hunt -- a language model reads each host's new log lines on a timer; a finding raises an alert and, when the operator chose it, blocks the address.
+_hu_spec = _tk_ilu.spec_from_file_location(
+    'aihunt_handlers', Path(__file__).parent / 'aihunt_handlers.py')
+aihunt_handlers_mod = _tk_ilu.module_from_spec(_hu_spec)
+_hu_spec.loader.exec_module(aihunt_handlers_mod)
+aihunt_handlers_mod.bind(globals())
+for _hu_name in (
+        'handle_ai_hunt_get', 'handle_ai_hunt_settings', 'handle_ai_hunt_run', 'handle_ai_hunt_ignore', 'run_ai_hunt_if_due',
+):
+    globals()[_hu_name] = getattr(aihunt_handlers_mod, _hu_name)
+del _hu_name
 
 # 8.0.2: the security news watch -- feeds of security news that raise an alert, and start a CVE scan, when an item reports a critical flaw in software the hosts run.
 _nw_spec = _tk_ilu.spec_from_file_location(
@@ -2595,6 +2608,12 @@ EVENT_REGISTRY = {
         lifecycle='point',
         label='A detection rule found behaviour that looks like an attack (a reverse shell, a takeover, an address Threat Intel marks as bad)',
         kind='detections', title='Detection', severity=None, priority=4, tags='mag,rotating_light'),
+    # 8.0.4: the AI hunt read a host's log lines and found what looks like an attack (aihunt_handlers.run_ai_hunt_if_due). Raised once for the lines it was found in, as each
+    # line is read once. `severity` is the finding's (see _alert_severity). It records that something HAPPENED, so there is nothing to clear.
+    'ai_hunt_finding': dict(
+        lifecycle='point',
+        label='The AI hunt found what looks like an attack in a host\'s logs',
+        kind='detections', title='AI Hunt Finding', severity=None, priority=4, tags='mag,rotating_light'),
     # 8.0.2: a security news feed reports a critical flaw. Raised by the news watch (news_watch_handlers.poll_once), once for each item that counts: one that names software the hosts
     # have installed, or any critical one when the operator chose that. `severity` is high when the item names software on the hosts and medium when it does not. It records
     # that something was REPORTED, so there is nothing to clear.
@@ -12537,7 +12556,7 @@ def _alert_severity(event, payload):
         sev = str(p.get('severity') or '').lower()
         return sev if sev in ('critical', 'high', 'medium', 'low', 'info') else 'medium'
     # 8.0.0: a Detections rule sets the severity of what it found; anything else it might send reads as medium.
-    if event == 'detection_found':
+    if event in ('detection_found', 'ai_hunt_finding'):
         sev = str(p.get('severity') or '').lower()
         return sev if sev in ('critical', 'high', 'medium', 'low') else 'medium'
     # 8.0.2: a critical news item is high when it names software the hosts have installed and medium when it does not; anything else it might send reads as medium.
@@ -85426,6 +85445,10 @@ _PATTERN_ROUTE_DEFS = (
     ('eq', ('POST',), '/api/traffic/config', '', 'handle_traffic_config_set', "pi == '/api/traffic/config' and m == 'POST'"),
     ('eq', ('GET',), '/api/detections', '', 'handle_detections_get', "pi == '/api/detections' and m == 'GET'"),
     ('eq', ('POST',), '/api/detections/rules', '', 'handle_detections_rules_set', "pi == '/api/detections/rules' and m == 'POST'"),
+    ('eq', ('GET',), '/api/ai-hunt', '', 'handle_ai_hunt_get', "pi == '/api/ai-hunt' and m == 'GET'"),
+    ('eq', ('POST',), '/api/ai-hunt/settings', '', 'handle_ai_hunt_settings', "pi == '/api/ai-hunt/settings' and m == 'POST'"),
+    ('eq', ('POST',), '/api/ai-hunt/run', '', 'handle_ai_hunt_run', "pi == '/api/ai-hunt/run' and m == 'POST'"),
+    ('eq', ('POST',), '/api/ai-hunt/ignore', '', 'handle_ai_hunt_ignore', "pi == '/api/ai-hunt/ignore' and m == 'POST'"),
     ('eq', ('GET',), '/api/news-watch', '', 'handle_news_watch_get', "pi == '/api/news-watch' and m == 'GET'"),
     ('eq', ('POST',), '/api/news-watch/config', '', 'handle_news_watch_config_set', "pi == '/api/news-watch/config' and m == 'POST'"),
     ('eq', ('POST',), '/api/news-watch/clear', '', 'handle_news_watch_clear', "pi == '/api/news-watch/clear' and m == 'POST'"),
@@ -86429,6 +86452,7 @@ def main():
     _safe(run_image_scan_if_due, 'run_image_scan_if_due')
     _safe(run_image_autoupdate_if_due, 'run_image_autoupdate_if_due')   # 8.0.0 opt-in automatic image updates (off by default)
     _safe(run_detections_if_due, 'run_detections_if_due')               # 8.0.0 opt-in Detections sweep (off by default)
+    _safe(run_ai_hunt_if_due, 'run_ai_hunt_if_due')                     # 8.0.4 opt-in AI hunt over new log lines (off by default)
     _safe(run_news_watch_if_due, 'run_news_watch_if_due')               # 8.0.2 opt-in security news watch (off by default)
     _safe(run_winapp_cve_if_due, 'run_winapp_cve_if_due')               # 8.0.2 CVEs of the Windows applications, from the NVD (hourly look, each product at most once a day)
     # v3.14.0: daily refresh of CISA KEV + FIRST EPSS for CVE prioritization.

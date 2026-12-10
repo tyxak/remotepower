@@ -1,0 +1,426 @@
+"""RemotePower — AI hunt: a language model reads each host's new log lines on a timer, and what it finds becomes an alert (8.0.4)
+
+A bound-module carve-out (the detections_handlers pattern): api.py execs a private instance, binds its ``globals()`` and imports the
+names back. Pure logic is in aihunt.py. The page is the AI hunt tab of Threat Intel.
+
+One scheduler tick works on one host: its journal tail, its log-watch buffer and its latest /var/log sweep (a fresh sweep is asked
+for when the stored one is older than the run interval). Only lines not read before are sent. A finding raises `ai_hunt_finding`,
+so acknowledging, muting, maintenance windows, tenant scope and AI triage work on it as on any alert. With auto-block on, an address
+may be blocked on the host, banned at Cloudflare's edge, or both, within the never-block rules Threat Intel already has.
+
+The hunt runs only under remotepower-scheduler: a model call must not hold up a heartbeat.
+"""
+
+import secrets
+import sys
+import time
+
+import ai_provider
+import aihunt as H
+import edge_blocklist
+import ip_intel
+
+
+class _ApiNamespace:
+    __slots__ = ("_g",)
+
+    def __init__(self, g):
+        self._g = g
+
+    def __getattr__(self, name):
+        try:
+            return self._g[name]
+        except KeyError:
+            raise AttributeError(f"api namespace has no {name!r}") from None
+
+
+A = None
+
+
+def bind(api_globals):
+    """Called once by api.py right after importing this module, with api's ``globals()``."""
+    global A
+    A = _ApiNamespace(api_globals)
+
+
+MIN_GAP_S = 60            # between two model calls
+FINDINGS_KEEP = 200
+SWEEP_WAIT_S = 900        # how long a requested log sweep is waited for before the hunt reads what it has
+KEEP_FINDINGS_S = 30 * 86400
+
+
+def _cfg():
+    return H.settings((A._config_ro() or {}).get("ai_hunt"))
+
+
+def _store_ro():
+    return (A._load_ro(A.AIHUNT_FILE) or {}) if A.backend_exists(A.AIHUNT_FILE) else {}
+
+
+def _provider_cfg(cfg):
+    """The provider settings of one hunt: the AI assistant's, with the provider, model and key of the hunt laid over them. The
+    privacy switches are always the assistant's."""
+    base = A._ai_cfg()
+    out = dict(base)
+    if cfg["provider"] == "claude":
+        key = cfg["api_key"] or (base.get("api_key") if base.get("provider") == ai_provider.PROVIDER_ANTHROPIC else "")
+        out.update(provider=ai_provider.PROVIDER_ANTHROPIC, base_url="", api_key=key, insecure_ssl=False, reasoning_effort="",
+                   model=cfg["model"] or H.CLAUDE_MODEL)
+    elif cfg["provider"] == "local":
+        out.update(provider=cfg["local_kind"], base_url=cfg["base_url"], api_key=cfg["api_key"], model=cfg["model"])
+    elif cfg["model"]:
+        out["model"] = cfg["model"]
+    if cfg["provider"] != "assistant":
+        out["enabled"] = True
+    return out
+
+
+def _blocked_reason(cfg):
+    """Why the hunt cannot run, or ''. The page shows it."""
+    if not A._external_scheduler_active():
+        return "The hunt runs under remotepower-scheduler, which is not active on this server."
+    if not (A._ai_cfg().get("privacy") or {}).get("send_journal", False):
+        return "Switch on Send journal / log content under Settings → AI assistant → Privacy."
+    prov = _provider_cfg(cfg)
+    if not prov.get("enabled"):
+        return "The AI assistant is switched off. Switch it on, or choose Claude or a local model here."
+    ok, err = ai_provider.validate_config(prov)
+    if not ok:
+        return str(err)
+    return ""
+
+
+def _eligible(cfg, devices, now):
+    ttl = A.get_online_ttl()
+    wanted = set(cfg["hosts"])
+    out = []
+    for dev_id, dev in devices.items():
+        if not isinstance(dev, dict) or dev.get("agentless") or dev.get("decommissioned") or (wanted and dev_id not in wanted):
+            continue
+        if dev.get("monitored") is False or now - int(dev.get("last_seen") or 0) >= ttl:
+            continue
+        out.append(dev_id)
+    return out
+
+
+def _request_sweep(dev_id, now):
+    with A._LockedUpdate(A.DEVICES_FILE) as devices:
+        if dev_id not in devices:
+            return
+        devices[dev_id]["force_log_sweep"] = True
+    with A._LockedUpdate(A.LOG_SWEEP_FILE) as store:
+        rec = store.get(dev_id) or {}
+        rec["requested_at"] = now
+        store[dev_id] = rec
+
+
+def _sources(dev_id, dev):
+    """[(name, [line])] of what the server holds for this host. Every line goes through the credential redaction."""
+    out = [("journal", [A._redact_log_line(str(x)) for x in (dev.get("journal") or [])[-200:]])]
+    units = ((A._load_ro(A.LOG_WATCH_FILE) or {}).get(dev_id) or {}).get("units") or {}
+    for unit, entries in units.items():
+        out.append((str(unit), [A._redact_log_line(str(e.get("line", ""))) for e in entries if isinstance(e, dict)][-200:]))
+    rec = (A._load_ro(A.LOG_SWEEP_FILE) or {}).get(dev_id) or {}
+    for f in rec.get("files") or []:
+        if isinstance(f, dict):
+            out.append((str(f.get("path", "")), [str(x) for x in f.get("lines") or []]))     # redacted when it was stored
+    return out
+
+
+def _pick_host(cfg, store, devices, now):
+    """The host that has waited longest and can be read now, or None. A host whose log sweep is old is asked for a new one and
+    left for a later tick."""
+    hosts = store.get("hosts") if isinstance(store.get("hosts"), dict) else {}
+    interval = cfg["interval_minutes"] * 60
+    sweeps = A._load_ro(A.LOG_SWEEP_FILE) or {}
+    due = sorted((int((hosts.get(d) or {}).get("last") or 0), d) for d in _eligible(cfg, devices, now))
+    for last, dev_id in due:
+        if now - last < interval:
+            break
+        sweep = sweeps.get(dev_id) or {}
+        if now - int(sweep.get("ts") or 0) <= interval:
+            return dev_id
+        asked = int(sweep.get("requested_at") or 0)
+        if now - asked > max(SWEEP_WAIT_S * 2, interval):
+            _request_sweep(dev_id, now)
+        elif now - asked >= SWEEP_WAIT_S:
+            return dev_id
+    return None
+
+
+def run_ai_hunt_if_due():
+    """Cadence: at most one host and one model call a tick. Cheap when the hunt is off: one config read."""
+    cfg = _cfg()
+    if not cfg["enabled"] or not A._external_scheduler_active():
+        return
+    now = int(time.time())
+    today = time.strftime("%Y-%m-%d", time.gmtime(now))
+    store = _store_ro()
+    if now - int(store.get("last_call") or 0) < MIN_GAP_S:
+        return
+    if store.get("day") == today and int(store.get("calls") or 0) >= cfg["daily_cap"]:
+        return
+    if _blocked_reason(cfg):
+        return
+    devices = A._load_ro(A.DEVICES_FILE) or {}
+    dev_id = _pick_host(cfg, store, devices, now)
+    if not dev_id:
+        return
+    dev = devices.get(dev_id) or {}
+    held = ((store.get("hosts") or {}).get(dev_id) or {}).get("seen") or []
+    lines = H.select_lines(_sources(dev_id, dev), held)
+    with A._LockedUpdate(A.AIHUNT_FILE) as st:
+        host = st.setdefault("hosts", {}).setdefault(dev_id, {})
+        if now - int(host.get("last") or 0) < cfg["interval_minutes"] * 60:
+            return                                   # another worker took it
+        host["last"] = now
+        if lines:
+            if st.get("day") != today:
+                st["day"], st["calls"] = today, 0
+            st["calls"] = int(st.get("calls") or 0) + 1
+            st["last_call"] = now
+    if lines:
+        _hunt(cfg, dev_id, dev, lines, devices, now)
+
+
+def _hunt(cfg, dev_id, dev, lines, devices, now):
+    """One model call over `lines`, and what follows from its answer. The lines count as read only when the answer could be used."""
+    tokenised, names = H.tokenise(lines)
+    prov = _provider_cfg(cfg)
+    body = ai_provider.mark("journal", H.prompt(lines, tokenised))
+    try:
+        res = ai_provider.chat(prov, [{"role": "user", "content": body}], system=H.SYSTEM, max_tokens=4000)
+    except Exception as exc:
+        res = {"ok": False, "error": f"{type(exc).__name__}: {exc}"}
+    raw = H.parse_answer(res.get("text")) if res.get("ok") else None
+    if raw is None:
+        why = str(res.get("error") or "the answer was not the JSON that was asked for")[:300]
+        sys.stderr.write(f"[remotepower] ai hunt failed dev={dev_id}: {why}\n")
+        with A._LockedUpdate(A.AIHUNT_FILE) as st:
+            st["last_error"] = {"at": now, "device_id": dev_id, "error": why}
+        return
+    name = dev.get("name") or dev_id
+    ignore = ip_intel.parse_cidrs(cfg["ignore"])
+    found = []
+    for f in H.findings(raw, lines, tokenised, names):
+        if f["ips"] and all(ip_intel.in_any(ip, ignore) for ip in f["ips"]):
+            continue                                  # a finding about ignored addresses only is not reported
+        f.update(id="h-" + secrets.token_hex(8), ts=now, device_id=dev_id, model=str(res.get("model") or prov.get("model") or "")[:80])
+        f["actions"] = _act(cfg, f, dev_id, dev, devices, ignore, now)
+        found.append(f)
+    with A._LockedUpdate(A.AIHUNT_FILE) as st:
+        host = st.setdefault("hosts", {}).setdefault(dev_id, {})
+        host["seen"] = ((host.get("seen") or []) + [H.line_key(text) for _s, text in lines])[-H.SEEN_MAX:]
+        host["read"] = len(lines)
+        kept = [x for x in st.get("findings") or [] if isinstance(x, dict) and now - int(x.get("ts") or 0) < KEEP_FINDINGS_S]
+        # oldest first, and cut for each organisation: one tenant's noisy host does not push another's findings out
+        st["findings"] = A._trim_per_org(kept + found[::-1], FINDINGS_KEEP)
+        st["last_run"] = now
+        st.pop("last_error", None)
+    for f in found:
+        if cfg["alerts"] and H.RANK[f["severity"]] <= H.RANK[cfg["alert_min_severity"]]:
+            blocked = [a for a in f["actions"] if a.get("done")]
+            detail = f"AI hunt: {f['title']}. {f['why']}"
+            if blocked:
+                detail += " Blocked: " + ", ".join(f"{a['ip']} ({a['done']})" for a in blocked) + "."
+            payload = {"name": name, "device_id": dev_id, "severity": f["severity"], "detail": detail[:400], "label": f["title"]}
+            if f["ips"]:
+                payload["ip"] = f["ips"][0]
+            try:
+                A.fire_webhook("ai_hunt_finding", payload)
+            except Exception as e:
+                sys.stderr.write(f"[remotepower] ai hunt alert failed dev={dev_id}: {type(e).__name__}: {e}\n")
+
+
+def _act(cfg, finding, dev_id, dev, devices, ignore, now):
+    """[{ip, done, why}] for the addresses of a finding: what was blocked, and why the rest was not."""
+    if not finding["ips"] or not cfg["auto_block"]:
+        return []
+    th = A.ip_intel_handlers_mod
+    pol = dict(th._policy(), block_ttl_hours=cfg["block_hours"])
+    tenancy = bool(A._tenancy_enforced())
+    org = A._device_tenant(dev)
+    protected = th._protected_networks(pol, devices, {org})
+    intel = A.detections_handlers_mod._intel_map(org if tenancy else None, devices)
+    # the edge list is the installation's: a tenant's host does not decide what every organisation's visitors may reach
+    edge_ok = th._edge_ban_ready(pol) and (not tenancy or org == A.DEFAULT_TENANT)
+    proxied = th._web_is_proxied(th._intake_ro().get("sensors"), dev_id)
+    host_ok = A._device_os_family(dev) == "linux"
+    where = cfg["block_where"]
+    if where == "auto":
+        where = "edge" if (proxied and edge_ok) else "host"
+    out, count = [], 0
+    for ip in finding["ips"]:
+        why = H.block_refusal(ip, finding, cfg, ignore, protected, intel, now)
+        if not why and count >= cfg["max_blocks_per_run"]:
+            why = "block limit of this run reached"
+        if why:
+            out.append({"ip": ip, "done": "", "why": why})
+            continue
+        done, problems = [], []
+        if where in ("edge", "both"):
+            if edge_ok:
+                key = edge_blocklist.canonical(ip)
+                with A._LockedUpdate(A.IPINTEL_FILE) as st:
+                    held = key in edge_blocklist.active_bans(st.get("edgeban"), now)
+                    th._ban_at_edge(st, pol, ip, now)
+                    banned = key in edge_blocklist.active_bans(st.get("edgeban"), now)
+                if banned:
+                    done.append("Cloudflare edge")
+                    if not held:                      # only a ban the hunt made is the hunt's to lift
+                        with A._LockedUpdate(A.AIHUNT_FILE) as hs:
+                            hs["edge"] = list(dict.fromkeys((hs.get("edge") or []) + [ip]))[-500:]
+                else:
+                    problems.append("hourly Cloudflare limit reached")
+            else:
+                problems.append("the Cloudflare edge blocklist is not set up")
+        if where in ("host", "both"):
+            if where == "host" and proxied:
+                problems.append("visitors reach this host through a proxy, so a host firewall rule does not stop them")
+            elif not host_ok:
+                problems.append("host blocking needs a Linux agent")
+            else:
+                res = (A._queue_command_batch([dev_id], "exec:" + ip_intel.block_command(ip), "ai-hunt") or {}).get(dev_id) or {}
+                if res.get("ok"):
+                    with A._LockedUpdate(A.IPINTEL_FILE) as st:
+                        st.setdefault("blocks", {}).setdefault(dev_id, {})[ip] = {
+                            "at": now, "until": now + cfg["block_hours"] * 3600, "by": "ai-hunt", "kind": "ai"}
+                    done.append("host firewall, awaiting approval" if res.get("approval_required") else "host firewall")
+                else:
+                    problems.append(str(res.get("error") or "the command was refused"))
+        if done:
+            count += 1
+            A.audit_log("ai-hunt", "ip_intel_block", f"device={dev_id} ip={ip} hours={cfg['block_hours']} where={'+'.join(done)}")
+        out.append({"ip": ip, "done": " and ".join(done), "why": "; ".join(problems)})
+    return out
+
+
+def _lift(ip):
+    """Take back what the hunt blocked for this address: its host rules and its edge ban."""
+    lifted = []
+    with A._LockedUpdate(A.IPINTEL_FILE) as st:
+        blocks = st.get("blocks") if isinstance(st.get("blocks"), dict) else {}
+        for dev_id, per in list(blocks.items()):
+            rec = per.get(ip) if isinstance(per, dict) else None
+            if isinstance(rec, dict) and rec.get("kind") == "ai":
+                per.pop(ip)
+                lifted.append(dev_id)
+                if not per:
+                    blocks.pop(dev_id)
+    for dev_id in lifted:
+        A._queue_command_batch([dev_id], "exec:" + ip_intel.unblock_command(ip), "ai-hunt")
+    ours = ip in (_store_ro().get("edge") or [])
+    if ours:
+        with A._LockedUpdate(A.IPINTEL_FILE) as st:
+            if (st.get("edgeban") or {}).pop(edge_blocklist.canonical(ip), None) is not None:
+                st.setdefault("edgelist", {})["attempt"] = 0
+        with A._LockedUpdate(A.AIHUNT_FILE) as hs:
+            hs["edge"] = [x for x in hs.get("edge") or [] if x != ip]
+    return len(lifted) + int(ours)
+
+
+# ── routes ───────────────────────────────────────────────────────────────────
+
+
+def handle_ai_hunt_get():
+    """GET /api/ai-hunt -- the findings for the hosts the caller may see, and for the platform operator the settings (never the key)."""
+    A.require_auth()
+    if A.method() != "GET":
+        A.respond(405, {"error": "Method not allowed"})
+    devices = A._scope_filter_devices(A._load_ro(A.DEVICES_FILE) or {})
+    store = _store_ro()
+    cfg = _cfg()
+    operator = A._caller_is_platform_operator()
+    rows = []
+    for f in reversed(store.get("findings") or []):       # stored oldest first, shown newest first
+        if isinstance(f, dict) and f.get("device_id") in devices:
+            rows.append(dict(f, name=(devices[f["device_id"]] or {}).get("name") or f["device_id"]))
+    out = {"findings": rows, "enabled": cfg["enabled"], "editable": operator, "last_run": store.get("last_run")}
+    if operator:
+        pol = A.ip_intel_handlers_mod._policy()
+        listed = A.edge_list_status(A.ip_intel_handlers_mod._store_ro(), pol).get("last") or {}
+        view = dict(cfg)
+        view["api_key_set"] = bool(view.pop("api_key"))
+        today = time.strftime("%Y-%m-%d", time.gmtime())
+        out.update(
+            settings=view,
+            blocked_by=_blocked_reason(cfg),
+            edge={
+                "ready": A.ip_intel_handlers_mod._edge_ban_ready(pol),
+                "list": pol.get("edgelist_name") or "",
+                "state": str(listed.get("state") or ""),
+                "why": str(listed.get("why") or ""),
+                "at": listed.get("at"),
+            },
+            calls_today=int(store.get("calls") or 0) if store.get("day") == today else 0,
+            last_error=store.get("last_error"),
+            hosts=sorted(({"id": d, "name": v.get("name") or d} for d, v in devices.items() if not v.get("agentless")), key=lambda h: h["name"].lower()),
+        )
+    A.respond(200, out)
+
+
+def _post_body():
+    if A.method() != "POST":
+        A.respond(405, {"error": "Method not allowed"})
+    return A._read_valid(A.request_models.AiHuntRequest)
+
+
+def handle_ai_hunt_settings():
+    """POST /api/ai-hunt/settings -- change the hunt's settings. A setting that is not in the body is left as it is."""
+    actor = A.require_admin_auth()
+    A._require_platform_operator("The AI hunt settings")
+    body = _post_body()
+    changes = body.get("settings")
+    new, err = H.clean_update(changes, (A._config_ro() or {}).get("ai_hunt"))
+    if err:
+        A.respond(400, {"error": err})
+    if new["base_url"]:
+        try:
+            if A._url_targets_local_or_meta(A.urllib.parse.urlparse(new["base_url"]), allow_loopback=True):
+                A.respond(400, {"error": "base_url targets a link-local or metadata address"})
+        except ValueError:
+            A.respond(400, {"error": "invalid base_url"})
+    if new["enabled"] and new["provider"] == "local" and not (new["base_url"] and new["model"]):
+        A.respond(400, {"error": "A local model needs its address and its model name"})
+    with A._LockedUpdate(A.CONFIG_FILE) as cfg:
+        cfg["ai_hunt"] = new
+    A.audit_log(actor, "ai_hunt_settings", "changed=%s" % ",".join(sorted(k for k in changes if k in H.DEFAULTS)))
+    A.respond(200, {"ok": True})
+
+
+def handle_ai_hunt_run():
+    """POST /api/ai-hunt/run -- make every host due now. The scheduler takes them one at a time."""
+    actor = A.require_admin_auth()
+    A._require_platform_operator("The AI hunt")
+    _post_body()
+    cfg = _cfg()
+    why = "The AI hunt is switched off" if not cfg["enabled"] else _blocked_reason(cfg)
+    if why:
+        A.respond(409, {"error": why})
+    with A._LockedUpdate(A.AIHUNT_FILE) as st:
+        for host in (st.get("hosts") or {}).values():
+            host["last"] = 0
+        st["last_call"] = 0
+    A.audit_log(actor, "ai_hunt_run", "all hosts due")
+    A.respond(200, {"ok": True})
+
+
+def handle_ai_hunt_ignore():
+    """POST /api/ai-hunt/ignore {ip} -- put an address or network on the ignore list, and lift what the hunt had blocked for it."""
+    actor = A.require_admin_auth()
+    A._require_platform_operator("The AI hunt ignore list")
+    body = _post_body()
+    entries, err = H.parse_ignore([body.get("ip")])
+    if err or not entries:
+        A.respond(400, {"error": err or "ip is required"})
+    with A._LockedUpdate(A.CONFIG_FILE) as cfg:
+        new = H.settings(cfg.get("ai_hunt"))
+        merged, err = H.parse_ignore(new["ignore"] + entries)
+        if not err:
+            new["ignore"] = merged
+            cfg["ai_hunt"] = new
+    if err:
+        A.respond(400, {"error": err})
+    lifted = _lift(entries[0]) if "/" not in entries[0] else 0
+    A.audit_log(actor, "ai_hunt_ignore", f"ip={entries[0]} lifted={lifted}")
+    A.respond(200, {"ok": True, "lifted": lifted})

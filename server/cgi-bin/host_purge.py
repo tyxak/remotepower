@@ -69,6 +69,8 @@ def put(*path: str, field: str, to: dict[str, Any], where: dict[str, Any] | None
 RULES: dict[str, tuple[Rule, ...]] = {
     # the host's own data, kept under its id
     "acme_state.json": (pop(),),
+    # 8.0.4: what the AI hunt has read from the host, and what it found there (the alerts it raised stay, as history)
+    "aihunt.json": (pop("hosts"), drop("findings", field="device_id")),
     "cmdb.json": (
         pop(),
     ),  # the record of the host in the CMDB: its notes, documents and credentials
@@ -175,6 +177,8 @@ RULES: dict[str, tuple[Rule, ...]] = {
         drop("exposure_mutes", field="device_id"),
         # 8.0.2: the mute of the secrets of a host that is gone (it counted against the limit of the operator's organisation)
         unlist("secrets_host_mutes"),
+        # 8.0.4: and the host leaves the AI hunt's list
+        unlist("ai_hunt", "hosts"),
     ),  # an integration that ran on the host is unbound; a rule that muted a port of the host goes with it (it counted against the limit of the organisation that the host belonged to)
 }
 

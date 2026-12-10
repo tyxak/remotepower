@@ -139,7 +139,7 @@ class TestTheWiring(unittest.TestCase):
         network = [b['tab'] for b in self.sc.buttons if b['strip'] == 'netmap']
         self.assertEqual(network, ['map', 'dependencies', 'discovery', 'watches'], 'the Network page keeps its four tabs')
         ipintel = [b['tab'] for b in self.sc.buttons if b['strip'] == 'ipintel']
-        self.assertEqual(ipintel, ['attackers', 'blocks', 'sources', 'traffic', 'detections', 'settings'], 'Traffic and Detections sit before Settings')
+        self.assertEqual(ipintel, ['attackers', 'blocks', 'sources', 'traffic', 'detections', 'aihunt', 'settings'], 'Traffic, Detections and the AI hunt sit before Settings')
 
 
     def test_the_detections_view_is_on_the_threat_intel_page_next_to_traffic(self):

@@ -77,15 +77,12 @@ holds long-form docs that don't fit there.
   code applied in most places and missed in one or two: four-eyes approval on every command, a step-up on the restores, playbook
   content for the roles that may edit it, flaws in the agents, and the server code added since 7.4.0. Fifteen medium, twenty-one
   low and three informational findings, all fixed, the scans and the mutation checks behind them, and what is still open.
+- **[v8.0.4.md](v8.0.4.md)** — "H0untMatters": an AI hunt over your hosts' new log lines, with alerts and optional blocking.
 - **[v8.0.3.md](v8.0.3.md)** — "Crypt0Matters": post-quantum signatures for agent updates and commands, a hybrid key exchange,
   P-384 certificates and a readiness view.
 - **[v8.0.2.md](v8.0.2.md)** — "C0verMatters": one enrolment token for many hosts, password history and age, software lists for Windows and macOS hosts,
   more from Windows hosts, refreshing package lists, what a CVE scan checked, a security news watch, browser extensions, SQL Server and the BIOS of a host,
   reports as Excel or PDF, and a fix for a tenant administrator who reached other tenants' data.
-- **[v8.0.1.md](v8.0.1.md)** — "L0gMatters": Clear empties the Threat Intel table even with the Edge blocklist on, a service that does not
-  answer is no longer counted against your daily limits, each service has limits of its own, a Request log shows what was sent to AbuseIPDB and
-  SniffCat and what your hosts' sensors sent, and an address a ban engine banned can be blocked without a score. The CVE scan checks Debian
-  and Ubuntu hosts by source package and shows RPM and Alpine hosts the findings that an epoch or a revision used to hide.
 - **[cmdb.md](cmdb.md)** — Per-asset metadata, Markdown documentation,
  and the encrypted credential vault (AES-GCM + PBKDF2). Threat model,
  API reference, backup story, disaster recovery.
@@ -140,6 +137,7 @@ holds long-form docs that don't fit there.
  linting, batch execution.
 - **[compose.md](compose.md)** — docker compose dropdown on host cards.
 - **[app-discovery.md](app-discovery.md)** — The apps an agent finds on a Linux host (from its sockets, containers and services), and the monitor and connector each one offers: **Discovered on this host** in the drawer and **Found on your hosts** on Integrations *(8.0.0)*.
+- **[ai-hunt.md](ai-hunt.md)** — A language model (Claude or a local one) reads your hosts' new log lines on a timer; what looks like an attack raises an alert, and the address can be blocked on the host or at Cloudflare. Off until you switch it on *(8.0.4)*.
 - **[detections.md](detections.md)** — Rules that look at what a host does, not at what a threat is called, over the Traffic samples, the activity log and Threat Intel: a shell on the Internet, a new open port a stranger is using, a way back in followed by a new destination, an address that turned bad later. One **Detection** alert for each finding; the **Detections** tab on the Threat Intel page; off until you switch it on *(8.0.0)*.
 - **[traffic.md](traffic.md)** — Which addresses your Linux hosts talk to and how much each connection moved: the **Traffic** tab on the Threat Intel page, the host drawer's section, the watch list and its alert, the Data Explorer `traffic` entity and Fleet Query **Talks to**; off until you switch it on *(8.0.0)*.
 - **[docker-agent.md](docker-agent.md)** — run the agent as a container to

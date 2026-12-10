@@ -41,15 +41,11 @@ class TestVersionBumps(unittest.TestCase):
         first = [l for l in (_ROOT / "CHANGELOG.md").read_text().splitlines() if l.startswith("## v")][0]
         self.assertTrue(first.startswith(f'## v{_server_version()} \u2014 "'), first)
 
-    def test_version_doc_exists_and_is_titled(self):
-        p = _ROOT / f"docs/v{V}.md"
-        self.assertTrue(p.exists(), f"docs/v{V}.md missing")
-        self.assertIn(f'# RemotePower v{V} \u2014 "{CODENAME}"', p.read_text())
+    def test_version_doc_has_left_the_keep_three_window(self):
+        """docs/v8.0.1.md went at the v8.0.4 bump. The CHANGELOG entry is the record now."""
+        self.assertFalse((_ROOT / f"docs/v{V}.md").exists(), f"docs/v{V}.md should be gone")
 
-    def test_version_doc_has_no_template_left(self):
-        body = (_ROOT / f"docs/v{V}.md").read_text()
-        for stub in ("CODENAME", "One-paragraph release summary", "## Section", "- **Change.**"):
-            self.assertNotIn(stub, body, f"unfilled template stub: {stub}")
+    def test_changelog_entry_has_no_template_left(self):
         changelog = (_ROOT / "CHANGELOG.md").read_text()
         top = changelog[changelog.index(f"## v{V}"):changelog.index(f"\n## v{PREVIOUS}")]
         for stub in ("CODENAME", "YYYY-MM-DD", "One-paragraph release summary", "Headline change"):
@@ -65,10 +61,10 @@ class TestVersionBumps(unittest.TestCase):
             self.skipTest("excluded from dist tree")
         self.assertNotIn(CODENAME, p.read_text())
 
-    def test_it_is_still_in_the_kept_windows(self):
+    def test_its_notes_and_card_left_but_the_readme_bullet_stays(self):
         vers = sorted(p.stem for p in (_ROOT / "docs").glob("v*.md") if re.fullmatch(r"v\d+\.\d+\.\d+", p.stem))
         self.assertEqual(len(vers), 3, f"keep exactly 3 version docs: {vers}")
-        self.assertIn(f"v{V}", vers)
+        self.assertNotIn(f"v{V}", vers)
         readme = (_ROOT / "README.md").read_text()
         block = readme[readme.index("### Recent releases"):]
         block = block[:block.index("\n## ")] if "\n## " in block else block
@@ -76,12 +72,8 @@ class TestVersionBumps(unittest.TestCase):
         self.assertLessEqual(len(bullets), 5, bullets)
         self.assertEqual(bullets[0], _server_version(), "the new release leads")
         self.assertIn(V, bullets)
-        html = _html()
-        cards = re.findall(r"What's new \u2014 v(\d+\.\d+\.\d+)", html)
-        self.assertEqual(len(cards), 3, f"cap the cards at 3: {cards}")
-        self.assertIn(V, cards)
-        head = html[:html.index(f"What's new \u2014 v{V}")]
-        self.assertIn(CODENAME.lower(), head[head.rindex('data-keywords="'):].lower())
+        self.assertNotIn(f"What.s new — v{V}", _html())
+        self.assertIn(CODENAME.lower(), _html().lower(), "doc search still finds it")
 
     def test_no_dangling_links_to_the_dropped_docs(self):
         for dropped in ("v7.3.0.md", "v7.4.0.md", "v7.4.1.md", "v7.4.2.md", "v7.4.3.md", "v7.4.4.md", "v7.4.5.md",

@@ -21,7 +21,7 @@ listens on the managed host.
 [![Docker](https://img.shields.io/badge/ghcr.io-remotepower-blue.svg)](docs/install.md#docker-one-liner-alternative)
 [![Nginx](https://img.shields.io/badge/server-Nginx-green.svg)](https://nginx.org)
 [![Python](https://img.shields.io/badge/python-3.10+-yellow.svg)](https://python.org)
-[![Version](https://img.shields.io/badge/version-8.0.3-blue.svg)](https://github.com/tyxak/remotepower/releases)
+[![Version](https://img.shields.io/badge/version-8.0.4-blue.svg)](https://github.com/tyxak/remotepower/releases)
 [![Wiki](https://img.shields.io/badge/docs-wiki-blue.svg)](https://github.com/tyxak/remotepower/wiki)
 [![Discussions](https://img.shields.io/badge/community-discussions-blueviolet.svg)](https://github.com/tyxak/remotepower/discussions)
 
@@ -207,6 +207,8 @@ recipes → [docs/cookbook.md](docs/cookbook.md).
 
 ### Recent releases
 
+- **v8.0.4 "H0untMatters"** — an AI hunt: a language model (Claude or a local one) reads your hosts' new log lines on a timer,
+  raises an alert for what looks like an attack and, when you choose, blocks the address on the host or at Cloudflare.
 - **v8.0.3 "Crypt0Matters"** — post-quantum cryptography: agent updates and commands signed with ML-DSA-87 beside the GPG key,
   a hybrid ML-KEM key exchange in nginx, P-384 certificates, and a readiness view of which hosts and TLS servers are ready. Update the agents.
 - **v8.0.2 "C0verMatters"** — what was missing from pages you already use. One enrolment token can enrol many hosts, passwords can be
@@ -234,33 +236,6 @@ recipes → [docs/cookbook.md](docs/cookbook.md).
   banner and NTP), a Traffic view of the addresses your Linux hosts talk to, Detections that look at what a host does, a read-only MCP endpoint and
   automatic image updates with a rollback; the last four are off until you switch them on. Reading the whole code once more found one High issue, nine Medium issues, eight Low or
   hardening items and one informational item, and every one is fixed. Update the agents.
-- **v7.5.0 "Wh0leMatters"** — finishing what was started, with everything from 7.4.1 to 7.4.9 on top of
-  7.4.0. A second read of the whole product found fifteen Medium issues, twenty-one Low or hardening
-  items and three informational ones, and fixed every one; one of the Medium issues is High on a Mac that
-  asks for signed commands. Four-eyes approval now holds a command in
-  every place that puts one on a host: library scripts, package actions, file writes, the compose
-  action, a smart plug's power-off, a schedule when it comes due and the start of a rollout. Restoring a
-  backup or a configuration revision asks you to sign in again, and so does narrowing which commands
-  need approval. Monitors assigned to a satellite are probed by it, Provisioning works on a fresh
-  install, and the playbook list no longer hands a viewer the YAML. What the agents already send now
-  reaches compliance, the risk score, the advisory, alerts, the AI, Fleet Query, the Data Explorer and
-  the fleet report. Update the agents.
-  its upgrades in a Standard or an Extended mode, and Extended also installs the new packages an
-  update needs, such as a new kernel image that apt keeps back. A hard disk and a SATA SSD behind
-  the same controllers keep their own temperature lines, and an update Ubuntu is still phasing in
-  is no longer counted as pending. The review covered everything, not only the new code. It found
-  five High, seventeen Medium and twelve Low or hardening issues and fixed every one of them:
-  a viewer could rewrite a host's watched services, Sign out did not end the session on the
-  server, a tenant's users could read the operator's tickets and invoices, and the Docker image
-  ran its app as root. After the review it also gained a Business services page (hosts, monitors,
-  units, containers and scripts grouped under a name with a rule), an alert for a container that
-  fails its own health check, Nagios-plugin results for custom scripts, assigning an alert to a
-  person, Mattermost, Rocket.Chat, Google Chat and Gotify destinations, and enrolment tokens limited
-  to a network. Later it gained a preview of what an upgrade would change, an inventory of each
-  host's package repositories, ZFS cache and dataset tables, a hardening audit of how containers
-  were started, checks run from a host's own agent, a backup copy to an S3-compatible bucket that a
-  server can be restored from, the CPU time split into I/O wait, steal and the rest, drawn over two days, and named time periods that quiet hours,
-  after-hours detection, the ticket SLA clock and maintenance windows share. Update the agents.
 
 Older releases are in the [changelog](CHANGELOG.md), and the notes of the last three
 are in [docs/](docs/README.md).

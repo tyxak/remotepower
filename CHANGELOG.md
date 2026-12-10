@@ -5,6 +5,21 @@ All notable changes to RemotePower. Newest first.
 Per-release notes (`docs/vX.Y.Z.md`) and security reviews are kept for the last three
 releases only; for an older release the entry below is the record.
 
+## v8.0.4 — "H0untMatters" — unreleased (test)
+
+An AI hunt over the hosts' logs: a language model reads the new lines on a timer, what looks like an attack raises an alert,
+and the attacking address can be blocked. The release page is [docs/v8.0.4.md](docs/v8.0.4.md), the guide
+[docs/ai-hunt.md](docs/ai-hunt.md).
+
+- **AI hunt tab on Threat Intel**, off by default. Provider: the AI assistant's, Claude through the Anthropic API, or a local
+  model. A run timer (15 minutes to 24 hours), a daily cap on model calls and a choice of hosts. It runs under
+  `remotepower-scheduler`, one host and one call a tick, and needs the *Send journal / log content* privacy switch.
+- **Findings raise alerts** (`ai_hunt_finding`) with the finding's severity, from the level you choose. The model refers to log
+  lines by number, an address counts only when it stands in one of them, and addresses are sent as placeholders.
+- **Auto-block**, off by default: the host firewall, the Cloudflare edge list, or both, for high or critical findings. By
+  default only an address that Threat Intel also knows as hostile. Blocks expire.
+- **Ignore list** of addresses and networks, with an **Ignore** button on a finding that also lifts the block.
+
 ## v8.0.3 — "Crypt0Matters" — unreleased (test)
 
 Post-quantum cryptography, after the NSA's advice of December 2026 to move to the CNSA 2.0 algorithms now. A large quantum

@@ -126,6 +126,7 @@ _EVENT_COLORS = {
     "image_autoupdate_failed": 0xEF4444,
     "traffic_watch": 0xF59E0B,
     "detection_found": 0xEF4444,
+    "ai_hunt_finding": 0xEF4444,
     "security_news_critical": 0xEF4444,
     "security_news_feed_failing": 0xF59E0B,
     "containers_stale": 0xF59E0B,
@@ -1052,6 +1053,9 @@ def _webhook_message(event, payload):
     elif event == "detection_found":
         # 8.0.0: a Detections rule's own sentence names the host and what it saw; the title already says it is a detection
         return str(payload.get("detail") or f"{name}: a detection rule found something")
+    elif event == "ai_hunt_finding":
+        # 8.0.4: the finding's title, the model's reason and what was blocked
+        return f'{name}: {payload.get("detail") or "the AI hunt found something in the logs"}'
     elif event == "security_news_critical":
         # 8.0.2: the headline and where it came from, why it counts, and the link on the end for a channel that shows no fields
         src = f' ({payload["source"]})' if payload.get("source") else ""

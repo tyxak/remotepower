@@ -269,6 +269,7 @@ class TestWebhookEventsConstant(unittest.TestCase):
             'image_update_available', 'image_updated', 'image_autoupdate_failed',   # 8.0.0: the last is an automatic update that did not work
             'traffic_watch',                                      # 8.0.0: a host connected to something on the Traffic watch list
             'detection_found',                                     # 8.0.0: a Detections rule found behaviour that looks like an attack
+            'ai_hunt_finding',                                     # 8.0.4: the AI hunt found what looks like an attack in a host's logs
             'security_news_critical',                              # 8.0.2: a security news feed reports a critical flaw
             'security_news_feed_failing', 'security_news_feed_recovered',   # 8.0.2: a news feed that keeps failing, and the first read that works
             # v1.11.10: metric thresholds

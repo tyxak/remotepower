@@ -405,6 +405,7 @@ _DELIBERATE_ENGLISH = {
     "→ target:port",
     "→ to-addr:port",
     "(no ISO — empty VM)",
+    "Ollama",   # brand name
     "(no disk storage)",
     "(no root-disk storage)",
     "(no templates found — download one in Proxmox)",

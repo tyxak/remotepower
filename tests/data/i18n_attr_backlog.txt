@@ -159,3 +159,4 @@ web-server.tf
 web1
 www.example.com api.example.com
 {device}: {unit} rejected {count} — {sample0}
+http://localhost:11434/v1

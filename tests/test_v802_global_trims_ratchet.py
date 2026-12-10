@@ -39,6 +39,8 @@ CUT_PER_ORGANISATION = ('remediation_handlers.py:_record_remediation_attempt', '
 REFUSED_AT_THE_LIMIT = ('api.py:handle_secrets_mute', 'api.py:handle_secrets_host_mute')
 
 READ = {
+    'aihunt_handlers.py:_act': ('server', "the addresses that the hunt itself banned at the edge, which only a host of the operator's organisation can cause when tenancy is on", 'DEFAULT_TENANT'),
+    'aihunt_handlers.py:_hunt': ('per-key', 'the hashes of the lines already read from one host; the findings beside them are cut for each organisation', '_trim_per_org'),
     'ai_triage_handlers.py:_triage_tools': ('request', 'the first lines of the logs and the top findings that the tool returns', None),
     'ai_triage_handlers.py:capture_fix_outcome': ('history', 'the memory of what fixed which incident: read as precedent, not as a state', None),
     'ai_triage_handlers.py:handle_log_sweep_diagnose': ('text', 'the summary of a model answer is cut to a length', None),

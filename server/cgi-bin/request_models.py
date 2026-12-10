@@ -2276,6 +2276,12 @@ if _AVAILABLE:
         watch: Any = None
         every: Any = None
 
+    class AiHuntRequest(BaseModel):
+        """8.0.4: the AI hunt's settings, or the address to ignore. Both are Any: aihunt.clean_update and aihunt.parse_ignore check them and say what is wrong."""
+        model_config = ConfigDict(extra='ignore', protected_namespaces=())
+        settings: Any = None
+        ip: Any = None
+
     class DetectionsRulesRequest(BaseModel):
         """8.0.0: the Detections rules a person switched or tuned. `rules` is Any: detections.clean_update checks it and says what is wrong."""
         model_config = ConfigDict(extra='ignore', protected_namespaces=())

@@ -649,7 +649,10 @@ SHAPES: dict = {
                                                     reasons=DICT, counts=DICT, left_out=DICT, apps=list_of(), findings=list_of(), products=list_of(STR))),
                                feed=fields(last_run=OPT_NUM, last_ok=OPT_NUM, last_error=OPT_STR, last_error_at=OPT_NUM, wanted=OPT_NUM, cached=OPT_NUM)),
     'winapp_cve_cache.json': dict_of(fields(vendor=OPT_STR, product=OPT_STR, fetched_at=OPT_NUM, tried_at=OPT_NUM, error=OPT_STR, total=OPT_NUM, cves=list_of())),
-    'detections.json': dict_of(fields(found=LIST, alerted=DICT)),    # 8.0.0: {device_id: {found, alerted}} -- what the Detections rules found at the last sweep and when each was raised (detections_handlers.py)
+    # 8.0.4: what the AI hunt has read and found (aihunt_handlers.py)
+    'aihunt.json': fields(hosts=dict_of(fields(last=OPT_NUM, seen=list_of(STR), read=OPT_NUM)), findings=list_of(fields(ts=OPT_NUM, device_id=OPT_STR, severity=OPT_STR, ips=list_of(STR), actions=list_of(DICT), evidence=list_of(DICT))),
+                          day=OPT_STR, calls=OPT_NUM, last_call=OPT_NUM, last_run=OPT_NUM, last_error=OPT_DICT, edge=list_of(STR)),
+    'detections.json': dict_of(fields(found=LIST, alerted=DICT)),    # 8.0.0:{device_id: {found, alerted}} -- what the Detections rules found at the last sweep and when each was raised (detections_handlers.py)
     # 8.0.2: {device_id: {v, ts, baseline, alert_ts, inv, log}} -- what starts by itself on a Windows host: the last inventory by place ({run|winlogon|services|tasks|startup: {ok,
     # complete, ts, items, miss, warned, base, extra}}: `miss` counts the inventories in a row that did not read the place whole, `base` and `extra` are the last whole read and
     # what was reported since while it is not read whole), the log of what was added and removed (newest last) and the times the page and the alert rate limit subtract

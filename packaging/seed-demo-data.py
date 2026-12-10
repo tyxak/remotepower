@@ -4199,6 +4199,7 @@ def build_config() -> dict:
         # 8.0.0: Detections is on for the same reason: its tab on the Threat Intel page, the alerts it raises and the sweeps that walk the seeded stack. The rules are the defaults,
         # and what they found is what the rules themselves find over the demo's traffic, events and Threat Intel (build_detections).
         'detections_module_enabled': True,
+        'ai_hunt': {'enabled': False, 'hosts': list(_demo_findings())[:2]},   # 8.0.4: two hosts ticked on the AI hunt tab; off, so the demo calls no model
         'last_detections_run':   now() - 130,
         # 8.0.2: the security news watch is configured and off: its feed is an address that never resolves, and the card on the CVE page shows what build_news_watch holds.
         'news_watch': {'enabled': False, 'feeds': [_DEMO_NEWS_FEED], 'scope': 'relevant', 'action': 'scan', 'words': [], 'critical_words': [], 'rescan_hours': 0},
@@ -6557,6 +6558,27 @@ def build_detections() -> dict:
     for dev_id, (_name, found) in _demo_findings().items():
         shown = found[:_DETECTION_SHOWN]
         out[dev_id] = {'found': [D.compact(f) for f in shown], 'alerted': {f['key']: _demo_detection_at(f) for f in shown}}
+    return out
+
+
+def build_ai_hunt() -> dict:
+    """What the AI hunt has read and found -> aihunt.json (8.0.4), stored the way aihunt_handlers keeps it. The hunt is off in the demo (no model is called), so the tab
+    shows two findings from earlier."""
+    hosts = list(_demo_findings())[:2]
+    now = int(time.time())
+    out = {'hosts': {}, 'findings': [], 'last_run': now - 1800}
+    samples = (
+        ('high', 'Password guessing followed by a sign-in', 'Many failed passwords for root from one address, then an accepted one.', '203.0.113.7',
+         ('journal', 'sshd[812]: Failed password for root from 203.0.113.7 port 40022 ssh2'), ('journal', 'sshd[812]: Accepted password for root from 203.0.113.7 port 40031 ssh2')),
+        ('medium', 'Requests probing for configuration files', 'One address asked for environment and version-control files.', '198.51.100.23',
+         ('/var/log/nginx/access.log', '198.51.100.23 "GET /.env HTTP/1.1" 404'), ('/var/log/nginx/access.log', '198.51.100.23 "GET /.git/config HTTP/1.1" 404')),
+    )
+    for i, (dev_id, (severity, title, why, ip, *lines)) in enumerate(zip(hosts, samples)):
+        ts = now - 3600 * (i + 2)
+        out['hosts'][dev_id] = {'last': ts, 'seen': [], 'read': len(lines)}
+        out['findings'].append({'id': f'h-demo{i}', 'ts': ts, 'device_id': dev_id, 'severity': severity, 'title': title, 'why': why, 'ips': [ip], 'actions': [],
+                                'model': 'demo', 'evidence': [{'source': s, 'line': line} for s, line in lines]})
+    out['findings'].reverse()          # oldest first, as the server stores them
     return out
 
 
@@ -9589,6 +9611,7 @@ BUILDERS = {
     'repo_inventory.json':         build_repo_inventory,
     'traffic.json':                build_traffic,
     'detections.json':             build_detections,
+    'aihunt.json':                 build_ai_hunt,
     'news_watch.json':             build_news_watch,
     'gpu_history.json':            build_gpu_history,
     'thermal_history.json':        build_thermal_history,

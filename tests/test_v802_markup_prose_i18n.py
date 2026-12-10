@@ -67,7 +67,7 @@ KEPT_ENGLISH = {
 KEPT_FRAGMENTS = {
     'AbuseIPDB': 'a service name', 'Authentik': 'a product name', 'Azure': 'a provider name', 'Chocolatey': 'a product name', 'Cloudflare': 'a provider name', 'DKIM': 'a standard', 'Debian': 'a distribution name',
     'Debian/Ubuntu': 'distribution names', 'DeepSeek': 'a provider name', 'DigitalOcean': 'a provider name', 'Elasticsearch': 'a product name', 'GitHub': 'a service name',
-    'HEAD': 'an HTTP method', 'HIPAA': 'the name of a standard', 'Lenovo': 'a vendor name', 'MTTR': 'a standard metric abbreviation', 'OPNsense': 'a product name', 'OpenAI': 'a provider name',
+    'HEAD': 'an HTTP method', 'Ollama': 'a product name','HIPAA': 'the name of a standard', 'Lenovo': 'a vendor name', 'MTTR': 'a standard metric abbreviation', 'OPNsense': 'a product name', 'OpenAI': 'a provider name',
     'PKCS#12': 'a file format', 'PostgreSQL': 'a product name', 'PowerShell': 'a product name', 'Pushgateway': 'a product name', 'RHEL/Fedora': 'distribution names', 'RemotePower': 'the product name',
     'RouterOS': 'a product name', 'SQLite': 'a product name', 'SniffCat': 'a service name', 'Syslog': 'a protocol name', 'Terraform': 'a product name', 'Ubuntu': 'a distribution name',
     'Windows': 'a product name', 'iPXE': 'a product name',
