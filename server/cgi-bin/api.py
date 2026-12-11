@@ -1336,7 +1336,7 @@ aihunt_handlers_mod = _tk_ilu.module_from_spec(_hu_spec)
 _hu_spec.loader.exec_module(aihunt_handlers_mod)
 aihunt_handlers_mod.bind(globals())
 for _hu_name in (
-        'handle_ai_hunt_get', 'handle_ai_hunt_settings', 'handle_ai_hunt_run', 'handle_ai_hunt_ignore', 'run_ai_hunt_if_due',
+        'handle_ai_hunt_get', 'handle_ai_hunt_settings', 'handle_ai_hunt_run', 'handle_ai_hunt_ignore', 'handle_ai_hunt_clear', 'run_ai_hunt_if_due',
 ):
     globals()[_hu_name] = getattr(aihunt_handlers_mod, _hu_name)
 del _hu_name
@@ -21665,7 +21665,7 @@ def _user_tenant(username):
 # an account only for a row that has no stamp (`_account_label`, `_label_tenant`) and only when the account is not newer than the row: a name that somebody registers afterwards owns nothing
 # that was written before.
 _SYSTEM_ACTORS = frozenset({'system', 'schedule', 'auto-patch', 'autopatch', 'automation', 'alert', 'email', 'auto', 'agent', 'browser', 'scim', 'ip-intel', 'enroll', 'enforce',
-                            'email-link', 'portal', 'autonomy', 'scheduler', 'device_sensor_ignores', 'news-watch', 'api', 'incident-auto-promote'})
+                            'email-link', 'portal', 'autonomy', 'scheduler', 'device_sensor_ignores', 'news-watch', 'api', 'incident-auto-promote', 'ai-hunt'})
 
 
 def _is_system_actor(name):
@@ -85449,6 +85449,7 @@ _PATTERN_ROUTE_DEFS = (
     ('eq', ('POST',), '/api/ai-hunt/settings', '', 'handle_ai_hunt_settings', "pi == '/api/ai-hunt/settings' and m == 'POST'"),
     ('eq', ('POST',), '/api/ai-hunt/run', '', 'handle_ai_hunt_run', "pi == '/api/ai-hunt/run' and m == 'POST'"),
     ('eq', ('POST',), '/api/ai-hunt/ignore', '', 'handle_ai_hunt_ignore', "pi == '/api/ai-hunt/ignore' and m == 'POST'"),
+    ('eq', ('POST',), '/api/ai-hunt/clear', '', 'handle_ai_hunt_clear', "pi == '/api/ai-hunt/clear' and m == 'POST'"),
     ('eq', ('GET',), '/api/news-watch', '', 'handle_news_watch_get', "pi == '/api/news-watch' and m == 'GET'"),
     ('eq', ('POST',), '/api/news-watch/config', '', 'handle_news_watch_config_set', "pi == '/api/news-watch/config' and m == 'POST'"),
     ('eq', ('POST',), '/api/news-watch/clear', '', 'handle_news_watch_clear', "pi == '/api/news-watch/clear' and m == 'POST'"),

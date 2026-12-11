@@ -29,6 +29,7 @@ and the attacking address can be blocked. The release page is [docs/v8.0.4.md](d
 - **Web access logs reach the hunt.** The agent's log sweep ranked files by error words, so a quiet access log could be left out;
   it now always takes up to eight of them (update the agents). A run's lines are shared between the logs, and the debug log
   lists what each one gave.
+- **Dismiss** a finding, **Clear all** findings and **Clear** the debug log.
 - **Debug log** on the tab (platform operator): the outcome of each run, the prompt, the model's answer and the blocks. The
   host list has a filter box.
 

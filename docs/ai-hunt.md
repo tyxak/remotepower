@@ -66,6 +66,10 @@ A host behind Cloudflare never sees the visitor's address in its packets, so a r
 | Cloudflare edge | The address goes on your Cloudflare list, which covers your zone. |
 | Both | Both of the above. |
 
+## Clearing
+
+**Dismiss** on a finding removes it and closes its alert. **Clear all** does the same for every finding, and **Clear** empties the debug log. The lines behind a dismissed finding stay marked as read, so it is not raised again from them. A block stays until it expires; **Ignore** on the address lifts it.
+
 ## Where it shows in Threat Intel
 
 An address from a finding is in the **Attackers** table, marked **AI hunt** with the title of the finding, beside what the host's sensors saw. **Block**, **Ban** and **Ignore** work there as on any row. A row only the hunt saw has no reputation score and is never reported or put on the Cloudflare list because of the hunt alone. The hunt's blocks are in **Active blocks**, with **AI hunt** under *Blocked by*; **Unblock** lifts them, and they expire by themselves.

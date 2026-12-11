@@ -533,3 +533,59 @@ def handle_ai_hunt_ignore():
     lifted = _lift(entries[0]) if "/" not in entries[0] else 0
     A.audit_log(actor, "ai_hunt_ignore", f"ip={entries[0]} lifted={lifted}")
     A.respond(200, {"ok": True, "lifted": lifted})
+
+
+def _forget_addresses(gone, kept):
+    """Take out of Threat Intel's attackers table what only the removed findings put there. A row that anything else holds stays."""
+    still = {(f.get("device_id"), ip) for f in kept for ip in f.get("ips") or []}
+    drop = {(f.get("device_id"), ip) for f in gone for ip in f.get("ips") or []} - still
+    if not drop:
+        return
+    with A._LockedUpdate(A.IPINTEL_FILE) as st:
+        atts = st.get("attackers") or {}
+        for dev_id, ip in drop:
+            att = atts.get(ip)
+            row = (att or {}).get("devices", {}).get(dev_id)
+            if not isinstance(row, dict) or row.get("unit") != "ai-hunt":
+                continue
+            att["devices"].pop(dev_id)
+            if not att["devices"] and not att.get("verdict") and not att.get("reported"):
+                atts.pop(ip)
+
+
+def _close_alerts(gone, actor):
+    """Resolve the open alerts of the removed findings."""
+    wanted = {(f.get("device_id"), f.get("title")) for f in gone}
+    with A._LockedAlerts() as store:
+        now = int(time.time())
+        for alert in store.get("alerts", []):
+            p = alert.get("payload") or {}
+            if alert.get("event") == "ai_hunt_finding" and not alert.get("resolved_at") and (p.get("device_id"), p.get("label")) in wanted:
+                alert["resolved_at"], alert["resolved_by"] = now, actor
+
+
+def handle_ai_hunt_clear():
+    """POST /api/ai-hunt/clear {what: findings|log} or {id} -- dismiss one finding, all of them, or empty the debug log. The lines
+    stay marked as read, so a dismissed finding is not raised again from them. Blocks stay until they expire; Ignore lifts one."""
+    actor = A.require_admin_auth()
+    A._require_platform_operator("The AI hunt")
+    body = _post_body()
+    what, finding_id = str(body.get("what") or ""), str(body.get("id") or "")
+    if what not in ("findings", "log") and not finding_id:
+        A.respond(400, {"error": "what must be findings or log, or give the id of a finding"})
+    gone, kept = [], []
+    with A._LockedUpdate(A.AIHUNT_FILE) as st:
+        if what == "log":
+            st["log"] = []
+        else:
+            for f in st.get("findings") or []:
+                if isinstance(f, dict):
+                    (gone if what == "findings" or f.get("id") == finding_id else kept).append(f)
+            st["findings"] = kept
+    if finding_id and not what and not gone:
+        A.respond(404, {"error": "No such finding"})
+    _forget_addresses(gone, kept)
+    if gone:
+        _close_alerts(gone, actor)
+    A.audit_log(actor, "ai_hunt_clear", f"what={what or finding_id} findings={len(gone)}")
+    A.respond(200, {"ok": True, "findings": len(gone)})

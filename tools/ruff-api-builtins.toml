@@ -345,6 +345,7 @@ builtins = [
     "handle_acme_list",
     "handle_acme_log",
     "handle_acme_revoke",
+    "handle_ai_hunt_clear",
     "handle_ai_hunt_get",
     "handle_ai_hunt_ignore",
     "handle_ai_hunt_run",

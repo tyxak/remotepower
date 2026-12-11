@@ -266,6 +266,25 @@ class TestTheDebugLog(_Hunt):
         self.assertEqual([bool(r.get('cut')) for r in rows], [True, True, False, False, False])
         self.assertGreater(len(rows[-1]['sent']), self.mod.LOG_TEXT_CHARS)
 
+    def test_a_dismissed_finding_leaves_no_trace_but_the_read_lines(self):
+        self.hunt({'enabled': True, 'daily_cap': 50, 'alerts': True, 'alert_min_severity': 'low'}, journal=[f'sshd: Failed password for root from {PUB}'])
+        self.run_once()
+        found = self.mod._store_ro()['findings']
+        self.assertTrue(found)
+        st, got = self.call(self.api.handle_ai_hunt_clear, body={'id': 'h-nothing'}, method='POST')
+        self.assertEqual(st, 404)
+        st, got = self.call(self.api.handle_ai_hunt_clear, body={'id': found[0]['id']}, method='POST')
+        self.assertEqual((st, got['findings']), (200, 1))
+        self.assertEqual(len(self.mod._store_ro()['findings']), len(found) - 1)
+        self.assertNotIn(PUB, (self.api.load(self.api.IPINTEL_FILE) or {}).get('attackers') or {})
+        open_alerts = [a for a in (self.api.load(self.api.ALERTS_FILE) or {}).get('alerts', []) if a.get('event') == 'ai_hunt_finding' and not a.get('resolved_at')]
+        self.assertEqual(open_alerts, [])
+        self.assertTrue(any(h.get('seen') for h in self.mod._store_ro()['hosts'].values()))
+        st, got = self.call(self.api.handle_ai_hunt_clear, body={'what': 'log'}, method='POST')
+        self.assertEqual((st, self.mod._store_ro()['log']), (200, []))
+        st, got = self.call(self.api.handle_ai_hunt_clear, body={}, method='POST')
+        self.assertEqual(st, 400)
+
     def test_a_failed_call_and_a_run_with_nothing_new_are_entries(self):
         self.reply = {'ok': False, 'error': 'no model'}
         self.run_once()

@@ -123,6 +123,7 @@ ADMIN = {'require_admin_auth', 'require_perm', 'require_instance_admin_auth', 'r
 
 # Functions that ask the provider and neither ask the daily cap or the limit nor are gated to administrators in their own body, with the reason.
 LISTED = {
+    ('aihunt_handlers.py', '_hunt'): 'run by the scheduler, bounded by the daily cap and the least gap of the hunt itself (`run_ai_hunt_if_due`); no caller asks it',
     ('api.py', '_rag_embed_missing'): 'embeds the chunks of a reindex, which an administrator asks for (`handle_ai_rag_reindex`) and the corpus size bounds (`_RAG_MAX_EMBED_PER_RUN`)',
     ('api.py', '_rag_retrieve_pg'): 'a step of the retrieval that `handle_ai_chat` runs after it has asked the daily cap',
     ('api.py', '_rag_retrieve'): 'a step of the retrieval that `handle_ai_chat` runs after it has asked the daily cap',

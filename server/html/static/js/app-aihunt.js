@@ -6,6 +6,8 @@
 //   aiHuntSave()        send the settings as they stand
 //   aiHuntRun()         make every host due now
 //   aiHuntIgnore(i)     put an address of a finding on the ignore list and lift its block
+//   aiHuntDismiss(id)   remove one finding and close its alert
+//   aiHuntClear(what)   remove every finding, or empty the debug log
 //
 // Host names, log lines, addresses and the model's sentences came from a host or from a model that read one, so they are only ever put in the page with escHtml. A host id
 // never travels through data-arg (the dispatcher turns a number-looking value into a number): addresses are named by their place in a list.
@@ -54,7 +56,7 @@ function _ahRow(f) {
   return `<tr>
     <td>${_ahSevBadge(f.severity)}</td>
     <td class="fw-500">${escHtml(f.name || f.device_id)}</td>
-    <td><div class="fw-500">${escHtml(f.title || '')}</div><div>${escHtml(f.why || '')}</div><details><summary>Log lines</summary>${lines}</details></td>
+    <td><div class="fw-500">${escHtml(f.title || '')}</div><div>${escHtml(f.why || '')}</div><details><summary>Log lines</summary>${lines}</details>${f._editable ? `<button class="btn-icon mt-8" data-action="aiHuntDismiss" data-arg="${escAttr(f.id)}">Dismiss</button>` : ''}</td>
     <td>${_ahAddressHtml(f, f._editable)}</td>
     <td class="hint-nowrap">${f.ts ? timeAgoHtml(f.ts) : '—'}</td>
   </tr>`;
@@ -195,6 +197,8 @@ async function loadAiHunt() {
   _ahRows = (d.findings || []).map(f => Object.assign({ _editable: d.editable }, f));
   _ahStatus(d);
   tableCtl.render('aihunt', _ahRows);
+  const clearAll = document.getElementById('aihunt-clear-findings');
+  if (clearAll) clearAll.classList.toggle('d-none', !d.editable || !_ahRows.length);
   const debug = document.getElementById('aihunt-debug');
   if (debug) debug.hidden = !d.editable;
   if (d.editable) tableCtl.render('aihunt-log', d.log || []);
@@ -246,4 +250,21 @@ async function aiHuntIgnore(i) {
   _ahDirty = false;
   toast('Saved', 'success');
   await loadAiHunt();
+}
+
+async function _ahClear(body, title, message, confirmText) {
+  const ok = await uiConfirm({ title, message, confirmText, danger: true });
+  if (!ok) return;
+  const r = await api('POST', '/ai-hunt/clear', body);
+  if (!r || r.error) { failToast(r); return; }
+  await loadAiHunt();
+}
+
+function aiHuntDismiss(id) {
+  return _ahClear({ id: String(id) }, 'Dismiss this finding?', 'The finding is removed and its alert is closed. A block it made stays until it expires.', 'Dismiss');
+}
+
+function aiHuntClear(what) {
+  if (what === 'log') return _ahClear({ what }, 'Clear the debug log?', 'Every entry of the debug log is removed.', 'Clear');
+  return _ahClear({ what: 'findings' }, 'Clear all findings?', 'Every finding is removed and its alert is closed. Blocks stay until they expire.', 'Clear all');
 }

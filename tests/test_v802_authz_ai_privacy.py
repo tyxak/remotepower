@@ -336,6 +336,7 @@ class TestTheFlowsAPersonStartsAndTheIndex(unittest.TestCase):
 # Every function of the server that sends a prompt or a text to embed, and what it carries. "host text" means journal lines, log lines or the output of a command.
 _COVERED = 'host text, and covered: '
 _SENDERS = {
+    ('aihunt_handlers.py', '_hunt'): _COVERED + 'the hunt does not run while the journal switch is off (`_blocked_reason`), and the lines are a marked block',
     ('ai_triage_handlers.py', '_run_alert_triage'): _COVERED + 'its evidence tools ask the two switches (`_triage_tools`: journal_tail, log_search, log_sweep, recent_commands)',
     ('ai_triage_handlers.py', 'handle_log_sweep_diagnose'): _COVERED + 'refused while the journal switch is off, and the excerpt is a marked block',
     ('api.py', 'handle_mitigate_ai'): _COVERED + 'refused while the output switch is off, and the diagnostic output is a marked block',
