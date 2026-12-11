@@ -48,6 +48,7 @@ except ImportError:                                     # pragma: no cover
 # scrolling inside a panel. Each needs a reason: an undeclared exemption is
 # indistinguishable from a box nobody has looked at.
 EXEMPT = {
+    'aihunt-settings': 'the settings form of the AI hunt: rows of fields, not of data; its one list, the host picker, scrolls (`scroll-cap-sm`)',
     'docs-container': 'the Documentation page IS a document — it scrolls at '
                       'page level, like every other long-form page',
     'dash-grid': 'the dashboard widget grid is the page layout, not a list; '
