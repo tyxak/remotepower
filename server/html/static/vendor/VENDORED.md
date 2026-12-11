@@ -287,5 +287,5 @@ hidden, never an error:
 | `psutil` | richer server-status metrics |
 
 Dev-only tooling is pinned in `pyproject.toml` / `make install-dev`
-(black 26.10.1, isort 9.0.2, mypy 2.4.1, ruff 0.17.6) and `playwright` powers the
+(black 26.12.0, isort 9.0.2, mypy 2.4.1, ruff 0.17.7) and `playwright` powers the
 optional `make e2e` browser smoke suite.
