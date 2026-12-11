@@ -6,6 +6,12 @@ this table in the same commit.** Where the bundled files carry no version
 marker the version is recorded as the best evidence available — pin it
 properly on the next update.
 
+## v8.0.4 — 2026-12-11
+
+- **swagger-ui 5.35.1 → 5.36.0.** From the npm `swagger-ui-dist@5.36.0` tarball, its sha512 and sha1 checked against the registry before it was unpacked with
+  tar's data filter; nothing was installed. `swagger-ui-bundle.js` was copied as `swagger-ui-bundle.min.js` (1732839 → 1806268 bytes) and `swagger-ui.css` as
+  `swagger-ui.min.css` (187956 → 205828); both SRI pins in `swagger.html` were recomputed and the asset stamp moved. LICENSE and NOTICE are unchanged.
+
 ## v8.0.2 — 2026-11-26
 
 - **swagger-ui 5.34.1 → 5.35.1 — DONE.** Two upstream releases. 5.35.0 adds JSON Schema rendering features that are off unless a spec asks for them; 5.35.1
@@ -257,7 +263,7 @@ the same reason the AUR publication now has `tools/aur-status.sh`.
 | Directory | Library | Version | Licence (text in the folder) | Upstream | Used by |
 |---|---|---|---|---|---|
 | `novnc/` | noVNC | 1.7.0 (see `novnc/VENDORED.md`) | MPL-2.0 (`LICENSE.txt`; `vendor/pako/LICENSE`, MIT) | https://github.com/novnc/noVNC | VNC console (device drawer) |
-| `swagger-ui/` | Swagger UI | 5.35.1 (SRI-pinned in `swagger.html`) | Apache-2.0 (`LICENSE.txt`, `NOTICE.txt`, `swagger-ui-bundle.js.LICENSE.txt` for what the bundle contains) | https://github.com/swagger-api/swagger-ui | API Reference page |
+| `swagger-ui/` | Swagger UI | 5.36.0 (SRI-pinned in `swagger.html`) | Apache-2.0 (`LICENSE.txt`, `NOTICE.txt`, `swagger-ui-bundle.js.LICENSE.txt` for what the bundle contains) | https://github.com/swagger-api/swagger-ui | API Reference page |
 | `qrcode-generator/` | qrcode-generator | 2.0.4 (minified from `dist/qrcode.js`; SRI-pinned in `app.js`) | MIT (`LICENSE.txt`) | https://github.com/kazuhikoarase/qrcode-generator | 2FA enrollment QR |
 | `xterm/` | xterm.js | 6.0.0 (`@xterm/xterm@6.0.0`; SRI-pinned in `app-remote.js`) | MIT (`LICENSE.txt`) | https://github.com/xtermjs/xterm.js | Web terminal |
 | `xterm-addon-fit/` | xterm fit addon | 0.11.0 (`@xterm/addon-fit@0.11.0`) | MIT (`LICENSE.txt`) | https://github.com/xtermjs/xterm.js | Web terminal resize |
