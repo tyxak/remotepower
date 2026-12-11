@@ -11,6 +11,9 @@ An AI hunt over the hosts' logs: a language model reads the new lines on a timer
 and the attacking address can be blocked. The release page is [docs/v8.0.4.md](docs/v8.0.4.md), the guide
 [docs/ai-hunt.md](docs/ai-hunt.md).
 
+- **Fixed: `require-pq-signatures` closes every channel `require-signed-commands` closes.** A host with only the
+  post-quantum flag refused unsigned commands but still accepted custom scripts, host configuration and other instructions
+  the server had not signed. Update the agents on all three platforms.
 - **AI hunt tab on Threat Intel**, off by default. Provider: the AI assistant's, Claude through the Anthropic API, or a local
   model. A run timer (15 minutes to 24 hours), a daily cap on model calls and a choice of hosts. It runs under
   `remotepower-scheduler`, one host and one call a tick, and needs the *Send journal / log content* privacy switch.
