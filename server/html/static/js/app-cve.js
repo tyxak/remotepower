@@ -532,12 +532,12 @@ async function openDeviceCVE(devId, devName) {
     if (cveFixFilter) {
       html += `<div class="hint mb-8"><span>${escHtml(_CVE_FIX_NAME[cveFixFilter] || '')}</span> <span>${_fixShown.length} / ${data.findings.length}</span> <button class="btn-icon cell-sm" data-action="clearCveFixFilter" data-arg="${escAttr(devId)}" data-arg2="${escAttr(devName)}">Show all</button></div>`;
     }
-    html += _fixShown.map(f => {
+    html += '<div class="scroll-cap">' + _fixShown.map(f => {
       const color = sevColor[f.severity] || 'var(--muted)';
       const refsHtml = (f.refs||[]).slice(0,2).map(r => { try { const u = new URL(r); if (u.protocol !== 'http:' && u.protocol !== 'https:') return ''; return `<a href="${escHtml(r)}" target="_blank" rel="noopener noreferrer" class="c-accent">${escHtml(u.hostname)}</a>`; } catch(e) { return ''; } }).filter(Boolean).join('');
       const aliasesHtml = (f.aliases||[]).map(a => `<code class="isl-389">${escHtml(a)}</code>`).join('');
       return `<div class="isl-390 ${f.ignored?'is-ignored':''}"><div class="isl-391"><div><span class="isl-392" data-color="${escAttr(color)}">${escHtml(f.severity)}</span><code class="isl-393" data-copy="" title="Click to copy">${escHtml(f.vuln_id)}</code>${f.kev ? '<span class="kev-badge" title="Actively exploited in the wild (CISA KEV)">KEV</span>' : ''}${f.epss ? `<span class="epss-chip" title="EPSS — probability of exploitation in the next 30 days">EPSS ${(f.epss*100).toFixed(f.epss>=0.1?0:1)}%</span>` : ''}${f.ignored ? '<span class="isl-394">(ignored: '+escHtml(f.ignore_reason||'')+')</span>' : ''}${f.new ? '<span class="status-pill warn">New</span>' : ''}</div><div class="isl-395">${escHtml(f.published || '')}</div></div><div class="isl-396"><strong data-no-i18n="">${escHtml(f.package)}</strong> <span class="c-muted">${escHtml(f.version)}</span>${_cveBinariesHtml(f)}${_cveFixHtml(f)}</div>${f.summary ? `<div class="hint-mb6">${escHtml(f.summary)}</div>` : ''}<div class="isl-397">${aliasesHtml}${refsHtml}<button class="btn-icon isl-398" data-action="aiTriageCve" data-arg="${escAttr(f.vuln_id)}" data-arg2="${escAttr(f.package)}" data-arg3="${escAttr(f.version)}" data-arg4="${escAttr(devName)}" data-arg5="${escAttr(f.summary||'')}">${_icon('sparkles',14)} Triage</button>${!f.ignored ? `<button class="btn-icon isl-399" data-action="ignoreCVE" data-arg="${escAttr(f.vuln_id)}" data-arg2="${escAttr(devId)}" data-arg3="${escAttr(devName)}" >Ignore</button>` : ''}</div></div>`;
-    }).join('');
+    }).join('') + '</div>';
   }
   document.getElementById('cve-detail-body').innerHTML = html;
 }

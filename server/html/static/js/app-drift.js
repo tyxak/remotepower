@@ -593,7 +593,7 @@ async function _refreshDriftDiff() {
           <br>
           Fetch again after another change to see a diff between the two captures.
         </div>
-        <div class="diff-view">${c.content.split('\n').map((l, i) =>
+        <div class="diff-view scroll-cap">${c.content.split('\n').map((l, i) =>
           `<div class="diff-line"><span class="ln">${i+1}</span><span class="marker"> </span>${escHtml(l)}</div>`
         ).join('')}</div>`;
     } else {

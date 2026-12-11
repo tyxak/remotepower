@@ -290,6 +290,9 @@ class TestAccessibilityAxe(unittest.TestCase):
                     await page.evaluate("showPage('settings')")
                     await page.wait_for_selector('#page-settings.active', timeout=15000)
                 await page.evaluate(self.axe.axe_script)
+                # 8.0.4: the lanes settle the page too. A dialog fades in over 0.18s, and an audit that caught
+                # that frame reported its text as failing contrast (vpn-client-result-modal, now and then).
+                await page.add_style_tag(content=_SETTLE_CSS)
                 for t in slice_:
                     try:
                         out.append((t, await audit_one(page, t)))

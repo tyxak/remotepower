@@ -13717,7 +13717,7 @@ async function openServiceDetail(devId, devName) {
   if (!data.services.length) {
     html += '<div class="empty-state">No services configured. Click "Edit watched units" below.</div>';
   } else {
-    html += data.services.map(s => {
+    html += '<div class="scroll-cap">' + data.services.map(s => {
       const color = s.active === 'active' ? 'var(--green)' : s.active === 'activating' ? 'var(--amber)' : 'var(--red)';
       const sinceText = timeAgoHtml(s.since, {empty: '—'});
       const histItems = (s.history || []).slice().reverse();
@@ -13757,7 +13757,7 @@ async function openServiceDetail(devId, devName) {
         <details${histItems.length ? ' open' : ''} class="mb-6"><summary class="isl-412">${histLabel}</summary><div class="isl-413 scroll-cap-sm">${histBody}</div></details>
         <details${logItems.length ? ' open' : ''}><summary class="isl-412">${logLabel}</summary><div class="journal-wrap isl-414">${logBody}</div></details>
       </div>`;
-    }).join('');
+    }).join('') + '</div>';
   }
   document.getElementById('service-detail-body').innerHTML = html;
 }
@@ -19811,14 +19811,14 @@ function renderDiff(baselineText, currentText) {
   }
   if (!baselineText) {
     // Entire file is new
-    return '<div class="diff-view">' +
+    return '<div class="diff-view scroll-cap">' +
       (currentText || '').split('\n').map((l, i) =>
         `<div class="diff-line add"><span class="ln">${i+1}</span><span class="marker">+</span>${escHtml(l)}</div>`
       ).join('') + '</div>';
   }
   if (!currentText) {
     // Entire file is deleted (or unreadable)
-    return '<div class="diff-view">' +
+    return '<div class="diff-view scroll-cap">' +
       (baselineText || '').split('\n').map((l, i) =>
         `<div class="diff-line del"><span class="ln">${i+1}</span><span class="marker">-</span>${escHtml(l)}</div>`
       ).join('') + '</div>';
@@ -19837,7 +19837,7 @@ function renderDiff(baselineText, currentText) {
     }
   }
 
-  let html = '<div class="diff-view">';
+  let html = '<div class="diff-view scroll-cap">';
   let lastWasHunkBreak = true;
   for (let k = 0; k < ops.length; k++) {
     if (!hunkMarks[k]) {

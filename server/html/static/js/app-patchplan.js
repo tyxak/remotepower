@@ -129,7 +129,7 @@ function _ppTable(titleKey, head, rows, rowFn) {
   if (!rows || !rows.length) return '';
   const th = head.map(h => `<th>${h}</th>`).join('');
   return `<div class="section-title">${titleKey} <span class="hint">${rows.length}</span></div>
-    <div class="scrollable-table-wrap mb-16"><table><thead><tr>${th}</tr></thead><tbody>${rows.map(rowFn).join('')}</tbody></table></div>`;
+    <div class="scrollable-table-wrap audit-scroll mb-16"><table><thead><tr>${th}</tr></thead><tbody>${rows.map(rowFn).join('')}</tbody></table></div>`;
 }
 
 function _ppRender(data, askNote) {

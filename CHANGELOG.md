@@ -14,6 +14,7 @@ and the attacking address can be blocked. The release page is [docs/v8.0.4.md](d
 - **Fixed: `require-pq-signatures` closes every channel `require-signed-commands` closes.** A host with only the
   post-quantum flag refused unsigned commands but still accepted custom scripts, host configuration and other instructions
   the server had not signed. Update the agents on all three platforms.
+- **Long lists and output in dialogs show about fifteen lines and scroll:** containers, tunnels, script output, container logs, batch runs, diagnostics, update runs, CVE findings, services, the certificate timeline, drift diffs and the patch preview.
 - **Fixed: read-only API keys no longer acknowledge, resolve or reopen alerts.**
 - **Fixed: `GET /api/config` no longer sends the AI hunt settings or the AI server address to users who are not administrators.**
 - **Fixed: hosts with a pinned release key could not update.** The signature routes asked for a sign-in the agents never

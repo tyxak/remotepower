@@ -5707,7 +5707,7 @@ td.row-6 > .btn-icon + .btn-icon { margin-left: 0; margin-inline-start: 0; }
 .isl-446 { display: flex; gap: 6px; flex-shrink: 0; flex-wrap: wrap; justify-content: flex-end }
 .isl-447 { border: 1px solid var(--border); border-radius: 6px; margin-bottom: 8px; background: var(--surface2) }
 .isl-448 { padding: 10px 12px; cursor: pointer; display: flex; gap: 12px; align-items: center; flex-wrap: wrap }
-.isl-449 { margin: 0; padding: 12px; background: var(--surface); border-top: 1px solid var(--border); font-family: var(--font-mono); font-size: 12px; line-height: 1.5; overflow-x: auto; white-space: pre-wrap; word-wrap: break-word; max-height: 400px; overflow-y: auto }
+.isl-449 { margin: 0; padding: 12px; background: var(--surface); border-top: 1px solid var(--border); font-family: var(--font-mono); font-size: 12px; line-height: 1.5; overflow-x: auto; white-space: pre-wrap; word-wrap: break-word; max-height: 285px; overflow-y: auto }   /* 285px: fifteen lines of 18px, and it fits inside the 340px list of runs */
 .isl-450 { display: inline-block; margin-left: 6px; padding: 1px 6px; border-radius: 3px; font-size: 10px; background: var(--amber); color: var(--on-amber); font-weight: 600 }
 /* v6.4.3: opacity REMOVED. This is on every row of the Containers table
    unconditionally — not a de-emphasis state, just a blanket 25% fade — and

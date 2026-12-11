@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <!-- The translation dictionary, loaded on demand by app.js (_ensureI18n). Its URL
      lives here so the cache-bust tools stamp it like every other asset. -->
-<meta name="rp-i18n" content="static/js/i18n.js?v=8.0.4-13">
+<meta name="rp-i18n" content="static/js/i18n.js?v=8.0.4-14">
 <!-- v2.0: real favicon. v2.4.4: favicon.ico restored — browsers
      auto-request /favicon.ico, so it must exist as a real file. -->
 <link rel="icon" type="image/x-icon" href="favicon.ico">
@@ -28,7 +28,7 @@
 <!-- (v6.0.0: the self-hosted Inter/JetBrains/IBM Plex/Space Grotesk sheets are
      no longer loaded — the design uses the system font stacks. The vendored
      files stay on disk until the final industrial cleanup.) -->
-<link rel="stylesheet" href="static/css/styles.css?v=8.0.4-13">
+<link rel="stylesheet" href="static/css/styles.css?v=8.0.4-14">
 
 </head>
 <body>
@@ -12077,7 +12077,7 @@ nextcloud mem=95 sustain=6</pre>
   <div class="modal-title" id="batch-job-title">Batch script run</div>
   <div class="modal-subtitle" id="batch-job-sub">Polling for results…</div>
   <input type="hidden" id="batch-job-id">
-  <div id="batch-job-body" class="isl-220"></div>
+  <div id="batch-job-body" class="isl-220 scroll-cap"></div>
   <div class="modal-actions">
     <button class="btn-secondary" data-action="closeBatchJobModal" >Close</button>
     <button class="btn-icon" id="batch-job-refresh-btn" data-action="refreshBatchJob" >Refresh</button>
@@ -12306,7 +12306,7 @@ nextcloud mem=95 sustain=6</pre>
   </div>
   <div id="container-logs-progress" class="d-none"><div class="progress-indet"></div><div class="hint" id="container-logs-progress-text">Waiting for the agent…</div></div>
   <div class="hint mb-8 d-none" id="container-logs-meta"></div>
-  <pre id="container-logs-body" class="log-pre">…</pre>
+  <pre id="container-logs-body" class="log-pre scroll-cap">…</pre>
   <div class="modal-actions">
     <span id="container-logs-ai"></span>
     <button class="btn-secondary" data-action="closeModal" data-arg="container-logs-modal" >Close</button>
@@ -12684,7 +12684,7 @@ nextcloud mem=95 sustain=6</pre>
 <div class="modal-overlay" role="dialog" aria-modal="true" aria-labelledby="update-logs-title" id="update-logs-modal"><div class="modal modal-wide">
   <div class="modal-title" id="update-logs-title">Update history</div>
   <div class="modal-subtitle" id="update-logs-subtitle">Last 10 package-upgrade runs from this host. Output is captured by the agent and sent on the next heartbeat after the run completes.</div>
-  <div id="update-logs-body" class="isl-236">
+  <div id="update-logs-body" class="isl-236 scroll-cap">
     <div class="empty-state">Loading…</div>
   </div>
   <div class="modal-actions">
@@ -12896,8 +12896,8 @@ nextcloud mem=95 sustain=6</pre>
     <button class="drawer-tab-btn" id="acme-tab-btn-logs" role="tab" aria-selected="false" aria-controls="acme-detail-logs" data-acme-tab="logs" data-action="acmeDetailTab" data-arg="logs"  tabindex="-1">Logs</button>
   </div>
   <div id="acme-detail-overview" class="acme-detail-pane isl-251" role="tabpanel" aria-labelledby="acme-tab-btn-overview"></div>
-  <div id="acme-detail-timeline" class="acme-detail-pane isl-252 d-none" role="tabpanel" aria-labelledby="acme-tab-btn-timeline"></div>
-  <div id="acme-detail-logs" class="acme-detail-pane isl-252 d-none" role="tabpanel" aria-labelledby="acme-tab-btn-logs"></div>
+  <div id="acme-detail-timeline" class="acme-detail-pane isl-252 scroll-cap d-none" role="tabpanel" aria-labelledby="acme-tab-btn-timeline"></div>
+  <div id="acme-detail-logs" class="acme-detail-pane isl-252 scroll-cap d-none" role="tabpanel" aria-labelledby="acme-tab-btn-logs"></div>
   <div class="modal-actions">
     <button class="btn-secondary" data-action="closeModal" data-arg="acme-detail-modal" >Close</button>
   </div>
@@ -12918,7 +12918,7 @@ nextcloud mem=95 sustain=6</pre>
   <!-- Diagnostic tab -->
   <div id="mitigate-pane-diagnostic" class="mitigate-pane isl-253" role="tabpanel" aria-labelledby="mit-tab-btn-diagnostic">
     <div id="mitigate-diag-meta" class="hint-mb"></div>
-    <pre id="mitigate-diag-output" class="isl-254">Queuing diagnostic…</pre>
+    <pre id="mitigate-diag-output" class="isl-254 scroll-cap">Queuing diagnostic…</pre>
   </div>
 
   <!-- AI tab -->
@@ -13095,7 +13095,7 @@ nextcloud mem=95 sustain=6</pre>
     </div>
     <button class="btn-icon" data-action="tunnelAdd" >+ Add tunnel</button>
   </div>
-  <div id="tun-list" class="isl-270"></div>
+  <div id="tun-list" class="isl-270 scroll-cap"></div>
   <div class="modal-actions">
     <button class="btn-secondary" data-action="closeModal" data-arg="netmap-tunnels-modal" >Close</button>
   </div>
@@ -13152,7 +13152,7 @@ nextcloud mem=95 sustain=6</pre>
 
 <div class="modal-overlay" role="dialog" aria-modal="true" aria-labelledby="containers-detail-title" id="containers-detail-modal"><div class="modal modal-wide">
   <div class="modal-title" id="containers-detail-title">Containers</div>
-  <div id="containers-detail-body" class="isl-266"></div>
+  <div id="containers-detail-body" class="isl-266 scroll-cap"></div>
   <div class="modal-actions">
     <!-- v1.11.4: clear stored container data for this device. Useful for
          decommissioning or for forcing a redraw without waiting ~5 min for
@@ -13705,7 +13705,7 @@ nextcloud mem=95 sustain=6</pre>
 <div class="modal-overlay" role="dialog" aria-modal="true" aria-labelledby="cs-output-title" id="cs-output-modal">
   <div class="modal modal-wide">
     <div class="modal-title" id="cs-output-title">Script output</div>
-    <div id="cs-output-body" class="isl-293"></div>
+    <div id="cs-output-body" class="isl-293 scroll-cap"></div>
     <div class="modal-actions">
       <span id="cs-output-ai"></span>
       <button class="btn-secondary" data-action="closeModal" data-arg="cs-output-modal" >Close</button>
@@ -13998,39 +13998,39 @@ nextcloud mem=95 sustain=6</pre>
      /api/me reports one, and when the Settings language picker is opened.
      Every RPi18n call site in app.js is already `window.RPi18n && ...`-guarded,
      so its absence degrades to English rather than breaking. -->
-<script defer src="static/js/app.js?v=8.0.4-13"></script>
+<script defer src="static/js/app.js?v=8.0.4-14"></script>
 <!-- v3.4.0: feature modules split out of app.js (plain classic scripts, shared
      global scope, loaded after app.js; page init is DOMContentLoaded-deferred). -->
-<script defer src="static/js/app-calendar.js?v=8.0.4-13"></script>
-<script defer src="static/js/app-cmdb.js?v=8.0.4-13"></script>
-<script defer src="static/js/app-containers.js?v=8.0.4-13"></script>
-<script defer src="static/js/app-network.js?v=8.0.4-13"></script>
+<script defer src="static/js/app-calendar.js?v=8.0.4-14"></script>
+<script defer src="static/js/app-cmdb.js?v=8.0.4-14"></script>
+<script defer src="static/js/app-containers.js?v=8.0.4-14"></script>
+<script defer src="static/js/app-network.js?v=8.0.4-14"></script>
 <!-- v3.13.0: further app.js split (classic scripts, shared global scope, after app.js) -->
-<script defer src="static/js/app-hostconfig.js?v=8.0.4-13"></script>
-<script defer src="static/js/app-compliance.js?v=8.0.4-13"></script>
+<script defer src="static/js/app-hostconfig.js?v=8.0.4-14"></script>
+<script defer src="static/js/app-compliance.js?v=8.0.4-14"></script>
 <!-- v5.1.0: page modules split out of app.js (classic scripts, shared global
      scope, loaded after app.js; renderers are called at runtime via showPage /
      the data-action dispatcher, so declaration order among these is irrelevant). -->
-<script defer src="static/js/app-ai.js?v=8.0.4-13"></script>
-<script defer src="static/js/app-dns.js?v=8.0.4-13"></script>
-<script defer src="static/js/app-drift.js?v=8.0.4-13"></script>
-<script defer src="static/js/app-cve.js?v=8.0.4-13"></script>
-<script defer src="static/js/app-firewall.js?v=8.0.4-13"></script>
-<script defer src="static/js/app-backups.js?v=8.0.4-13"></script>
-<script defer src="static/js/app-iac.js?v=8.0.4-13"></script>
-<script defer src="static/js/app-proxmox.js?v=8.0.4-13"></script>
-<script defer src="static/js/app-virt.js?v=8.0.4-13"></script>
+<script defer src="static/js/app-ai.js?v=8.0.4-14"></script>
+<script defer src="static/js/app-dns.js?v=8.0.4-14"></script>
+<script defer src="static/js/app-drift.js?v=8.0.4-14"></script>
+<script defer src="static/js/app-cve.js?v=8.0.4-14"></script>
+<script defer src="static/js/app-firewall.js?v=8.0.4-14"></script>
+<script defer src="static/js/app-backups.js?v=8.0.4-14"></script>
+<script defer src="static/js/app-iac.js?v=8.0.4-14"></script>
+<script defer src="static/js/app-proxmox.js?v=8.0.4-14"></script>
+<script defer src="static/js/app-virt.js?v=8.0.4-14"></script>
 <!-- v5.6.0: further page modules split out of app.js (same pattern) -->
-<script defer src="static/js/app-logs.js?v=8.0.4-13"></script>
-<script defer src="static/js/app-remote.js?v=8.0.4-13"></script>
-<script defer src="static/js/app-tickets.js?v=8.0.4-13"></script>
+<script defer src="static/js/app-logs.js?v=8.0.4-14"></script>
+<script defer src="static/js/app-remote.js?v=8.0.4-14"></script>
+<script defer src="static/js/app-tickets.js?v=8.0.4-14"></script>
 <!-- v6.4.1: app.js split. app-self.js is EAGER on purpose — app-backups.js
      calls loadSelfStatus()/_selfFmtBytes() from the Backups page, so it cannot
      be keyed on navigating to `self`. The other extracted modules are lazy. -->
-<script defer src="static/js/app-self.js?v=8.0.4-13"></script>
+<script defer src="static/js/app-self.js?v=8.0.4-14"></script>
 <!-- v7.4.0: the shared tooltip. Eager because it listens at the document from the
      first hover; it has no page and no entry in the lazy map. -->
-<script defer src="static/js/app-tooltip.js?v=8.0.4-13"></script>
+<script defer src="static/js/app-tooltip.js?v=8.0.4-14"></script>
 <!-- v6.2.2: LAZY page modules — not loaded at boot. app.js's
      _LAZY_PAGE_MODULES map injects each on first navigation to its page (the
      data-action dispatcher has a load-and-replay fallback for stray cross-page
@@ -14040,6 +14040,6 @@ nextcloud mem=95 sustain=6</pre>
      with this comment; a module BOTH here and there loads twice. -->
 
 
-<script defer src="static/js/sw-register.js?v=8.0.4-13"></script>
+<script defer src="static/js/sw-register.js?v=8.0.4-14"></script>
 </body>
 </html>
