@@ -100,7 +100,8 @@ Not done in this review, so do not read a clean result into them:
 - gitleaks and CodeQL were not run.
 - No separate probe of the new AI hunt routes as different callers. The authorization matrix and the existing tests are
   what covers them.
-- The signing routes were tried with an API key. Other places that ask for a password were not checked for the same gap.
+- Of the other routes, an API key was tried on the signing actions, a password change, the two-factor actions, clearing the audit
+  log, the web terminal and SSH gateway keys. None but the signing actions let it through.
 - The full test suite, Postgres and the browser tests.
 - Scans of a running web server (nmap, nikto, nuclei, wapiti).
 - A real language model, a real Cloudflare list, a real satellite, and a Windows or macOS host.
