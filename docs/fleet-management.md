@@ -79,6 +79,7 @@ operator).
   makes an Ed25519 key that stays on the server. **Sign current agent** signs the published
   Linux, Windows and macOS agents (the ones that are published) and asks for your admin password first (an account with no local password, such
   as an SSO account, is not asked; the audit log records the signing either way).
+  An API key cannot sign, replace the key or switch signing off.
   **Regenerate key** asks for your password in the same way, replaces the key, and agents pinned to the old public key then reject
   updates until you pin the new one. The private key lives on the server, so this protects
   against tampering at rest, not against a full server compromise (the page says so).

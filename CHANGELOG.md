@@ -32,7 +32,8 @@ and the attacking address can be blocked. The release page is [docs/v8.0.4.md](d
   read correctly.
 - **Data and compliance:** OpenSSL and OpenSSH versions are fields in the Data Explorer, and a high or critical AI hunt
   finding counts as evidence in the intrusion control.
-- **Fixed: replacing the signing key asked for no password**, while signing and switching off both did.
+- **Fixed: replacing the signing key asked for no password**, while signing and switching off both did. An API key, which
+  has no password, can no longer do any of the three.
 - **AI hunt findings count in the risk score** and show in the Data Explorer, Fleet Query and the fleet report; the
   assistant knows them and no longer reads an AI hunt address as failed logins.
 - **Interface:** a host's drawer lists its own events only and shows load average as a number; the Command Queue is one

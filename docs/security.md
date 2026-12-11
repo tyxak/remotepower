@@ -32,6 +32,8 @@ semgrep, bandit, gitleaks, an undefined-name check); scans nginx running the
 shipped configuration with nmap, nikto, nuclei and wapiti; and runs the full
 test suite on every storage backend. The latest write-ups are kept:
 
+- [security-review-8.0.4.md](security-review-8.0.4.md) — the review of the AI hunt and of the release: signatures, signed-only
+  hosts, API keys on the signing page, and what was and was not run.
 - [security-review-8.0.2.md](security-review-8.0.2.md) — a review of the release and of the rule that is missed in one or two places: the high, medium and low
   issues of two full runs, of a last read of the newest commits, of a penetration test, of a read of every store and route for whose data a caller may touch, and of the
   scanners and the guides checked against the code, all of them fixed. Among them are an API key that could set an

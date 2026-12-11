@@ -66,6 +66,8 @@ holds long-form docs that don't fit there.
 - **[security.md](security.md)** — Security controls and on-disk data layout.
 - **[threat-model.md](threat-model.md)** — Structured STRIDE threat/mitigation
  matrix, organized by attacker goal rather than by feature.
+- **[security-review-8.0.4.md](security-review-8.0.4.md)** — the v8.0.4 review: the AI hunt, updates of hosts with a pinned key, signed-only hosts,
+  API keys on the signing page, and what was and was not run.
 - **[security-review-8.0.2.md](security-review-8.0.2.md)** — the v8.0.2 review, of what the release added and of the rule that is missed in one or two places: a key that
   could do what a person signs in again for, the scope of a key, the export, `RP_CONFIG_KEY`, the sensor, tenants in Threat Intel and the vulnerability pages. Most
   of it was in 8.0.0. Every High, Medium and Low finding is fixed, and the review lists what is not an attack and stays.

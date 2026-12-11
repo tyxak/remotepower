@@ -5,7 +5,7 @@ switch it on, blocks the address. It also ships the post-quantum signatures and 
 project made before the release. Separate reviewers took the server API, the other server modules, the agents and installers, the web
 pages and the guides, and a second round took the gaps the first one left. Their findings are below.
 
-It lists **two High issues, twelve Medium issues and four Low issues. All of them are fixed.** Most have a test that fails on the code
+It lists **two High issues, thirteen Medium issues and four Low issues. All of them are fixed.** Most have a test that fails on the code
 without the fix.
 
 Read [What was run and what was not](#what-was-run-and-what-was-not) before you rely on it. This review is narrower than the one for
@@ -43,6 +43,9 @@ Read [What was run and what was not](#what-was-run-and-what-was-not) before you 
 - **The signing keys could be replaced without your password.** Signing a release and switching signing off ask for it. Replacing the
   keys did not, although hosts that pinned the old key then refuse updates. An administrator with a local password is asked now. An
   account that signs in through an identity provider has no password here and is not asked.
+- **An API key passed the password check on the signing keys.** An administrator key has no password, so it could replace the
+  release keys and switch signing off, and nothing stopped it signing the published agents. A key is refused for all three now.
+  In 8.0.2.
 
 ### Hosts and installers
 
@@ -93,12 +96,11 @@ review claims no result from them. It ran on a copy of the tree taken during the
 
 Not done in this review, so do not read a clean result into them:
 
-- Replacing the signing keys with an API key was not tried.
-
 - semgrep was run on the files changed since 8.0.2, and its results were not read.
 - gitleaks and CodeQL were not run.
-- No separate probe of the new AI hunt and signing routes as different callers. The authorization matrix and the existing tests are
+- No separate probe of the new AI hunt routes as different callers. The authorization matrix and the existing tests are
   what covers them.
+- The signing routes were tried with an API key. Other places that ask for a password were not checked for the same gap.
 - The full test suite, Postgres and the browser tests.
 - Scans of a running web server (nmap, nikto, nuclei, wapiti).
 - A real language model, a real Cloudflare list, a real satellite, and a Windows or macOS host.

@@ -41235,6 +41235,13 @@ def handle_signing_status():
     })
 
 
+def _refuse_key_for_signing():
+    """8.0.4: replacing the release key, signing with it and switching signing off ask for a password. An API key has none (its
+    actor is a label with no account, so `if the account has a hash` let it through), so a key is refused."""
+    if getattr(_RCTX, 'auth_by_key', False):
+        respond(403, {'error': 'This needs a signed-in administrator, not an API key'})
+
+
 def handle_signing_generate():
     """POST /api/signing/generate — generate a server-held Ed25519 signing key
     (no passphrase, so the server can sign non-interactively), export its public
@@ -41260,6 +41267,7 @@ def handle_signing_generate():
     # 8.0.4: replacing a key stops every host that pinned the old one from updating, so it asks for the password as signing does.
     # Making a key that does not exist yet replaces nothing and asks for none. External accounts (no local hash) are exempt but audited.
     if (want_gpg and fpr) or (want_pq and pq_had):
+        _refuse_key_for_signing()
         _stored = ((load(USERS_FILE) or {}).get(actor) or {}).get('password_hash') or ''
         if _stored and not reauth_check(actor, _body.get('password'), _stored):
             respond(403, {'error': 'password required to replace the signing key'})
@@ -41305,6 +41313,7 @@ def handle_signing_sign():
     # v3.4.2: signing the release is security-sensitive (it's what agents trust)
     # — re-verify the admin password, mirroring handle_signing_toggle. Externally
     # authenticated admins (OIDC/LDAP, no local hash) are exempt but audited.
+    _refuse_key_for_signing()
     _body = _read_valid(request_models.SigningSignRequest)
     _stored = ((load(USERS_FILE) or {}).get(actor) or {}).get('password_hash') or ''
     if _stored and not reauth_check(actor, _body.get('password'), _stored):
@@ -41380,6 +41389,7 @@ def handle_signing_toggle():
     body = _read_valid(request_models.SigningToggleRequest)
     enabled = bool(body.get('enabled'))
     if not enabled:
+        _refuse_key_for_signing()
         urec = (load(USERS_FILE) or {}).get(actor) or {}
         stored = urec.get('password_hash') or ''
         if stored:   # local-password admin → must re-verify
