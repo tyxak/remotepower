@@ -200,14 +200,16 @@ def _threats_section(devices, now, days=30, edge=False):
         out['gw_hours'] = round(sum(int(r.get('duration_s') or 0) for r in rows) / 3600, 1)
     except Exception:  # nosec B110 — the gateway is optional
         pass
-    # 8.0.0: what the Detections rules found at the last sweep, for the report's hosts: None while the module is off
+    # 8.0.0: what the Detections rules found at the last sweep, for the report's hosts, and (8.0.4) what the AI hunt found in the report's period: None while both are off
     try:
-        if A._module_on('detections'):
+        rules_on = A._module_on('detections')
+        if rules_on or A.aihunt_handlers_mod.enabled():
             det = {'hosts': 0, 'critical': 0, 'high': 0, 'medium': 0}
-            store = (A._load_ro(A.DETECTIONS_FILE) or {}) if A.backend_exists(A.DETECTIONS_FILE) else {}
+            store = (A._load_ro(A.DETECTIONS_FILE) or {}) if rules_on and A.backend_exists(A.DETECTIONS_FILE) else {}
+            hunt = A.aihunt_handlers_mod.current(devices, days * 86400)
             for did in ids:
                 found = (store.get(did) or {}).get('found') if isinstance(store.get(did), dict) else None
-                rows = [f for f in (found if isinstance(found, list) else []) if isinstance(f, dict)]
+                rows = [f for f in (found if isinstance(found, list) else []) if isinstance(f, dict)] + hunt.get(did, [])
                 det['hosts'] += 1 if rows else 0
                 for f in rows:
                     if f.get('severity') in ('critical', 'high', 'medium'):

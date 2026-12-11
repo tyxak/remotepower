@@ -1409,6 +1409,13 @@ if _AVAILABLE:
         password: str = ''
         _v0 = field_validator('password', mode='before')(_coerce_str_loose)
 
+    class SigningGenerateRequest(BaseModel):
+        model_config = ConfigDict(extra='ignore', protected_namespaces=())
+        force: bool = False
+        password: str = ''
+        _v0 = field_validator('force', mode='before')(_coerce_bool_loose)
+        _v1 = field_validator('password', mode='before')(_coerce_str_loose)
+
     class SigningSignRequest(BaseModel):
         model_config = ConfigDict(extra='ignore', protected_namespaces=())
         password: str = ''

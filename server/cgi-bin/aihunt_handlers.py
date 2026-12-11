@@ -48,6 +48,7 @@ MIN_GAP_S = 60            # between two model calls
 FINDINGS_KEEP = 200
 SWEEP_WAIT_S = 900        # how long a requested log sweep is waited for before the hunt reads what it has
 KEEP_FINDINGS_S = 30 * 86400
+RECENT_S = 7 * 86400     # how long a finding weighs in the risk score and the host's attack flags
 LOG_KEEP = 40             # debug log entries kept
 LOG_TEXT_CHARS = 3000     # of the prompt and of the answer, in one entry
 LOG_WHOLE_ENTRIES = 3     # the newest entries that keep the whole prompt
@@ -374,6 +375,85 @@ def by_address(visible):
             if len(rows) < 3:
                 rows.append({"title": f.get("title") or "", "severity": f.get("severity") or "", "at": f.get("ts"),
                              "name": (visible[f["device_id"]] or {}).get("name") or f["device_id"]})
+    return out
+
+
+# ── the other pages ──────────────────────────────────────────────────────────
+# The risk score, the Data Explorer, Fleet Query, the fleet report and fleet knowledge read the findings here, beside what the Detections
+# rules found. Nothing while the hunt is switched off, as with a module.
+
+
+def enabled():
+    return bool(_cfg()["enabled"])
+
+
+def current(devices, max_age=KEEP_FINDINGS_S):
+    """{host id: [finding]} for the hosts of `devices` (already the caller's), the worst and newest first."""
+    if not enabled():
+        return {}
+    now = int(time.time())
+    out = {}
+    for f in _store_ro().get("findings") or []:
+        if isinstance(f, dict) and f.get("device_id") in devices and now - int(f.get("ts") or 0) < max_age:
+            out.setdefault(f["device_id"], []).append(f)
+    for rows in out.values():
+        rows.sort(key=lambda f: (H.RANK.get(f.get("severity"), 9), -int(f.get("ts") or 0)))
+    return out
+
+
+def risk_rows(findings):
+    """One host's findings in the shape the risk score reads."""
+    return [{"severity": f.get("severity"), "detail": str(f.get("title") or ""), "source": "ai_hunt"} for f in findings or []]
+
+
+def explorer_rows(devices):
+    """Data Explorer `detections`: one row for each finding, with the columns of a Detections row. `raised_at` is empty for a
+    finding below the alert threshold."""
+    cfg = _cfg()
+    out = []
+    for dev_id, rows in current(devices).items():
+        dev = devices[dev_id] if isinstance(devices[dev_id], dict) else {}
+        for f in rows:
+            severity = str(f.get("severity") or "")
+            raised = cfg["alerts"] and H.RANK.get(severity, 9) <= H.RANK[cfg["alert_min_severity"]]
+            ips = f.get("ips") or []
+            out.append(
+                {
+                    "device_id": dev_id,
+                    "device_name": dev.get("name") or dev_id,
+                    "rule": "ai_hunt",
+                    "rule_title": "AI hunt",
+                    "severity": severity,
+                    "detail": ("%s. %s" % (f.get("title") or "", f.get("why") or ""))[:400],
+                    "address": ips[0] if ips else "",
+                    "port": None,
+                    "program": "",
+                    "raised_at": f.get("ts") if raised else None,
+                    "monitored": bool(dev.get("monitored", True)),
+                }
+            )
+    return out
+
+
+def hosts_detected(devices, needle):
+    """Ids of the hosts with a finding whose title, reason, address or severity contains `needle`: Fleet Query `detected`."""
+    needle = str(needle or "").strip().lower()
+    if not needle:
+        return set()
+    return {
+        dev_id
+        for dev_id, rows in current(devices).items()
+        if any(needle in " ".join(str(x) for x in ["ai_hunt", "AI hunt", f.get("title"), f.get("why"), f.get("severity"), *(f.get("ips") or [])] if x).lower() for f in rows)
+    }
+
+
+def facets(devices):
+    """{host id: one text} for fleet knowledge: how many findings and how severe. A finding's title and reason are written by a model
+    from log lines, which an attacker can write into, so they stay out."""
+    out = {}
+    for dev_id, rows in current(devices).items():
+        counts = [(s, sum(1 for f in rows if f.get("severity") == s)) for s in sorted(H.RANK, key=H.RANK.get)]
+        out[dev_id] = "AI hunt findings: %d (%s)." % (len(rows), ", ".join("%d %s" % (n, s) for s, n in counts if n) or "unrated")
     return out
 
 

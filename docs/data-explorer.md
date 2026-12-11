@@ -345,7 +345,7 @@ is on.
 
 What the last [Detections](detections.md) sweep found, one row for each finding. `rule` is the rule's id (`interpreter_egress`) and `rule_title` its name, `severity` is the one the
 rule found, `detail` is the sentence of the alert, and `raised_at` is empty for a finding that was held back or has not been raised yet. A host shows its five worst findings. The
-entity is listed, and answers, only while the Detections module is on.
+entity is listed, and answers, only while the Detections module or the [AI hunt](ai-hunt.md) is on. The hunt's findings are rows too, under the rule `ai_hunt`.
 
 ### `hardware`
 

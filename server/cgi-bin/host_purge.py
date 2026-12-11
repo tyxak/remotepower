@@ -70,7 +70,11 @@ RULES: dict[str, tuple[Rule, ...]] = {
     # the host's own data, kept under its id
     "acme_state.json": (pop(),),
     # 8.0.4: what the AI hunt has read from the host, and what it found there (the alerts it raised stay, as history)
-    "aihunt.json": (pop("hosts"), drop("findings", field="device_id"), drop("log", field="device_id")),
+    "aihunt.json": (
+        pop("hosts"),
+        drop("findings", field="device_id"),
+        drop("log", field="device_id"),
+    ),
     "cmdb.json": (
         pop(),
     ),  # the record of the host in the CMDB: its notes, documents and credentials

@@ -1502,6 +1502,9 @@ def build_threats_corpus(devices, intel=None, sessions=None, now=0):
                 # scans, IDS alerts), not sign-in failures.
                 bits = [f"{ip}: {int(seen.get('count') or 0)} events seen by the "
                         f"firewall sensor"]
+            elif seen.get('unit') == 'ai-hunt':
+                # 8.0.4: a model named the address; it counted log lines, not sign-in failures.
+                bits = [f"{ip}: named in an AI hunt finding"]
             else:
                 bits = [f"{ip}: {int(seen.get('count') or 0)} failed logins"
                         f" ({seen.get('unit') or 'auth'})"]

@@ -21,7 +21,7 @@ sys.path.insert(0, str(_TESTS.parent / 'server' / 'cgi-bin'))
 import ai_provider  # noqa: E402
 import aihunt as H  # noqa: E402
 from test_v800_detections_sweep import PUB, PUB2, device  # noqa: E402
-from test_v804_ai_hunt import AI, LOG, _Hunt, answer  # noqa: E402
+from test_v804_ai_hunt import LOG, _Hunt  # noqa: E402
 
 # `_Hunt` carries no test of its own; the classes of test_v804_ai_hunt that do are not imported.
 

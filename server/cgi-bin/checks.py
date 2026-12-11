@@ -184,7 +184,11 @@ def posture_flags(si):
 
 
 # 8.0.3: post-quantum readiness of a host's own crypto. Pure, so the Checks page and the readiness report read the same answer.
-SSH_PQ_KEX = ("mlkem768x25519-sha256", "sntrup761x25519-sha512", "sntrup761x25519-sha512@openssh.com")
+SSH_PQ_KEX = (
+    "mlkem768x25519-sha256",
+    "sntrup761x25519-sha512",
+    "sntrup761x25519-sha512@openssh.com",
+)
 
 
 def _version_tuple(text):
@@ -234,7 +238,10 @@ def openssl_pq(version):
         return None, ""
     if vt >= (3, 5):
         return True, f"OpenSSL {version} has ML-KEM"
-    return False, f"OpenSSL {version} has no ML-KEM (3.5 or later is needed for a post-quantum TLS key exchange)"
+    return (
+        False,
+        f"OpenSSL {version} has no ML-KEM (3.5 or later is needed for a post-quantum TLS key exchange)",
+    )
 
 
 def _is_count(v):
@@ -1521,10 +1528,22 @@ def _host_checks(
     if security_hardening:
         ok, detail = ssh_pq_kex(si.get("ssh_config"))
         if ok is not None:
-            add("linux_ssh_pq_kex", "SSH post-quantum key exchange", "security", "ok" if ok else "warning", detail)
+            add(
+                "linux_ssh_pq_kex",
+                "SSH post-quantum key exchange",
+                "security",
+                "ok" if ok else "warning",
+                detail,
+            )
         ok, detail = openssl_pq(si.get("openssl_version"))
         if ok is not None:
-            add("linux_openssl_pq", "OpenSSL post-quantum support", "security", "ok" if ok else "warning", detail)
+            add(
+                "linux_openssl_pq",
+                "OpenSSL post-quantum support",
+                "security",
+                "ok" if ok else "warning",
+                detail,
+            )
 
     # Automatic security updates — the Linux twin of mac_auto_update above.
     # v6.4.2: OPT-IN — many operators manage patching , so this

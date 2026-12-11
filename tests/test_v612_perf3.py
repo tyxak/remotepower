@@ -441,7 +441,8 @@ class TestEagerJsPayload(unittest.TestCase):
         # button for a server with one key of the two, and the readiness section (`_loadPqReadiness`, `_renderPqReadiness` with its two sortable tables);
         # app-network.js holds the TLS monitor's protocol, key and post-quantum rows (`_tlsPqHtml`). The Release Signing page is in the eager core with the rest
         # of Settings. The markup is in index.html and the translations in i18n.js, which this sum does not count. The budget is 2_864_000, 3,715 over.
-        self.assertLess(total, 2_864_000,
+        # 8.0.4 host drawers by platform, the sortable recent commands and the capped lists: about 2_868_300. The budget is 2_872_000.
+        self.assertLess(total, 2_872_000,
                         'the eager JS payload regressed past its budget')
 
 

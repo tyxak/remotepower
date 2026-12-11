@@ -424,6 +424,10 @@ function _alertHostKey(a) {
 // didn't already know — they wrote the pattern. The evidence is the point.
 function _alertSampleLine(a) {
   const sm = a && a.payload && a.payload.sample;
+  // a CVE alert's samples are findings ({id, pkg, sev}), not lines of text
+  if (Array.isArray(sm) && sm.length && typeof sm[0] === 'object') {
+    return sm.slice(0, 3).map(s => [s && s.id, s && s.pkg].filter(Boolean).join(' ')).filter(Boolean).join(', ');
+  }
   if (Array.isArray(sm)) return sm.length ? String(sm[0]) : '';
   return typeof sm === 'string' ? sm : '';
 }

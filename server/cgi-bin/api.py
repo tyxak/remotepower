@@ -8114,7 +8114,7 @@ def _enforce_ip_allowlist():
         return
     if pi.startswith('/api/devices/') and pi.endswith(_IP_ALLOWLIST_EXEMPT_DEVICE_SUFFIXES):
         return
-    if pi.startswith('/api/scans/') and pi.endswith('/results'):
+    if method() == 'POST' and pi.startswith('/api/scans/') and pi.endswith('/results'):
         return          # a scanner satellite posting what it found
     ip = _get_client_ip()
     # Loopback safety net — never lock out a local request.
@@ -22691,6 +22691,9 @@ def handle_device_firewall_action(dev_id):
         respond(404, {'error': 'Host not found'})
     actor = require_perm('command', [dev_id])
     body = _read_valid(request_models.DeviceFirewallActionRequest)
+    # 8.0.4: ufw and firewalld are Linux tools; a Windows or macOS host was queued a command it cannot run
+    if _device_os_family((load(DEVICES_FILE) or {}).get(dev_id) or {}) != 'linux':
+        respond(400, {'error': 'This firewall action is for Linux hosts'})
     backend = str(body.get('backend', 'ufw')).strip().lower()
     action = str(body.get('action', '')).strip().lower()
     proto = str(body.get('proto', 'tcp')).strip().lower()
@@ -31312,7 +31315,7 @@ def handle_wol():
     _scope_block_device(dev_id, strict=True)   # body-supplied id, not under /api/devices/ — tenant/scope gate
     ok, info = _send_wol(devices[dev_id])
     if not ok:
-        respond(400 if 'MAC' in info else 500, {'error': info})
+        respond(400 if 'MAC' in info or info == _TENANT_HOST_PRIVATE else 500, {'error': info})      # 8.0.4: a refusal is not a server error
     audit_log(actor, 'device_wol', detail=f'device={dev_id}')    # 8.0.2: a power-on sent to a host is a remote action, recorded like the reboot and the shutdown
     respond(200, {'ok': True, **info})
 
@@ -38779,13 +38782,14 @@ _QE_TRAFFIC_FIELDS = {k: (lambda r, k=k: r.get(k)) for k in (
     'device_id', 'device_name', 'direction', 'address', 'scope', 'port', 'service', 'program', 'connections', 'sent', 'received', 'new', 'watched', 'state', 'sampled_at')}
 
 def _qe_detections_rows():
-    """8.0.0: one row for each finding of the last Detections sweep, for the hosts the caller may see. Nothing while the module is off: the route is outside /api/detections, so
-    the gate that 404s that prefix does not reach it."""
-    if not _module_on('detections'):
+    """8.0.0: one row for each finding of the last Detections sweep, for the hosts the caller may see, and (8.0.4) one for each finding of the AI hunt. Each source gives nothing
+    while it is switched off: the route is outside /api/detections, so the gate that 404s that prefix does not reach it."""
+    rules_on = _module_on('detections')
+    if not rules_on and not aihunt_handlers_mod.enabled():
         return []
     devices = _scope_filter_devices(_load_ro(DEVICES_FILE) or {})
-    store = (_load_ro(DETECTIONS_FILE) or {}) if backend_exists(DETECTIONS_FILE) else {}
-    return detections_handlers_mod.explorer_rows(devices, store)
+    store = (_load_ro(DETECTIONS_FILE) or {}) if rules_on and backend_exists(DETECTIONS_FILE) else {}
+    return detections_handlers_mod.explorer_rows(devices, store) + aihunt_handlers_mod.explorer_rows(devices)
 
 
 _QE_DETECTIONS_FIELDS = {k: (lambda r, k=k: r.get(k)) for k in (
@@ -38935,7 +38939,9 @@ _QE_ENTITY_MODULE = {'traffic': 'traffic', 'detections': 'detections'}
 
 def _qe_entity_names():
     """The entities that can be asked about now: all of them, less those whose module is off."""
-    return sorted(n for n in _QE_ENTITIES if n not in _QE_ENTITY_MODULE or _module_on(_QE_ENTITY_MODULE[n]))
+    # 8.0.4: `detections` also holds the AI hunt's findings, so it answers while the hunt is on with the module off
+    return sorted(n for n in _QE_ENTITIES
+                  if n not in _QE_ENTITY_MODULE or _module_on(_QE_ENTITY_MODULE[n]) or (n == 'detections' and aihunt_handlers_mod.enabled()))
 
 
 _QE_ENTITIES = {
@@ -41233,11 +41239,12 @@ def handle_signing_generate():
     """POST /api/signing/generate — generate a server-held Ed25519 signing key
     (no passphrase, so the server can sign non-interactively), export its public
     key + fingerprint into config, and enable signing. Admin-only. `force`
-    replaces an existing key."""
+    replaces an existing key, and then the body needs the admin's `password`."""
     actor = require_instance_admin_auth('Agent release signing')
     if method() != 'POST':
         respond(405, {'error': 'Method not allowed'})
-    force = bool((get_json_obj()).get('force'))
+    _body = _read_valid(request_models.SigningGenerateRequest)
+    force = bool(_body.get('force'))
     gpg = shutil.which('gpg')
     pq_ok = pq_sign.available()
     if not gpg and not pq_ok:
@@ -41250,6 +41257,12 @@ def handle_signing_generate():
     want_pq = pq_ok and (not pq_had or force)
     if not want_gpg and not want_pq:
         respond(400, {'error': 'a signing key already exists; pass force=true to replace it'})
+    # 8.0.4: replacing a key stops every host that pinned the old one from updating, so it asks for the password as signing does.
+    # Making a key that does not exist yet replaces nothing and asks for none. External accounts (no local hash) are exempt but audited.
+    if (want_gpg and fpr) or (want_pq and pq_had):
+        _stored = ((load(USERS_FILE) or {}).get(actor) or {}).get('password_hash') or ''
+        if _stored and not reauth_check(actor, _body.get('password'), _stored):
+            respond(403, {'error': 'password required to replace the signing key'})
     pub = None
     if want_gpg:
         if fpr:
@@ -52407,6 +52420,7 @@ def _rag_build_corpus(cfg):
             _det_text = {}
             if isinstance(raw, dict) and _module_on('detections') and backend_exists(DETECTIONS_FILE):
                 _det_text = detections_handlers_mod.facets(raw, load(DETECTIONS_FILE) or {})
+            _hunt_text = aihunt_handlers_mod.facets(raw) if isinstance(raw, dict) else {}      # 8.0.4: counts only
             for skey, d in (raw.items() if isinstance(raw, dict) else [(None, x) for x in (raw or [])]):
                 if not isinstance(d, dict):
                     continue
@@ -52448,8 +52462,8 @@ def _rag_build_corpus(cfg):
                     f['package_repositories'] = _rp_line
                 if _ps_line:
                     f['autostart'] = _ps_line
-                if _det_text.get(skey):
-                    f['detections'] = _det_text[skey]
+                if _det_text.get(skey) or _hunt_text.get(skey):
+                    f['detections'] = ' '.join(t for t in (_det_text.get(skey), _hunt_text.get(skey)) if t)
                 # Watched-service up/down. The corpus used to index this
                 # "inline" from dev['services_watched_state'] — a key with no
                 # writer, falling back to the CONFIGURED unit-name list, so the
@@ -53144,6 +53158,7 @@ def _ai_fleet_with_attack_flags(visible):
         _det = (_load_ro(DETECTIONS_FILE) or {}) if _module_on('detections') and backend_exists(DETECTIONS_FILE) else {}
     except Exception:
         _det = {}
+    _hunt = aihunt_handlers_mod.current(visible, aihunt_handlers_mod.RECENT_S)
     _now = int(time.time())
     out = []
     for did, dev in visible.items():
@@ -53175,6 +53190,9 @@ def _ai_fleet_with_attack_flags(visible):
         if _serious:
             _titles = list(dict.fromkeys(detections_handlers_mod.D.RULES[f['rule']]['title'] for f in _serious))
             flags.append(f'{len(_serious)} serious behaviour detection' + ('s' if len(_serious) != 1 else '') + ' (' + '; '.join(_titles[:2]) + ')')
+        _nh = sum(1 for f in _hunt.get(did) or [] if f.get('severity') in ('critical', 'high'))      # 8.0.4: a count, not the model's text
+        if _nh:
+            flags.append(f'{_nh} serious AI hunt finding' + ('s' if _nh != 1 else ''))
         out.append(dict(dev, _extra_flags=flags) if flags else dev)
     return out
 
@@ -61319,12 +61337,15 @@ def _device_risk(dev_id, dev, cmdb_rec, cve_rec, sv_rec, now, ttl, hw_rec=None,
              + (f' ({", ".join(_ips[:2])})' if _ips else ''))
 
     # 8.0.0: what a Detections rule found here at the last sweep (`det_rec` is the host's findings, empty while the module is off). Critical counts twice, high once.
+    # 8.0.4: the AI hunt's findings of the last seven days are in the same list, under the same weight and cap.
     if det_rec:
         _serious = [f for f in det_rec if isinstance(f, dict) and f.get('severity') in ('critical', 'high')]
         _n = sum(2 if f.get('severity') == 'critical' else 1 for f in _serious)
         if _n:
             _add('detections', min(_RISK_CAPS['detections'], _n * w['detections']),
-                 f'{plural(len(_serious), "serious finding", "serious findings")} from the Detections rules (' + str(_serious[0].get('detail') or '')[:90] + ')')
+                 f'{plural(len(_serious), "serious finding", "serious findings")} from ' + ' and '.join(
+                     name for name, is_hunt in (('the Detections rules', False), ('the AI hunt', True))
+                     if any((f.get('source') == 'ai_hunt') == is_hunt for f in _serious)) + ' (' + str(_serious[0].get('detail') or '')[:90] + ')')
 
     score = min(100, sum(f['points'] for f in factors))
     return {'device_id': dev_id, 'device_name': dev.get('name', dev_id),
@@ -61922,6 +61943,7 @@ def _compute_fleet_risk():
         sla_detail = {}
     # 8.0.0: the findings of the Detections sweep, read once for the fleet (nothing while the module is off)
     _det_store = (_load_ro(DETECTIONS_FILE) or {}) if _module_on('detections') and backend_exists(DETECTIONS_FILE) else {}
+    _hunt = aihunt_handlers_mod.current(devices, aihunt_handlers_mod.RECENT_S)      # 8.0.4
     out = []
     for dev_id, dev in devices.items():
         if not isinstance(dev, dict) or dev.get('monitored') is False or dev.get('agentless'):
@@ -61953,7 +61975,8 @@ def _compute_fleet_risk():
                                 intel_rec=_intel.get(dev_id),
                                 cve_fixable_only=_cve_count_only,
                                 cont_rec=conts.get(dev_id) or {},
-                                det_rec=(_det_store.get(dev_id) or {}).get('found') if isinstance(_det_store.get(dev_id), dict) else None))
+                                det_rec=list((_det_store.get(dev_id) or {}).get('found') or [] if isinstance(_det_store.get(dev_id), dict) else [])
+                                + aihunt_handlers_mod.risk_rows(_hunt.get(dev_id))))
     out.sort(key=lambda r: -r['score'])
     return out
 
@@ -67238,6 +67261,7 @@ def handle_fleet_query():
       v8.0.0: app=<substr> (an app found on the host, by id or name).
       v8.0.0: talks=<text> (a connection in the host's last Traffic sample: an address part, a port number or service name, or a program; needs the Traffic module).
       v8.0.0: detected=<text> (a finding of the last Detections sweep whose rule, sentence, address, program or severity contains the text; needs the Detections module).
+      v8.0.4: detected also matches an AI hunt finding's title, reason, address or severity while the hunt is on ("ai hunt" finds every such host).
       win_build=<text> (the label of a Windows host's build contains the text: "23H2", "22631", "22631.3593", "Windows 11", "Pro").
       shares_gt=<n> (a Windows host that exports more than n shares of its own: the default administrative ones are not counted).
       tpm=missing|present|ready|notready (a host that reported no TPM; one that reported a TPM; one whose TPM is ready; one whose TPM is present and not ready. A host that never said is not matched, and any other word filters nothing).
@@ -67326,6 +67350,8 @@ def handle_fleet_query():
                   if talks_q and _module_on('traffic') else set())
     detected_hosts = (detections_handlers_mod.hosts_detected(devices, (_load_ro(DETECTIONS_FILE) or {}) if backend_exists(DETECTIONS_FILE) else {}, detected_q)
                       if detected_q and _module_on('detections') else set())
+    if detected_q:
+        detected_hosts |= aihunt_handlers_mod.hosts_detected(devices, detected_q)      # 8.0.4: and the AI hunt's findings
     canonical = _get_agent_sha256() if integ else None
     pkg_store = (load(PACKAGES_FILE) or {}) if has_pkg else {}
     cve = None

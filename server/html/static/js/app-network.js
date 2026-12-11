@@ -406,6 +406,33 @@ async function lldpSuggestAct(deviceId, peerId, action) {
   else failToast(r);
 }
 
+// Where the nodes of one type stand in a map `w` wide. One row while their names fit side by side; more rows when they do
+// not (a phone drew every host of a type on one line, on top of each other).
+const _NETMAP_SLOT = 118;   // the width a name such as home-assistant.lab needs
+function _netmapRowSlots(count, w) {
+  if (w / (count + 1) >= _NETMAP_SLOT) {
+    return Array.from({length: count}, (_, i) => ({x: w / (count + 1) * (i + 1), dy: 0}));
+  }
+  const cols = Math.max(1, Math.min(count, Math.floor(w / _NETMAP_SLOT)));
+  return Array.from({length: count}, (_, i) => {
+    const row = Math.floor(i / cols);
+    const inRow = Math.min(cols, count - row * cols);
+    return {x: w / inRow * (i % cols + 0.5), dy: row * 76};
+  });
+}
+
+// The drawing grows with its nodes: wrapped rows make it taller than 600, and a position saved on a wide screen can lie to
+// the right of a narrow one (the card then scrolls sideways).
+function _netmapFitSvg(svg) {
+  const w = svg.parentElement ? svg.parentElement.clientWidth - 32 : 0;   // the card's padding
+  const maxX = Math.max(0, ..._netmapNodes.map(n => (Number(n.x) || 0) + 60));
+  const maxY = Math.max(0, ..._netmapNodes.map(n => (Number(n.y) || 0) + 56));
+  svg.setAttribute('height', String(Math.ceil(Math.max(600, maxY))));
+  const wider = w > 0 && maxX > w;
+  svg.setAttribute('width', wider ? String(Math.ceil(maxX)) : '100%');
+  if (svg.parentElement) svg.parentElement.style.overflowX = wider ? 'auto' : '';
+}
+
 async function loadNetmap() {
   const data = await api('GET', '/network-map' + _netmapScopeQuery());
   if (!data) return;
@@ -435,18 +462,18 @@ async function loadNetmap() {
   let yPos = 80;
   types.forEach(t => {
     const list = byType[t];
-    const stepX = w / (list.length + 1);
+    const at = _netmapRowSlots(list.length, w);
     list.forEach((n, i) => {
       // Use saved position if present, otherwise fall back to auto-layout
       if (n.pos_x == null || n.pos_y == null) {
-        n.x = stepX * (i + 1);
-        n.y = yPos;
+        n.x = at[i].x;
+        n.y = yPos + at[i].dy;
       } else {
         n.x = n.pos_x;
         n.y = n.pos_y;
       }
     });
-    yPos += 120;
+    yPos += (at.length ? at[at.length - 1].dy : 0) + 120;
   });
   renderNetmap();
   const scoped = !!(act.site || act.group || act.tag);
@@ -467,7 +494,8 @@ function renderNetmap() {
   const svg = document.getElementById('netmap-svg');
   if (!svg) return;
   if (!_netmapNodes.length) {
-    svg.innerHTML = '<text x="50%" y="50%" fill="currentColor" opacity="0.6" font-size="13" text-anchor="middle">No hosts yet. Enroll an agent or add an agentless host.</text>';
+    _netmapFitSvg(svg);
+    svg.innerHTML ='<text x="50%" y="50%" fill="currentColor" opacity="0.6" font-size="13" text-anchor="middle">No hosts yet. Enroll an agent or add an agentless host.</text>';
     return;
   }
   const lookup = Object.fromEntries(_netmapNodes.map(n => [n.id, n]));
@@ -526,6 +554,7 @@ function renderNetmap() {
     </g>`;
   }).join('');
   svg.innerHTML = edgeMarkup + tunnelMarkup + depMarkup + nodeMarkup;
+  _netmapFitSvg(svg);
   netmapInstallDrag(svg);
 }
 
@@ -1162,7 +1191,7 @@ function tlsDetailOpen(id) {
       <div class="c-muted">Expires</div><div>${t.expires_at ? _fmtAbsTs(t.expires_at) : '—'}</div>
       <div class="c-muted">Issuer</div><div>${fmt(t.issuer, '—')}</div>
       <div class="c-muted">Subject</div><div>${fmt(t.subject, '—')}</div>
-      <div class="c-muted">SAN</div><div>${sans}</div>
+      <div class="c-muted">SAN</div><div class="scroll-cap-sm">${sans}</div>
       <div class="c-muted">DNS A/AAAA</div><div class="ff-mono">${(t.addresses || []).map(escHtml).join(', ') || '—'}</div>
       <div class="c-muted">Warn / Critical</div><div>${t.warn_days}d / ${t.crit_days}d</div>
       <div class="c-muted">Protocol</div><div class="ff-mono">${fmt(t.tls_version, '—')}${t.cipher ? ' · ' + escHtml(t.cipher) : ''}</div>

@@ -24,6 +24,7 @@ import fleet_joins as F  # noqa: E402
 
 # functions that have been read, with the reason that each is safe
 READ = {
+    'aihunt_handlers.py:_hunt': "one host, found by its id; its name goes into that host's own alert",
     # a receiver: the host is the one that the token is pinned to, not one found by an address or a name that the sender writes
     'api.py:handle_heartbeat': 'keyed by the host whose token signed the request',
     'api.py:handle_snmp_trap_in': 'an SNMP trap token is pinned to one host',

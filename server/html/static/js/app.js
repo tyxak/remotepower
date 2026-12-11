@@ -2877,7 +2877,8 @@ function _applyModuleElementGates(modules) {
   document.querySelectorAll('[data-module]').forEach(el => {
     const mod = el.dataset.module;
     if (!(mod in modules)) return;          // an older server did not send it: leave the element as it is
-    el.classList.toggle('d-none', !modules[mod]);
+    const hunt = el.dataset.orHunt && window._aiHuntOn;   // the AI hunt feeds this field too
+    el.classList.toggle('d-none', !modules[mod] && !hunt);
   });
   const cur = document.querySelector('.page.active');
   if (cur && cur.querySelector('.pg-tabs[data-pg]')) pgTabsApply(cur.id.replace(/^page-/, ''));
@@ -11231,6 +11232,11 @@ function _renderCommandQueue() {
     (e.device_name || e.device_id || '').toLowerCase().includes(q) ||
     (e.actor || '').toLowerCase().includes(q) ||
     (e.command || '').toLowerCase().includes(q));
+  // sorted before it is cut into pages, so the first page is the top of the whole list
+  recent = tableCtl.sortRows('cmdq_recent', recent, e => ({
+    when: Number(e.ts) || 0, host: (e.device_name || e.device_id || '').toLowerCase(),
+    actor: (e.actor || '').toLowerCase(), command: (e.command || '').toLowerCase(),
+  }));
   const recentTotal = recent.length;
   if (recentTotal) {
     const recentPage = recent.slice(0, _cmdqRecentShown);
@@ -11246,7 +11252,7 @@ function _renderCommandQueue() {
       <div class="row-8-center mb-8"><strong>Recently dispatched</strong>
         <span class="c-muted fs-12">${recentPage.length} of ${recentTotal} — what was queued, when, and by whom</span>
         <button class="btn-icon" data-action="clearDispatchLog" title="Clear the command history shown here (also clears the Command History page)">Clear log</button></div>
-      <div class="scrollable-table-wrap audit-scroll"><table class="audit-table"><thead><tr><th>When</th><th>Host</th><th>By</th><th>Command</th></tr></thead><tbody>${rows}</tbody></table></div>
+      <div class="scrollable-table-wrap audit-scroll"><table class="audit-table"><thead id="cmdq-recent-thead"><tr><th data-col="when">When</th><th data-col="host">Host</th><th data-col="actor">By</th><th data-col="command">Command</th></tr></thead><tbody>${rows}</tbody></table></div>
       ${moreRecent}
     </div>`;
   }
@@ -11257,6 +11263,7 @@ function _renderCommandQueue() {
     : '<div class="mb-8 fw-600">Pending delivery</div>';
   body.innerHTML = pendingHeader + pendingHtml + recentHtml;
   tableCtl.wireSortOnly('cmdq-pending-thead', 'cmdq_pending', _renderCommandQueue);
+  if (recentTotal) tableCtl.wireSortOnly('cmdq-recent-thead', 'cmdq_recent', _renderCommandQueue);
 }
 async function cancelQueuedCommand(devId, index) {
   if (!await uiConfirm('Cancel this queued command? It will not be delivered to the agent.')) return;
@@ -26199,7 +26206,8 @@ function _renderDrawerActions() {
     ['monitor',   'RDP (Windows)',   () => { closeDeviceDrawer(); openRdp(id, name); },                                                                                           false, false],
     ['hardDrive', 'Files',           () => { closeDeviceDrawer(); openFiles(id, name); },                                                                                         false, false],
     ['users',     'Users & keys',    () => { closeDeviceDrawer(); openUserMgmt(id, name); },                                                                                      false, agentless],
-    ['shield',    'Firewall',        () => { closeDeviceDrawer(); openFirewall(id, name); },                                                                                      false, agentless],
+    // ufw and firewalld rules: a Windows or macOS agent has neither, and the queued command would fail on the host.
+    ['shield',    'Firewall',        () => { closeDeviceDrawer(); openFirewall(id, name); },                                                                                      false, agentless || !!_drawerOsFamily()],
     ['search',    'AV scan',         () => { closeDeviceDrawer(); openAvScan(id, name); },                                                                                        false, agentless],
     ['fileCode',  'Run script',      () => { closeDeviceDrawer(); openScriptRunForDevice(id, name); },                                                                            false, agentless],
     ['download',  'Update agent',    () => { closeDeviceDrawer(); sendUpdate(id, name); },                                                                                        false, agentless],
@@ -26820,6 +26828,31 @@ function _postureRadarSvg(axes) {
   return s + '</svg>';
 }
 
+// 'windows' or 'mac' for such a host, '' for Linux and everything else (a host without an agent included).
+function _drawerOsFamily() {
+  const os = String((_drawerDeviceData || {}).os || '');
+  if (/windows/i.test(os)) return 'windows';
+  return /mac|darwin/i.test(os) ? 'mac' : '';
+}
+
+// The firewall section of a Windows or macOS host. Its agent reports no nftables/ufw backends: Windows sends its three
+// profiles (win_posture.firewall) and macOS one switch (mac_posture.firewall). Returns {html, badge}.
+function _osFirewallHtml(fam, si) {
+  const win = ((si || {}).win_posture || {}).firewall;
+  const mac = ((si || {}).mac_posture || {}).firewall;
+  let rows = [];
+  if (fam === 'windows' && Array.isArray(win)) rows = win.map(p => [String(p.name || ''), !!p.enabled]);
+  else if (fam === 'mac' && typeof mac === 'boolean') rows = [['Application firewall', mac]];
+  if (!rows.length) {
+    return {html: '<div class="c-muted">This host has not reported its firewall state yet. The agent sends it with its full report, about every ten minutes.</div>', badge: 'none'};
+  }
+  const html = `<div class="scrollable-table-wrap audit-scroll"><table class="ports-table isl-633">
+    <thead><tr class="isl-634"><th>Profile</th><th>State</th></tr></thead>
+    <tbody>${rows.map(([n, on]) => `<tr><td>${escHtml(n)}</td><td class="${on ? 'c-green' : 'c-red'}">${on ? 'active' : 'inactive'}</td></tr>`).join('')}</tbody></table></div>`;
+  const off = rows.filter(r => !r[1]).length;
+  return {html, badge: off === 0 ? 'active' : off === rows.length ? 'inactive' : 'partly active'};
+}
+
 function _renderDrawerAuditSections() {
   const el = document.getElementById('drawer-audit-sections');
   if (!el) return;
@@ -26835,9 +26868,10 @@ function _renderDrawerAuditSections() {
   // click), so we attach the toggle listener directly after rendering.
   // v3.3.4: RouterOS (MikroTik) card — agentless devices only (that's how
   // routers are added); irrelevant on Linux agent hosts.
-  // Only a Linux agent reports what it can see; a Windows or macOS host and a host without an agent have nothing to show.
-  const _linuxAgent = !(_drawerDeviceData || {}).agentless && !/windows|mac|darwin/i.test(String((_drawerDeviceData || {}).os || ''));
-  const sections = _AUDIT_SECTIONS.filter(s => s.key !== 'capabilities' || _linuxAgent);
+  // Only a Linux agent reports what it can see and lists Helm releases; a Windows or macOS host and a host without an
+  // agent have nothing to show in either.
+  const _linuxAgent = !(_drawerDeviceData || {}).agentless && !_drawerOsFamily();
+  const sections = _AUDIT_SECTIONS.filter(s => (s.key !== 'capabilities' || _linuxAgent) && (s.key !== 'helm' || _linuxAgent));
   if (_drawerDeviceData && _drawerDeviceData.agentless) {
     sections.push({key: 'routeros', title: 'RouterOS (MikroTik)', icon: 'radio',  group: 'Integrations'});
     sections.push({key: 'opnsense', title: 'OPNsense',            icon: 'shield', group: 'Integrations'});
@@ -27605,8 +27639,15 @@ async function _loadAuditSection(key) {
         const data = await api('GET', `/devices/${id}/sysinfo`);
         const fw   = data?.sysinfo?.firewall;
         const fwfp = data?.sysinfo?.firewall_fp;
+        const osFam = _drawerOsFamily();
+        if ((!fw || !(fw.backends || []).length) && osFam) {
+          const view = _osFirewallHtml(osFam, data?.sysinfo);
+          body.innerHTML = view.html;
+          badge.textContent = view.badge;
+          return;
+        }
         if (!fw || !(fw.backends || []).length) {
-          body.innerHTML = '<div class="c-muted">No firewall data yet. Agents on v3.12.0+ report nftables / iptables / ufw / ebtables posture with sysinfo (~10 min).</div>';
+          body.innerHTML = '<div class="c-muted">No firewall data yet.Agents on v3.12.0+ report nftables / iptables / ufw / ebtables posture with sysinfo (~10 min).</div>';
           badge.textContent = 'none';
           return;
         }
@@ -27944,6 +27985,8 @@ async function _loadAuditSection(key) {
           break;
         }
         const findings = data.findings || [];
+        // five per severity is up to twenty rows and four headings: a box of about fifteen lines
+        const capped = h => h ? `<div class="audit-scroll drawer-cve-list">${h}</div>` : '';
         // Group by severity — correct accumulation
         const bySev = {};
         for (const f of findings) {
@@ -27973,7 +28016,7 @@ async function _loadAuditSection(key) {
               </div>`;
             }).join('')}
           </div>` +
-          (['critical','high','medium','low'].filter(s => bySev[s]?.length).map(sev => {
+          (capped(['critical','high','medium','low'].filter(s => bySev[s]?.length).map(sev => {
             const col = sev==='critical'?'var(--red)':sev==='high'?'var(--amber)':'var(--muted)';
             return `<div class="mb-6">
               <div class="isl-646" data-color="${col}">${sev}</div>
@@ -27984,7 +28027,7 @@ async function _loadAuditSection(key) {
                 </div>`).join('')}
               ${bySev[sev].length>5 ? `<div class="meta-sm-nm">…and ${bySev[sev].length-5} more</div>` : ''}
             </div>`;
-          }).join('') ||
+          }).join('')) ||
           // 8.0.1: in brackets. Joined to the row of tiles above, the list was never empty and this
           // line was never printed.
           (counted || !scanned ? '' : unchecked
@@ -28198,8 +28241,12 @@ async function _loadAuditSection(key) {
           }
         }
         if (_deepFailed) {
-          body.innerHTML = trapsHtml + `<div class="c-muted ${trapsHtml ? 'mt-12' : ''}">SNMP polling not configured or unreachable.</div>`
-            + _snmpWalkPanelHtml();
+          // Polling switched off: say where it is switched on. The walk would be refused then, so the browser is left out.
+          const why = !_snmpOff ? '<span>SNMP polling not configured or unreachable.</span>'
+            : '<span>SNMP polling is off for this host.</span> ' + ((_drawerDeviceData || {}).agentless
+              ? '<span>Turn it on under Actions & settings.</span>' : '<span>It is set up for hosts without an agent.</span>');
+          body.innerHTML = trapsHtml + `<div class="c-muted ${trapsHtml ? 'mt-12' : ''}">${why}</div>`
+            + (_snmpOff ? '' : _snmpWalkPanelHtml());
           _wireSnmpWalkPresets(_walkPresets);
           badge.textContent = trapsHtml ? 'traps' : 'n/a';
           return;
@@ -30263,7 +30310,17 @@ function copyApiKeyValue() { copyText(document.getElementById('apikey-value-disp
 // share one sharing model and one tenant gate.
 let _fqSaved = [];
 
+// The Detection criterion matches AI hunt findings as well as the Detections rules, so it is shown while either is on. The
+// module list says nothing about the hunt: ask it, and only when the module is off.
+async function _fqShowDetectionForHunt() {
+  if ((window._modules || {}).detections !== false) return;
+  const r = await api('GET', '/ai-hunt').catch(() => null);
+  window._aiHuntOn = !!(r && r.enabled);
+  _applyModuleElementGates(window._modules);
+}
+
 async function loadFleetQuery() {
+  _fqShowDetectionForHunt();
   _fqWireCounts();
   _fqRefreshCounts(true);
   const r = await api('GET', '/query/templates?kind=fleet').catch(() => null);
@@ -30612,8 +30669,16 @@ async function signingGenerate(force) {
   // destructive; minting a first key is not.
   if (!await uiConfirm({ message: msg, confirmText: force === 'force' ? 'Regenerate' : 'Generate',
                          danger: force === 'force' })) return;
+  // replacing a key asks for the password. An account from an identity provider has none and may leave it empty.
+  let body = {};
+  if (force === 'force') {
+    const pw = await uiPrompt({ title: 'Regenerate signing key', type: 'password', confirmText: 'Regenerate',
+      message: 'Enter your admin password to replace the signing key.' });
+    if (pw === null) return;
+    body = { force: true, password: pw };
+  }
   const st = document.getElementById('signing-action-status'); if (st) st.textContent = 'Generating…';
-  const r = await api('POST', '/signing/generate', force === 'force' ? { force: true } : {}).catch(() => null);
+  const r = await api('POST', '/signing/generate', body).catch(() => null);
   if (!r || r.error) { failToast(r); if (st) st.textContent = ''; return; }
   toast('Signing key generated — now distribute the public key to agents', 'success');
   loadSigning();

@@ -773,11 +773,12 @@ def _demo_enrich_sysinfo(dev, rng, si):
     _backend = rng.choice(['nftables', 'iptables', 'ufw'])
     _rules = 0 if rng.random() < 0.17 else rng.randint(4, 120)
     _active = _rules > 0
-    si['firewall'] = {
-        'active': _active,
-        'backends': [{'name': _backend, 'present': True, 'active': _active,
-                      'rules': _rules, 'policy': 'DROP' if _active else 'ACCEPT'}],
-    }
+    if 'win_posture' not in si and 'mac_posture' not in si:     # a Linux block on a Windows or Mac host is one no agent sends
+        si['firewall'] = {
+            'active': _active,
+            'backends': [{'name': _backend, 'present': True, 'active': _active,
+                          'rules': _rules, 'policy': 'DROP' if _active else 'ACCEPT'}],
+        }
     si['firewall_fp'] = {'backend': _backend, 'rules': _rules,
                          'fp': hashlib.sha256(
                              f"{dev['id']}|fw".encode()).hexdigest()[:16]}

@@ -32,6 +32,12 @@ and the attacking address can be blocked. The release page is [docs/v8.0.4.md](d
   read correctly.
 - **Data and compliance:** OpenSSL and OpenSSH versions are fields in the Data Explorer, and a high or critical AI hunt
   finding counts as evidence in the intrusion control.
+- **Fixed: replacing the signing key asked for no password**, while signing and switching off both did.
+- **AI hunt findings count in the risk score** and show in the Data Explorer, Fleet Query and the fleet report; the
+  assistant knows them and no longer reads an AI hunt address as failed logins.
+- **Interface:** a host's drawer lists its own events only and shows load average as a number; the Command Queue is one
+  sortable table; Windows and macOS hosts get no Linux sections or firewall buttons (and the server refuses the action);
+  CVE alert evidence, the network map and the drawer on a phone, and the closed sidebar in Arabic are fixed.
 - **AI hunt tab on Threat Intel**, off by default. Provider: the AI assistant's, Claude through the Anthropic API, or a local
   model. A run timer (15 minutes to 24 hours), a daily cap on model calls and a choice of hosts. It runs under
   `remotepower-scheduler`, one host and one call a tick, and needs the *Send journal / log content* privacy switch.

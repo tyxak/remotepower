@@ -9,8 +9,9 @@ against someone who holds the server. Keep the key on another machine, sign ther
     tools/pq-sign.py verify --pub ~/rp-release-key/release-mldsa.pub client/remotepower-agent
 
 `sign` writes <file>.mldsa beside each file. Copy them next to the published agents on the server (the `agent/` folder of the web
-root, beside the `.asc` files), put the contents of release-mldsa.pub into Settings (release_mldsa_pubkey) so the server's
-self-check can read them, and pin the same file on each host as /etc/remotepower/release-mldsa.pub
+root, beside the `.asc` files). So that the server's self-check can read them, store the contents of release-mldsa.pub with
+`POST /api/config` {"release_mldsa_pubkey": "<contents>"}, signed in as the platform operator (the web interface shows the key
+and has no field to enter one). Pin the same file on each host as /etc/remotepower/release-mldsa.pub
 (%ProgramData%\\RemotePower\\release-mldsa.pub on Windows).
 
 Needs the `cryptography` package, version 50 or later, for keygen and sign. `verify` works with the standard library alone.

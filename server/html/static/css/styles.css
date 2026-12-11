@@ -4147,6 +4147,9 @@ button, a, [role="button"],
 }
 .drawer-device-name { font-weight: 700; font-size: 16px; }
 .drawer-device-sub  { font-size: 13px; color: var(--muted); margin-top: 2px; }
+/* the title wraps so the four buttons beside it stay on a phone's screen */
+.drawer-header > div:first-child { min-width: 0; overflow-wrap: anywhere; }
+.drawer-header > .btn-icon { flex-shrink: 0; }
 
 /* Tabs */
 .drawer-tabs {
@@ -6010,6 +6013,7 @@ td.row-6 > .btn-icon + .btn-icon { margin-left: 0; margin-inline-start: 0; }
 html { scrollbar-gutter: stable; }
 
 .audit-scroll { max-height: 360px; overflow: auto }
+.audit-scroll.drawer-cve-list { max-height: 285px }   /* rows of 19 to 24px: about fifteen */
 /* v6.4.3: the readiness table's per-row trailing actions ("Manage inbound
    tokens", "Mute"). Sits inside the .hint detail cell, so it needs its own
    gap rather than inheriting the sentence's word spacing. */
@@ -6380,6 +6384,8 @@ tr.is-selected > td { background: rgba(59,126,255,0.10); }
   vertical-align: middle;
   margin-left: 6px;
 }
+/* a phone: the longer labels of other languages left the full bar 12px outside its card */
+@media (max-width: 600px) { .perf-bar { width: 64px; } }
 .perf-bar-fill {
   height: 100%;
   background: var(--accent);
@@ -7851,6 +7857,11 @@ table { font-variant-numeric: tabular-nums; }
   right: 0;
   border-right: none;
   border-left: 1px solid var(--hair);
+}
+/* On a phone the closed sidebar is parked off screen: past the right edge here. The left-to-right shift put it on the page. */
+@media (max-width: 720px) {
+  [dir="rtl"] .sidebar { transform: translateX(100%); }
+  [dir="rtl"] body.mobile-nav-open .sidebar { transform: translateX(0); }
 }
 [dir="rtl"] .app-content {
   margin-left: 0;

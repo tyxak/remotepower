@@ -42,7 +42,7 @@ For one host at a time: its journal, the lines your [log watch rules](log-watch.
 
 A finding has a severity, a title, a reason, the addresses involved and the log lines it rests on. The model points at lines by number, so those lines are real lines of your host. A finding that points at no real line is dropped. A run keeps at most eight findings. A finding is kept for 30 days, and each organisation keeps its newest 200.
 
-**Alert from severity** sets what raises an alert (medium by default). The event is `ai_hunt_finding`, so a webhook destination can filter on it. The alert behaves as any other: you can acknowledge it, mute it, route it to a channel and let [AI triage](ai.md) look at it. A high or critical finding also counts as evidence for the intrusion detection control on the Compliance page.
+**Alert from severity** sets what raises an alert (medium by default). The event is `ai_hunt_finding`, so a webhook destination can filter on it. The alert behaves as any other: you can acknowledge it, mute it, route it to a channel and let [AI triage](ai.md) look at it. A high or critical finding also counts as evidence for the intrusion detection control on the Compliance page. While the hunt is on, findings of the last seven days count in the host's risk score and show in the Data Explorer, Fleet Query and the fleet report.
 
 ## Blocking addresses
 

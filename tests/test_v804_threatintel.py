@@ -14,7 +14,7 @@ _TESTS = Path(__file__).resolve().parent
 sys.path.insert(0, str(_TESTS))
 
 from test_v749_agent_threat_regex import run_child  # noqa: E402
-from test_v804_ai_hunt import LOG, PUB, _Hunt  # noqa: E402
+from test_v804_ai_hunt import PUB, _Hunt  # noqa: E402
 
 
 def _src(events):

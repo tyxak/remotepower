@@ -862,7 +862,7 @@ function _acmeRenderDetail(r) {
     ${c.alt_names && c.alt_names.length ? `
       <div class="mb-14">
         <div class="isl-679">Subject Alternative Names</div>
-        <div class="isl-680">
+        <div class="isl-680 scroll-cap-sm">
           ${c.alt_names.map(a => `<code class="isl-681">${escHtml(a)}</code>`).join('')}
         </div>
       </div>` : ''}

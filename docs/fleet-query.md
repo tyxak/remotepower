@@ -40,7 +40,7 @@ Notes:
   number or service name (`443`, `https`), or by a program that contains it (`nginx`). The field is there, and answers, only while the Traffic module is on.
   Agentless and decommissioned hosts never match it.
 - **Detection** matches the hosts that have a finding of the last [Detections](detections.md) sweep whose rule, sentence, address, program or severity contains your text
-  (`shell`, `critical`, `203.0.113.`). The field is there, and answers, only while the Detections module is on.
+  (`shell`, `critical`, `203.0.113.`). The findings of the [AI hunt](ai-hunt.md) answer too, under the rule `ai_hunt`. The field is there, and answers, only while the Detections module or the hunt is on.
 - **CVE (crit+high)** counts the way the dashboard does: a finding you accepted as a risk is left
   out, and with the [CVE count option](cve.md#counting-only-what-an-update-can-fix) on, so is a
   finding that no update or reboot can clear, unless it is on the known-exploited list.
