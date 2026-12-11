@@ -13,7 +13,7 @@ Provider config lives in CONFIG_FILE under cfg['ai']:
     cfg['ai'] = {
         'enabled':   True | False,
         'provider':  'anthropic' | 'openai' | 'deepseek' | 'ollama' | 'localai',
-        'model':     'claude-3-5-sonnet-latest',
+        'model':     'claude-sonnet-5-5',
         'base_url':  '...' (optional override),
         'api_key':   '...' (cleartext-on-disk in CONFIG_FILE — the file
                             is mode 0600 and owned by the CGI user. For
@@ -109,7 +109,7 @@ DEFAULT_MODELS = {
     PROVIDER_DEEPSEEK:  'deepseek-chat',
     PROVIDER_OLLAMA:    'llama3.1:8b',
     PROVIDER_LOCALAI:   'gpt-3.5-turbo',          # whatever the user has loaded
-    PROVIDER_ANTHROPIC: 'claude-3-5-sonnet-latest',
+    PROVIDER_ANTHROPIC: 'claude-sonnet-5-5',
     PROVIDER_OPENCODE:  '',      # blank → opencode uses its own configured model
     PROVIDER_OPENCLAW:  '',      # blank → openclaw uses its own configured model
 }
@@ -241,6 +241,19 @@ _FQDN_RE = re.compile(
 _BEARER_RE = re.compile(r'(?i)(Bearer\s+)[A-Za-z0-9._\-/+=]{16,}')
 _LONG_HEX_RE = re.compile(r'\b[0-9a-fA-F]{32,}\b')
 _AWS_KEY_RE = re.compile(r'\bAKIA[0-9A-Z]{16}\b')
+# Endings that make a dotted word a file or a unit and no hostname. None of these is a top-level domain; `.sh`, `.py`, `.so`, `.md`, `.zip` and `.app` are, so those stay redacted.
+_FILE_ENDINGS = frozenset('php php5 phtml html htm asp aspx jsp cgi js mjs css json xml yml yaml ini conf cfg txt log csv sql bak tmp swp old orig gz tgz tar bz2 xz rar exe dll bin '
+                          'jpg jpeg png gif svg ico webp pdf woff woff2 ttf service timer socket mount pid lock env pem crt key'.split())
+
+
+def _fold_hostname(match):
+    return match.group(0) if match.group(0).rsplit('.', 1)[-1].lower() in _FILE_ENDINGS else '<HOST>'
+
+
+def _fold_hex_run(match):
+    """A run of colon-separated hex that `ipaddress` rejects: a MAC address goes, a clock (`10:22:31`, `2026:10:22:31`) stays."""
+    parts = match.group(0).split(':')
+    return match.group(0) if len(parts) <= 4 and all(p.isdigit() for p in parts) else '<IPv6>'
 
 # ── what a prompt carries from a host's logs and from its commands (8.0.2) ──────────────────────────
 # The privacy switches `send_journal` and `send_cmd_output` were stored and read by nothing: a prompt is one block of text, and the server could not tell journal lines
@@ -307,9 +320,9 @@ def redact(text, privacy):
         # fold as one address rather than have its tail eaten by the IPv4 pass.
         out = sanitize._fold_ipv6(out, '<IPv6>')
         out = _IPV4_RE.sub('<IP>', out)
-        out = _IPV6_RE.sub('<IPv6>', out)
+        out = _IPV6_RE.sub(_fold_hex_run, out)
     if not privacy.get('send_hostnames', False):
-        out = _FQDN_RE.sub('<HOST>', out)
+        out = _FQDN_RE.sub(_fold_hostname, out)
     return out
 
 
@@ -547,6 +560,12 @@ def chat_anthropic(cfg, messages, system, max_tokens, temperature=None, top_p=No
     }
     status, resp = _http_post_json(url, headers, body,
                                     insecure_ssl=bool(cfg.get('insecure_ssl')), allow_loopback=loopback_allowed(cfg))
+    if status == 400 and ('temperature' in body or 'top_p' in body) and re.search(r'temperature|top_p', str(resp)):
+        # current models answer 400 to the sampling settings; an older model takes them, so they are dropped only when refused
+        body.pop('temperature', None)
+        body.pop('top_p', None)
+        status, resp = _http_post_json(url, headers, body,
+                                        insecure_ssl=bool(cfg.get('insecure_ssl')), allow_loopback=loopback_allowed(cfg))
     if status == 200 and isinstance(resp, dict):
         try:
             # content is a list of blocks; first text block is our answer
@@ -555,6 +574,10 @@ def chat_anthropic(cfg, messages, system, max_tokens, temperature=None, top_p=No
                 if isinstance(block, dict) and block.get('type') == 'text':
                     text = block.get('text', '')
                     break
+            if not str(text).strip() and resp.get('stop_reason') == 'max_tokens':
+                return {'ok': False, 'error': 'The model reached the token limit before it wrote an answer. Raise the token limit.'}
+            if not str(text).strip() and resp.get('stop_reason') == 'refusal':
+                return {'ok': False, 'error': 'The model declined to answer this request.'}
             usage = resp.get('usage', {}) or {}
             return {
                 'ok':         True,
@@ -1080,12 +1103,10 @@ def _http_get_json(url, headers=None, timeout=10, insecure_ssl=False, allow_loop
 # a custom model name into the Settings page.
 CLOUD_MODELS = {
     PROVIDER_ANTHROPIC: [
-        'claude-opus-4-5',
-        'claude-sonnet-4-5',
-        'claude-haiku-4-5',
-        'claude-3-5-sonnet-latest',
-        'claude-3-5-haiku-latest',
-        'claude-3-opus-latest',
+        'claude-sonnet-5-5',
+        'claude-opus-5-5',
+        'claude-haiku-5-5',
+        'claude-fable-5-2',
     ],
     PROVIDER_OPENAI: [
         'gpt-4o', 'gpt-4o-mini', 'gpt-4-turbo', 'gpt-3.5-turbo',

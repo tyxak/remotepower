@@ -13,12 +13,12 @@ or web logins. Threat Intel builds on that. It can:
 All three are off until you turn them on. You'll find everything under
 **Security → Threat Intel**.
 
-The page has four tabs: **Attackers**, **Active blocks**, **Log sources** and
-**Settings**. A fifth, **Traffic**, sits before **Settings** once you turn on the
-[Traffic module](traffic.md); it shows which addresses your Linux hosts talk to
-and marks the ones Threat Intel has a score for. A sixth, **Detections**, sits
-next to it once you turn on the [Detections module](detections.md); it lists
-what the behaviour rules found.
+The page has five tabs: **Attackers**, **Active blocks**, **Log sources**,
+**AI hunt** ([the AI hunt](ai-hunt.md)) and **Settings**. Two more appear before
+**AI hunt** once you turn their modules on: **Traffic**
+([Traffic module](traffic.md)) shows which addresses your Linux hosts talk to and
+marks the ones Threat Intel has a score for, and **Detections**
+([Detections module](detections.md)) lists what the behaviour rules found.
 
 A strip of counts above the tabs shows **Attackers**, **Reported**, **Waiting**
 (addresses that wait for a lookup) and **Active blocks**. The platform operator
@@ -124,7 +124,7 @@ changes and at least every ten minutes, so **Last report** can be minutes old.
 of hostile requests over the last 24 hours. Update the Linux agent to 8.0.4: an older one does not send a look that found only one or two
 hostile requests, so they are missing from the total.
 
-The [AI hunt](ai-hunt.md) tab, the sixth one with a result of its own, adds what it finds to the **Attackers** table, marked **AI hunt**,
+The [AI hunt](ai-hunt.md) adds the addresses it finds to the **Attackers** table, marked **AI hunt**,
 and its blocks to **Active blocks**. A host sensor reports what matches known patterns; the hunt reads the same hosts' logs with a model.
 
 ### The firewall log

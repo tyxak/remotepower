@@ -228,7 +228,7 @@ run chmod 700 "$DEMO_DATA_DIR"
 # (re-)seeding even if the demo vhost has already served a request and the app
 # auto-created its default admin / token files here.
 run touch "$DEMO_DATA_DIR/.rp-demo-marker"
-run chown "$CGI_USER:$CGI_GROUP" "$DEMO_DATA_DIR/.rp-demo-marker"
+run chown -h "$CGI_USER:$CGI_GROUP" "$DEMO_DATA_DIR/.rp-demo-marker"
 
 # ─── Step 2: seed the demo data ──────────────────────────────────────────────
 
@@ -300,7 +300,7 @@ print('[migrate]', result)
 sys.exit(0 if result.get('ok') else 1)
 PYEOF
     then
-      chown "$CGI_USER:$CGI_GROUP" "$DEMO_DATA_DIR/storage_backend.json" 2>/dev/null || true
+      chown -h "$CGI_USER:$CGI_GROUP" "$DEMO_DATA_DIR/storage_backend.json" 2>/dev/null || true
       echo "  → demo data migrated — PostgreSQL is now the demo's active backend"
     else
       die "demo migration into Postgres failed — see output above"

@@ -35,6 +35,7 @@ DEFAULTS = {
     "local_kind": "ollama",
     "base_url": "",
     "api_key": "",
+    "key_for": "",                    # the service the key was typed for; set by clean_update, never by a request
     "interval_minutes": 60,
     "daily_cap": 48,
     "hosts": [],                      # empty: every agent host
@@ -63,7 +64,8 @@ HOSTS_MAX = 2000
 LINES_PER_RUN = 220
 CHARS_PER_RUN = 24000
 LINE_CHARS = 320
-SEEN_MAX = 3000
+SEEN_GONE = 3000                  # read lines the server no longer holds that are still remembered
+SEEN_MAX = 12000
 FINDINGS_PER_RUN = 8
 EVIDENCE_MAX = 5
 
@@ -91,7 +93,8 @@ _SUSPECT = re.compile(
     r"\[drop\]|\[\*\*\]|\b40[134]\b|\b50[0-9]\b|error|warn|crit"
 )
 _IPV4 = re.compile(r"(?<![\w.])(?:\d{1,3}\.){3}\d{1,3}(?![\w.]*\d)")
-_IPV6 = re.compile(r"(?<![\w:.])(?:[0-9A-Fa-f]{0,4}:){2,7}(?:[0-9A-Fa-f]{0,4}|(?:\d{1,3}\.){3}\d{1,3})(?![\w:])")
+_IPV6 = re.compile(r"(?<![\w:.])(?:[0-9A-Fa-f]{0,4}:){2,7}(?:(?:\d{1,3}\.){3}\d{1,3}|[0-9A-Fa-f]{0,4})(?![\w:])")
+_PLACEHOLDER = re.compile(r"\bIP(?=\d)")          # a log line that holds "IP2" must not read as the second address
 
 
 def settings(stored) -> dict:
@@ -142,13 +145,20 @@ def parse_ignore(value):
     return out, None
 
 
+def _key_owner(cfg):
+    """Which service a key stored with these settings would be sent to, or '' when the hunt's own key is not used."""
+    if cfg["provider"] == "claude":
+        return "claude"
+    return "local " + cfg["base_url"] if cfg["provider"] == "local" else ""
+
+
 def clean_update(body, current):
     """(settings, error): `body` laid over `current`. One bad value refuses the whole body."""
     out = settings(current)
     if not isinstance(body, dict):
         return None, "settings must be an object"
     for key, value in body.items():
-        if key not in DEFAULTS or value is None:
+        if key not in DEFAULTS or key == "key_for" or value is None:
             continue
         if key in _BOOLS:
             if not isinstance(value, bool):
@@ -179,7 +189,38 @@ def clean_update(body, current):
                 out[key] = str(value).strip()[:512]
         else:
             out[key] = str(value).strip()[:300]
+    new_key = str(body.get("api_key") or "").strip()
+    owner = _key_owner(out)
+    if new_key and new_key != "__clear__":
+        out["key_for"] = owner
+    elif not out["api_key"]:
+        out["key_for"] = ""
+    elif owner:
+        # one stored key serves Claude and a local model: it goes only where it was typed for
+        held = out["key_for"] or _key_owner(settings(current))
+        if held and held != owner:
+            out["api_key"], out["key_for"] = "", ""
+        else:
+            out["key_for"] = owner
     return out, None
+
+
+def _address(text):
+    """The address `text` spells, an IPv4-mapped one as the IPv4 address it is. ValueError when it spells none."""
+    addr = ipaddress.ip_address(text)
+    return str(getattr(addr, "ipv4_mapped", None) or addr)
+
+
+def clip(line) -> str:
+    return str(line).strip()[:LINE_CHARS]
+
+
+def remember(seen, sources, new):
+    """The keys to keep as read: every one whose line the server still holds, so a host with many lines is not read round and
+    round, and SEEN_GONE of the others."""
+    held = {line_key(clip(line)) for _name, rows in sources for line in rows}
+    gone = [k for k in seen if k not in held][-SEEN_GONE:]
+    return gone + [k for k in seen if k in held] + list(new)        # the caller cuts it to SEEN_MAX
 
 
 def line_key(text: str) -> str:
@@ -194,7 +235,7 @@ def shape(text: str) -> str:
 def _names_one_of(text, addresses):
     for match in itertools.chain(_IPV4.finditer(text), _IPV6.finditer(text)):
         try:
-            if str(ipaddress.ip_address(match.group(0))) in addresses:
+            if _address(match.group(0)) in addresses:
                 return True
         except ValueError:
             continue
@@ -210,7 +251,7 @@ def select_lines(sources, seen, known=()):
     fresh, taken = [], set()
     for name, lines in sources:
         for line in lines:
-            text = str(line).strip()[:LINE_CHARS]
+            text = clip(line)
             if not text:
                 continue
             key = line_key(text)
@@ -251,16 +292,15 @@ def tokenise(lines):
 
     def swap(match):
         try:
-            addr = ipaddress.ip_address(match.group(0))
+            text = _address(match.group(0))
         except ValueError:
             return match.group(0)
-        text = str(addr)
         if text not in by_addr:
             by_addr[text] = f"IP{len(by_addr) + 1}"
             names[by_addr[text]] = text
         return by_addr[text]
 
-    return [_IPV4.sub(swap, _IPV6.sub(swap, line)) for _src, line in lines], names
+    return [_IPV4.sub(swap, _IPV6.sub(swap, _PLACEHOLDER.sub("IP_", line))) for _src, line in lines], names
 
 
 def prompt(lines, tokenised, known=()) -> str:
@@ -278,18 +318,24 @@ def prompt(lines, tokenised, known=()) -> str:
 
 
 def parse_answer(text):
-    """The findings list of the model's answer, or None when the answer is not the JSON that was asked for."""
+    """The findings list of the model's answer, or None when the answer is not the JSON that was asked for. A thinking block and
+    prose around the object are passed over; the last object with a findings list is the answer."""
     if not isinstance(text, str):
         return None
-    start, end = text.find("{"), text.rfind("}")
-    if start < 0 or end <= start:
-        return None
-    try:
-        data = json.loads(text[start:end + 1])
-    except (ValueError, RecursionError):
-        return None
-    found = data.get("findings") if isinstance(data, dict) else None
-    return found if isinstance(found, list) else None
+    text = re.sub(r"(?s)<think>.*?</think>", "", text)
+    decoder = json.JSONDecoder()
+    found, pos, tries = None, text.find("{"), 0
+    while pos >= 0 and tries < 200:
+        tries += 1
+        try:
+            data, end = decoder.raw_decode(text, pos)
+        except (ValueError, RecursionError):
+            pos = text.find("{", pos + 1)
+            continue
+        if isinstance(data, dict) and isinstance(data.get("findings"), list):
+            found = data["findings"]
+        pos = text.find("{", end)
+    return found
 
 
 def findings(raw, lines, tokenised, names):

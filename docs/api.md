@@ -202,6 +202,11 @@ Every route is also reachable under the permanent `/api/v1/...` alias.
 | `POST` | `/api/scan-schedules` | scan | Create a recurring (cron) scan. A verified external target is for the platform operator |
 | `POST` | `/api/scan-schedules/:id/run` | scan | Run a scheduled scan now |
 | `DELETE` | `/api/scan-schedules/:id` | scan | Delete a schedule |
+| `GET` | `/api/ai-hunt` | | AI hunt findings on the hosts you can see; the platform operator also gets the settings and the debug log ([ai-hunt.md](ai-hunt.md)) |
+| `POST` | `/api/ai-hunt/settings` | admin (platform operator) | Change the AI hunt's settings |
+| `POST` | `/api/ai-hunt/run` | admin (platform operator) | Make every host due for a run |
+| `POST` | `/api/ai-hunt/ignore` | admin (platform operator) | Ignore an address or network and lift what the hunt blocked |
+| `POST` | `/api/ai-hunt/clear` | admin (platform operator) | Dismiss one finding, all of them, or empty the debug log |
 
 ### Fleet & server control
 | Method | Endpoint | Auth | Description |

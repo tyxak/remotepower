@@ -56,8 +56,9 @@ async function loadWan() {
     const l = document.createElement('div'); l.className = 'stat-label'; l.textContent = label;
     inner.appendChild(v); inner.appendChild(l);
     w.appendChild(inner); row.appendChild(w);
+    return w;
   };
-  stat('Public IP', d.ip || '—');
+  stat('Public IP', d.ip || '—').classList.add('stat-address');
   stat('Status', d.online ? 'Online' : 'Offline', d.online ? 'c-green' : 'c-red');
   stat('Outages (30d)', String(d.outage_count_30d ?? 0));
   stat('Uptime (30d)', (d.uptime_pct_30d ?? 100).toFixed(2) + '%');

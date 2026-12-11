@@ -295,6 +295,11 @@ if [ "${RP_TLS_SELFSIGNED:-}" = "1" ] || [ "${RP_TLS_SELFSIGNED:-}" = "true" ]; 
     TLS_HOST="${RP_TLS_HOST:-localhost}"
     TLS_DIR=/var/lib/remotepower/tls
     if [ ! -f "$TLS_DIR/server.crt" ]; then
+        # The volume belongs to the app account, and the generator writes as root: a link left there would be followed.
+        if [ -L "$TLS_DIR" ] || [ -n "$(find "$TLS_DIR" -type l 2>/dev/null)" ]; then
+            echo "[!] $TLS_DIR holds a symbolic link, so no certificate is written there. Remove it and start again." >&2
+            exit 1
+        fi
         # v6.1.0: always add "remotepower" as a second SAN — that's the fixed
         # Docker Compose service/container name the co-located `scanner`
         # service connects to (RP_SERVER_URL=https://remotepower:8443 in
@@ -343,6 +348,10 @@ SSHGW_ON=0
 SSHGW_DIR="$DATA_DIR/sshgw"
 if [ "${RP_WITH_SSHGW:-0}" = "1" ] || [ "${RP_WITH_SSHGW:-0}" = "true" ]; then
     SSHGW_ON=1
+    # As root, in a volume the app account owns: a link here would be read into the secret and written through (see RP_SAFE_IO).
+    for p in "$SSHGW_DIR" "$SSHGW_DIR/secret"; do
+        if [ -L "$p" ]; then echo "[!] $p is a symbolic link. Remove it and start again." >&2; exit 1; fi
+    done
     mkdir -p "$SSHGW_DIR"
     chmod 700 "$SSHGW_DIR"
     if [ -z "${RP_SSHGW_SECRET:-}" ]; then
@@ -369,6 +378,9 @@ WEBTERM_ON=0
 WEBTERM_DIR="$DATA_DIR/webterm"
 if [ "${RP_WITH_WEBTERM:-0}" = "1" ] || [ "${RP_WITH_WEBTERM:-0}" = "true" ]; then
     WEBTERM_ON=1
+    for p in "$WEBTERM_DIR" "$WEBTERM_DIR/secret" "$DATA_DIR/webterm-sessions"; do
+        if [ -L "$p" ]; then echo "[!] $p is a symbolic link. Remove it and start again." >&2; exit 1; fi
+    done
     mkdir -p "$WEBTERM_DIR" "$DATA_DIR/webterm-sessions"
     chmod 700 "$WEBTERM_DIR" "$DATA_DIR/webterm-sessions"
     if [ -z "${RP_WEBTERM_SECRET:-}" ]; then

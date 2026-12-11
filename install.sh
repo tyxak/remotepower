@@ -397,6 +397,9 @@ else:
     salt = secrets.token_bytes(16); it = 600_000
     h = f"pbkdf2${it}${salt.hex()}${hashlib.pbkdf2_hmac('sha256', plain.encode(), salt, it).hex()}"; t = 'pbkdf2'
 p = Path(os.environ['RP_USERS'])
+# this runs as root and, on a second run, the app account owns the folder: a link there would be written through
+if p.is_symlink():
+    raise SystemExit(f'{p} is a symbolic link. Remove it and run the installer again.')
 u = json.loads(p.read_text()) if p.exists() else {}
 u[os.environ['RP_ADMIN_USER']] = {'password_hash': h, 'role': 'admin', 'created': int(time.time())}
 p.write_text(json.dumps(u, indent=2))
@@ -427,7 +430,7 @@ _apply_optins() {
   if [ "$WITH_POSTGRES" = 1 ]; then
     if [ -f "$SRC/packaging/postgres-setup.sh" ]; then
       if bash "$SRC/packaging/postgres-setup.sh" --install --write-marker "$DATA"; then
-        [ -n "$NGINX_USER" ] && chown "$NGINX_USER:$NGINX_USER" "$DATA/storage_backend.json" 2>/dev/null || true
+        [ -n "$NGINX_USER" ] && chown -h "$NGINX_USER:$NGINX_USER" "$DATA/storage_backend.json" 2>/dev/null || true
         step_ok "PostgreSQL provisioned + storage marker written"
         note "Migrate existing data (Settings → Advanced → Storage backend) so the admin user is visible."
       else

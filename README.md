@@ -88,7 +88,8 @@ patching, compliance reporting, a helpdesk with SLA clocks and email in and
 out, and remote management. AI is an optional layer — bring your own local or
 cloud model, or leave it switched off. With a model configured, it can also
 triage an alert through a bounded read-only investigation and write a verdict
-with its evidence.
+with its evidence, and read your hosts' new log lines on a timer for signs of an
+attack ([the AI hunt](docs/ai-hunt.md), off until you switch it on).
 
 Each host runs a small Python agent that polls the server over outbound HTTPS.
 Nothing opens on the client. Enrolment uses a token made for one host or for as many as you set, or a 6-digit PIN. The agent runs
@@ -252,7 +253,8 @@ cosign in keyless mode, verifiable against the release workflow's identity.
 The product side: bcrypt-hashed passwords behind a rate-limited login,
 TOTP/passkeys/SAML/OIDC/LDAP, a strict CSP with no `unsafe-inline` alongside
 HSTS, `frame-ancestors 'none'` and a locked permissions-policy, an AES-GCM CMDB
-vault, a tamper-evident audit log, signed agent commands, and mandatory TLS
+vault, a tamper-evident audit log, signed agent updates and commands (GPG, and
+optionally the post-quantum ML-DSA-87), and mandatory TLS
 verification with anti-DNS-rebinding on every outbound call. Each release's
 write-up is public. Full posture, threat model and review history →
 [docs/security.md](docs/security.md).

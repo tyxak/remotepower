@@ -1250,7 +1250,7 @@ def run_ip_intel_if_due():
     online_ttl = A.get_online_ttl()
     commands = []        # (dev_id or None, command or None, audit action, detail)
     auto_blocks = {}     # (dev_id, command) -> ip of the blocks this sweep wrote into the table and queues now, to take back the ones the queue refuses
-    expired = []         # (dev_id, ip) of the blocks whose time ran out this sweep
+    expired = []         # (dev_id, ip, record) of the blocks whose time ran out this sweep
     newly_reported = []  # (address, services told) for the ip_reported event
 
     # ── phase 1 ──
@@ -1287,7 +1287,7 @@ def run_ip_intel_if_due():
             for ip, b in list(per.items()):
                 if isinstance(b, dict) and int(b.get('until') or 0) <= now:
                     per.pop(ip, None)
-                    expired.append((dev_id, ip))
+                    expired.append((dev_id, ip, b))
             if not per:
                 blocks.pop(dev_id, None)
         st['blocks'] = blocks
@@ -1611,7 +1611,8 @@ def run_ip_intel_if_due():
     # An expired block is lifted on the host. When the block is still waiting in the host's queue (the host has
     # been off since it was sent), it never ran, so it is taken out and no unblock is queued behind it.
     lifts = []
-    for dev_id, ip in expired:
+    lift_of = {}         # (dev_id, command) -> (ip, record) of the unblocks, to put the record back when the queue refuses one
+    for dev_id, ip, rec in expired:
         try:
             if _drop_unrun_block(dev_id, ip):
                 A.audit_log('ip-intel', 'ip_intel_unblock',
@@ -1621,9 +1622,13 @@ def run_ip_intel_if_due():
             pass           # a queue that cannot be read gets the unblock below, as it did before
         lifts.append((dev_id, 'exec:' + ip_intel.unblock_command(ip),
                       'ip_intel_unblock', f'device={dev_id} ip={ip} reason=expired'))
+        lift_of[(dev_id, lifts[-1][1])] = (ip, rec)
     commands[:0] = lifts
 
     refused = []         # (dev_id, ip) of the automatic blocks the queue did not take
+    stuck = []           # (dev_id, ip, record) of the expired blocks whose unblock the queue did not take
+    # a deleted host's block is not kept; a host store that read as empty is not "every host was deleted"
+    unread = A._fleet_read_failed(devices, {d: 1 for d, _ip, _rec in expired}, 'ip_intel.json blocks')
     for dev_id, cmd, action, detail in commands:
         if cmd:
             try:
@@ -1634,11 +1639,27 @@ def run_ip_intel_if_due():
                 detail += f" refused={res.get('error') or 'unknown'}"
                 if (dev_id, cmd) in auto_blocks:
                     refused.append((dev_id, auto_blocks[(dev_id, cmd)]))
+                if (dev_id, cmd) in lift_of and (unread or dev_id in devices):
+                    stuck.append((dev_id,) + lift_of[(dev_id, cmd)])
             elif res.get('approval_required'):
                 detail += ' awaiting-approval'
         A.audit_log('ip-intel', action, detail[:500])
     if refused:
         _take_back_blocks(refused, now)
+    if stuck:
+        _keep_blocks(stuck, now)
+
+
+LIFT_RETRY_S = 3600        # how long until an unblock that the queue refused is tried again
+
+
+def _keep_blocks(stuck, now):
+    """Put back the record of an expired block whose unblock was refused (maintenance mode, a quarantined or audit-mode host, a full
+    queue). The rule is still on the host: without the record nothing would try again, and the block of a day stayed for good."""
+    with A._LockedUpdate(A.IPINTEL_FILE) as st:
+        blocks = st.setdefault('blocks', {})
+        for dev_id, ip, rec in stuck:
+            blocks.setdefault(dev_id, {}).setdefault(ip, dict(rec, until=now + LIFT_RETRY_S))
 
 
 BLOCK_REFUSED_WHY = 'the block was refused on this host (maintenance mode, a quarantined or read-only host, or a full queue)'

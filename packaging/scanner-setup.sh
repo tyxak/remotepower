@@ -68,6 +68,9 @@ from pathlib import Path
 data_dir = Path(os.environ['RP_DATA_DIR'])
 data_dir.mkdir(parents=True, exist_ok=True)
 sats_path = data_dir / 'satellites.json'
+# this runs as root and the app account owns the folder: a link there would be written through
+if sats_path.is_symlink():
+    raise SystemExit(f'{sats_path} is a symbolic link. Remove it and run this again.')
 sats = json.loads(sats_path.read_text()) if sats_path.exists() else {}
 
 token = secrets.token_urlsafe(32)

@@ -184,10 +184,14 @@ if [ -n "$WRITE_MARKER" ]; then
   mkdir -p "$WRITE_MARKER"
   MARKER="${WRITE_MARKER%/}/storage_backend.json"
   log "Writing storage marker ${MARKER} (chmod 600)."
-  cat > "$MARKER" <<EOF
+  # Through a private temp file and `install`, which replaces the destination: the data folder can belong to the app account, and
+  # `cat >` as root would write the DSN, and `chmod` the mode, through a link left there.
+  marker_tmp="$(mktemp)"
+  cat > "$marker_tmp" <<EOF
 { "backend": "postgres", "dsn": "${DSN}" }
 EOF
-  chmod 600 "$MARKER"
+  install -m 600 "$marker_tmp" "$MARKER"
+  rm -f "$marker_tmp"
   echo "   → this only points a local install at this DB — it does NOT migrate data."
   echo "     Migrate existing data with:  Settings → Advanced → Storage backend → Migrate"
   echo "     (tools/migrate_storage.py only covers json<->sqlite, not postgres)"

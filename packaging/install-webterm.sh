@@ -215,8 +215,10 @@ echo "  → ${DAEMON_USER} ∈ ${CGI_GROUP} (so it can read ticket file)"
 # ─── Step 4: directories ─────────────────────────────────────────────────────
 
 echo "── Setting up directories…"
+# the app account owns the data folder: chown and chmod would follow a link left there
+if [[ -L "$DATA_DIR/webterm-sessions" ]]; then die "$DATA_DIR/webterm-sessions is a symbolic link. Remove it and run this again."; fi
 run mkdir -p "$DATA_DIR/webterm-sessions"
-run chown "$DAEMON_USER:$DAEMON_USER" "$DATA_DIR/webterm-sessions"
+run chown -h "$DAEMON_USER:$DAEMON_USER" "$DATA_DIR/webterm-sessions"
 run chmod 750 "$DATA_DIR/webterm-sessions"
 
 run mkdir -p "$ETC_DIR"

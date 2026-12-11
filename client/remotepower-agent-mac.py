@@ -596,8 +596,7 @@ def mldsa87_verify(public_key, message, signature, context=b''):
         w1 = [_mldsa_use_hint(h[r][i], w[i]) for i in range(256)]
         w1_bytes.extend(w1[2 * i] | (w1[2 * i + 1] << 4) for i in range(128))
     c_tilde_check = _mldsa_shake('shake_256', mu + bytes(w1_bytes), _MLDSA_LAMBDA_BYTES)
-    import hmac as _mldsa_hmac
-    return _mldsa_hmac.compare_digest(c_tilde, c_tilde_check)
+    return c_tilde == c_tilde_check        # both are public: a part of the signature and a hash anyone can compute
 # --- END mldsa87-verify ---
 
 
@@ -2982,6 +2981,7 @@ _FILE_LOG_DENY_EXACT = frozenset({
 _FILE_LOG_DENY_PREFIX = (
     '/etc/sudoers.d/', '/private/etc/sudoers.d/',
     '/var/db/dslocal/', '/private/var/db/dslocal/',
+    '/etc/wireguard/', '/private/etc/wireguard/', '/usr/local/etc/wireguard/', '/opt/homebrew/etc/wireguard/',
     '/Library/Keychains/', '/private/var/db/KeychainSync/',
     '/dev/',
 )

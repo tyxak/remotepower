@@ -1430,6 +1430,14 @@ html { zoom: var(--rp-zoom, 1); }
   .stat-icon svg { width: 20px; height: 20px; }
   .stat-value { font-size: 28px; font-weight: 700; line-height: 1; }
   .stat-label { font-size: 12px; color: var(--muted); margin-top: 4px; }
+  .stat-card > div { min-width: 0; }
+  /* A phone has two cards side by side: less padding, so a label like "Acknowledged" stays inside, and an address takes the whole row
+     (an IPv4 address in 28px is wider than half a phone, and was cut off after the third number). */
+  @media (max-width: 600px) {
+    .stat-card { padding: 14px; gap: 10px; }
+    .stat-card.stat-address { grid-column: 1 / -1; }
+    .stat-card.stat-address .stat-value { overflow-wrap: anywhere; }
+  }
   .section-header {
     display: flex;
     align-items: center;

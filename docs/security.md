@@ -440,6 +440,13 @@ file check. The regular expression engine cannot be interrupted, so a pattern th
   posture for hosts that demand signed updates. A signed release that is older
   than the running agent is refused unless that host has an `allow-downgrade` file
   (`/etc/remotepower/allow-downgrade` on Linux and macOS, and in the data folder on Windows).
+- **Post-quantum signatures** (8.0.3): updates and commands can carry an ML-DSA-87 signature beside the GPG one. A host that pins
+  `release-mldsa.pub` requires both, and `require-pq-signatures` refuses anything without a valid ML-DSA-87 signature. From 8.0.4 that
+  marker also declines custom scripts, host configuration and the other instructions no signature covers, as
+  `require-signed-commands` does. See [fleet-management.md](fleet-management.md#post-quantum-signatures-ml-dsa-87).
+- **The AI hunt treats the logs as untrusted** (8.0.4): off by default, it sends log lines only with **Send journal / log content** on,
+  with credentials redacted and addresses as placeholders. A finding must rest on real lines, and blocking is a second opt-in with
+  never-block and ignore lists. See [ai-hunt.md](ai-hunt.md) and the [threat model](threat-model.md).
 - **A person with a login on a host cannot redirect the agent with a link** (8.0.2). The file manager and the Integrity Guard of the Linux agent open the folder that holds their target one name at a time
   from `/`, without following links, and act through that open folder, so a link swapped in after the check changes nothing. A restore of a quarantined file has to find the folder it recorded, and a
   link to nothing at its name counts as taken. A satellite finishes the TLS handshake of a connection on that connection's own thread, under the relay's request timeout, so one idle connection cannot

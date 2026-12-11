@@ -14,6 +14,8 @@ The hunt is off by default.
 
 The hunt runs under `remotepower-scheduler`. The page says so when the scheduler is not active.
 
+It reads one host at a time, at most one a minute, and only hosts that have an agent, are online and are monitored. **Run now** makes every host due again, and the scheduler takes them in turn.
+
 ## Choose the model
 
 | Provider | What it uses | What you give it |
@@ -22,21 +24,25 @@ The hunt runs under `remotepower-scheduler`. The page says so when the scheduler
 | Claude (Anthropic API) | Claude, through the Anthropic API | An API key, unless the assistant already uses Anthropic. API calls are billed by Anthropic. |
 | Local model | Ollama, LocalAI or another OpenAI-compatible server | Its address and the model name. Nothing leaves your network. |
 
+The hunt stores one API key of its own, for the service you typed it for. If you change the provider or the address of the local server, the saved key is dropped, so type the key for the new one.
+
+One model call runs at a time. A slow answer, as from a local model on a small machine, is picked up by a later tick, and the other maintenance jobs do not wait for it.
+
 ## What it reads
 
 For one host at a time: its journal, the lines your [log watch rules](log-watch.md) collected, and the latest sweep of `/var/log`. The hunt asks the host for a new sweep when the stored one is older than the interval. The lines of one run are shared between the logs, so one noisy log does not fill it. Inside a log, half the share goes to lines with a warning word and half to lines without one, the rarest first, so a quiet request that worked can reach the model. The hunt does not read your alerts. Addresses that Threat Intel already holds for the host are named to the model as known, and their warning lines are sent only when there is room. A Linux agent from 8.0.4 always puts up to eight web access logs in the sweep; the sweep looks at files directly under `/var/log` and one folder down that changed in the last day.
 
 - A line is sent once. A run with no new lines makes no model call.
-- A run sends at most 220 lines, the suspicious ones first.
+- A run sends at most 220 lines and 24,000 characters, and a line is cut at 320 characters. The model gets them in the order they were written.
 - Passwords, tokens and keys are removed, and every address is swapped for a placeholder before the lines are sent. Host names follow your privacy switches.
 
-**Read each host every (minutes)** is the run timer. **Model calls per day at most** is the budget: when it is used up, the hunt waits for the next day. **Hosts to read** narrows it to the hosts you tick.
+**Read each host every (minutes)** is the run timer, from 15 minutes to 24 hours (60 minutes by default). **Model calls per day at most** is the budget (48 by default): when it is used up, the hunt waits for the next day, which starts at 00:00 UTC. A call that fails counts too, and its lines are sent again later. The hunt does not use up the assistant's own daily request limit. **Hosts to read** narrows it to the hosts you tick.
 
 ## Findings and alerts
 
-A finding has a severity, a title, a reason, the addresses involved and the log lines it rests on. The model points at lines by number, so those lines are real lines of your host. A finding that points at no real line is dropped.
+A finding has a severity, a title, a reason, the addresses involved and the log lines it rests on. The model points at lines by number, so those lines are real lines of your host. A finding that points at no real line is dropped. A run keeps at most eight findings. A finding is kept for 30 days, and each organisation keeps its newest 200.
 
-**Alert from severity** sets what raises an alert. The alert behaves as any other: you can acknowledge it, mute it, route it to a channel and let [AI triage](ai.md) look at it.
+**Alert from severity** sets what raises an alert (medium by default). The event is `ai_hunt_finding`, so a webhook destination can filter on it. The alert behaves as any other: you can acknowledge it, mute it, route it to a channel and let [AI triage](ai.md) look at it. A high or critical finding also counts as evidence for the intrusion detection control on the Compliance page.
 
 ## Blocking addresses
 
@@ -49,7 +55,7 @@ Blocking is off by default. When you switch it on, an address is blocked only wh
 
 Keep that last box ticked. Whoever attacks you writes part of your logs, and could write a line that makes a model blame an innocent address.
 
-**Block for (hours)** sets how long a block lasts. Host blocks are lifted when the time runs out, and show on the Threat Intel **Active blocks** tab. **Addresses per run at most** caps what one run can do.
+**Block for (hours)** sets how long a block lasts. Host blocks are lifted when the time runs out, and show on the Threat Intel **Active blocks** tab. **Addresses per run at most** caps what one run can do. An address that is already blocked on the host by you or by Threat Intel is left as it is.
 
 ### Cloudflare
 
@@ -76,7 +82,7 @@ An address from a finding is in the **Attackers** table, marked **AI hunt** with
 
 ## Ignoring addresses
 
-Write addresses and networks, one to a line, under **Addresses and networks to ignore**. The hunt never blocks them, and does not report a finding that is only about them. The **Ignore** button next to an address in a finding adds it to the list and lifts what the hunt had blocked for it.
+Write addresses and networks, one to a line, under **Addresses and networks to ignore**. The hunt never blocks them, and does not report a finding that is only about them. The **Ignore** button next to an address in a finding adds it to the list and lifts what the hunt had blocked for it. If a host does not accept the unblock command, for example while the server is in maintenance mode, its block stays listed until it expires or you lift it.
 
 The Threat Intel never-block list protects its addresses from the hunt too.
 
@@ -89,3 +95,13 @@ The **Filter hosts** box above the host list narrows a long list. Hosts you tick
 ## Who can change it
 
 The platform operator changes the settings. Everyone else sees the findings for the hosts they can see.
+
+## API
+
+| Method and path | Who | What it does |
+|---|---|---|
+| `GET /api/ai-hunt` | Signed in | Findings on the hosts you can see. The platform operator also gets the settings (never the key) and the debug log. |
+| `POST /api/ai-hunt/settings` | Platform operator | `{"settings": {...}}` changes the settings you send. |
+| `POST /api/ai-hunt/run` | Platform operator | Makes every host due. |
+| `POST /api/ai-hunt/ignore` | Platform operator | `{"ip": "..."}` adds an address or network to the ignore list and lifts the hunt's block. |
+| `POST /api/ai-hunt/clear` | Platform operator | `{"what": "findings"}`, `{"what": "log"}` or `{"id": "..."}`. |

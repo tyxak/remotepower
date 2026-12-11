@@ -36,7 +36,7 @@ RemotePower server installer
 
 Usage: sudo bash install-server.sh [options]
 
-  --with-scheduler      Run the ~81 maintenance sweeps out-of-band — installs
+  --with-scheduler      Run the ~82 maintenance sweeps out-of-band — installs
                         remotepower-scheduler.service and sets
                         RP_EXTERNAL_SCHEDULER=1 in /etc/remotepower/api.env
                         (default)
@@ -597,13 +597,16 @@ else:
     hash_type = 'pbkdf2'
 
 path = Path('/var/lib/remotepower/users.json')
+# this runs as root and the app account owns the folder: a link there would be written through
+if path.is_symlink():
+    raise SystemExit(f'{path} is a symbolic link. Remove it and run the installer again.')
 users = json.loads(path.read_text()) if path.exists() else {}
 users[os.environ['RP_ADMIN_USER']] = {'password_hash': pw_hash, 'created': int(time.time())}
 path.write_text(json.dumps(users, indent=2))
 print(f"  User saved (hash: {hash_type}).")
 PYEOF
 
-    chown "${NGINX_USER}:${NGINX_USER}" /var/lib/remotepower/users.json
+    chown -h "${NGINX_USER}:${NGINX_USER}" /var/lib/remotepower/users.json
     success "Admin user '${ADMIN_USER}' created"
 fi
 
@@ -618,7 +621,7 @@ if [[ "$WITH_SCANNER" == "1" ]]; then
     info "Installing the scanner satellite (packaging/scanner-setup.sh)..."
     if [[ -f "$SCRIPT_DIR/packaging/scanner-setup.sh" ]]; then
         if RP_DATA_DIR=/var/lib/remotepower bash "$SCRIPT_DIR/packaging/scanner-setup.sh" --mint-local; then
-            chown "${NGINX_USER}:${NGINX_USER}" /var/lib/remotepower/satellites.json 2>/dev/null || true
+            chown -h "${NGINX_USER}:${NGINX_USER}" /var/lib/remotepower/satellites.json 2>/dev/null || true
             success "Scanner satellite installed (remotepower-scanner)"
         else
             warn "scanner-setup.sh failed — install continues without a scanner satellite"
@@ -689,7 +692,7 @@ print('[migrate]', result)
 sys.exit(0 if result.get('ok') else 1)
 PYEOF
             then
-                chown "${NGINX_USER}:${NGINX_USER}" /var/lib/remotepower/storage_backend.json 2>/dev/null || true
+                chown -h "${NGINX_USER}:${NGINX_USER}" /var/lib/remotepower/storage_backend.json 2>/dev/null || true
                 success "Admin user + scanner token migrated — Postgres is the active backend"
             else
                 warn "Postgres migration failed — admin user/scanner token stay on the file backend"

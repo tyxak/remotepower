@@ -242,8 +242,8 @@ the UI.
 
 ## The frontend: a framework you can read
 
-The dashboard is one `index.html` (~13,800 lines), one main `app.js` (~35,000
-lines), and ~70 supporting JS modules — all vanilla, all served as-is. No
+The dashboard is one `index.html` (~14,000 lines), one main `app.js` (~35,200
+lines), and ~75 supporting JS modules — all vanilla, all served as-is. No
 framework, no build, no bundler. State lives in a few module-scoped objects;
 rendering is `innerHTML` with escaped values plus targeted DOM updates.
 

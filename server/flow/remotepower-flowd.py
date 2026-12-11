@@ -229,7 +229,8 @@ class SourceMap:
             try:
                 self._refresh()
             except Exception as e:
-                log.debug('source-map refresh failed: %s', e)
+                log.warning('source-map refresh failed: %s', e)
+                self._at = time.monotonic()   # a broken store is not read again for every datagram
         return self._map.get(src_ip)
 
 

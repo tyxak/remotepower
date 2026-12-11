@@ -13,6 +13,7 @@ The hunt runs only under remotepower-scheduler: a model call must not hold up a 
 
 import secrets
 import sys
+import threading
 import time
 
 import ai_provider
@@ -52,6 +53,10 @@ LOG_TEXT_CHARS = 3000     # of the prompt and of the answer, in one entry
 LOG_WHOLE_ENTRIES = 3     # the newest entries that keep the whole prompt
 LOG_WHOLE_CHARS = 30000
 LOG_REPEAT_S = 300        # a tick that ends like the last one is written again after this long
+CALL_WAIT_S = 20          # how long one tick waits for the model; a slower answer is collected by a later tick
+ANSWER_TOKENS = 16000     # thinking counts toward this on current models, and 4000 could end before the answer began
+
+_job = None               # the model call that is still running, if any (one scheduler process)
 
 
 def _cfg():
@@ -177,7 +182,15 @@ def _pick_host(cfg, store, devices, now):
 
 def run_ai_hunt_if_due():
     """Cadence: at most one host and one model call a tick. Cheap when the hunt is off: one config read."""
+    global _job
     cfg = _cfg()
+    if _job is not None:
+        if _job["thread"].is_alive():
+            return                                   # one call at a time
+        job, _job = _job, None
+        if cfg["enabled"]:
+            _hunt(cfg, job)
+        return
     if not cfg["enabled"] or not A._external_scheduler_active():
         return
     now = int(time.time())
@@ -215,7 +228,7 @@ def run_ai_hunt_if_due():
             st["calls"] = int(st.get("calls") or 0) + 1
             st["last_call"] = now
     if lines:
-        _hunt(cfg, dev_id, dev, lines, devices, now, sources, known)
+        _hunt(cfg, asked=(dev_id, lines, sources, known))
     else:
         _note("nothing", now, dev_id, "every line the server holds for this host was read before" if total else "the server holds no log lines for this host")
 
@@ -240,19 +253,43 @@ def _per_file(sources, lines):
     return [[str(name)[:120], sent.get(str(name)[:80], 0), len(rows)] for name, rows in sources][:60]
 
 
-def _hunt(cfg, dev_id, dev, lines, devices, now, sources, known):
-    """One model call over `lines`, and what follows from its answer. The lines count as read only when the answer could be used."""
-    tokenised, names = H.tokenise(lines)
-    prov = _provider_cfg(cfg)
-    body = ai_provider.mark("journal", H.prompt(lines, tokenised, [p for p, addr in names.items() if addr in known]))
+def _call(job, ask):
+    """The model call, on its own thread so that a slow model does not hold up the other sweeps. It touches no store."""
     started = time.monotonic()
     try:
-        res = ai_provider.chat(prov, [{"role": "user", "content": body}], system=H.SYSTEM, max_tokens=4000)
+        job["res"] = ask()
     except Exception as exc:
-        res = {"ok": False, "error": f"{type(exc).__name__}: {exc}"}
+        job["res"] = {"ok": False, "error": f"{type(exc).__name__}: {exc}"}
+    job["seconds"] = round(time.monotonic() - started, 1)
+
+
+def _hunt(cfg, job=None, asked=None):
+    """One model call and what follows from its answer. `asked` is (dev_id, lines, sources, known) for a new call; `job` is a call that
+    outlived CALL_WAIT_S and has answered since. The lines count as read only when the answer could be used."""
+    global _job
+    if job is None:
+        dev_id, lines, sources, known = asked
+        tokenised, names = H.tokenise(lines)
+        prov = _provider_cfg(cfg)
+        body = ai_provider.mark("journal", H.prompt(lines, tokenised, [p for p, addr in names.items() if addr in known]))
+        job = {"dev_id": dev_id, "lines": lines, "sources": sources, "tokenised": tokenised, "names": names, "body": body,
+               "provider": str(prov.get("provider") or ""), "model": str(prov.get("model") or ""), "res": {}, "seconds": 0}
+        job["thread"] = threading.Thread(target=_call, daemon=True, args=(job, lambda: ai_provider.chat(
+            prov, [{"role": "user", "content": body}], system=H.SYSTEM, max_tokens=ANSWER_TOKENS)))
+        job["thread"].start()
+        job["thread"].join(CALL_WAIT_S)
+        if job["thread"].is_alive():
+            _job = job
+            return
+    dev_id, lines, sources, res = job["dev_id"], job["lines"], job["sources"], job["res"]
+    now = int(time.time())
+    devices = A._load_ro(A.DEVICES_FILE) or {}
+    dev = devices.get(dev_id)
+    if not isinstance(dev, dict):
+        return                                       # the host was deleted while the model was reading
     raw = H.parse_answer(res.get("text")) if res.get("ok") else None
-    trace = {"provider": str(prov.get("provider") or ""), "model": str(res.get("model") or prov.get("model") or "")[:80], "held": sum(len(rows) for _name, rows in sources), "lines": len(lines), "files": _per_file(sources, lines),
-             "seconds": round(time.monotonic() - started, 1), "sent": body[:LOG_WHOLE_CHARS], "answer": str(res.get("text") or "")[:LOG_TEXT_CHARS]}
+    trace = {"provider": job["provider"], "model": str(res.get("model") or job["model"])[:80], "held": sum(len(rows) for _name, rows in sources), "lines": len(lines), "files": _per_file(sources, lines),
+             "seconds": job["seconds"], "sent": job["body"][:LOG_WHOLE_CHARS], "answer": str(res.get("text") or "")[:LOG_TEXT_CHARS]}
     if raw is None:
         why = str(res.get("error") or "the answer was not the JSON that was asked for")[:300]
         sys.stderr.write(f"[remotepower] ai hunt failed dev={dev_id}: {why}\n")
@@ -262,16 +299,16 @@ def _hunt(cfg, dev_id, dev, lines, devices, now, sources, known):
         return
     name = dev.get("name") or dev_id
     ignore = ip_intel.parse_cidrs(cfg["ignore"])
-    found = []
-    for f in H.findings(raw, lines, tokenised, names):
+    found, blocked_now = [], set()
+    for f in H.findings(raw, lines, job["tokenised"], job["names"]):
         if f["ips"] and all(ip_intel.in_any(ip, ignore) for ip in f["ips"]):
             continue                                  # a finding about ignored addresses only is not reported
-        f.update(id="h-" + secrets.token_hex(8), ts=now, device_id=dev_id, model=str(res.get("model") or prov.get("model") or "")[:80])
-        f["actions"] = _act(cfg, f, dev_id, dev, devices, ignore, now)
+        f.update(id="h-" + secrets.token_hex(8), ts=now, device_id=dev_id, model=trace["model"])
+        f["actions"] = _act(cfg, f, dev_id, dev, devices, ignore, now, blocked_now)
         found.append(f)
     with A._LockedUpdate(A.AIHUNT_FILE) as st:
         host = st.setdefault("hosts", {}).setdefault(dev_id, {})
-        host["seen"] = ((host.get("seen") or []) + [H.line_key(text) for _s, text in lines])[-H.SEEN_MAX:]
+        host["seen"] = H.remember(host.get("seen") or [], sources, [H.line_key(text) for _s, text in lines])[-H.SEEN_MAX:]
         host["read"] = len(lines)
         kept = [x for x in st.get("findings") or [] if isinstance(x, dict) and now - int(x.get("ts") or 0) < KEEP_FINDINGS_S]
         # oldest first, and cut for each organisation: one tenant's noisy host does not push another's findings out
@@ -319,7 +356,9 @@ def _into_attackers(found, dev_id, dev, devices, ignore, now):
         for ip, n in seen.items():
             att = atts.setdefault(ip, {"first_seen": now, "devices": {}})
             att["last_seen"] = now
-            att.setdefault("devices", {}).setdefault(dev_id, {"count": n, "unit": "ai-hunt"})["at"] = now
+            row = att.setdefault("devices", {}).setdefault(dev_id, {"count": n, "unit": "ai-hunt"})
+            if row.get("unit") == "ai-hunt":      # a sensor's sighting keeps its own date: that date vouches for a block
+                row["at"] = now
         for old in sorted(atts, key=lambda k: int((atts[k] or {}).get("last_seen") or 0))[: max(0, len(atts) - th.ATTACKER_CAP)]:
             atts.pop(old)
 
@@ -338,8 +377,18 @@ def by_address(visible):
     return out
 
 
-def _act(cfg, finding, dev_id, dev, devices, ignore, now):
-    """[{ip, done, why}] for the addresses of a finding: what was blocked, and why the rest was not."""
+def _queue(dev_id, command):
+    """The queue's answer for one host. In server maintenance mode the queue refuses by answering the request, and a sweep has
+    none to answer, so that is asked first."""
+    paused = A._direct_block_reason({}, maintenance=True)      # no host here: only the server-wide refusal
+    if paused:
+        return {"ok": False, "error": paused[1]}
+    return (A._queue_command_batch([dev_id], command, "ai-hunt") or {}).get(dev_id) or {}
+
+
+def _act(cfg, finding, dev_id, dev, devices, ignore, now, blocked_now):
+    """[{ip, done, why}] for the addresses of a finding: what was blocked, and why the rest was not. `blocked_now` holds the
+    addresses this run has blocked, so the limit is for the run and not for each finding."""
     if not finding["ips"] or not cfg["auto_block"]:
         return []
     th = A.ip_intel_handlers_mod
@@ -355,10 +404,10 @@ def _act(cfg, finding, dev_id, dev, devices, ignore, now):
     where = cfg["block_where"]
     if where == "auto":
         where = "edge" if (proxied and edge_ok) else "host"
-    out, count = [], 0
+    out = []
     for ip in finding["ips"]:
         why = H.block_refusal(ip, finding, cfg, ignore, protected, intel, now)
-        if not why and count >= cfg["max_blocks_per_run"]:
+        if not why and ip not in blocked_now and len(blocked_now) >= cfg["max_blocks_per_run"]:
             why = "block limit of this run reached"
         if why:
             out.append({"ip": ip, "done": "", "why": why})
@@ -381,12 +430,15 @@ def _act(cfg, finding, dev_id, dev, devices, ignore, now):
             else:
                 problems.append("the Cloudflare edge blocklist is not set up")
         if where in ("host", "both"):
-            if where == "host" and proxied:
+            held_by = (((A._load_ro(A.IPINTEL_FILE) or {}).get("blocks") or {}).get(dev_id) or {}).get(ip)
+            if isinstance(held_by, dict) and held_by.get("kind") != "ai":
+                problems.append("already blocked")      # someone else's block: not the hunt's to date again, or to lift
+            elif where == "host" and proxied:
                 problems.append("visitors reach this host through a proxy, so a host firewall rule does not stop them")
             elif not host_ok:
                 problems.append("host blocking needs a Linux agent")
             else:
-                res = (A._queue_command_batch([dev_id], "exec:" + ip_intel.block_command(ip), "ai-hunt") or {}).get(dev_id) or {}
+                res = _queue(dev_id, "exec:" + ip_intel.block_command(ip))
                 if res.get("ok"):
                     with A._LockedUpdate(A.IPINTEL_FILE) as st:
                         st.setdefault("blocks", {}).setdefault(dev_id, {})[ip] = {
@@ -395,34 +447,43 @@ def _act(cfg, finding, dev_id, dev, devices, ignore, now):
                 else:
                     problems.append(str(res.get("error") or "the command was refused"))
         if done:
-            count += 1
+            blocked_now.add(ip)
             A.audit_log("ai-hunt", "ip_intel_block", f"device={dev_id} ip={ip} hours={cfg['block_hours']} where={'+'.join(done)}")
         out.append({"ip": ip, "done": " and ".join(done), "why": "; ".join(problems)})
     return out
 
 
 def _lift(ip):
-    """Take back what the hunt blocked for this address: its host rules and its edge ban."""
-    lifted = []
-    with A._LockedUpdate(A.IPINTEL_FILE) as st:
-        blocks = st.get("blocks") if isinstance(st.get("blocks"), dict) else {}
-        for dev_id, per in list(blocks.items()):
-            rec = per.get(ip) if isinstance(per, dict) else None
-            if isinstance(rec, dict) and rec.get("kind") == "ai":
-                per.pop(ip)
-                lifted.append(dev_id)
-                if not per:
-                    blocks.pop(dev_id)
-    for dev_id in lifted:
-        A._queue_command_batch([dev_id], "exec:" + ip_intel.unblock_command(ip), "ai-hunt")
+    """(lifted, kept): take back what the hunt blocked for this address, its host rules and its edge ban. A host whose queue
+    refuses the unblock keeps its record, since the rule is still on it."""
+    blocks = (A._load_ro(A.IPINTEL_FILE) or {}).get("blocks")
+    mine = [d for d, per in (blocks if isinstance(blocks, dict) else {}).items()
+            if isinstance(per, dict) and isinstance(per.get(ip), dict) and per[ip].get("kind") == "ai"]
+    lifted, kept = [], 0
+    for dev_id in mine:
+        if A.ip_intel_handlers_mod._drop_unrun_block(dev_id, ip) or _queue(dev_id, "exec:" + ip_intel.unblock_command(ip)).get("ok"):
+            lifted.append(dev_id)
+        else:
+            kept += 1
+    if lifted:
+        with A._LockedUpdate(A.IPINTEL_FILE) as st:
+            blocks = st.get("blocks") if isinstance(st.get("blocks"), dict) else {}
+            for dev_id in lifted:
+                per = blocks.get(dev_id)
+                if isinstance(per, dict):
+                    per.pop(ip, None)
+                    if not per:
+                        blocks.pop(dev_id)
     ours = ip in (_store_ro().get("edge") or [])
     if ours:
         with A._LockedUpdate(A.IPINTEL_FILE) as st:
-            if (st.get("edgeban") or {}).pop(edge_blocklist.canonical(ip), None) is not None:
+            bans, key = st.get("edgeban") or {}, edge_blocklist.canonical(ip)
+            if (bans.get(key) or {}).get("by") == "auto":      # a ban made by hand since then stays
+                bans.pop(key)
                 st.setdefault("edgelist", {})["attempt"] = 0
         with A._LockedUpdate(A.AIHUNT_FILE) as hs:
             hs["edge"] = [x for x in hs.get("edge") or [] if x != ip]
-    return len(lifted) + int(ours)
+    return len(lifted) + int(ours), kept
 
 
 # ── routes ───────────────────────────────────────────────────────────────────
@@ -446,6 +507,7 @@ def handle_ai_hunt_get():
         pol = A.ip_intel_handlers_mod._policy()
         listed = A.edge_list_status(A.ip_intel_handlers_mod._store_ro(), pol).get("last") or {}
         view = dict(cfg)
+        view.pop("key_for")
         view["api_key_set"] = bool(view.pop("api_key"))
         today = time.strftime("%Y-%m-%d", time.gmtime())
         out.update(
@@ -530,9 +592,9 @@ def handle_ai_hunt_ignore():
             cfg["ai_hunt"] = new
     if err:
         A.respond(400, {"error": err})
-    lifted = _lift(entries[0]) if "/" not in entries[0] else 0
-    A.audit_log(actor, "ai_hunt_ignore", f"ip={entries[0]} lifted={lifted}")
-    A.respond(200, {"ok": True, "lifted": lifted})
+    lifted, kept = _lift(entries[0]) if "/" not in entries[0] else (0, 0)
+    A.audit_log(actor, "ai_hunt_ignore", f"ip={entries[0]} lifted={lifted} kept={kept}")
+    A.respond(200, dict({"ok": True, "lifted": lifted}, **({"kept": kept} if kept else {})))
 
 
 def _forget_addresses(gone, kept):
@@ -553,9 +615,9 @@ def _forget_addresses(gone, kept):
                 atts.pop(ip)
 
 
-def _close_alerts(gone, actor):
-    """Resolve the open alerts of the removed findings."""
-    wanted = {(f.get("device_id"), f.get("title")) for f in gone}
+def _close_alerts(gone, kept, actor):
+    """Resolve the open alerts of the removed findings. One that a finding still listed shares stays open."""
+    wanted = {(f.get("device_id"), f.get("title")) for f in gone} - {(f.get("device_id"), f.get("title")) for f in kept}
     with A._LockedAlerts() as store:
         now = int(time.time())
         for alert in store.get("alerts", []):
@@ -586,6 +648,6 @@ def handle_ai_hunt_clear():
         A.respond(404, {"error": "No such finding"})
     _forget_addresses(gone, kept)
     if gone:
-        _close_alerts(gone, actor)
+        _close_alerts(gone, kept, actor)
     A.audit_log(actor, "ai_hunt_clear", f"what={what or finding_id} findings={len(gone)}")
     A.respond(200, {"ok": True, "findings": len(gone)})

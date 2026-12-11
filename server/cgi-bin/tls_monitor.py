@@ -683,8 +683,9 @@ def _probe_tls(host: str, port: int, connect_address: str = "",
     result.update(pq)
     if pq_only:
         # Python's ssl module could not agree a group with the server. A server that offers only SecP384r1MLKEM1024 is
-        # one; openssl can, and its copy of the certificate is the same certificate.
-        if not pq_der:
+        # one; openssl can, and its copy of the certificate is the same certificate. Only that case: openssl prints the
+        # certificate of a handshake that failed too (a server that asks for a client certificate), and then the error stands.
+        if not pq_der or result["pq_kex"] != "yes":
             return result
         der = pq_der
         result["tls_error"] = ""

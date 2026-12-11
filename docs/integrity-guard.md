@@ -84,6 +84,9 @@ hits per run, 20 seconds of run time, the same noise directories skipped. A patt
 that does not finish in 20 seconds ends the check as `unknown` with "pattern too
 slow", so simplify the regex. Binary files are decoded leniently rather than raising.
 
+A host with `require-signed-commands`, `require-pq-signatures` or audit mode skips credential files here, the list `log_watch`
+refuses, so a check cannot be used to ask what is in one.
+
 Unlike an antivirus scan this needs no daemon, no signature database and no file
 ownership assumptions — it is just a bounded grep, so it keeps working when the
 AV stack does not.

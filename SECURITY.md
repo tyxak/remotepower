@@ -108,7 +108,10 @@ could monitor but not remediate. The privilege is constrained:
   be replayable to another host.
 - Self-updates are SHA-256 verified and applied atomically. If
   `/etc/remotepower/require-signed-updates` exists, the agent fails **closed**: it
-  refuses any update that is not signed by a pinned release key.
+  refuses any update that is not signed by a pinned release key. A host can also
+  pin an ML-DSA-87 (post-quantum) key, and
+  `/etc/remotepower/require-pq-signatures` refuses any update or command without
+  a valid signature from it.
 - The systemd unit sets `PrivateTmp`, `ProtectKernelTunables` and
   `ProtectControlGroups`. It leaves out `ProtectKernelModules`, because that
   directive hides `/usr/lib/modules` from the unit, and a package upgrade that

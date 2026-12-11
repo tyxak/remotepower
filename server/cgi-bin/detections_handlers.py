@@ -137,7 +137,8 @@ def _intel_map(org=None, devices=None):
         for place, seen in seen_by.items() if isinstance(seen_by, dict) else ():
             if not vouched(place):
                 continue
-            at = seen.get("at") if isinstance(seen, dict) else None
+            # a row the AI hunt wrote is a model's word about a log line, which the sender partly writes: it vouches for nothing
+            at = seen.get("at") if isinstance(seen, dict) and seen.get("unit") != "ai-hunt" else None
             if isinstance(at, int) and not isinstance(at, bool) and (last is None or at > last):
                 last = at
         if score is not None or last is not None:

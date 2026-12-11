@@ -59,15 +59,15 @@ import tempfile
 WG_BASE_DIR = os.environ.get("RP_WG_DIR") or "/etc/remotepower/wg"
 NFT_TABLE = "rp_wg"  # nftables table: `inet rp_wg`
 
-IFACE_RE = re.compile(r"^rp-wg\d{1,3}$")
+IFACE_RE = re.compile(r"^rp-wg[0-9]{1,3}\Z")
 # The TCP ports of the dashboard that a tunnel's clients may open on the hub host. The server sends its own list in the spec (`RP_WG_DASHBOARD_PORTS`);
 # these are the ports of the shipped nginx configuration, used when the spec names none.
 DEFAULT_DASHBOARD_PORTS = [80, 443]
 MAX_DASHBOARD_PORTS = 8
 # WireGuard base64 public/private keys: 43 base64 chars + '='.
-WG_KEY_RE = re.compile(r"^[A-Za-z0-9+/]{43}=$")
+WG_KEY_RE = re.compile(r"^[A-Za-z0-9+/]{43}=\Z")
 # Network interface name as reported by `ip` (default-route dev), conservative.
-NETIF_RE = re.compile(r"^[A-Za-z0-9._@-]{1,15}$")
+NETIF_RE = re.compile(r"^[A-Za-z0-9._@-]{1,15}\Z")
 
 
 # --------------------------------------------------------------------------- #
@@ -178,7 +178,7 @@ def _valid_ipv4(addr):
     if len(parts) != 4:
         return False
     for p in parts:
-        if not p.isdigit() or (len(p) > 1 and p[0] == "0"):
+        if not re.fullmatch(r"[0-9]{1,3}", p) or (len(p) > 1 and p[0] == "0"):
             return False
         if not (0 <= int(p) <= 255):
             return False
@@ -191,7 +191,7 @@ def _valid_ipv6(addr):
     # never a shell, and the kernel/wg will reject a truly malformed address.
     if addr.count("::") > 1:
         return False
-    if not re.match(r"^[0-9A-Fa-f:]+$", addr):
+    if not re.fullmatch(r"[0-9A-Fa-f:]+", addr):
         return False
     groups = [g for g in addr.split(":") if g != ""]
     for g in groups:
@@ -205,7 +205,7 @@ def v_cidr(value):
     if not isinstance(value, str) or "/" not in value:
         fail("invalid CIDR: %r" % (value,))
     addr, _, prefix = value.partition("/")
-    if not prefix.isdigit():
+    if not re.fullmatch(r"[0-9]{1,3}", prefix):
         fail("invalid CIDR prefix: %r" % (value,))
     plen = int(prefix)
     if _valid_ipv4(addr):

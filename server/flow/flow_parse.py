@@ -140,7 +140,7 @@ def _parse_v9(data, exporter_ip, templates, ipfix):
         body_off = off + 4
         body_end = off + set_len
         if set_id == tmpl_setid:
-            _read_templates(data, body_off, body_end, exporter_ip, source_id, templates)
+            _read_templates(data, body_off, body_end, exporter_ip, source_id, templates, ipfix)
         elif set_id > 255:
             fields = templates.get((exporter_ip, source_id, set_id))
             if fields:
@@ -149,7 +149,7 @@ def _parse_v9(data, exporter_ip, templates, ipfix):
     return out
 
 
-def _read_templates(data, off, end, exporter_ip, source_id, templates):
+def _read_templates(data, off, end, exporter_ip, source_id, templates, ipfix=False):
     while off + 4 <= end:
         template_id = _u(data, off, 2)
         field_count = _u(data, off + 2, 2)
@@ -160,11 +160,12 @@ def _read_templates(data, off, end, exporter_ip, source_id, templates):
                 return
             ftype = _u(data, off, 2)
             flen = _u(data, off + 2, 2)
-            # Enterprise fields (high bit set) carry a 4-byte PEN — skip its id
-            # space but keep the length so the record offset stays aligned.
-            if ftype & 0x8000:
-                off += 4   # skip the enterprise number
-            fields.append((ftype & 0x7fff, flen))
+            # An IPFIX field with the high bit set is a vendor's own and carries a 4-byte enterprise number. NetFlow v9 has neither: its
+            # types are plain 16-bit numbers, and a Cisco ASA sends 33000 to 40000. The type keeps its high bit, so a vendor's field 1
+            # (a biflow's reverse byte count) is not read as the standard field 1.
+            if ipfix and ftype & 0x8000:
+                off += 4   # the enterprise number
+            fields.append((ftype, flen))
             off += 4
         if fields and template_id >= 256:
             templates.put((exporter_ip, source_id, template_id), fields)

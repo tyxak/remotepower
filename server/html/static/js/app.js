@@ -11200,25 +11200,24 @@ function _renderCommandQueue() {
       + '<div class="empty-text">Online agents fetch queued commands within one check-in (~60s), so this '
       + 'is normally empty. Commands only wait here while a host is offline. See what you queued below.</div></div>';
   } else {
-    pendingHtml = pendingPage.map(d => {
-      const status = d.online
-        ? '<span class="c-green">● online</span>'
-        : '<span class="c-amber">● offline</span>';
-      const rows = d.commands.map(c =>
-        `<tr><td>${kindPill(c.kind)}</td>`
-        + `<td class="ff-mono fs-12">${escHtml(c.summary)}</td>`
-        + `<td class="ta-right"><button class="btn-icon" data-action="cancelQueuedCommand" `
-        +   `data-arg="${escAttr(d.device_id)}" data-arg2="${c.index}" title="Cancel this queued command">Cancel</button></td></tr>`
-      ).join('');
-      return `<div class="dash-card mb-12">
-        <div class="row-8-center mb-8">
-          <strong>${escHtml(d.name)}</strong> ${status}
-          <span class="c-muted fs-12">${d.count} pending${d.quarantined ? ' · quarantined' : ''}</span>
-          <button class="btn-icon isl-12" data-action="clearDeviceQueue" data-arg="${escAttr(d.device_id)}" data-arg2="${escAttr(d.name)}">Clear all</button>
-        </div>
-        <div class="scrollable-table-wrap audit-scroll"><table class="audit-table"><thead><tr><th>Type</th><th>Command</th><th></th></tr></thead><tbody>${rows}</tbody></table></div>
-      </div>`;
-    }).join('');
+    // One table for every waiting command, so the box keeps one height however many hosts have a queue.
+    const flat = [];
+    for (const d of pendingPage) for (const c of (d.commands || [])) flat.push({d, c});
+    const rows = tableCtl.sortRows('cmdq_pending', flat, x => ({host: x.d.name || '', type: x.c.kind || '', command: x.c.summary || ''}))
+      .map(({d, c}) => {
+        const status = d.online
+          ? '<span class="c-green">● online</span>'
+          : '<span class="c-amber">● offline</span>';
+        return `<tr><td><strong>${escHtml(d.name)}</strong> ${status}`
+          + `<div class="c-muted fs-12">${d.count} pending${d.quarantined ? ' · quarantined' : ''}</div></td>`
+          + `<td>${kindPill(c.kind)}</td>`
+          + `<td class="ff-mono fs-12">${escHtml(c.summary)}</td>`
+          + `<td class="ta-right"><button class="btn-icon" data-action="cancelQueuedCommand" `
+          +   `data-arg="${escAttr(d.device_id)}" data-arg2="${c.index}" title="Cancel this queued command">Cancel</button> `
+          +   `<button class="btn-icon" data-action="clearDeviceQueue" data-arg="${escAttr(d.device_id)}" data-arg2="${escAttr(d.name)}">Clear all</button></td></tr>`;
+      }).join('');
+    pendingHtml = `<div class="scrollable-table-wrap audit-scroll"><table class="audit-table"><thead id="cmdq-pending-thead"><tr>`
+      + `<th data-col="host">Host</th><th data-col="type">Type</th><th data-col="command">Command</th><th></th></tr></thead><tbody>${rows}</tbody></table></div>`;
     if (pendingTotal > pendingPage.length) {
       pendingHtml += `<button class="btn-secondary" data-action="_cmdqMorePending">Show ${Math.min(_CMDQ_PAGE, pendingTotal - pendingPage.length)} more (${pendingPage.length} of ${pendingTotal})</button>`;
     }
@@ -11243,7 +11242,7 @@ function _renderCommandQueue() {
     ).join('');
     const moreRecent = recentTotal > recentPage.length
       ? `<button class="btn-secondary mt-8" data-action="_cmdqMoreRecent">Show 50 more (${recentPage.length} of ${recentTotal})</button>` : '';
-    recentHtml = `<div class="dash-card mt-16">
+    recentHtml = `<div class="mt-16">
       <div class="row-8-center mb-8"><strong>Recently dispatched</strong>
         <span class="c-muted fs-12">${recentPage.length} of ${recentTotal} — what was queued, when, and by whom</span>
         <button class="btn-icon" data-action="clearDispatchLog" title="Clear the command history shown here (also clears the Command History page)">Clear log</button></div>
@@ -11257,6 +11256,7 @@ function _renderCommandQueue() {
       + `<button class="btn-icon" data-action="clearAllQueues" title="Clear every host's pending queue — nothing waiting will be delivered">Clear all pending</button></div>`
     : '<div class="mb-8 fw-600">Pending delivery</div>';
   body.innerHTML = pendingHeader + pendingHtml + recentHtml;
+  tableCtl.wireSortOnly('cmdq-pending-thead', 'cmdq_pending', _renderCommandQueue);
 }
 async function cancelQueuedCommand(devId, index) {
   if (!await uiConfirm('Cancel this queued command? It will not be delivered to the agent.')) return;
@@ -27066,6 +27066,8 @@ async function _loadAuditSection(key) {
                  ? `passwords: ${si.ssh_config.password_authentication}` : null,
                si.ssh_config.permit_empty_passwords === 'yes'
                  ? 'empty passwords: yes' : null,
+               si.ssh_config.x11_forwarding === 'yes' ? 'X11 forwarding: yes' : null,
+               si.ssh_config.openssh_version ? `OpenSSH ${si.ssh_config.openssh_version}` : null,
               ].filter(Boolean).join(' · ') || null
             : null],
           ['ECC memory', si.ecc
@@ -27658,6 +27660,12 @@ async function _loadAuditSection(key) {
         // refuses it with a message), so the button and the state are only drawn for one.
         const canRefresh = !(_drawerDeviceData || {}).agentless
           && !/windows|mac|darwin/i.test(String((_drawerDeviceData || {}).os || ''));
+        // The names of the pending upgrades (at most 300 are kept), in a box that scrolls; a larger count shows the rest as a number.
+        const waiting = Array.isArray(pkg.upgradable_names) ? pkg.upgradable_names : [];
+        const unnamed = waiting.length ? Math.max(0, (Number(pkg.upgradable) || 0) - waiting.length) : 0;
+        const waitingChips = waiting.length ? `<div class="mb-8 scroll-cap-sm">`
+          + waiting.map(n => `<span class="cmd-badge fs-11" data-no-i18n="">${escHtml(String(n))}</span>`).join(' ')
+          + (unnamed ? ` <span class="hint">+${unnamed}</span>` : '') + `</div>` : '';
         body.innerHTML = `
           <div class="sysinfo-row isl-610">
             <div class="sysinfo-pill"><div class="label">Manager</div><div class="value">${escHtml(pkg.manager||'unknown')}</div></div>
@@ -27667,6 +27675,7 @@ async function _loadAuditSection(key) {
             ${canRefresh ? _pkgRefreshPill(data?.sysinfo?.pkg_refresh) : ''}
           </div>
           ${_wuSearchLine(data?.sysinfo?.wu_search, 'mb-8')}
+          ${waitingChips}
           <button class="btn-secondary" data-action-btn="_forcePackageScanBtn" data-dev-id="${id}" data-dev-name="${escAttr(_drawerDeviceName)}" >⟳ Scan now</button>
           ${canRefresh ? `<button class="btn-secondary" data-action-btn="_pkgRefreshBtn" data-dev-id="${escAttr(id)}">${_icon('refresh', 14)} Check for updates now</button>
           <p class="hint mt-8">Scan now reads what the package manager already knows. Check for updates now asks the repositories for fresh lists first, then reads what is pending.</p>` : ''}`;
@@ -27812,8 +27821,11 @@ async function _loadAuditSection(key) {
       }
 
       case 'events': {
-        const data = await api('GET', `/fleet/events?device_id=${encodeURIComponent(id)}&limit=30`);
-        const evs  = Array.isArray(data) ? data : (data?.events || data?.items || []);
+        // The server reads no device_id here and answers for the whole fleet, so ask for the whole log (MAX_FLEET_EVENTS)
+        // and keep this host's entries. Without this every host's drawer listed other hosts' events as its own.
+        const data = await api('GET', `/fleet/events?device_id=${encodeURIComponent(id)}&limit=1000`);
+        const evs  = (Array.isArray(data) ? data : (data?.events || data?.items || []))
+          .filter(ev => ((ev && ev.payload) || {}).device_id === id);
         if (!evs.length) {
           body.innerHTML = '<div class="c-muted">No fleet events for this host.</div>';
           badge.textContent = 'none';
@@ -28132,7 +28144,7 @@ async function _loadAuditSection(key) {
           ['CPU',    si.cpu_percent,   'cpu:'],
           ['Memory', si.mem_percent,   'memory:'],
           ['Swap',   si.swap_percent,  'swap:'],
-          ['Load',   si.loadavg_1m,    'cpu:'],
+          ['Load',   si.loadavg_1m,    'cpu:', ''],     // a load average is a number of processes, not a share
           ['Disk /', rootM?.percent,   'disk:/'],
         ].filter(([,v]) => v != null && typeof v === 'number');
         if (!pairs.length) {
@@ -28142,12 +28154,12 @@ async function _loadAuditSection(key) {
         }
         badge.textContent = 'loaded';
         body.innerHTML = `<div class="sysinfo-row">` +
-          pairs.map(([k, v, sk]) => {
-            const lv  = mst[sk] || 'ok';
+          pairs.map(([k, v, sk, unit = '%']) => {
+            const lv  = unit ? (mst[sk] || 'ok') : 'ok';
             const cls = lv === 'critical' ? 'c-red' : lv === 'warning' ? 'c-amber' : '';
             return `<div class="sysinfo-pill">
               <div class="label">${escHtml(k)}</div>
-              <div class="value isl-648 ${cls}">${v.toFixed(1)}%</div>
+              <div class="value isl-648 ${cls}">${v.toFixed(unit ? 1 : 2)}${unit}</div>
             </div>`;
           }).join('') + `</div>`;
         break;

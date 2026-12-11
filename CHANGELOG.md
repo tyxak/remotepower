@@ -14,6 +14,24 @@ and the attacking address can be blocked. The release page is [docs/v8.0.4.md](d
 - **Fixed: `require-pq-signatures` closes every channel `require-signed-commands` closes.** A host with only the
   post-quantum flag refused unsigned commands but still accepted custom scripts, host configuration and other instructions
   the server had not signed. Update the agents on all three platforms.
+- **Fixed: hosts with a pinned release key could not update.** The signature routes asked for a sign-in the agents never
+  send, so the agent refused each new version.
+- **Fixed: the IP allowlist refused satellites** outside it when they fetched monitor work and scans or sent results.
+- **Fixed in the AI hunt:** its own findings no longer count as the second opinion a block needs; blocks made by hand or by
+  Threat Intel are left alone; maintenance mode and a refused unblock no longer lose a finding or a block record; the block
+  limit counts per run; a slow model no longer holds up other jobs; the API key is dropped when you change service.
+- **AI assistant:** file names and times are no longer redacted as host names and addresses, current Claude models are the
+  defaults, and an empty answer says why.
+- **Hosts that trust only signed instructions** (either flag, or audit mode for the first) no longer answer
+  `file_contains` checks about credential files, and with either flag they no longer send their ACME DNS credentials.
+- **Hardening:** `log_watch` refuses more key files, the log sweep no longer follows an unprivileged account's link out of
+  `/var/log`, root steps in the container and installers refuse a link in the data folder, and the WireGuard helper
+  refuses values with a trailing newline.
+- **Also fixed:** an expired Threat Intel block that a host could not lift is tried again; a failed TLS handshake is no
+  longer shown as a working one without a post-quantum key exchange; NetFlow from Cisco ASA and IPFIX vendor fields are
+  read correctly.
+- **Data and compliance:** OpenSSL and OpenSSH versions are fields in the Data Explorer, and a high or critical AI hunt
+  finding counts as evidence in the intrusion control.
 - **AI hunt tab on Threat Intel**, off by default. Provider: the AI assistant's, Claude through the Anthropic API, or a local
   model. A run timer (15 minutes to 24 hours), a daily cap on model calls and a choice of hosts. It runs under
   `remotepower-scheduler`, one host and one call a tick, and needs the *Send journal / log content* privacy switch.

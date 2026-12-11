@@ -14,7 +14,7 @@
 # PAIR IT WITH THE APP SERVER: RP_EXTERNAL_SCHEDULER=1 in /etc/remotepower/api.env
 # (the file remotepower-wsgi.service also reads) tells the request path to STOP
 # running the cadence, so exactly one process — this one — runs it. A host
-# file-lock + (on the Postgres backend) a pg_advisory_lock make it safe to run
+# file-lock + (on the Postgres backend) a leader lease row make it safe to run
 # one per node for HA — only the elected leader executes the sweeps.
 #
 # Manual install (normally install-server.sh does this for you):

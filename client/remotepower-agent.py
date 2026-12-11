@@ -424,8 +424,7 @@ def mldsa87_verify(public_key, message, signature, context=b''):
         w1 = [_mldsa_use_hint(h[r][i], w[i]) for i in range(256)]
         w1_bytes.extend(w1[2 * i] | (w1[2 * i + 1] << 4) for i in range(128))
     c_tilde_check = _mldsa_shake('shake_256', mu + bytes(w1_bytes), _MLDSA_LAMBDA_BYTES)
-    import hmac as _mldsa_hmac
-    return _mldsa_hmac.compare_digest(c_tilde, c_tilde_check)
+    return c_tilde == c_tilde_check        # both are public: a part of the signature and a hash anyone can compute
 # --- END mldsa87-verify ---
 
 
@@ -8150,12 +8149,14 @@ FILE_LOG_MAX_BYTES = 256 * 1024   # safety: don't read more than 256 KB per poll
 _FILE_LOG_DENY_EXACT = frozenset({
     '/etc/shadow', '/etc/gshadow', '/etc/sudoers',
     '/etc/shadow-', '/etc/gshadow-',
-    '/etc/krb5.keytab',
+    '/etc/krb5.keytab', '/etc/security/opasswd', '/var/backups/shadow.bak', '/var/backups/gshadow.bak',
 })
 _FILE_LOG_DENY_PREFIX = (
     '/etc/sudoers.d/',
     '/etc/ssl/private/',
     '/etc/pki/',
+    '/etc/wireguard/',
+    '/etc/NetworkManager/system-connections/',
     '/proc/',
     '/sys/',
     '/dev/',
@@ -8320,6 +8321,24 @@ def _log_sweep_order(candidates):
     return web + [c for c in ranked if c not in web]
 
 
+def _log_link_leaves(p, root):
+    """True when `p` reaches a file outside the log folder `root` through a link that an account other than root made. A service
+    account that owns its own log folder could otherwise have any file that root reads sent to the server with the sweep."""
+    try:
+        real, rroot = os.path.realpath(p), os.path.realpath(root)
+        if real.startswith(rroot + os.sep):
+            return False
+        cur = p
+        while len(cur) > len(root):
+            st = os.lstat(cur)
+            if stat.S_ISLNK(st.st_mode) and st.st_uid != 0:
+                return True
+            cur = os.path.dirname(cur)
+        return False
+    except OSError:
+        return True
+
+
 def collect_log_sweep():
     """One-shot 'hail-mary' sweep of /var/log/* and /var/log/*/*.
 
@@ -8354,7 +8373,7 @@ def collect_log_sweep():
                 continue
             # Same deny list as the log_watch file tail (shadow/sudoers/.ssh
             # never qualify under /var/log, but symlink tricks do).
-            if not _file_log_path_allowed(logical):
+            if not _file_log_path_allowed(logical) or _log_link_leaves(p, root):
                 skipped += 1
                 continue
             f = _open_regular(p)
@@ -8485,6 +8504,8 @@ def collect_acme_dns_creds():
     them as SAVED_<ENV_NAME>='...'. One-shot: only sent when the server asks
     (admin-triggered "Import from agent"); the secrets stay on-host otherwise.
     Returns {} when acme.sh / account.conf is absent."""
+    if _refuse_unsigned_channel('the DNS credential import', 'it sends the API keys that acme.sh saved to the server'):
+        return {}
     home = None
     for candidate in ACME_HOME_CANDIDATES:
         try:
@@ -12493,6 +12514,9 @@ def _eval_one_agent_check(c):
                 'node_modules', 'vendor'}
         hits, scanned = [], 0
         _fc_started = time.monotonic()
+        # 8.0.4: a yes or no per pattern is a way to read a file out. On a host that refuses unsigned input, or in audit mode, the
+        # server has no command to read a credential file with, so the files `log_watch` refuses are left out here too.
+        guarded = _require_signed_commands() or _audit_mode()
         try:
           with _regex_budget(FILE_CONTAINS_BUDGET_S):
             for root, dirs, files in os.walk(base):
@@ -12501,6 +12525,8 @@ def _eval_one_agent_check(c):
                     if glob and not fnmatch.fnmatch(fn, glob):
                         continue
                     fp = os.path.join(root, fn)
+                    if guarded and not _file_log_path_allowed(unhost_path(os.path.realpath(fp))):
+                        continue
                     try:
                         fh = _open_regular(fp)
                         if fh is None:

@@ -603,6 +603,8 @@ class TestEveryRouteIntoTheProvider(unittest.TestCase):
                    "anomaly). None of them is a prompt key on the Fine-tuning list.",
         'handle_ai_test': "The Test connection button: one fixed eight-token request that has no prompt "
                           "of its own, and so shows what the global setting does.",
+        '_hunt': 'The AI hunt, run by the scheduler. Its prompt is not a key on the Fine-tuning list, so it follows the '
+                 'global setting.',
     }
 
     @staticmethod

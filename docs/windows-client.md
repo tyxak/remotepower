@@ -592,6 +592,8 @@ Everything lives under `%ProgramData%\RemotePower\`:
 | `require-signed-updates` | marker: refuse any unsigned self-update |
 | `allow-downgrade` | marker: let a signed self-update go to an older version than the running one (a rollback) |
 | `require-signed-commands` | marker: refuse any command that is unsigned or not addressed to this host (see [Signed commands](agent-commands.md#signed-commands)) |
+| `release-mldsa.pub` | pinned ML-DSA-87 key: updates and commands also need a valid post-quantum signature ([Post-quantum signatures](fleet-management.md#post-quantum-signatures-ml-dsa-87)) |
+| `require-pq-signatures` | marker: refuse any update or command without a valid ML-DSA-87 signature, and everything `require-signed-commands` refuses |
 | `file-roots` | optional override for the file-manager allowlist roots |
 
 The agent itself installs to `C:\Program Files\RemotePower\remotepower-agent-win.py`.

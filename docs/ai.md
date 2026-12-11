@@ -201,6 +201,8 @@ The server applies both switches, on every path that puts a host's logs or comma
   **Send command output**. A refusal costs nothing of your daily cap.
 - Text that you type or paste into the chat box is yours and is sent as you wrote it.
 
+The [AI hunt](ai-hunt.md) reads log lines on a timer. It needs **Send journal / log content** and does not run without it. It is off until you switch it on, can use another provider than the assistant, and has its own daily cap.
+
 Both switches are off until you turn them on. A value that you saved earlier is kept. Before 8.0.2 the
 command output switch was on when you had saved nothing, and nothing applied either switch.
 

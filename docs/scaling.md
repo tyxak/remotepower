@@ -75,7 +75,7 @@ readiness card. It shows, live from the process handling your request:
 | **Storage backend** | `PostgreSQL` / `SQLite` / `JSON files` — the active `RP_STORAGE_BACKEND`. |
 | **Request tier** | `WSGI · gunicorn + Flask` (the only server) — how requests are executed. |
 | **Out-of-band scheduler** | `Running` (with a live heartbeat age), `Configured — no heartbeat` (flag set but the process is dead — fix it), or `Off`. |
-| **Per-request maintenance** | Whether the maintenance sweeps (81) run *inside each request* (`Runs in each request`) or are *offloaded to the scheduler* (`Offloaded to scheduler`). |
+| **Per-request maintenance** | Whether the maintenance sweeps (82) run *inside each request* (`Runs in each request`) or are *offloaded to the scheduler* (`Offloaded to scheduler`). |
 
 A green check means the lever below is engaged. This is the fastest way to
 confirm a change actually took effect after you edit `api.env` and restart.
@@ -191,7 +191,7 @@ bursts. See [wsgi.md](wsgi.md) for the full worker-model writeup.
 
 ### The out-of-band maintenance scheduler (default on)
 
-RemotePower runs 81 maintenance sweeps (the `run_*_if_due` family and its
+RemotePower runs 82 maintenance sweeps (the `run_*_if_due` family and its
 siblings). Left in-process they'd
 **piggy-back on request traffic** — convenient on a single node, but it means
 (a) no traffic ⇒ no maintenance, (b) every request makes dozens of "is it due?" DB

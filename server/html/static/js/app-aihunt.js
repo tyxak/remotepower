@@ -74,7 +74,7 @@ function _ahLogDetail(r) {
     out.push(`<details><summary>Logs read</summary><div class="scroll-cap-sm">${rows}</div></details>`);
   }
   if (r.reported !== undefined) {
-    out.push(`<div class="hint"><span>Findings in the answer</span>: ${escHtml(String(r.reported))} · <span>kept</span>: ${escHtml(String(r.kept))} · <span>alerts</span>: ${escHtml(String(r.alerts))}</div>`);
+    out.push(`<div class="hint"><span>Findings in the answer</span>: ${escHtml(String(r.reported))} · <span>kept</span>: ${escHtml(String(r.kept ?? '—'))} · <span>alerts</span>: ${escHtml(String(r.alerts ?? '—'))}</div>`);
     if (!r.auto_block) out.push('<div class="hint">Auto-block is off.</div>');
   }
   for (const b of r.blocks || []) out.push(`<div class="hint"><span class="mono-12">${escHtml(b.ip || '')}</span> ${escHtml(b.done || '')} ${escHtml(b.why || '')}</div>`);
@@ -248,7 +248,7 @@ async function aiHuntIgnore(i) {
   const r = await api('POST', '/ai-hunt/ignore', { ip });
   if (!r || r.error) { failToast(r); return; }
   _ahDirty = false;
-  toast('Saved', 'success');
+  toast(r.kept ? 'Saved. A host did not accept the unblock command, so its block stays listed.' : 'Saved', r.kept ? 'warning' : 'success');
   await loadAiHunt();
 }
 

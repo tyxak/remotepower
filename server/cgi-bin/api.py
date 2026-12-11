@@ -8038,6 +8038,11 @@ _IP_ALLOWLIST_EXEMPT_PATHS = (
     # in the body like /api/logs. Without this, turning the allowlist on would
     # silence the sensor on every host with a dynamic address.
     '/api/threat-events',
+    # 8.0.4: a satellite's monitor and scan work, authenticated by its own satellite token. /api/scans/<id>/results
+    # carries the id in the path and is matched in _enforce_ip_allowlist.
+    '/api/satellite/monitor-work',
+    '/api/satellite/monitor-results',
+    '/api/scans/claim',
     # W1-31: customers click the CSAT survey link from arbitrary IPs; the HMAC
     # signature is the capability, so exempt it from the operator IP allowlist.
     '/api/tickets/csat',
@@ -8109,6 +8114,8 @@ def _enforce_ip_allowlist():
         return
     if pi.startswith('/api/devices/') and pi.endswith(_IP_ALLOWLIST_EXEMPT_DEVICE_SUFFIXES):
         return
+    if pi.startswith('/api/scans/') and pi.endswith('/results'):
+        return          # a scanner satellite posting what it found
     ip = _get_client_ip()
     # Loopback safety net — never lock out a local request.
     if ip in ('127.0.0.1', '::1', '::ffff:127.0.0.1'):
@@ -38281,6 +38288,9 @@ def _qe_device_posture(si):
         'ssh_password_auth': sc.get('password_authentication') or '',
         'ssh_empty_passwords': sc.get('permit_empty_passwords') or '',
         'ssh_x11_forwarding': sc.get('x11_forwarding') or '',
+        # 8.0.4: the versions the post-quantum readiness view judges, so "which hosts are older than OpenSSL 3.5" is a query too.
+        'openssl_version': str(si.get('openssl_version') or ''),
+        'openssh_version': str(sc.get('openssh_version') or ''),
         # v7.0.2: read it from BOTH producers. This asked for a top-level
         # `secure_boot` and only the Windows agent produced one, under
         # `win_posture` — so the column was None on every row of every fleet
@@ -38417,6 +38427,7 @@ _QE_DEVICE_FIELDS = {k: (lambda r, k=k: r.get(k)) for k in (
     'ssh_root_login', 'ssh_password_auth', 'ssh_empty_passwords',
     'ssh_x11_forwarding', 'secure_boot', 'clock_synced', 'clock_offset_ms',
     'battery_pct', 'battery_health_pct', 'audit_mode', 'metrics_limited',
+    'openssl_version', 'openssh_version',
     # v7.1.0
     'usb_devices', 'logged_in_users', 'sshgw_enabled',
     # v7.5.0
@@ -41001,8 +41012,9 @@ def _pq_signature_status(binpath, pq_sig_path, cfg=None):
 def handle_agent_signature():
     """GET /api/agent/signature — the armored detached signature over the
     canonical agent binary and (8.0.3) its ML-DSA-87 signature, or 404 if the release isn't signed. Public-ish like
-    the binary download; the signature itself is not a secret."""
-    require_auth()
+    the binary download; the signature itself is not a secret.
+
+    No sign-in: the agent sends none, and with one required a host that pins a release key refused every update."""
     _signature_answer(_AGENT_SIG_PATH, _pq_sig_path(_AGENT_SIG_PATH), 'agent')
 
 
@@ -41532,8 +41544,7 @@ def handle_win_agent_version():
 
 
 def handle_win_agent_signature():
-    """GET /api/agent/{win|mac}/signature — detached signatures (GPG and ML-DSA-87) over that agent."""
-    require_auth()
+    """GET /api/agent/{win|mac}/signature — detached signatures (GPG and ML-DSA-87) over that agent. No sign-in, as for Linux."""
     path, sig_path, _fn, label = _os_agent_dist()
     pq_sig_path = _pq_sig_path(sig_path)
     _signature_answer(sig_path, pq_sig_path, f'{label} agent')
@@ -54820,8 +54831,11 @@ def _compliance_facts(devices=None):
         facts['privileged_group_changes'] = list(dict.fromkeys(
             _ev_label(e) for e in recent if e.get('event') == 'priv_group_added'))
         # 8.0.0: behaviour a Detections rule found (a shell on the Internet, a takeover, an address Threat Intel marks as bad): evidence for the intrusion control
+        # 8.0.4: and what the AI hunt read in a host's logs, when it graded it high or critical (a model's low or medium finding does not fail a control by itself)
         facts['detections'] = list(dict.fromkeys(
-            _ev_label(e) for e in recent if e.get('event') == 'detection_found'))
+            _ev_label(e) for e in recent
+            if e.get('event') == 'detection_found'
+            or (e.get('event') == 'ai_hunt_finding' and (e.get('payload') or {}).get('severity') in ('critical', 'high'))))
     except Exception:
         pass
     # v7.1.0: the response half of intrusion detection, and the gateway as a
@@ -75612,6 +75626,11 @@ def handle_fleet_events():
         wanted = {n for n in name_filter if n}
         events = [e for e in events if e.get('event') in wanted]
 
+    # 8.0.4: ?device_id=, which the host drawer sends. The scope and tenant filters below still apply.
+    want_host = (qs.get('device_id') or [''])[0]
+    if want_host:
+        events = [e for e in events if (e.get('payload') or {}).get('device_id') == want_host]
+
     # v2.3.4: exclude events belonging to unmonitored devices. A device
     # the operator has explicitly set monitored=false should not appear
     # in the activity feed, timelines, or any aggregation. Filtered at
@@ -75667,7 +75686,7 @@ def handle_fleet_events():
     # scope), so two differently-filtered requests never share a 304.
     try:
         etag_source = (backend_mtime(FLEET_EVENTS_FILE), backend_mtime(DEVICES_FILE),
-                       limit, tuple(sorted(name_filter)), _scope, _tgate)
+                       limit, tuple(sorted(name_filter)), want_host, _scope, _tgate)
     except Exception:
         etag_source = None
     if etag_source is not None:

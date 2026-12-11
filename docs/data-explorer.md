@@ -189,6 +189,7 @@ never reported SMART. A host with no hardware report at all is empty in the firs
 | `secure_boot` | |
 | `autoupdate_enabled`, `autoupdate_mechanism` | |
 | `ssh_root_login`, `ssh_password_auth`, `ssh_empty_passwords`, `ssh_x11_forwarding` | the resolved sshd values, as strings (`"no"`, `"yes"`, `"prohibit-password"`) |
+| `openssl_version`, `openssh_version` | the versions a Linux host reports, the ones the post-quantum readiness view judges *(8.0.4)* |
 | `clock_synced`, `clock_offset_ms` | a skewed clock breaks log correlation and certificate validation |
 | `battery_pct`, `battery_health_pct` | |
 | `audit_mode` | the agent is in read-only mode and refuses every command |

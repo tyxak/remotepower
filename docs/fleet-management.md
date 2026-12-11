@@ -124,7 +124,9 @@ standard library, so no host needs a new package.
   signatures must verify, so a forged GPG signature alone gets nothing through.
 - **`require-pq-signatures`** in the same folder refuses every update and every command that
   has no valid ML-DSA signature. It also switches the signed-command check on, as
-  `require-signed-commands` does.
+  `require-signed-commands` does, and from 8.0.4 it declines what that marker declines:
+  custom scripts, pushed host configuration and the other instructions no signature covers
+  (see [Signed commands](agent-commands.md#signed-commands)). Update the agents.
 - **Off-server signing:** `tools/pq-sign.py keygen --dir <folder>` makes a key on another
   machine, and `tools/pq-sign.py sign --dir <folder> <agent files>` writes the `.mldsa` files
   for you to copy next to the published agents. Give the server the public key as

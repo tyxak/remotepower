@@ -673,8 +673,8 @@ def _demo_enrich_sysinfo(dev, rng, si):
     # ── access watch: recent logins + distinct source IPs ──
     _users = rng.sample(['ops', 'root', 'deploy', 'ansible', 'admin'],
                         k=rng.randint(1, 3))
-    _srcs = rng.sample(['192.168.1.50', '10.0.0.12', '213.174.78.189',
-                        '95.166.252.182', '172.19.0.1', '192.168.2.21'],
+    _srcs = rng.sample(['192.168.1.50', '10.0.0.12', '198.51.100.23',
+                        '203.0.113.57', '172.19.0.1', '192.168.2.21'],
                        k=rng.randint(1, 4))
     si['auth'] = {
         # v7.0.2: `ts` was missing, so every seeded login rendered with no time
@@ -1423,6 +1423,7 @@ def _ip_intel_documents() -> tuple:
             ('abuseipdb', 'report', ips[2], 200, 'ok', ''), ('sniffcat', 'report', ips[2], 429, 'rate limited', 'Submission rate limit exceeded')]):
         reqlog.append({'at': now() - (14 - n) * 97, 'prov': prov, 'op': op, 'ip': ip, 'status': status,
                        'ms': 120 + (n * 37) % 410, 'result': result, 'note': note})
+    _demo_ai_hunt_intel(attackers, blocks)       # 8.0.4: after the request log, which names the first addresses of the table
     table = {'attackers': attackers, 'blocks': blocks,
              'edge': edge, 'edgelist': edgelist, 'edgeban': edgeban,
              'reqlog': reqlog,
@@ -4201,7 +4202,9 @@ def build_config() -> dict:
         # 8.0.0: Detections is on for the same reason: its tab on the Threat Intel page, the alerts it raises and the sweeps that walk the seeded stack. The rules are the defaults,
         # and what they found is what the rules themselves find over the demo's traffic, events and Threat Intel (build_detections).
         'detections_module_enabled': True,
-        'ai_hunt': {'enabled': False, 'hosts': list(_demo_findings())[:2]},   # 8.0.4: two hosts ticked on the AI hunt tab; off, so the demo calls no model
+        # 8.0.4: the AI hunt with a local model and blocking set up, two hosts ticked; off, so the demo calls no model
+        'ai_hunt': {'enabled': False, 'provider': 'local', 'local_kind': 'ollama', 'base_url': 'http://localhost:11434/v1', 'model': _DEMO_AI_MODEL,
+                    'auto_block': True, 'block_where': 'host', 'hosts': [f[0] for f in _DEMO_AI_FINDINGS]},
         'last_detections_run':   now() - 130,
         # 8.0.2: the security news watch is configured and off: its feed is an address that never resolves, and the card on the CVE page shows what build_news_watch holds.
         'news_watch': {'enabled': False, 'feeds': [_DEMO_NEWS_FEED], 'scope': 'relevant', 'action': 'scan', 'words': [], 'critical_words': [], 'rescan_hours': 0},
@@ -4976,6 +4979,7 @@ def build_alerts() -> dict:
     ]
     specs += _demo_detection_alert_specs()      # 8.0.0: last, so the ids of the alerts above (derived from their position) stay the same
     specs += _demo_second_half_alert_specs()    # 8.0.2: after those, for the same reason
+    specs += _demo_ai_hunt_alert_specs()        # 8.0.4: and these after those
     alerts = []
     for i, spec in enumerate(specs):
         event, sev, dev_id, title, payload, ack_by, resolved_by = spec[:7]
@@ -6563,28 +6567,60 @@ def build_detections() -> dict:
     return out
 
 
+# 8.0.4: what the AI hunt found in the demo: (host, severity, seconds ago, title, why, address, blocked on the host, why not, log lines). The first one was blocked, so the
+# Active blocks tab has a row of the hunt's own; the second is below the severity that blocks. Its address goes into the attackers table and each finding has its alert,
+# as aihunt_handlers._hunt leaves them.
+_DEMO_AI_MODEL = 'llama3.1'
+_DEMO_AI_FINDINGS = (
+    ('gt01', 'high', 7200, 'Password guessing followed by a sign-in', 'Many failed passwords for root from one address, then an accepted one.', '185.220.101.45', True, '',
+     (('journal', 'sshd[812]: Failed password for root from 185.220.101.45 port 40022 ssh2'), ('journal', 'sshd[812]: Accepted password for root from 185.220.101.45 port 40031 ssh2'))),
+    ('ng01', 'medium', 10800, 'Requests probing for configuration files', 'One address asked for environment and version-control files.', '198.51.100.23', False,
+     'below the severity that blocks',
+     (('/var/log/nginx/access.log', '198.51.100.23 "GET /.env HTTP/1.1" 404'), ('/var/log/nginx/access.log', '198.51.100.23 "GET /.git/config HTTP/1.1" 404'))),
+)
+
+
 def build_ai_hunt() -> dict:
     """What the AI hunt has read and found -> aihunt.json (8.0.4), stored the way aihunt_handlers keeps it. The hunt is off in the demo (no model is called), so the tab
     shows two findings from earlier."""
-    hosts = list(_demo_findings())[:2]
-    now = int(time.time())
-    out = {'hosts': {}, 'findings': [], 'last_run': now - 1800}
-    samples = (
-        ('high', 'Password guessing followed by a sign-in', 'Many failed passwords for root from one address, then an accepted one.', '185.220.101.45',
-         ('journal', 'sshd[812]: Failed password for root from 185.220.101.45 port 40022 ssh2'), ('journal', 'sshd[812]: Accepted password for root from 185.220.101.45 port 40031 ssh2')),
-        ('medium', 'Requests probing for configuration files', 'One address asked for environment and version-control files.', '198.51.100.23',
-         ('/var/log/nginx/access.log', '198.51.100.23 "GET /.env HTTP/1.1" 404'), ('/var/log/nginx/access.log', '198.51.100.23 "GET /.git/config HTTP/1.1" 404')),
-    )
-    for i, (dev_id, (severity, title, why, ip, *lines)) in enumerate(zip(hosts, samples)):
-        ts = now - 3600 * (i + 2)
-        out['hosts'][dev_id] = {'last': ts, 'seen': [], 'read': len(lines)}
-        out['findings'].append({'id': f'h-demo{i}', 'ts': ts, 'device_id': dev_id, 'severity': severity, 'title': title, 'why': why, 'ips': [ip], 'actions': [],
-                                'model': 'demo', 'evidence': [{'source': s, 'line': line} for s, line in lines]})
+    t = now()
+    out = {'hosts': {}, 'findings': [], 'last_run': t - 1800}
+    for i, (dev_id, severity, ago, title, why, ip, blocked, refused, lines) in enumerate(_DEMO_AI_FINDINGS):
+        out['hosts'][dev_id] = {'last': t - ago, 'seen': [], 'read': len(lines)}
+        out['findings'].append({'id': f'h-demo{i}', 'ts': t - ago, 'device_id': dev_id, 'severity': severity, 'title': title, 'why': why, 'ips': [ip],
+                                'actions': [{'ip': ip, 'done': 'host firewall' if blocked else '', 'why': refused}],
+                                'model': _DEMO_AI_MODEL, 'evidence': [{'source': s, 'line': line} for s, line in lines]})
     out['findings'].reverse()          # oldest first, as the server stores them
-    out['log'] = [{'at': now - 1800, 'since': now - 1800, 'outcome': 'nothing', 'device_id': hosts[0] if hosts else '', 'why': 'every line the server holds for this host was read before'},
-                  {'at': now - 5400, 'since': now - 5400, 'outcome': 'ok', 'device_id': hosts[0] if hosts else '', 'why': '', 'provider': 'ollama', 'model': 'llama3.1', 'seconds': 14.2, 'lines': 220, 'held': 912, 'reported': 0,
-                   'files': [['journal', 74, 200], ['/var/log/nginx/access.log', 73, 400], ['/var/log/nginx/error.log', 73, 312]]}]
-    out['log'].reverse()
+    dev_id, _sev, ago, title, why, ip, _blocked, _refused, lines = _DEMO_AI_FINDINGS[0]
+    answer = json.dumps({'findings': [{'title': title, 'severity': 'high', 'why': why, 'lines': [1, 2], 'attackers': ['IP1']}]})
+    sent = '\n'.join(['--- journal'] + [f'{n}: {line.replace(ip, "IP1")}' for n, (_s, line) in enumerate(lines, 1)])
+    out['log'] = [   # oldest first
+        {'at': t - ago, 'since': t - ago, 'outcome': 'ok', 'device_id': dev_id, 'why': '', 'provider': 'ollama', 'model': _DEMO_AI_MODEL, 'seconds': 14.2, 'lines': 220, 'held': 912,
+         'files': [['journal', 74, 200], ['/var/log/auth.log', 73, 400], ['/var/log/syslog', 73, 312]], 'sent': sent, 'answer': answer, 'reported': 1, 'kept': 1, 'alerts': 1,
+         'auto_block': True, 'blocks': [{'ip': ip, 'done': 'host firewall', 'why': ''}]},
+        {'at': t - 1800, 'since': t - 1800, 'outcome': 'nothing', 'device_id': dev_id, 'why': 'every line the server holds for this host was read before'},
+    ]
+    return out
+
+
+def _demo_ai_hunt_intel(attackers, blocks) -> None:
+    """The addresses of the findings in Threat Intel's two tables (aihunt_handlers._into_attackers and _act)."""
+    t = now()
+    for dev_id, _sev, ago, _title, _why, ip, blocked, _refused, lines in _DEMO_AI_FINDINGS:
+        att = attackers.setdefault(ip, {'first_seen': t - ago, 'last_seen': t - ago, 'devices': {}})
+        att['devices'][dev_id] = {'count': len(lines), 'unit': 'ai-hunt', 'at': t - ago}
+        if blocked:
+            blocks.setdefault(dev_id, {})[ip] = {'at': t - ago, 'until': t - ago + 24 * 3600, 'by': 'ai-hunt', 'kind': 'ai'}
+
+
+def _demo_ai_hunt_alert_specs() -> list:
+    """The alert of each finding, in the payload aihunt_handlers._hunt sends: (event, severity, host, title, payload, acknowledged by, resolved by, seconds ago)."""
+    names = {d['id']: d['name'] for d in FAKE_DEVICES}
+    out = []
+    for dev_id, severity, ago, title, why, ip, blocked, _refused, _lines in _DEMO_AI_FINDINGS:
+        detail = f'AI hunt: {title}. {why}' + (f' Blocked: {ip} (host firewall).' if blocked else '')
+        payload = {'name': names[dev_id], 'device_name': names[dev_id], 'device_id': dev_id, 'severity': severity, 'detail': detail[:400], 'label': title, 'ip': ip}
+        out.append(('ai_hunt_finding', severity, dev_id, 'AI Hunt Finding', payload, None, None, ago))
     return out
 
 
