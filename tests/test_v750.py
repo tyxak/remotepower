@@ -31,7 +31,7 @@ def _server_version():
 
 class TestVersionBumps(unittest.TestCase):
     """The strict pins moved to tests/test_v800.py. 7.5.0 carries 7.4.1 to 7.4.9. Its notes and its What's new card left the kept windows at the
-    v8.0.2 bump; its CHANGELOG entry, its review and its README bullet stay."""
+    v8.0.2 bump, its README bullet and its review at the v8.0.4 bump; its CHANGELOG entry stays."""
 
     def test_version_doc_has_left_the_keep_three_window(self):
         """docs/v7.5.0.md went at the v8.0.2 bump. The CHANGELOG entry is the record now."""
@@ -49,14 +49,10 @@ class TestVersionBumps(unittest.TestCase):
             self.skipTest("excluded from dist tree")
         self.assertNotIn(CODENAME, p.read_text())
 
-    def test_its_notes_and_card_left_but_the_readme_bullet_and_the_search_stay(self):
+    def test_its_notes_and_card_left_but_the_search_stays(self):
         vers = sorted(p.stem for p in (_ROOT / "docs").glob("v*.md") if re.fullmatch(r"v\d+\.\d+\.\d+", p.stem))
         self.assertEqual(len(vers), 3, vers)
         self.assertNotIn(f"v{V}", vers)
-        readme = (_ROOT / "README.md").read_text()
-        block = readme[readme.index("### Recent releases"):]
-        block = block[:block.index("\n## ")] if "\n## " in block else block
-        self.assertIn(V, re.findall(r"^- \*\*v(\d+\.\d+\.\d+)", block, re.M))
         html = _html()
         self.assertNotIn(V, re.findall(r"What's new \u2014 v(\d+\.\d+\.\d+)", html))
         older = html[html.index("older versions history"):]
@@ -81,118 +77,20 @@ class TestVersionBumps(unittest.TestCase):
         self.assertIn("everything from 7.4.1\nto 7.4.9", top)
 
 
-class TestTheSecurityReview(unittest.TestCase):
-    """The review is part of the release: it exists, it is indexed where a reader looks, it says what it did not run,
-    its counts agree with its own table and with every other place that quotes them, and the kept reviews are the last three."""
+class TestTheSecurityReviewLeftTheWindow(unittest.TestCase):
+    """The review of 7.5.0 left the three kept reviews at the 8.0.4 bump. Its counts stay in CHANGELOG.md."""
 
-    DOC = "docs/security-review-7.5.0.md"
     HEADLINE = "fifteen Medium issues, twenty-one Low or hardening items and three informational ones"
 
-    def raw(self):
-        return (_ROOT / self.DOC).read_text()
+    def test_it_is_gone_everywhere(self):
+        self.assertFalse((_ROOT / "docs/security-review-7.5.0.md").exists())
+        for rel in ("README.md", "docs/README.md", "docs/security.md", "server/html/index.html"):
+            self.assertNotIn("security-review-7.5.0.md", (_ROOT / rel).read_text(), rel)
 
-    def text(self):
-        return re.sub(r"\s+", " ", self.raw())
-
-    def test_it_exists_and_is_indexed(self):
-        self.assertTrue((_ROOT / self.DOC).exists())
-        for rel in ("docs/README.md", "docs/security.md"):
-            self.assertIn("security-review-7.5.0.md", (_ROOT / rel).read_text(), rel)
-
-    def test_it_says_what_it_leaves_open_and_what_it_did_not_run(self):
-        text = self.text()
-        for heading in ("## Open", "## Not found", "## Known and unchanged", "## Not run for this review"):
-            self.assertIn(heading, text, heading)
-        self.assertIn("A live probe of a running installation", text)
-
-    def test_the_table_agrees_with_the_headline(self):
-        self.assertIn(self.HEADLINE, self.text())
-        rows = re.findall(r"^\| (S\d+) \| ([^|]+) \|", self.raw(), re.M)
-        self.assertEqual([r[0] for r in rows], [f"S{i}" for i in range(1, 40)])
-
-        def kind(severity):
-            severity = severity.strip()
-            if severity == "Medium" or severity.startswith("High with"):
-                return "medium"
-            if severity.startswith("Low"):
-                return "low"
-            if severity == "Info":
-                return "info"
-            return "other"
-        kinds = [kind(r[1]) for r in rows]
-        self.assertEqual(kinds.count("medium"), 15, "fifteen Medium rows, all fixed")
-        self.assertEqual(kinds.count("low"), 21)
-        self.assertEqual(kinds.count("info"), 3)
-        self.assertEqual(kinds.count("other"), 0, [r for r in rows if kind(r[1]) == "other"])
-        raw = self.raw()
-        open_part = raw[raw.index("\n## Open"):raw.index("\n## Not found")]
-        self.assertIn("Nothing rated Medium or higher is open", open_part)
-        self.assertEqual(re.findall(r"(?i)\b(medium|high|critical)\b", open_part.replace("Nothing rated Medium or higher is open", "")), [],
-                         "the Open section lists something rated Medium or higher")
-
-    def test_every_row_names_a_test_that_exists(self):
-        """The 'Held by' column is a promise: each file it names is in the tree."""
-        raw = self.raw()
-        section = raw[raw.index("## Fixed in 7.5.0"):raw.index("\n## Open")]
-        named = set()
-        for row in re.findall(r"^\| S\d+ \|.*\| ([^|]+) \|$", section, re.M):
-            named |= {n.strip() for n in row.split(",") if n.strip()}
-        self.assertGreater(len(named), 20, named)
-        for name in sorted(named):
-            self.assertTrue((_ROOT / "tests" / f"{name}.py").exists(), name)
-
-    def test_the_other_places_quote_the_same_counts(self):
-        for rel in ("README.md",):          # its notes and its card left the windows at the v8.0.2 bump
-            body = re.sub(r"\s+", " ", (_ROOT / rel).read_text())
-            for needle in ("fifteen Medium", "twenty-one Low", "three informational"):
-                self.assertIn(needle, body, (rel, needle))
-        for rel in ("docs/security.md", "docs/README.md"):
-            body = re.sub(r"\s+", " ", (_ROOT / rel).read_text()).lower()
-            for needle in ("fifteen medium", "twenty-one low", "three informational"):
-                self.assertIn(needle, body, (rel, needle))
+    def test_the_changelog_still_counts_its_issues(self):
         changelog = (_ROOT / "CHANGELOG.md").read_text()
         section = changelog[changelog.index("## v7.5.0 \u2014 "):changelog.index("## v7.4.9 \u2014 ")]
         self.assertIn(self.HEADLINE, re.sub(r"\s+", " ", section))
-
-    REVIEWED_ROUTES = 981          # what the route tables held at the 7.5.0 tag, which is the code the review read
-
-    def test_the_route_count_the_review_quotes_is_the_one_it_counted(self):
-        """The review says no route was added and that the table has 981 entries before and after. 981 is the count at the 7.5.0 tag, counted from
-        the real route tables (the exact table and the dispatcher chain), and the review is a record of that release: the table grows with the next
-        version's work (8.0.0 added five), so what is held is that the review still says what it counted and that the live table has not shrunk below
-        it. A route that went missing since the review is worth a look; a route that arrived is in the CHANGELOG of its own version."""
-        import importlib.util
-        import os
-        import sys
-        import tempfile
-        os.environ.setdefault("RP_DATA_DIR", tempfile.mkdtemp(prefix="rp-v750-routes-"))
-        sys.path.insert(0, str(_ROOT / "server" / "cgi-bin"))
-        spec = importlib.util.spec_from_file_location("api_v750_routes", _ROOT / "server" / "cgi-bin" / "api.py")
-        api = importlib.util.module_from_spec(spec)
-        spec.loader.exec_module(api)
-        live = len(set(str(r) for r in list(api._build_exact_routes().keys()) + api._dispatcher_routes()))
-        self.assertIn("No route was added", self.text())
-        self.assertIn(f"has {self.REVIEWED_ROUTES} entries before and after", self.text())
-        self.assertGreaterEqual(live, self.REVIEWED_ROUTES, "the route tables hold fewer entries than the 7.5.0 review counted")
-
-    def test_no_placeholder_is_left(self):
-        self.assertNotIn("@@", self.raw())
-        self.assertNotIn("TBD-", self.raw())
-
-    def test_it_reveals_no_command_for_the_attack_and_no_infrastructure(self):
-        for rel in (self.DOC,):
-            text = (_ROOT / rel).read_text()
-            for needle in ("curl", "X-Token", "wget", "nc -", "tv" + "ipper", "ja" + "ove", "/home/", "10.0.0.", "ssh -i"):
-                self.assertNotIn(needle, text, (rel, needle))
-
-    def test_the_review_is_still_linked_where_a_reader_looks(self):
-        """The What's new card left the windows at the v8.0.2 bump; the docs index and the security page keep the link."""
-        for rel in ("docs/README.md", "docs/security.md"):
-            self.assertIn("security-review-7.5.0.md", (_ROOT / rel).read_text(), rel)
-
-    def test_three_reviews_are_kept(self):
-        reviews = sorted(p.name for p in (_ROOT / "docs").glob("security-review-*.md"))
-        self.assertEqual(reviews, ["security-review-7.5.0.md", "security-review-8.0.0.md", "security-review-8.0.2.md"])
 
 
 class TestTheReleaseContainsItsGuards(unittest.TestCase):

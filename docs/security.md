@@ -30,8 +30,7 @@ reads the server, the agents, the sidecars, the installers, the container image
 and the shipped web-server configuration; runs the static analysers (CodeQL,
 semgrep, bandit, gitleaks, an undefined-name check); scans nginx running the
 shipped configuration with nmap, nikto, nuclei and wapiti; and runs the full
-test suite on every storage backend. The write-ups for the last three releases
-are kept:
+test suite on every storage backend. The latest write-ups are kept:
 
 - [security-review-8.0.2.md](security-review-8.0.2.md) — a review of the release and of the rule that is missed in one or two places: the high, medium and low
   issues of two full runs, of a last read of the newest commits, of a penetration test, of a read of every store and route for whose data a caller may touch, and of the
@@ -47,11 +46,6 @@ are kept:
   tenant's users the whole installation's figures and the list of integrations. It has the
   scans, the run over every new route, the lists made by script with their ratios, the marker run over every place a secret is stored,
   and what is left.
-- [security-review-7.5.0.md](security-review-7.5.0.md) — a second read of the whole product, for rules the code applied in most
-  places and missed in one or two: fifteen medium issues, twenty-one low ones and three informational ones, all of them fixed.
-  Among them are four-eyes approval that a dozen paths skipped, restores that asked for no sign-in, playbook content shown
-  to every role, a decoy-file channel that a Mac asking for signed commands did not refuse, and a self-update that could
-  install a cut-off agent. It has the scans, the run over every route, the mutation checks, and what is left.
 
 Each review found real defects, and every one rated Medium or higher was fixed
 before the release went out. What a review lists under "Open" is not a way to
@@ -337,7 +331,7 @@ unless the function is listed with the reason. [security-review-8.0.2.md](securi
   The limits on how many rows a store holds (50 API keys, 200 rules, 100 profiles, 500 scans, and the others) are counted per organisation, and the ring of stored scans is kept per organisation, so a tenant that fills its own limit
   does not stop you or another tenant from making one. A tenant's ITSM callback token closes the alerts of its own tenant's hosts only. A credential that a tenant made applies to that tenant's hosts.
 - **The text of stored code goes to those who may run it** (8.0.2). The body of a saved script, the text of a monitoring script and a command snippet go to an administrator and to a role that holds
-  the permission to run them, as the playbook list has done since 7.5.0. A viewer, an auditor, a finance account and an `mcp` key get the record without the text.
+  the permission to run them, as the playbook list does. A viewer, an auditor, a finance account and an `mcp` key get the record without the text.
 - **A key made before 6.1.1 is tied to a tenant the first time it is used** (8.0.2). Its tenant used to be worked out from the account its label named at every request, so deleting that account, or
   making one of that name in another tenant, moved the key. With tenants, a key whose label names no account is refused and switched off, and the reason is in the key list.
 - **Reports and figures follow the caller** (8.0.2). The report archive, the compliance history and the fleet-wide compliance percentage go only to a caller that nothing limits. The health score and its

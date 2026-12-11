@@ -73,10 +73,6 @@ holds long-form docs that don't fit there.
   endpoint and the automatic image updates can be made to do, and every place that turns text into a number, matches a host by name or
   hides a secret on some surfaces and not on others. One high, nine medium, eight low and one informational finding, all fixed, the scans and
   the mutation checks behind them, and what is still open.
-- **[security-review-7.5.0.md](security-review-7.5.0.md)** — the v7.5.0 review, a second read of the whole product for rules the
-  code applied in most places and missed in one or two: four-eyes approval on every command, a step-up on the restores, playbook
-  content for the roles that may edit it, flaws in the agents, and the server code added since 7.4.0. Fifteen medium, twenty-one
-  low and three informational findings, all fixed, the scans and the mutation checks behind them, and what is still open.
 - **[v8.0.4.md](v8.0.4.md)** — "H0untMatters": an AI hunt over your hosts' new log lines, with alerts and optional blocking.
 - **[v8.0.3.md](v8.0.3.md)** — "Crypt0Matters": post-quantum signatures for agent updates and commands, a hybrid key exchange,
   P-384 certificates and a readiness view.

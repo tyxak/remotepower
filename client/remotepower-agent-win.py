@@ -819,7 +819,9 @@ def _release_pins_win():
             out.append('mldsa' if pq else 'mldsa-unusable')
         if _require_signed_updates_win():
             out.append('require-signed-updates')
-        if _require_signed_commands_win():
+        # The gate is also on for require-pq-signatures; the name reported is the file's.
+        if _require_signed_commands_win() and (not _require_pq_signatures_win()
+                or os.path.exists(os.path.join(_data_dir(), 'require-signed-commands'))):
             out.append('require-signed-commands')
         if _require_pq_signatures_win():
             out.append('require-pq')
@@ -837,8 +839,9 @@ _CMD_SIG_MAX_AGE_S = 900
 
 
 def _require_signed_commands_win():
+    """True when this host refuses what the server has not signed. 8.0.4: require-pq-signatures does it as well."""
     try:
-        return os.path.exists(os.path.join(_data_dir(), 'require-signed-commands'))
+        return os.path.exists(os.path.join(_data_dir(), 'require-signed-commands')) or _require_pq_signatures_win()
     except Exception:
         return False
 

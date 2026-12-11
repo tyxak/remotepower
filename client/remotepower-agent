@@ -535,7 +535,8 @@ def _release_pins():
             out.append('mldsa' if pq else 'mldsa-unusable')
         if _require_signed_updates():
             out.append('require-signed-updates')
-        if _require_signed_commands():
+        # The gate is also on for require-pq-signatures; the name reported is the file's.
+        if _require_signed_commands() and (not _require_pq_signatures() or REQUIRE_SIGNED_CMDS_FILE.exists()):
             out.append('require-signed-commands')
         if _require_pq_signatures():
             out.append('require-pq')
@@ -545,8 +546,10 @@ def _release_pins():
 
 
 def _require_signed_commands():
+    """True when this host refuses what the server has not signed. 8.0.4: require-pq-signatures does it as well; custom
+    scripts, host config, guard actions and probes asked for the first flag only and ran with the second one set."""
     try:
-        return REQUIRE_SIGNED_CMDS_FILE.exists()
+        return REQUIRE_SIGNED_CMDS_FILE.exists() or _require_pq_signatures()
     except Exception:
         return False
 

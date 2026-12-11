@@ -280,8 +280,9 @@ def _release_pubkey_mac():
 
 
 def _require_signed_commands_mac():
+    """True when this host refuses what the server has not signed. 8.0.4: require-pq-signatures does it as well."""
     try:
-        return os.path.exists(_REQUIRE_SIGNED_CMDS_MAC)
+        return os.path.exists(_REQUIRE_SIGNED_CMDS_MAC) or _require_pq_signatures_mac()
     except Exception:
         return False
 
@@ -349,7 +350,8 @@ def _release_pins_mac():
             out.append('mldsa' if pq else 'mldsa-unusable')
         if _require_signed_updates_mac():
             out.append('require-signed-updates')
-        if _require_signed_commands_mac():
+        # The gate is also on for require-pq-signatures; the name reported is the file's.
+        if _require_signed_commands_mac() and (not _require_pq_signatures_mac() or os.path.exists(_REQUIRE_SIGNED_CMDS_MAC)):
             out.append('require-signed-commands')
         if _require_pq_signatures_mac():
             out.append('require-pq')
