@@ -24,6 +24,8 @@ and the attacking address can be blocked. The release page is [docs/v8.0.4.md](d
 - **Fixed: *Hostile* under *Log sources* was almost always 0.** Each report replaced the counts of the one before, and an agent
   reports every ten minutes with nothing new. The column is now the total of the last 24 hours; update the Linux agents so a
   look with only one or two hostile requests is sent too.
+- **The hunt looks past the keywords.** Half of each log's lines are ones no warning word matched, rarest first, and the model
+  is told which addresses Threat Intel already holds.
 - **Web access logs reach the hunt.** The agent's log sweep ranked files by error words, so a quiet access log could be left out;
   it now always takes up to eight of them (update the agents). A run's lines are shared between the logs, and the debug log
   lists what each one gave.

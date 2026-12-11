@@ -24,7 +24,7 @@ The hunt runs under `remotepower-scheduler`. The page says so when the scheduler
 
 ## What it reads
 
-For one host at a time: its journal, the lines your [log watch rules](log-watch.md) collected, and the latest sweep of `/var/log`. The hunt asks the host for a new sweep when the stored one is older than the interval. The lines of one run are shared between the logs, so one noisy log does not fill it. A Linux agent from 8.0.4 always puts up to eight web access logs in the sweep; the sweep looks at files directly under `/var/log` and one folder down that changed in the last day.
+For one host at a time: its journal, the lines your [log watch rules](log-watch.md) collected, and the latest sweep of `/var/log`. The hunt asks the host for a new sweep when the stored one is older than the interval. The lines of one run are shared between the logs, so one noisy log does not fill it. Inside a log, half the share goes to lines with a warning word and half to lines without one, the rarest first, so a quiet request that worked can reach the model. The hunt does not read your alerts. Addresses that Threat Intel already holds for the host are named to the model as known, and their warning lines are sent only when there is room. A Linux agent from 8.0.4 always puts up to eight web access logs in the sweep; the sweep looks at files directly under `/var/log` and one folder down that changed in the last day.
 
 - A line is sent once. A run with no new lines makes no model call.
 - A run sends at most 220 lines, the suspicious ones first.

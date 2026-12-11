@@ -202,7 +202,8 @@ def run_ai_hunt_if_due():
     held = ((store.get("hosts") or {}).get(dev_id) or {}).get("seen") or []
     sources = _sources(dev_id, dev)
     total = sum(len(rows) for _name, rows in sources)
-    lines = H.select_lines(sources, held)
+    known = _known_addresses(dev_id)
+    lines = H.select_lines(sources, held, known)
     with A._LockedUpdate(A.AIHUNT_FILE) as st:
         host = st.setdefault("hosts", {}).setdefault(dev_id, {})
         if now - int(host.get("last") or 0) < cfg["interval_minutes"] * 60:
@@ -214,9 +215,21 @@ def run_ai_hunt_if_due():
             st["calls"] = int(st.get("calls") or 0) + 1
             st["last_call"] = now
     if lines:
-        _hunt(cfg, dev_id, dev, lines, devices, now, sources)
+        _hunt(cfg, dev_id, dev, lines, devices, now, sources, known)
     else:
         _note("nothing", now, dev_id, "every line the server holds for this host was read before" if total else "the server holds no log lines for this host")
+
+
+def _known_addresses(dev_id):
+    """The addresses that Threat Intel's own sources hold for this host, or has blocked on it. The hunt's own do not count."""
+    st = A._load_ro(A.IPINTEL_FILE) or {}
+    blocks = (st.get("blocks") or {}).get(dev_id) or {}
+    out = {ip for ip, row in blocks.items() if not (isinstance(row, dict) and row.get("by") == "ai-hunt")}
+    for ip, att in (st.get("attackers") or {}).items():
+        row = ((att or {}).get("devices") or {}).get(dev_id)
+        if isinstance(row, dict) and row.get("unit") != "ai-hunt":
+            out.add(ip)
+    return out
 
 
 def _per_file(sources, lines):
@@ -227,11 +240,11 @@ def _per_file(sources, lines):
     return [[str(name)[:120], sent.get(str(name)[:80], 0), len(rows)] for name, rows in sources][:60]
 
 
-def _hunt(cfg, dev_id, dev, lines, devices, now, sources):
+def _hunt(cfg, dev_id, dev, lines, devices, now, sources, known):
     """One model call over `lines`, and what follows from its answer. The lines count as read only when the answer could be used."""
     tokenised, names = H.tokenise(lines)
     prov = _provider_cfg(cfg)
-    body = ai_provider.mark("journal", H.prompt(lines, tokenised))
+    body = ai_provider.mark("journal", H.prompt(lines, tokenised, [p for p, addr in names.items() if addr in known]))
     started = time.monotonic()
     try:
         res = ai_provider.chat(prov, [{"role": "user", "content": body}], system=H.SYSTEM, max_tokens=4000)

@@ -78,6 +78,24 @@ class TestWebLogsReachTheHunt(unittest.TestCase):
         self.assertEqual(sum(per.values()), H.LINES_PER_RUN)
         self.assertEqual(per, {'journal': H.LINES_PER_RUN // 2, '/var/log/nginx/access.log': H.LINES_PER_RUN // 2})
 
+    def test_a_line_no_keyword_matches_is_sent_from_a_log_full_of_failures(self):
+        import aihunt as H
+        failed = [f'93.184.216.{i % 200} "GET /wp-login.php?{i} HTTP/1.1" 404' for i in range(600)]
+        routine = [f'93.184.216.34 "GET /page/{i} HTTP/1.1" 200' for i in range(600)]
+        odd = '93.184.216.35 "POST /uploads/avatar.php HTTP/1.1" 200'
+        got = [t for _n, t in H.select_lines([('access', routine[:50] + [odd] + routine[50:] + failed)], [])]
+        self.assertIn(odd, got)
+        self.assertEqual(sum(' 404' in t for t in got), H.LINES_PER_RUN // 2)
+
+    def test_a_known_address_waits_and_is_named_to_the_model(self):
+        import aihunt as H
+        known = [f'93.184.216.34 sshd: Failed password {i}' for i in range(300)]
+        fresh = [f'93.184.216.35 sshd: Failed password {i}' for i in range(300)]
+        got = [t for _n, t in H.select_lines([('journal', fresh + known)], [], {'93.184.216.34'})]
+        self.assertEqual({t.split()[0] for t in got}, {'93.184.216.35'})
+        self.assertIn('other detections', H.prompt([('journal', 'x')], ['IP1 x'], ['IP1']))
+        self.assertNotIn('other detections', H.prompt([('journal', 'x')], ['x']))
+
     def test_the_sweep_takes_a_quiet_access_log_before_the_error_files(self):
         out, timed_out = run_child('''
             files = [{'path': f'/var/log/app{i}/error.log', 'score': 11.0} for i in range(45)]
