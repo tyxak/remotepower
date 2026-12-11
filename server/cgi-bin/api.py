@@ -34570,6 +34570,11 @@ def handle_config_get():
             if k not in ('offline_notified', 'offline_pending', 'patch_alerted',
                          'monitor_notified', 'containers_stale_notified',
                          '_github_latest_version', '_github_latest_ts')}
+    # 8.0.4: the hunt's settings are read from /api/ai-hunt, which gives them to the platform operator only; the AI settings
+    # name the model server's address
+    safe.pop('ai_hunt', None)
+    if not _cfg_is_admin:
+        safe.pop('ai', None)
     safe['webhook_configured'] = bool(str(cfg.get('webhook_url', '')).strip())
     # 7.4.9: the S3 copy's secret key lives in the server's environment; the page is told only whether one is there
     safe['backup_s3_secret_set'] = bool(os.environ.get('RP_BACKUP_S3_SECRET_KEY') or os.environ.get('RP_BACKUP_S3_SECRET_KEY_CMD'))
@@ -70524,7 +70529,12 @@ def _check_alert_mutation_perm():
     """
     cfg = _config_ro() or {}
     if cfg.get('viewers_can_ack_alerts', True):
-        return require_auth()
+        # 8.0.4: the setting is about people who sign in. A read-only or MCP key is read-only: it passed the sign-in check here
+        # and could acknowledge and resolve alerts.
+        user = require_auth()
+        if getattr(_RCTX, 'auth_by_key', False):
+            return require_write_role('change alerts')
+        return user
     return require_admin_auth()
 
 

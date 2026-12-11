@@ -5,7 +5,7 @@ switch it on, blocks the address. It also ships the post-quantum signatures and 
 project made before the release. Separate reviewers took the server API, the other server modules, the agents and installers, the web
 pages and the guides, and a second round took the gaps the first one left. Their findings are below.
 
-It lists **two High issues, thirteen Medium issues and four Low issues. All of them are fixed.** Most have a test that fails on the code
+It lists **two High issues, fourteen Medium issues and five Low issues. All of them are fixed.** Most have a test that fails on the code
 without the fix.
 
 Read [What was run and what was not](#what-was-run-and-what-was-not) before you rely on it. This review is narrower than the one for
@@ -58,8 +58,13 @@ Read [What was run and what was not](#what-was-run-and-what-was-not) before you 
   link and, at the next restart, read or overwrite a file as root. The container stops with a message when it finds a link. In 8.0.2.
 - **The bare-metal install scripts did the same** when you ran one again over a prepared data folder. They refuse links now. In 8.0.2.
 
+- **A read-only or MCP API key could acknowledge, unacknowledge, resolve and reopen alerts.** The setting that lets viewers do so
+  covers people who sign in, and a key passed the same check. Such a key is refused now.
+
 ## Low
 
+- `GET /api/config` sent the AI hunt settings and the AI server address to viewers and other users who are not administrators.
+  The hunt's settings are read from the AI hunt page only, and the AI block goes to administrators.
 - `log_watch` could read WireGuard and NetworkManager secrets and two password backup files. They are refused now.
 - The Linux log sweep followed a link that an unprivileged account had put in its log folder, to any file root can read.
 - The WireGuard helper accepted a value with a trailing newline. No injection was found.
@@ -91,12 +96,14 @@ took host configuration that the server had not signed. The flag closes those to
 | Authorization matrix over HTTP, on a seeded copy on one machine | 1,129 operations, as anonymous, session, API key and host token callers, with and without tenants | ran to the end; see below |
 
 **The authorization matrix.** A role limited to a group, a role limited to a tag and a key limited to a group were refused on every
-host route outside their scope that was tried (96, 92 and 21 operations). The rest of its answers were not read one by one, so this
-review claims no result from them. It ran on a copy of the tree taken during the sweep, before the last changes to the web pages.
+host route outside their scope that was tried (96, 92 and 21 operations). None of the 1,137 operations that the gate model
+expected to be refused but were not answered with a success (404, 405 or 400 only), and the writes that limited callers
+were allowed turned up the alert finding above and nothing else. The successful reads of read-only callers were not
+judged one by one, so this review claims no result from them. It ran on a copy of the tree taken during the sweep, before the last changes to the web pages.
 
 Not done in this review, so do not read a clean result into them:
 
-- semgrep was run on the files changed since 8.0.2, and its results were not read.
+- semgrep was run on the files changed since 8.0.2: 28 results, all read, all false positives.
 - gitleaks and CodeQL were not run.
 - No separate probe of the new AI hunt routes as different callers. The authorization matrix and the existing tests are
   what covers them.
