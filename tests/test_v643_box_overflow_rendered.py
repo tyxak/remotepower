@@ -181,6 +181,7 @@ CARD_ROWS = {
 # Boxes (by id) that hold many rows on purpose, and the reason. An undeclared exemption is indistinguishable from a
 # box nobody has looked at.
 MANY_ROWS_EXEMPT = {
+    'aihunt-settings': 'the settings form of the AI hunt, rows of fields and not of data; its one list, the host picker, scrolls (`scroll-cap-sm`)',
     'docs-container': 'the Documentation page IS a document: it scrolls at page level like every long-form page',
     'cal-grid': 'the month grid of the Calendar: 42 cells whatever the data, a layout and not a list',
     'reports-capacity': 'three top-5 lists (Top CPU, memory, disk): the server cuts each at five, `_top(lst, n=5)` in api.py, '
