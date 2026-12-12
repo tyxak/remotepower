@@ -5,7 +5,7 @@ All notable changes to RemotePower. Newest first.
 Per-release notes (`docs/vX.Y.Z.md`) and security reviews are kept for the last three
 releases only; for an older release the entry below is the record.
 
-## v8.0.4 — "H0untMatters" — unreleased (test)
+## v8.0.4 — "H0untMatters" — 2026-12-12
 
 An AI hunt over the hosts' logs: a language model reads the new lines on a timer, what looks like an attack raises an alert,
 and the attacking address can be blocked. The release page is [docs/v8.0.4.md](docs/v8.0.4.md), the guide

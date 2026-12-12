@@ -109,7 +109,9 @@ Not done in this review, so do not read a clean result into them:
   what covers them.
 - Of the other routes, an API key was tried on the signing actions, a password change, the two-factor actions, clearing the audit
   log, the web terminal and SSH gateway keys. None but the signing actions let it through.
-- The full test suite, Postgres and the browser tests.
+- The release gate ran on the commit `130fbc6d`, which differs from the release commit in the date in the CHANGELOG and in this sentence. It ran every test module on the JSON store, browser tests
+  included (31,778 tests), and on SQLite without them (30,575 tests), the PostgreSQL tests (29), the suite as the CI runner runs it, the suite inside the release tarball, bandit and a CodeQL scan with the configuration that production uses.
+  One browser test failed once in the tarball run, on a row the page redrew while the test was scrolling to it; it passed in the other browser run and alone.
 - Scans of a running web server (nmap, nikto, nuclei, wapiti).
 - A real language model, a real Cloudflare list, a real satellite, and a Windows or macOS host.
 - The SSH gateway, the key server and most of the web terminal were not read.
