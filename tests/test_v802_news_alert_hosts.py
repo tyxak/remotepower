@@ -361,9 +361,10 @@ class TestWhoReadsTheNewsAlert(_NewsVis):
 
     def test_the_problems_list_follows_the_same_rule_wherever_it_lists_the_row(self):
         self.four_alerts()
-        everything = self.problem_titles('platform')
+        # The alerts of one kind share a row, titled by the newest one this reader may see, so two readers can see two
+        # titles. A reader's row is held against that reader's own inbox, not against the platform operator's row.
         for who in ('oviewer', 'gviewer', 'badmin'):
-            self.assertLessEqual(self.problem_titles(who), everything, who)
+            self.assertLessEqual(self.problem_titles(who), self.alert_titles(who), who)
         self.assertFalse(self.problem_titles('badmin'))
         self.assertNotIn('Another tenant', self.problem_titles('oviewer'))
         self.assertNotIn('Both groups', self.problem_titles('gviewer'))
