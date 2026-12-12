@@ -196,7 +196,7 @@ class TestTheCard(unittest.TestCase):
             page.wait_for_selector("#audit-sec-snmp", state="attached", timeout=30000)
             page.evaluate("() => { _drawerAuditLoaded.snmp = true; _loadAuditSection('snmp'); }")
             page.wait_for_function(
-                "() => /not configured or unreachable/.test((document.getElementById('audit-body-snmp') || {}).textContent || '')",
+                "() => /SNMP polling is off for this host/.test((document.getElementById('audit-body-snmp') || {}).textContent || '')",
                 timeout=30000)
             self.assertEqual(asked, [], "the deep read was requested for a host whose SNMP polling is off")
         finally:

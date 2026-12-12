@@ -6657,6 +6657,8 @@
     'Custom scripts':          { fr: 'Scripts personnalisés', de: 'Benutzerdefinierte Skripte', zh: '自定义脚本', hi: 'कस्टम स्क्रिप्ट', es: 'Scripts personalizados', ar: 'نصوص برمجية مخصصة' },
     'Generate certificate':    { fr: 'Générer un certificat', de: 'Zertifikat generieren', zh: '生成证书', hi: 'प्रमाणपत्र बनाएँ', es: 'Generar certificado', ar: 'إنشاء شهادة' },
     'Generate Docker compose': { fr: 'Générer un Docker Compose', de: 'Docker-Compose generieren', zh: '生成 Docker compose', hi: 'Docker compose बनाएँ', es: 'Generar Docker compose', ar: 'إنشاء Docker compose' },
+    'Release key':             { fr: 'Clé de version', de: 'Release-Schlüssel', zh: '发布密钥', hi: 'रिलीज़ कुंजी', es: 'Clave de versión', ar: 'مفتاح الإصدار' },
+    'Post-quantum':            { fr: 'Post-quantique', de: 'Post-Quanten', zh: '后量子', hi: 'पोस्ट-क्वांटम', es: 'Poscuántico', ar: 'ما بعد الكم' },
     'Diagnostics bundle':      { fr: 'Ensemble de diagnostics', de: 'Diagnosepaket', zh: '诊断包', hi: 'डायग्नोस्टिक्स बंडल', es: 'Paquete de diagnóstico', ar: 'حزمة التشخيص' },
     'Add a passkey':           { fr: 'Ajouter une clé d\'accès', de: 'Passkey hinzufügen', zh: '添加通行密钥', hi: 'पासकी जोड़ें', es: 'Añadir una passkey', ar: 'إضافة مفتاح مرور' },
     'Sign in with a passkey':  { fr: 'Se connecter avec une clé d\'accès', de: 'Mit Passkey anmelden', zh: '使用通行密钥登录', hi: 'पासकी से साइन इन करें', es: 'Iniciar sesión con passkey', ar: 'تسجيل الدخول بمفتاح مرور' },
