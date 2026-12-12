@@ -28198,7 +28198,7 @@ async function _loadAuditSection(key) {
         badge.textContent = 'loaded';
         body.innerHTML = `<div class="sysinfo-row">` +
           pairs.map(([k, v, sk, unit = '%']) => {
-            const lv  = mst[sk] || 'ok';       // Load has no % but is judged by the CPU state, as before
+            const lv  = unit ? (mst[sk] || 'ok') : 'ok';
             const cls = lv === 'critical' ? 'c-red' : lv === 'warning' ? 'c-amber' : '';
             return `<div class="sysinfo-pill">
               <div class="label">${escHtml(k)}</div>

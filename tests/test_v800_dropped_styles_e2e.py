@@ -187,9 +187,9 @@ class TestWhatThePageDraws(unittest.TestCase):
         got = self.metric_tiles({"cpu:": "critical", "memory:": "warning"})
         self.assertEqual(got["CPU"], self.probe["c-red"], got)
         self.assertEqual(got["Memory"], self.probe["c-amber"], got)
-        # Load is judged by the CPU state key ('cpu:'), so it follows the CPU tile; Swap and the root disk have states of their own, and both are ok here
-        self.assertEqual(got["Load"], got["CPU"], got)
-        for ok_tile in ("Swap", "Disk /"):
+        # 8.0.4: a load average is a number of processes, not a share of the CPU, so the CPU state does not colour it; Swap and the root disk have states of their own, and both are ok here
+        self.assertEqual(got["Load"], got["Swap"], got)
+        for ok_tile in ("Load", "Swap", "Disk /"):
             self.assertNotIn(got[ok_tile], (self.probe["c-red"], self.probe["c-amber"]), got)
         self.assertEqual(got["Swap"], got["Disk /"], "two ok tiles read the same")
 

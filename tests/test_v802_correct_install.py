@@ -22,6 +22,7 @@ What each class holds (every one of them ran red on the tree before the change):
 import os
 import re
 import shutil
+import site
 import subprocess
 import sys
 import tempfile
@@ -41,7 +42,8 @@ _STORAGE_VARS = ('RP_STORAGE_BACKEND', 'RP_PG_DSN', 'RP_PG_READ_DSN', 'RP_DATA_D
 
 def _clean_env(**extra):
     env = {k: v for k, v in os.environ.items() if k not in _STORAGE_VARS}
-    env.update({'NO_COLOR': '1', 'TERM': 'dumb', 'PYTHONDONTWRITEBYTECODE': '1'})
+    # the tool runs with a home of its own: keep the account's package folder in reach, where a developer's psycopg may live
+    env.update({'NO_COLOR': '1', 'TERM': 'dumb', 'PYTHONDONTWRITEBYTECODE': '1', 'PYTHONUSERBASE': site.getuserbase()})
     env.update(extra)
     return env
 
@@ -396,7 +398,8 @@ class TestPasswdToolTakesTheBackendFromApiEnv(_Tool):
 
 
 def _pg_dsn():
-    dsn = os.environ.get('RP_PG_TEST_DSN')
+    # its own database when one is named, so this module's TRUNCATE does not meet the truncates of tests.test_pg in a parallel run
+    dsn = os.environ.get('RP_PG_TEST_DSN_TOOL') or os.environ.get('RP_PG_TEST_DSN')
     if dsn:
         return dsn
     f = Path.home() / '.rp_pg_test_dsn'
