@@ -662,25 +662,26 @@ def run_netconfig_backup_if_due():
         if now - int(st.get('last_run') or 0) < interval:
             return
         st['last_run'] = now
-    pending = []
-    for dev_id, dev in (A.load(A.DEVICES_FILE) or {}).items():
-        if not isinstance(dev, dict) or dev.get('quarantined'):
-            continue
-        if not A._netconf_kind(dev):
-            continue
+    targets = [(dev_id, dev) for dev_id, dev in (A.load(A.DEVICES_FILE) or {}).items()
+               if isinstance(dev, dict) and not dev.get('quarantined') and A._netconf_kind(dev)]
+    A._in_sweep_lanes('run_netconfig_backup_if_due', targets, _back_up_appliances)
+
+
+def _back_up_appliances(group):
+    """Archive the running config of each appliance of `group` [(dev_id, dev)], and report each change as it is found."""
+    for dev_id, dev in group:
         try:
             text = A._netconf_fetch(dev_id, dev)
         except Exception as e:
             A.sys.stderr.write(f'[remotepower] netconfig backup failed '
                                f'dev={dev_id}: {str(e)[:160]}\n')
             continue
-        if not text:
+        if not text or A._gone_since(dev_id):
             continue
         rev, changed = A._netconf_store_revision(dev_id, text)
-        if changed:
-            pending.append((dev_id, dev, rev))
-    # fire_webhook takes its own locks — outside every _LockedUpdate above.
-    for dev_id, dev, rev in pending:
+        if not changed:
+            continue
+        # fire_webhook takes its own locks — outside every _LockedUpdate above.
         try:
             A.fire_webhook('netconfig_changed', {
                 'device_id': dev_id,

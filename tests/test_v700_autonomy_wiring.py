@@ -55,7 +55,7 @@ class _Base(unittest.TestCase):
         # fixture was reading someone else's rows.
         for n in ('DEVICES_FILE', 'ALERTS_FILE', 'CONFIG_FILE', 'SERVICES_FILE', 'LLDP_NEIGHBORS_FILE', 'BACKUP_JOBS_FILE',
                   'AUTONOMY_POLICY_FILE', 'AUTONOMY_RECEIPTS_FILE', 'CMDS_FILE',
-                  'INCIDENT_MEMORY_FILE', 'TENANTS_FILE', 'USERS_FILE'):
+                  'INCIDENT_MEMORY_FILE', 'TENANTS_FILE', 'USERS_FILE', 'CMD_OUTPUT_FILE'):
             if hasattr(api, n):
                 self._saved[n] = getattr(api, n)
                 setattr(api, n, self.d / self._saved[n].name)

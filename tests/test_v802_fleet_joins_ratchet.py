@@ -68,9 +68,7 @@ READ = {
     'api.py:handle_device_timeline': 'a per-host route: the router runs _enforce_device_scope first, and it reads by id (R20)',
     'api.py:handle_drift_fetch_content': 'a per-host route: the router runs _enforce_device_scope first, and it reads by id (R20)',
     'api.py:handle_services_device': 'a per-host route: the router runs _enforce_device_scope first, and it reads by id (R20)',
-    'api.py:run_agentless_reachability_if_due': 'the targets go through _agentless_host and _tenant_probe_address (R20)',
-    'snmp_device_handlers.py:run_snmp_if_history_if_due': 'the targets go through _device_snmp_target (R20)',
-    'netappliance_handlers.py:run_netconfig_backup_if_due': 'the targets go through _routeros_target (R20)',
+    'api.py:_probe_agentless': 'the lane of that sweep: writes by host id, and skips a row whose address, read again through _agentless_host, is no longer the one pinged',
     'autonomy_ops_handlers.py:_blast_radius_for': 'a join by group and cmdb.function that no host record can satisfy today (no record carries cmdb): dead (R20)',
     'edge_blocklist_handlers.py:_sync': 'the edge list takes the evidence of the hosts that saw an address, an operator\'s host as well as a tenant\'s: the decided policy of the evidence ledger (listed under Known and unchanged in the review) (R20)',
 }

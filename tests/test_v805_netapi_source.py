@@ -25,6 +25,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent / 'server' / 'cgi-
 
 import edge_blocklist as eb  # noqa: E402
 import ip_intel  # noqa: E402
+import safe_opener  # noqa: E402
 import ipintel_store  # noqa: E402
 from test_ip_intel import _fresh_api  # noqa: E402
 from test_v730_edge_blocklist_sync import OFFICE, T, _Lists, ips  # noqa: E402
@@ -169,10 +170,11 @@ class TestTheTransport(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.api = _fresh_api()
-        # the guard refuses loopback; the client behind it is the same urllib. Put back afterwards: a handler module keeps the
-        # api module that bound it last, and a later test must not reach an opener without the guard through it.
+        # the guard refuses loopback; the client behind it is the same urllib, with the same time limit on its answers. Put back
+        # afterwards: a handler module keeps the api module that bound it last, and a later test must not reach an opener without
+        # the guard through it.
         unguarded = mock.patch.object(cls.api, '_ssrf_safe_opener',
-                                      lambda **kw: urllib.request.build_opener(urllib.request.ProxyHandler({})))
+                                      lambda **kw: safe_opener.strip_local_schemes(urllib.request.build_opener(urllib.request.ProxyHandler({}))))
         unguarded.start()
         cls.addClassCleanup(unguarded.stop)
 
@@ -216,7 +218,7 @@ class TestTheTransport(unittest.TestCase):
         server = _Drip(b'')
         self.addCleanup(server.close)
         begun = time.monotonic()
-        with mock.patch.object(mod, 'ANSWER_WITHIN_S', 1):
+        with mock.patch.object(safe_opener, 'ANSWER_WAIT_S', 1):
             status, body = mod._ip_intel_http_send({'method': 'GET', 'url': server.url, 'text': True, 'timeout': 1})
         self.assertEqual(status, 0)
         self.assertIn('TimeoutError', body['message'])

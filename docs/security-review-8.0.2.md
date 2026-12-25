@@ -9,7 +9,7 @@ final tree, and that second run found nine more things the first had not reached
 
 Most of what it found is **not new in this release. It is in 8.0.0**, which is the version in production, and in most cases in 7.5.0 too. Each finding was run against the
 8.0.0 code, and the ones that only exist in code new in this release are marked below. That is why the Security section of the release notes is long, and why
-[v8.0.2.md](v8.0.2.md) says what to do after you update.
+the 8.0.2 entry in the [changelog](../CHANGELOG.md) says what to do after you update.
 
 It found **fourteen High issues, twenty-three Medium issues and twelve Low issues in the first run, and seven Medium and two Low issues more in the second. Every one of
 them is fixed.** Nothing rated Medium or higher is open. The tests written for this review fail on the code without its fix. The list of things that are not attacks and stay as
@@ -209,7 +209,7 @@ is rated High by one reader and Medium by the other (a tenant defines a smart gr
 
 A last read was made by three people who had not written what they read: one on the commands and the agents, one on authorization and tenants, one on what the code does with
 hostile or very large input. They read the batch of the release's nineteen last commits and ran what they claimed before it was fixed. It was 29 findings: 9 Medium, 1 Low to
-Medium and 19 Low (four pairs name one problem twice). All of them are fixed. Four of them are older than this release and are in the Security section of [v8.0.2.md](v8.0.2.md):
+Medium and 19 Low (four pairs name one problem twice). All of them are fixed. Four of them are older than this release and are in the Security section of the 8.0.2 entry in the [changelog](../CHANGELOG.md):
 a tenant administrator and the operator's blueprints, a caller with no credentials and the host ids, the missing ceiling on open enrolment tokens, and the bare `winget`. The rest are
 in features that are new in 8.0.2 (approving new hosts, the Agent console, the browser extension list, the cleaners of what a host reports, the PDF, the pinned counts on Home).
 The authorization matrix and the two cross-tenant matrices were run again on the final tree.

@@ -32,6 +32,7 @@ READ = {
     ('api.py', '_OIDC_METADATA_CACHE'): ('config', 'the metadata of each issuer that is saved, for an hour; cleared when the single sign-on settings change'),
     ('api.py', '_OTLP_SPAN_BUFFER'): ('bounded', 'the spans of the trace exporter, flushed at its interval and cut at its own limit'),
     ('api.py', '_OTLP_SPAN_STATE'): ('scalar', 'the time of the last flush'),
+    ('api.py', '_PERSONAL_SPENT'): ('config', 'the time that deliveries to an account\'s own destinations took, for each account and tenant that sent to one of late: dropped once it says nothing (8.0.5)'),
     ('api.py', '_PINNED_COUNTS'): ('bounded', 'the counts of the pinned queries of Home: at most MAX_HOME_QUERIES for a person, kept 30 seconds'),
     ('api.py', '_ROW_CACHE'): ('bounded', 'the stores that were read last, by the size of their text (RP_ROW_CACHE_MB), the ones read longest ago leave first'),
     ('api.py', '_ROW_CACHE_SAMPLE'): ('scalar', 'a counter of one element'),
@@ -52,11 +53,16 @@ READ = {
     ('storage.py', '_CONNS'): ('code keys', 'one connection for each data directory'),
     ('storage.py', '_NETFS_CACHE'): ('code keys', 'one verdict for each path of the data directory'),
     ('storage_pg.py', '_SCHEMA_OK'): ('scalar', 'the process and the generation that the schema was checked for'),
+    ('sweep_lanes.py', '_at_work'): ('self-removing', 'the thread at work for each sweep and tenant: the ended ones are taken out before one is added, so it holds those at work (8.0.5)'),
+    ('sweep_lanes.py', '_queues'): ('self-removing', 'the sends waiting in each queue: its thread takes the key out when nothing is left, and each queue holds QUEUE_ALL_MAX at most (8.0.5)'),
+    ('sweep_lanes.py', '_workers'): ('self-removing', 'the thread of each send queue: the ended ones are taken out before one is added (8.0.5)'),
     ('store_shapes.py', '_WARNED'): ('code keys', 'the places in the source that have warned once'),
     ('wsgi.py', '_DROPPED'): ('scalar', 'the time and the count of the last line about a body that was not read'),
 }
 # What an object keeps (`self.x = {}`), in the daemons and the handler modules: a module-level scan cannot see these, and a daemon has no module-level table at all.
 READ_OBJECTS = {
+    ('api.py', '_Spent.by'): ('config', 'the accounts whose delivery time counts against one budget: at most one row for each, taken out as the time comes back and emptied by a hold (8.0.5)'),
+    ('sweep_lanes.py', '_Queue.turns'): ('self-removing', 'the accounts with sends waiting in one queue: an account leaves when its last send is taken; QUEUE_MAX each, QUEUE_ALL_MAX in all (8.0.5)'),
     ('flow/flow_parse.py', 'TemplateCache._t'): ('bounded', 'the templates of the exporters: 4,096, and the table is cleared when it is full (a hostile exporter cannot grow it)'),
     ('ip_intel_handlers.py', '_HostShares.hosts_in'): ('transient', 'the hosts that share an address, for one pass over the evidence; the object lives for one request'),
     ('push/remotepower-push.py', 'PushServer._last_nudge'): ('bounded', 'when each connected host was last nudged: taken out when its connection ends (8.0.2, the twenty-third read), so it holds the hosts that are connected'),

@@ -3350,7 +3350,7 @@ class TestSnmpTrends(_HandlerBase):
 
     def test_records_busiest_disk_to_timeseries(self):
         cap = {}
-        api._record_metrics = lambda dev_id, si: cap.update({'dev': dev_id, 'si': si})
+        api._record_metrics = lambda dev_id, si, **k: cap.update({'dev': dev_id, 'si': si})
         api._snmp_cpu_avg_pct = lambda e: 30.0
         api._snmp_memory_used_pct = lambda e: 50.0
         api._snmp_storage_mounts = lambda e: [{'descr': '/', 'used_pct': 70.0},

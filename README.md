@@ -21,7 +21,7 @@ listens on the managed host.
 [![Docker](https://img.shields.io/badge/ghcr.io-remotepower-blue.svg)](docs/install.md#docker-one-liner-alternative)
 [![Nginx](https://img.shields.io/badge/server-Nginx-green.svg)](https://nginx.org)
 [![Python](https://img.shields.io/badge/python-3.10+-yellow.svg)](https://python.org)
-[![Version](https://img.shields.io/badge/version-8.0.4-blue.svg)](https://github.com/tyxak/remotepower/releases)
+[![Version](https://img.shields.io/badge/version-8.0.5-blue.svg)](https://github.com/tyxak/remotepower/releases)
 [![Wiki](https://img.shields.io/badge/docs-wiki-blue.svg)](https://github.com/tyxak/remotepower/wiki)
 [![Discussions](https://img.shields.io/badge/community-discussions-blueviolet.svg)](https://github.com/tyxak/remotepower/discussions)
 
@@ -208,6 +208,8 @@ recipes → [docs/cookbook.md](docs/cookbook.md).
 
 ### Recent releases
 
+- **v8.0.5 "Bl0ckMatters"** — a security fix: a slow server, which any account could supply through a personal webhook, could
+  stop every scheduled check. And the edge blocklist can take NetAPI's list of compromised addresses, with no account.
 - **v8.0.4 "H0untMatters"** — an AI hunt: a language model (Claude or a local one) reads your hosts' new log lines on a timer,
   raises an alert for what looks like an attack and, when you choose, blocks the address on the host or at Cloudflare.
 - **v8.0.3 "Crypt0Matters"** — post-quantum cryptography: agent updates and commands signed with ML-DSA-87 beside the GPG key,
@@ -228,15 +230,6 @@ recipes → [docs/cookbook.md](docs/cookbook.md).
   hosts' sensors sent, and an address that fail2ban, CrowdSec or a honeypot has already banned can be blocked without a
   reputation score, if you tick one box. The CVE scan checks Debian and Ubuntu hosts by source package, so their libraries,
   SSH server and kernel are covered, and shows RPM and Alpine hosts the findings that an epoch or a revision used to hide.
-- **v8.0.0 "Pil0tMatters"** — the first release of a new major version, about what you can adjust and what
-  the agent finds on its own. You can set the text size from 80% to 300%, show a long page as tabs or as one
-  page, and keep up to eight named layouts for Home. Ten setup tasks have a wizard: a host, a notification
-  destination, an integration, e-mail, single sign-on and five sidecars. The Linux agent finds the apps a host
-  runs, out of the 63 it knows, and offers a monitor and a connector for each. New are three connectors
-  (Tailscale, Headscale and Cloudflare Tunnel), an Apprise destination, four monitor types (SMTP, IMAP, SSH
-  banner and NTP), a Traffic view of the addresses your Linux hosts talk to, Detections that look at what a host does, a read-only MCP endpoint and
-  automatic image updates with a rollback; the last four are off until you switch them on. Reading the whole code once more found one High issue, nine Medium issues, eight Low or
-  hardening items and one informational item, and every one is fixed. Update the agents.
 
 Older releases are in the [changelog](CHANGELOG.md), and the notes of the last three
 are in [docs/](docs/README.md).

@@ -202,9 +202,6 @@ STOP_AT = {
 
 # What is left, by (function, store): each is a bare read and save of a store a host reaches, kept on purpose.
 EXEMPT = {
-    ('_record_metrics', 'METRICS_FILE'):
-        'the branch of the JSON backend only; the SQL backends, which are the default, append one row to a table. A lost '
-        'update there is one point of a chart, and the JSON store keeps the last window of every host in one blob',
     ('_persist_monitor_results', 'MON_HIST_FILE'):
         'the branch of the JSON backend only (the SQL backends write the rows that ran); a lost update is one entry of a '
         'monitor history, and the state that decides an alert is kept in the settings document',

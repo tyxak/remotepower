@@ -34,7 +34,7 @@ import urllib.error
 import urllib.parse
 from pathlib import Path
 
-SERVER_VERSION = '8.0.4'
+SERVER_VERSION = '8.0.5'
 
 DATA_DIR         = Path(os.environ.get('RP_DATA_DIR', '/var/lib/remotepower'))
 USERS_FILE       = DATA_DIR / 'users.json'
@@ -1010,6 +1010,7 @@ import image_registry as image_registry_mod
 import proxmox_client
 import ssrf_ip
 import safe_opener   # 8.0.2: read_capped (a response is read up to a size) and strip_local_schemes
+import sweep_lanes   # 8.0.5: the sweeps that wait on hosts somebody else runs do their waiting in threads of their own
 # v1.11.0: TLS/DNS expiry monitor. Server-side cron-driven probes; results
 # stored alongside the watchlist for UI rendering and webhook alerting.
 import tls_monitor
@@ -3794,7 +3795,7 @@ def _tcp_reach_ping(host, timeout=2, ports=(443, 80, 22)):
     per_port = max(0.3, min(1.0, float(timeout) / max(1, len(ports))))
     for port in ports:
         try:
-            with socket.create_connection((str(host), port), timeout=per_port):
+            with safe_opener.connect_within((str(host), port), timeout=per_port):
                 return True
         except ConnectionRefusedError:
             return True                   # RST — somebody answered
@@ -3908,6 +3909,76 @@ def _ping_hosts(probes):
     return {p[0]: ok for p, ok in zip(probes, answers)}
 
 
+@contextlib.contextmanager
+def _lane_context(sweep, tenant=''):
+    """What a sweep lane (sweep_lanes) needs for the time it runs: request state of its own, its outcome on the sweep health page, and its
+    storage connections closed after it. Each tenant has a row of its own there, so one tenant's good run does not hide another's failing
+    one."""
+    _begin_request()
+    _RCTX.in_lane = True
+    row = f'{sweep} lane {tenant}' if tenant else f'{sweep} lane'
+    try:
+        yield
+        _self_obs_mark(row, True)
+    except Exception as e:
+        _self_obs_mark(row, False, e)
+        raise
+    finally:
+        _end_request()
+        storage.close_thread_connections()
+        storage_pg.close_connection()
+
+
+@contextlib.contextmanager
+def _queue_context():
+    """What a send queue's thread (sweep_lanes.later) needs while it works: request state of its own, and its storage connections closed
+    after it."""
+    _begin_request()
+    _RCTX.queued = True
+    try:
+        yield
+    finally:
+        _end_request()
+        _RCTX.queued = False
+        storage.close_thread_connections()
+        storage_pg.close_connection()
+
+
+_PERSONAL_DROPPED_LOGGED = {}      # account -> when a send that found its queue full was last logged
+
+
+def _personal_later(username, job, event, url):
+    """`job()` sends to an address that `username` chose. From the scheduler and from a request of the app server it goes to a queue, one for
+    each tenant, where accounts take turns, so what raised the alert does not wait for it and one slow address does not hold up everyone
+    else's (8.0.5); elsewhere it runs here."""
+    def one():
+        if getattr(_RCTX, 'queued', False):
+            _LOAD_CACHE.clear()          # a queue thread works on for as long as there is work: each send reads afresh
+        job()
+
+    key = ('personal', _user_tenant(username) if _tenancy_enforced() else '')
+    if not sweep_lanes.later(key, one, _queue_context, turn=username) and _once_an_hour(_PERSONAL_DROPPED_LOGGED, username):
+        _log_webhook(event, url, 'suppressed', f'account {username}: too many personal notifications were waiting to be sent; not sent')
+
+
+def _in_sweep_lanes(sweep, targets, work):
+    """`work(group)` for each tenant's hosts of `targets`, a list of (dev_id, host record, ...), in lanes (sweep_lanes): a tenant's slow hosts
+    hold its own lane and nothing else (8.0.5). A lane can run long; `work` checks _gone_since before it stores an answer."""
+    groups = {}
+    split = _tenancy_enforced()
+    for item in targets:
+        groups.setdefault(_device_tenant(item[1]) if split else '', []).append(item)
+    return sweep_lanes.run(sweep, groups, work, around=functools.partial(_lane_context, sweep))
+
+
+def _gone_since(dev_id):
+    """In a sweep lane, which can run for long: whether the host was deleted while it was being asked."""
+    if not getattr(_RCTX, 'in_lane', False):
+        return False
+    _invalidate_load_cache(DEVICES_FILE)
+    return device_get(dev_id) is None
+
+
 def _mark_unprobeable_manual():
     """8.0.2 (the fourteenth read): an agentless host of a tenant whose address the server may not use (a private address, or a name: a host of a tenant is reached at a public address only) is never
     probed, and in the default mode its state is "up" until something says otherwise, for good. It is put in manual mode (its administrator sets the state), which says what is true. Runs once per
@@ -3947,7 +4018,7 @@ def run_agentless_reachability_if_due():
     if (now - last) < interval:
         return
     _mark_unprobeable_manual()
-    targets = [(did, _agentless_host(d)) for did, d in _load_ro(DEVICES_FILE).items()
+    targets = [(did, d, _agentless_host(d)) for did, d in _load_ro(DEVICES_FILE).items()
               if d.get('agentless') and d.get('reachability', 'icmp') != 'manual'
               and _agentless_host(d)]
     if not targets:
@@ -3970,7 +4041,14 @@ def run_agentless_reachability_if_due():
                                 or AGENTLESS_PING_FAIL_THRESHOLD)
     except (TypeError, ValueError, OverflowError):
         _ping_fail_thresh = AGENTLESS_PING_FAIL_THRESHOLD
+    _in_sweep_lanes('run_agentless_reachability_if_due', targets,
+                    lambda group: _probe_agentless([(did, host) for did, _, host in group], _ping_fail_thresh))
+
+
+def _probe_agentless(targets, _ping_fail_thresh):
+    """Ping `targets` [(dev_id, host)] and write and report what they answered."""
     answers = _ping_hosts(targets)     # no lock held while this waits on the network
+    now = int(time.time())
     transitions = []   # (dev_id, name, online_bool) → fire webhook after the lock
     states = []        # (dev_id, name, online_bool) for EVERY probed device
     with _LockedUpdate(DEVICES_FILE) as store:
@@ -4049,27 +4127,51 @@ def run_routeros_update_check_if_due():
         return
     _claim_cadence_slot('last_routeros_update_check', now)
     import routeros as routeros_mod
-    results = {}   # dev_id -> update dict
+    in_lanes = sweep_lanes.is_detached()
+    targets.sort(key=_routeros_last_tried)
     started = time.time()
-    for dev_id, dev in targets[:25]:
-        if (time.time() - started) > 25:
-            break
-        tgt = _routeros_target(dev)
-        if not tgt:
-            continue
-        host, user, password, verify = tgt
-        try:
-            res = routeros_mod.action(host, user, password, 'check_update', verify=verify)
-            if isinstance(res, dict) and res.get('update'):
-                results[dev_id] = {**res['update'], 'last_checked': now}
-        except Exception as e:
-            sys.stderr.write(f'[remotepower] routeros update check failed {dev_id}: {e}\n')
-    if results:
-        with _LockedUpdate(DEVICES_FILE) as store:
-            for dev_id, upd in results.items():
-                d = store.get(dev_id)
-                if d is not None:
-                    d['routeros_update'] = upd
+    if not in_lanes:
+        targets = targets[:25]     # a request runs this sweep and waits for it: the others get their turn on the next runs
+
+    def ask_routers(group):
+        results = {}   # dev_id -> the update it reported, or None
+        for dev_id, dev in group:
+            if not in_lanes and (time.time() - started) > 25:
+                break
+            tgt = _routeros_target(dev)
+            if not tgt:
+                continue
+            host, user, password, verify = tgt
+            results[dev_id] = None
+            try:
+                res = routeros_mod.action(host, user, password, 'check_update', verify=verify)
+                if isinstance(res, dict) and res.get('update'):
+                    results[dev_id] = {**res['update'], 'last_checked': int(time.time())}
+            except Exception as e:
+                sys.stderr.write(f'[remotepower] routeros update check failed {dev_id}: {e}\n')
+            if len(results) >= 10:
+                _store_routeros_updates(results)
+                results = {}
+        _store_routeros_updates(results)
+
+    _in_sweep_lanes('run_routeros_update_check_if_due', targets, ask_routers)
+
+
+def _routeros_last_tried(target):
+    seen = target[1].get('routeros_update')
+    return _whole_or_zero(seen.get('last_tried')) if isinstance(seen, dict) else 0
+
+
+def _store_routeros_updates(results):
+    """Write what the hosts of `results` reported, and when each was tried, so a run that cannot reach them all starts with the others."""
+    if not results:
+        return
+    with _LockedUpdate(DEVICES_FILE) as store:
+        for dev_id, upd in results.items():
+            d = store.get(dev_id)
+            if d is not None:
+                seen = d.get('routeros_update')
+                d['routeros_update'] = {**(upd or (seen if isinstance(seen, dict) else {})), 'last_tried': int(time.time())}
 
 
 def _offline_thresholds(dev, ttl):
@@ -11018,41 +11120,51 @@ def _webpush_send_all(title, body_text, url_hint='', event=None, payload=None):
         return 0
     payload = json.dumps({'title': title[:120], 'body': body_text[:300],
                           'url': url_hint[:200]})
-    dead = []   # (user, endpoint)
-    sent = 0
+    sent = []       # one entry for each push that was accepted while this call waited
+    for user, slist in list(subs.items()):
+        _personal_later(user, functools.partial(_push_to_account, user, list(slist or []), payload, pem, subject, event, _wp, sent),
+                        event or 'web_push', '(browser push)')
+    return len(sent)
+
+
+def _push_to_account(user, slist, payload, pem, subject, event, _wp, sent):
+    """One notification to each browser that `user` subscribed. Prunes the subscriptions that the push service reports as gone."""
+    dead = []   # endpoint
     # v4.8.0 (SSRF): connect-time peer-IP recheck + no redirects on every push,
     # so a rebinding/redirect can't defeat the subscribe-time endpoint preflight.
-    _wp_opener = _ssrf_safe_opener(allow_loopback=False, no_redirect=True)
     # 8.0.2: the account of a tenant is pushed to an address on the internet only (the same rule as at subscribe time, checked again at the connection)
-    _wp_opener_public = _ssrf_safe_opener(allow_loopback=False, no_redirect=True, allow_private=False)
-    for user, slist in list(subs.items()):
-        _opener = _wp_opener_public if _private_destinations_refused_for(user) else _wp_opener
-        for s in list(slist or []):
-            try:
-                # defence-in-depth SSRF guard (also enforced at subscribe time)
-                if _url_targets_local_or_meta(
-                        urllib.parse.urlparse(s.get('endpoint', '')), allow_loopback=False):
-                    continue
-                if _subscription_refused(s, user):
-                    continue
-                code = _wp.send(s, payload, pem, subject, opener=_opener)
-                if code in (404, 410):
-                    dead.append((user, s.get('endpoint')))
-                elif 200 <= code < 300:
-                    sent += 1
-            except Exception:
-                pass   # transient — keep the subscription
+    opener = (_ssrf_safe_opener(allow_loopback=False, no_redirect=True, allow_private=False) if _private_destinations_refused_for(user)
+              else _ssrf_safe_opener(allow_loopback=False, no_redirect=True))
+    for s in slist:
+        def push(s=s):
+            # defence-in-depth SSRF guard (also enforced at subscribe time). In here because its name lookups are time spent on this
+            # destination too.
+            if _url_targets_local_or_meta(
+                    urllib.parse.urlparse(s.get('endpoint', '')), allow_loopback=False):
+                return 0
+            if _subscription_refused(s, user):
+                return 0
+            return _wp.send(s, payload, pem, subject, opener=opener)
+        try:
+            tried, code = _personal_deliver(user, push, event or 'web_push', s.get('endpoint', ''))
+            if not tried:
+                break
+            if code in (404, 410):
+                dead.append(s.get('endpoint'))
+            elif 200 <= code < 300:
+                sent.append(user)
+        except Exception:
+            pass   # transient — keep the subscription
     if dead:
         try:
             with _LockedUpdate(PUSH_SUBS_FILE) as store:
-                for user, ep in dead:
-                    store[user] = [s for s in (store.get(user) or [])
-                                   if s.get('endpoint') != ep]
-                    if not store[user]:
-                        store.pop(user, None)
+                left = [s for s in (store.get(user) or []) if s.get('endpoint') not in dead]
+                if left:
+                    store[user] = left
+                else:
+                    store.pop(user, None)
         except Exception:
             pass
-    return sent
 
 
 def _push_held_reason(event, payload, mw, upstream):
@@ -11123,7 +11235,7 @@ def handle_push_subscribe():
     with _LockedUpdate(PUSH_SUBS_FILE) as store:
         lst = [s for s in (store.get(user) or []) if s.get('endpoint') != endpoint]
         lst.append(clean)
-        store[user] = lst[:10]   # cap subscriptions per user (browsers/devices)
+        store[user] = lst[-10:]   # cap subscriptions per user (browsers/devices): the newest stay, so the browser just added is never the one left out
     respond(200, {'ok': True})
 
 
@@ -11179,17 +11291,24 @@ def handle_push_test():
         respond(400, {'error': 'No push subscription for this account — enable notifications first.'})
     import webpush as _wp
     payload = json.dumps({'title': 'RemotePower', 'body': 'Test notification — push is working.', 'url': ''})
-    ok = 0
+    ok, paused = 0, False
     _wp_opener = _ssrf_safe_opener(allow_loopback=False, no_redirect=True, allow_private=not _private_destinations_refused_for(user))
     for s in subs:
-        try:
+        def send(s=s):
             if _subscription_refused(s, user):      # 8.0.2: an address kept from before the rule is not called either
-                continue
-            if 200 <= _wp.send(s, payload, pem, subject, opener=_wp_opener) < 300:
-                ok += 1
+                return 0
+            return _wp.send(s, payload, pem, subject, opener=_wp_opener)
+        try:
+            # 8.0.5: the account's own destinations, so the same limits as a delivery of an alert: a test button is a request thread too
+            tried, code = _personal_deliver(user, send, 'push_test', s.get('endpoint', ''))
         except Exception:
-            pass
-    respond(200, {'ok': True, 'sent': ok})
+            continue
+        if not tried:
+            paused = True
+            break
+        if 200 <= code < 300:
+            ok += 1
+    respond(200, {'ok': True, 'sent': ok, 'paused': paused})
 
 
 # v3.2.0 (B-fix): inbound webhook + syslog hit log
@@ -11526,6 +11645,25 @@ def _log_rows_view(entries):
     return [dict(e, url=_log_url(e['url'])) if isinstance(e, dict) and e.get('url') else e for e in entries]
 
 
+def _append_log_row(path, row, keep):
+    """`row` at the end of the rolling log at `path`, the last `keep` rows kept, under the log's own lock: sweep lanes and send queues write
+    at the same time, and a load and a save with nothing between them dropped rows (8.0.5). Inside a lock scope it writes as before, so that
+    no lock nests."""
+    def add(log):
+        entries = log.get('entries')
+        log['entries'] = ((entries if isinstance(entries, list) else []) + [row])[-keep:]
+
+    if _locks_held():
+        log = load(path)
+        if not isinstance(log, dict):
+            log = {'entries': log if isinstance(log, list) else []}
+        add(log)
+        save(path, log)
+        return
+    with _LockedUpdate(path) as log:
+        add(log)
+
+
 def _log_webhook(event, url, status, detail=''):
     """Append an entry to the webhook log (last MAX_WEBHOOK_LOG entries)."""
     _watching = getattr(_DELIVERY, 'seen', None)
@@ -11536,27 +11674,15 @@ def _log_webhook(event, url, status, detail=''):
     if _trace is not None:
         _trace.append((status, detail))
     try:
-        wl = load(WEBHOOK_LOG_FILE)
-        # v6.4.2: an install that _log_email had already clobbered has a BARE
-        # LIST on disk, and `.get` on it raised straight into the `except
-        # Exception: pass` below — so webhook logging stayed permanently dead
-        # even after the write-side fix. Migrate the shape on read.
-        if isinstance(wl, list):
-            wl = {'entries': wl}
-        elif not isinstance(wl, dict):
-            wl = {}
-        entries = wl.get('entries')
-        if not isinstance(entries, list):
-            entries = []
-        entries.append({
+        # v6.4.2: an install that _log_email had clobbered has a BARE LIST on disk. The loader wraps it (store_shapes), so the row is added
+        # to the map either way.
+        _append_log_row(WEBHOOK_LOG_FILE, {
             'ts':     int(time.time()),
             'event':  str(event)[:64],
             'url':    _log_url(url),
             'status': str(status)[:16],
             'detail': str(detail)[:512],
-        })
-        wl['entries'] = entries[-MAX_WEBHOOK_LOG:]
-        save(WEBHOOK_LOG_FILE, wl)
+        }, MAX_WEBHOOK_LOG)
     except Exception:
         pass
 
@@ -11971,28 +12097,18 @@ def _log_email(event, recipients, status, detail):
     were never recorded again on that install. Driven both ways.
 
     The bare-list shape is also what old deployments have on disk (the log
-    handler already tolerates both), so this reads either and always writes the
-    canonical dict. Appending — not `insert(0, …)` — because the reader does
-    `reversed(entries)` and expects oldest-first; the email rows had been
-    rendering in the wrong order too.
+    handler already tolerates both); the loader wraps it (store_shapes), so the
+    canonical dict is what gets written. Appending — not `insert(0, …)` —
+    because the reader does `reversed(entries)` and expects oldest-first; the
+    email rows had been rendering in the wrong order too.
     """
     try:
-        wl = load(WEBHOOK_LOG_FILE)
-        if isinstance(wl, list):
-            wl = {'entries': wl}
-        elif not isinstance(wl, dict):
-            wl = {}
-        entries = wl.get('entries')
-        if not isinstance(entries, list):
-            entries = []
-        entries.append({
+        _append_log_row(WEBHOOK_LOG_FILE, {
             'ts':         int(time.time()),
             'event':      f'{event} (email)',
             'status':     status,
             'detail':     f'{plural(len(recipients), "recipient", "recipients")}: {detail}'[:300],
-        })
-        wl['entries'] = entries[-MAX_WEBHOOK_LOG:]
-        save(WEBHOOK_LOG_FILE, wl)
+        }, MAX_WEBHOOK_LOG)
     except Exception:
         pass
 
@@ -16681,6 +16797,109 @@ def _personal_email_allowed(username, cfg=None):
     return bool((cfg if isinstance(cfg, dict) else (_config_ro() or {})).get('tenant_personal_email'))
 
 
+# 8.0.5: an account of any role chooses where its own notifications go (a webhook address, its browsers' push endpoints). One delivery,
+# connecting and the answer together, has PERSONAL_DELIVERY_S, and they are sent from send queues that take turns between accounts
+# (_personal_later). The time a delivery takes beyond PERSONAL_PROMPT_S counts against a budget of PERSONAL_SLOW_S over PERSONAL_WINDOW_S,
+# which comes back as the window passes; an account that uses it up is sent nothing for a while, longer each time in a row. Under tenant
+# isolation the accounts of one tenant share PERSONAL_TENANT_ACCOUNTS times that, each account counted up to its own; when it is used up, the
+# accounts that used it are held, and another account's deliveries get PERSONAL_SUSPECT_S. It joins the held when one of them runs into that
+# limit. A prompt address is never held, however many alerts there are.
+PERSONAL_DELIVERY_S = 10
+PERSONAL_SUSPECT_S = 3
+PERSONAL_PROMPT_S = 3
+PERSONAL_SLOW_S = 30
+PERSONAL_TENANT_ACCOUNTS = 3
+PERSONAL_WINDOW_S = 600
+PERSONAL_HOLD_S = 600
+PERSONAL_HOLD_MAX_S = 86400
+_PERSONAL_SPENT = {}   # ('account' or 'tenant', name) -> _Spent
+_PERSONAL_LOCK = threading.Lock()
+_personal_swept = 0.0  # when the entries that say nothing were last dropped
+
+
+class _Spent:
+    """The slow delivery time counted against one account, or against a tenant (each of its accounts counted up to its own budget)."""
+
+    def __init__(self, now):
+        self.at = now             # come back up to here
+        self.by = {}              # account -> slow seconds
+        self.until = 0.0          # held until
+        self.holds = 0            # holds in a row
+        self.held = frozenset()   # the accounts the hold is on
+
+    def add(self, account, seconds, now, accounts):
+        """Count a delivery of `account` that took `seconds`, against room for `accounts` accounts' budgets. Returns the length of the hold
+        this began and the slow seconds counted, else (0, 0)."""
+        slow = max(0.0, seconds - PERSONAL_PROMPT_S)
+        if now < self.until:      # already held, and not held longer
+            if seconds >= PERSONAL_SUSPECT_S - 0.05:   # under a tenant's hold: a delivery that ran into the short limit joins its account to it
+                self.held = self.held | {account}
+            return 0, 0.0
+        back = (now - self.at) / PERSONAL_WINDOW_S
+        self.at = now
+        self.by = {name: was - back * PERSONAL_SLOW_S for name, was in self.by.items() if was - back * PERSONAL_SLOW_S > 0}
+        if self.holds and now - self.until >= PERSONAL_WINDOW_S and not self.by:
+            self.holds = 0        # a whole window without slow deliveries since the last hold: the next is the short one again
+        if slow:
+            self.by[account] = min(PERSONAL_SLOW_S, self.by.get(account, 0.0) + slow)
+        counted = sum(self.by.values())
+        if counted < accounts * PERSONAL_SLOW_S:
+            return 0, 0.0
+        hold = min(PERSONAL_HOLD_S * 2 ** min(self.holds, 8), PERSONAL_HOLD_MAX_S)
+        self.until, self.holds = now + hold, self.holds + 1
+        self.held, self.by = frozenset(self.by), {}
+        return hold, counted
+
+
+def _personal_forget(now):
+    """Once a window: drop the entries that say nothing any more (all their time has come back, and no hold is recent enough to lengthen
+    the next one), so the table holds the accounts that sent of late."""
+    global _personal_swept
+    if now - _personal_swept < PERSONAL_WINDOW_S:
+        return
+    _personal_swept = now
+    for key in [k for k, s in _PERSONAL_SPENT.items() if now - s.at >= PERSONAL_WINDOW_S and now - s.until >= PERSONAL_WINDOW_S]:
+        del _PERSONAL_SPENT[key]
+
+
+def _personal_deliver(username, send, event, url):
+    """Run `send()`, a delivery to a destination that `username` chose, unless the account is held. (False, None) when nothing was sent,
+    else (True, what `send` returned). `event` and `url` name the delivery in the webhook log when a hold begins."""
+    began = time.monotonic()
+    keys = [(('account', username), 1)]
+    if _tenancy_enforced():
+        tenant = _user_tenant(username)
+        if tenant != DEFAULT_TENANT:
+            keys.append((('tenant', tenant), PERSONAL_TENANT_ACCOUNTS))
+    limit = PERSONAL_DELIVERY_S
+    with _PERSONAL_LOCK:
+        for key, _accounts in keys:
+            spent = _PERSONAL_SPENT.get(key)
+            if spent is not None and began < spent.until:
+                if username in spent.held:
+                    return False, None
+                limit = PERSONAL_SUSPECT_S
+    try:
+        with safe_opener.all_within(limit):
+            return True, send()
+    finally:
+        now = time.monotonic()
+        holds = []
+        with _PERSONAL_LOCK:
+            for key, accounts in keys:
+                spent = _PERSONAL_SPENT.get(key)
+                if spent is None:
+                    spent = _PERSONAL_SPENT[key] = _Spent(began)
+                hold, used = spent.add(username, now - began, now, accounts)
+                if hold:
+                    holds.append((key, hold, used))
+            _personal_forget(now)   # after the charge, so the entries of this delivery are fresh
+        for key, hold, used in holds:
+            who = f'account {username}' if key[0] == 'account' else f'the accounts of tenant {key[1]}'
+            _log_webhook(event, url, 'suppressed', f'{who}: slow personal destinations kept the server waiting {used:.0f} s; '
+                                                  f'nothing more is sent to them for {hold // 60} min')
+
+
 def _deliver_user_notifications(event, payload, message, cfg):
     """W2-20: deliver an event to every user whose personal subscription matches.
     Additive to the global channels; each user's filters (min priority, event
@@ -16725,29 +16944,40 @@ def _deliver_user_notifications(event, payload, message, cfg):
                     and not _device_in_scope(pf, devices.get(dev_id) or {}):
                 continue
         url = str(p.get('webhook_url') or '').strip()
-        if url:
-            dest = {'id': f'user:{username}', 'name': f'{username} (personal)',
-                    'url': url, 'format': _auto_detect_format(url), 'enabled': True,
-                    'personal': True, 'owner': username}
-            try:
-                _dispatch_one_webhook(event, dest, dict(safe_payload), message,
-                                      title, priority, allow_digest=False)
-            except Exception as e:
-                _log_webhook(event, url, 'error',
-                             f'user {username}: {type(e).__name__}: {str(e)[:120]}')
         email = str(p.get('email') or '').strip()
-        if email and '@' in email and str(cfg.get('smtp_host') or '').strip() and _personal_email_allowed(username, cfg):
-            try:
-                subj = f'{title}'[:200]
-                _sent = smtp_notifier.send_email(cfg, [email], subj, message,
-                                                 html_body=smtp_notifier.brand_html(cfg, subj, message),
-                                                 extra_headers={'Auto-Submitted': 'auto-generated'})
-                if isinstance(_sent, dict) and _sent.get('dry_run'):
-                    _log_email(f'{event} (user:{username})', [email], 'dry-run', 'test mode — matched, not sent')    # sandbox mode: nothing was sent
-                else:
-                    _log_email(f'{event} (user:{username})', [email], 'ok', '')
-            except Exception as e:
-                _log_email(f'{event} (user:{username})', [email], 'error', str(e))
+        if not (email and '@' in email and str(cfg.get('smtp_host') or '').strip() and _personal_email_allowed(username, cfg)):
+            email = ''
+        if url or email:
+            _personal_later(username, functools.partial(_send_personal, username, url, email, event, dict(safe_payload), message, title,
+                                                        priority, cfg), event, url or '(personal e-mail)')
+
+
+def _send_personal(username, url, email, event, payload, message, title, priority, cfg):
+    """One account's personal webhook and e-mail for one event."""
+    if url:
+        dest = {'id': f'user:{username}', 'name': f'{username} (personal)',
+                'url': url, 'format': _auto_detect_format(url), 'enabled': True,
+                'personal': True, 'owner': username}
+        try:
+            _personal_deliver(
+                username,
+                lambda: _dispatch_one_webhook(event, dest, payload, message, title, priority, allow_digest=False),
+                event, url)
+        except Exception as e:
+            _log_webhook(event, url, 'error',
+                         f'user {username}: {type(e).__name__}: {str(e)[:120]}')
+    if email:
+        try:
+            subj = f'{title}'[:200]
+            _sent = smtp_notifier.send_email(cfg, [email], subj, message,
+                                             html_body=smtp_notifier.brand_html(cfg, subj, message),
+                                             extra_headers={'Auto-Submitted': 'auto-generated'})
+            if isinstance(_sent, dict) and _sent.get('dry_run'):
+                _log_email(f'{event} (user:{username})', [email], 'dry-run', 'test mode — matched, not sent')    # sandbox mode: nothing was sent
+            else:
+                _log_email(f'{event} (user:{username})', [email], 'ok', '')
+        except Exception as e:
+            _log_email(f'{event} (user:{username})', [email], 'error', str(e))
 
 
 def _send_webhook_to_url(event, safe_payload, message, cfg, only_dest_ids=None):
@@ -17078,7 +17308,7 @@ def _ssrf_safe_opener(allow_loopback=True, ssl_ctx=None, no_redirect=False,
             op.handlers.remove(_h)
     for _scheme in ('file', 'ftp', 'data'):
         op.handle_open.pop(_scheme, None)
-    return op
+    return safe_opener.pace_answers(op)   # 8.0.5: every answer has a time limit
 
 
 # v6.4.2: custom-header validation for a generic webhook destination.
@@ -29068,7 +29298,9 @@ def _cputime_history(dev_id, since=0):
     return out
 
 
-def _record_metrics(dev_id, sysinfo):
+def _record_metrics(dev_id, sysinfo, wait=False):
+    """One sample of a host's load. `wait` (a reading from an SNMP poll) adds it under the store's lock on the JSON backend: the sweep lanes of
+    several tenants poll at once, and two that loaded and saved at the same time lost samples (8.0.5). A heartbeat does not wait."""
     cpu  = sysinfo.get('cpu_percent')
     mem  = sysinfo.get('mem_percent')
     disk = sysinfo.get('disk_percent')
@@ -29119,11 +29351,19 @@ def _record_metrics(dev_id, sysinfo):
         except Exception:
             pass                    # never fail a heartbeat over metrics
         return
+
+    def add(metrics):
+        if dev_id not in metrics:
+            metrics[dev_id] = []
+        metrics[dev_id].append(sample)
+        metrics[dev_id] = metrics[dev_id][-MAX_METRICS:]
+
+    if wait:
+        with _LockedUpdate(METRICS_FILE) as metrics:
+            add(metrics)
+        return
     metrics = load(METRICS_FILE)
-    if dev_id not in metrics:
-        metrics[dev_id] = []
-    metrics[dev_id].append(sample)
-    metrics[dev_id] = metrics[dev_id][-MAX_METRICS:]
+    add(metrics)
     save(METRICS_FILE, metrics)
 
 
@@ -31472,7 +31712,7 @@ def _db_health_probe(host, port, kind, timeout=3):
     """
     _allow_internal = bool(_config_ro().get('allow_internal_monitors', False))
     try:
-        with socket.create_connection((host, port), timeout=timeout) as s:
+        with safe_opener.connect_within((host, port), timeout=timeout) as s:
             try:
                 peer = s.getpeername()[0]
             except (OSError, IndexError):
@@ -31636,7 +31876,7 @@ def _run_one_monitor_check(mtype, target, label, m):
         try:
             port = int(port_s)
             _allow_internal = _allow_internal_monitors()
-            with socket.create_connection((host, port), timeout=3) as _s:
+            with safe_opener.connect_within((host, port), timeout=3) as _s:
                 try:
                     _peer = _s.getpeername()[0]
                 except (OSError, IndexError):
@@ -43903,7 +44143,8 @@ def _record_uptime(dev_id, name, is_online):
         events.append({'ts': int(time.time()), 'online': is_online})
         entry['events'] = events[-500:]
         entry['name'] = name
-        _entity_write_one(UPTIME_FILE, dev_id, entry)
+        # a sweep lane waits for the lock: nothing waits for its thread, and a change it dropped would be seen a run late (8.0.5)
+        _entity_write_one(UPTIME_FILE, dev_id, entry, non_blocking=not getattr(_RCTX, 'in_lane', False))
 
 
 def handle_uptime(dev_id):
@@ -74848,53 +75089,56 @@ def _snmp_os_label(entry):
 SNMP_POLL_WORKERS = 32
 
 
-def _snmp_collect(host, community, port):
+def _snmp_collect(host, community, port, seconds=None):
     """The network half of one device's poll: every SNMP request the sweep makes to it, and nothing else.
 
     Touches no storage, so the sweep can run many of these at once on worker threads (a worker has a cold
     per-request cache and would open a storage connection of its own). Raises, like poll_system, when the
-    device does not answer; the extras are best-effort and fall back to empty."""
+    device does not answer; the extras are best-effort and fall back to empty. Everything asked of the host
+    ends within `seconds` (snmp.HOST_BUDGET_S); a section it did not reach is named in `unread`."""
     import snmp as snmp_mod
+    with snmp_mod.host_budget(seconds):
+        return _snmp_collect_within(snmp_mod, host, community, port)
+
+
+def _snmp_collect_within(snmp_mod, host, community, port):
     result = snmp_mod.poll_system(host, community, port=port, timeout=2.0)
+    unread = []   # 8.0.5: the sections the host's time ran out before: they keep what the poll before read (_do_snmp_poll)
+
+    def section(name, poll, nothing):
+        if unread:
+            unread.append(name)      # nothing more is asked of a host whose time is gone
+            return nothing
+        try:
+            return poll(host, community, port=port, timeout=2.0)
+        except snmp_mod.SnmpBudgetSpent:
+            unread.append(name)
+            return nothing
+        except Exception:
+            return nothing
+
     # v3.2.0 follow-up: gather the lightweight extras alongside
     # sys-group. Each is a small bounded walk (max 24-64 entries) +
     # a few scalars — total adds 0.5-1.5 s per device per sweep.
-    try:
-        processors = snmp_mod.poll_processors(host, community, port=port, timeout=2.0)
-    except Exception:
-        processors = []
-    try:
-        storage = snmp_mod.poll_hr_storage(host, community, port=port, timeout=2.0)
-    except Exception:
-        storage = []
+    processors = section('processors', snmp_mod.poll_processors, [])
+    storage = section('storage', snmp_mod.poll_hr_storage, [])
     sys_obj = result.get('sysObjectID') or ''
-    vendor = {}
-    if sys_obj.startswith('1.3.6.1.4.1.14988'):
-        try:
-            vendor = snmp_mod.poll_mikrotik(host, community, port=port, timeout=2.0)
-        except Exception:
-            vendor = {}
+    vendor = section('vendor', snmp_mod.poll_mikrotik, {}) if sys_obj.startswith('1.3.6.1.4.1.14988') else {}
     # UCD-SNMP — present on net-snmp boxes (Linux, FreeBSD/OPNsense),
     # empty on Mikrotik/proprietary. Cheap (single GET of ~12 OIDs).
-    try:
-        ucd = snmp_mod.poll_ucd_snmp(host, community, port=port, timeout=2.0)
-    except Exception:
-        ucd = {}
+    ucd = section('ucd', snmp_mod.poll_ucd_snmp, {})
     # v3.3.4: Synology DSM health. Probed unconditionally (one cheap GET
     # of the system scalars) — DSM runs net-snmp so its sysObjectID
     # doesn't identify it; poll_synology returns {} for non-Synology and
     # only then walks the disk/RAID tables.
-    try:
-        synology = snmp_mod.poll_synology(host, community, port=port, timeout=2.0)
-    except Exception:
-        synology = {}
+    synology = section('synology', snmp_mod.poll_synology, {})
     return {'result': result, 'processors': processors, 'storage': storage, 'vendor': vendor,
-            'ucd': ucd, 'synology': synology}
+            'ucd': ucd, 'synology': synology, 'unread': unread}
 
 
-def _snmp_collect_all(targets):
-    """{dev_id: collected dict, or the exception the device raised} for `targets`, a list of
-    (dev_id, (host, community, port)), collected concurrently (see SNMP_POLL_WORKERS)."""
+def _snmp_collect_each(targets, workers):
+    """(dev_id, what it answered or the exception it raised) for `targets`, a list of (dev_id, (host, community, port)), each as soon as it is
+    in: `workers` threads at once, and a slow host does not hold back what the others answered."""
     def one(item):
         host, community, port = item[1]
         try:
@@ -74903,12 +75147,14 @@ def _snmp_collect_all(targets):
             return e
 
     if len(targets) <= 1:
-        return {t[0]: one(t) for t in targets}
+        for t in targets:
+            yield t[0], one(t)
+        return
     import concurrent.futures as _cf
-    with _cf.ThreadPoolExecutor(max_workers=min(SNMP_POLL_WORKERS, len(targets)),
-                                thread_name_prefix='rp-snmp') as ex:
-        done = list(ex.map(one, targets))
-    return {t[0]: d for t, d in zip(targets, done)}
+    with _cf.ThreadPoolExecutor(max_workers=min(workers, len(targets)), thread_name_prefix='rp-snmp') as ex:
+        asked = {ex.submit(one, t): t[0] for t in targets}
+        for done in _cf.as_completed(asked):
+            yield asked[done], done.result()
 
 
 def _do_snmp_poll(dev_id, dev, collected=None):
@@ -74949,14 +75195,14 @@ def _do_snmp_poll(dev_id, dev, collected=None):
 
     try:
         if collected is None:
-            collected = _snmp_collect(host, community, port)
+            import snmp as snmp_mod
+            collected = _snmp_collect(host, community, port, seconds=snmp_mod.HOST_BUDGET_REQUEST_S)   # somebody waits for this page
         elif isinstance(collected, BaseException):
             raise collected
         result = collected['result']
-        processors = collected['processors']
-        storage = collected['storage']
-        vendor = collected['vendor']
-        synology = collected['synology']
+        unread = set(collected.get('unread') or ())
+        sections = {key: prev.get(key, nothing) if key in unread else collected[key]
+                    for key, nothing in (('processors', []), ('storage', []), ('vendor', {}), ('synology', {}))}
         now = int(time.time())
         entry = {
             'host':         host,
@@ -74970,22 +75216,22 @@ def _do_snmp_poll(dev_id, dev, collected=None):
             'sysContact':   result.get('sysContact'),
             'sysName':      result.get('sysName'),
             'sysLocation':  result.get('sysLocation'),
-            'processors':   processors,
-            'storage':      storage,
-            'vendor':       vendor,
-            'synology':     synology,
+            **sections,
         }
+        if unread:
+            entry['read_in_part'] = True
+        measured = {**entry, **dict.fromkeys(unread)}   # what was not read is not measured again from the poll before
         # Threshold pipeline — fires metric_warning/critical/recovered
         # events through the existing webhook + alerts inbox plumbing.
         try:
-            process_snmp_metric_thresholds(dev_id, dev, entry)
+            process_snmp_metric_thresholds(dev_id, dev, measured, unread=unread)
         except Exception as e:
             sys.stderr.write(f'[remotepower] snmp threshold proc failed: {e}\n')
         # v3.14.0 fix: record SNMP CPU/mem/disk to the metric time-series so
         # agentless SNMP devices get trend graphs like agent hosts. Collected for
         # every polled device (the agent path records regardless of monitored).
         try:
-            _record_snmp_metrics(dev_id, entry)
+            _record_snmp_metrics(dev_id, measured)
         except Exception as e:
             sys.stderr.write(f'[remotepower] snmp metric record failed: {e}\n')
         # Recover transition: previously failing → now ok
@@ -75113,14 +75359,23 @@ def run_snmp_polls_if_due():
         return
     # Bump the marker BEFORE polling so a parallel CGI doesn't double-fire
     _claim_cadence_slot('last_snmp_poll', now)
-    # The requests go out together; what each device answered is then applied one device at a time, since
-    # that half writes the SNMP store, the metric history and the alerts.
-    collected = _snmp_collect_all([(did, _device_snmp_target(d)) for did, d in targets])
-    for dev_id, dev in targets:
-        try:
-            _do_snmp_poll(dev_id, dev, collected.get(dev_id))
-        except Exception as e:
-            sys.stderr.write(f'[remotepower] snmp poll failed for {dev_id}: {e}\n')
+    # The requests of a tenant's hosts go out together (a share of the workers when several tenants have hosts); what each answered is applied
+    # as it comes in, one host at a time, since that half writes the SNMP store, the metric history and the alerts.
+    split = _tenancy_enforced()
+    workers = max(8, SNMP_POLL_WORKERS // len({_device_tenant(d) if split else '' for _, d in targets}))
+
+    def poll(group):
+        by_id = dict(group)
+        for dev_id, collected in _snmp_collect_each([(did, _device_snmp_target(d)) for did, d in group], workers):
+            try:
+                if _gone_since(dev_id):
+                    continue
+                _invalidate_load_cache(SNMP_DATA_FILE)
+                _do_snmp_poll(dev_id, by_id[dev_id], collected)
+            except Exception as e:
+                sys.stderr.write(f'[remotepower] snmp poll failed for {dev_id}: {e}\n')
+
+    _in_sweep_lanes('run_snmp_polls_if_due', targets, poll)
 
 
 # ── v3.3.4: container image-update detection ───────────────────────────────
@@ -75272,22 +75527,25 @@ def _scan_images(refs, fleet, cfg, force=False):
         # without them is public and its digest is every organisation's, and an image that needs them is marked `authed`: its digest is the operator's to read and no host of a tenant reads it.
         creds = None if _tenant_only else creds_by_registry.get(registry)
         authed = False
+        # 8.0.5: the run has `budget` seconds, checked between images; the requests of one image end by then too (and get two timeouts at least)
+        within = max(2 * IMAGE_SCAN_HTTP_TIMEOUT, started + budget - time.time())
         try:
-            dig = None
-            if creds:
-                try:
+            with safe_opener.all_within(within):
+                dig = None
+                if creds:
+                    try:
+                        dig = image_registry_mod.remote_digest(
+                            registry, repository, tag, creds=None,
+                            timeout=IMAGE_SCAN_HTTP_TIMEOUT,
+                            opener=_img_opener, url_guard=_img_guard)
+                    except Exception:    # nosec B110 -- a private repository refuses the anonymous request; the next one carries the credentials
+                        dig = None
+                if not dig:
                     dig = image_registry_mod.remote_digest(
-                        registry, repository, tag, creds=None,
+                        registry, repository, tag, creds=creds,
                         timeout=IMAGE_SCAN_HTTP_TIMEOUT,
                         opener=_img_opener, url_guard=_img_guard)
-                except Exception:    # nosec B110 -- a private repository refuses the anonymous request; the next one carries the credentials
-                    dig = None
-            if not dig:
-                dig = image_registry_mod.remote_digest(
-                    registry, repository, tag, creds=creds,
-                    timeout=IMAGE_SCAN_HTTP_TIMEOUT,
-                    opener=_img_opener, url_guard=_img_guard)
-                authed = bool(dig and creds)
+                    authed = bool(dig and creds)
             if dig and not authed:
                 # 8.0.2 (the seventeenth read): a registry on a private network answers the server and nobody else, so what it says about an image is the operator's to read whether or not the request carried
                 # credentials (an anonymous answer from 10.9.8.7 told a tenant which of the operator's images the operator runs)
@@ -80039,9 +80297,7 @@ def _exec_gated(dev_id, dev, now=None, windows=None):
 def log_suppression(event, payload, info):
     """Append an entry to the maintenance-suppression audit trail."""
     try:
-        log = load(MAINT_SUPPRESS_LOG)
-        entries = log.get('entries') or []
-        entries.append({
+        _append_log_row(MAINT_SUPPRESS_LOG, {
             'ts':         int(time.time()),
             'event':      event,
             'device_id':  payload.get('device_id', ''),
@@ -80049,10 +80305,7 @@ def log_suppression(event, payload, info):
             'reason':     info.get('reason', ''),
             'scope':      info.get('scope', ''),
             'suppress':   info.get('suppress', 'notifications'),
-        })
-        entries = entries[-500:]  # keep last 500
-        log['entries'] = entries
-        save(MAINT_SUPPRESS_LOG, log)
+        }, 500)
     except Exception:
         pass
 
@@ -81093,10 +81346,10 @@ def _record_snmp_metrics(dev_id, snmp_entry):
     if cpu is None and mem is None and disk is None:
         return
     _record_metrics(dev_id, {'cpu_percent': cpu, 'mem_percent': mem,
-                             'disk_percent': disk, 'swap_percent': None})
+                             'disk_percent': disk, 'swap_percent': None}, wait=True)
 
 
-def process_snmp_metric_thresholds(dev_id, dev, snmp_entry):
+def process_snmp_metric_thresholds(dev_id, dev, snmp_entry, unread=()):
     """Run polled SNMP metrics through the threshold pipeline.
 
     Mirrors `process_metric_thresholds` (the agent path) for SNMP
@@ -81108,6 +81361,7 @@ def process_snmp_metric_thresholds(dev_id, dev, snmp_entry):
 
     Updates dev['metric_state'] in place. Caller is responsible for
     persisting devices.json (the sweep below does so via _LockedUpdate).
+    A section named in `unread` was not read this time: its alerts stay as they are.
 
     No-op cleanly for unmonitored devices — same posture as fire_webhook's
     suppression gate downstream.
@@ -81180,7 +81434,7 @@ def process_snmp_metric_thresholds(dev_id, dev, snmp_entry):
                 continue
             state[key] = new_level
         # Clean stale per-disk state (storage entry vanished).
-        for k in list(state.keys()):
+        for k in list(state.keys()) if 'storage' not in unread else []:
             if k.startswith('snmp_disk:') and k not in disk_keys:
                 state.pop(k, None)
         d['metric_state'] = state

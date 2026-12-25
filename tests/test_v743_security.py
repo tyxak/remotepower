@@ -306,6 +306,10 @@ class TestEveryTestHandlerHasDecidedAboutTenants(unittest.TestCase):
         offenders = {n: sorted(set(dest.findall(pop[n]))) for n in self.EXEMPT if dest.search(pop[n])}
         # the webhook test reads `url` from its saved destination, not from the request
         offenders.pop("handle_webhook_test", None)
+        # 8.0.5: the push test names the address of each of the caller's saved subscriptions to the limit that counts it
+        if offenders.get("handle_push_test") == ["endpoint"]:
+            self.assertEqual(re.findall(r"(\w+)\.get\('endpoint'", pop["handle_push_test"]), ["s"])
+            del offenders["handle_push_test"]
         self.assertEqual(offenders, {})
 
 

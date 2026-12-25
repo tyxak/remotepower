@@ -274,7 +274,8 @@ def _run_request(environ):
     try:
         # api.py's __main__ contract, replicated.
         try:
-            api.main()
+            with api.sweep_lanes.queueing():   # 8.0.5: what goes to an account's own webhook or browser is not waited for
+                api.main()
         except api.HTTPError as e:
             # Pass e.headers so extra response headers survive — above all the
             # portal Set-Cookie (handle_portal_session). The CGI __main__ block

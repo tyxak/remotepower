@@ -392,7 +392,10 @@ class S3Client:
         # a bucket name in the host name needs a name to put it in front of
         self.path_style = path_style or ":" in host or bool(re.match(r"^[0-9.]+$", host))
         # 8.0.2: a bare build_opener() opens file:, ftp: and data: too; the endpoint is an operator's setting, but the guarantee belongs to the opener
-        self.opener = opener or safe_opener.strip_local_schemes(urllib.request.build_opener())
+        # 8.0.5: a store may send filler for minutes while it puts a large multipart upload together, so its answers get longer
+        self.opener = opener or safe_opener.strip_local_schemes(
+            urllib.request.build_opener(), answer_wait=900, answer_max=4 * 3600
+        )
         self.timeout = timeout
 
     def __repr__(self) -> str:  # never shows the secret

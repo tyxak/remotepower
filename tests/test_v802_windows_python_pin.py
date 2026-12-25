@@ -48,6 +48,8 @@ def _scripts_that_download_python():
     found = []
     for base, dirs, files in os.walk(_ROOT):
         dirs[:] = [d for d in dirs if d not in _SKIP_DIRS and not d.startswith('.')]
+        if Path(base).parent == _ROOT / 'packaging' / 'aur':   # what makepkg leaves beside a PKGBUILD is build output, not the product
+            dirs[:] = [d for d in dirs if d not in ('src', 'pkg')]
         for name in files:
             p = Path(base) / name
             if p.suffix.lower() not in _SUFFIXES or name in ('CHANGELOG.md',):

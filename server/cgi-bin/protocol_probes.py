@@ -28,6 +28,29 @@ MAX_OFFSET_MS = 3_600_000  # an hour: past that the clock is not "a little off"
 _NTP_EPOCH = 2208988800  # seconds from 1900-01-01 to 1970-01-01
 _LINE_MAX = 1024
 _REPLY_LINES_MAX = 40
+# 8.0.5: the whole conversation has a limit. A socket timeout covers one read, so a server sending a byte at a time held the probe, and the
+# monitor sweep behind it, for hours. Agents and satellites run a copy of this file, so the limit is here and not in the server's opener.
+_CONVERSATION_S = 30
+
+
+def _recv_within(sock, size, until):
+    """`sock.recv(size)`, giving up once `until` (time.monotonic) has passed: the read gets no more than the time that is left."""
+    left = until - time.monotonic()
+    if left <= 0:
+        raise TimeoutError("the answer came too slowly")
+    per_read = sock.gettimeout()
+    last = (
+        per_read is None or left <= per_read
+    )  # the deadline ends this read, not the timeout of one read
+    sock.settimeout(left if last else per_read)
+    try:
+        return sock.recv(size)
+    except socket.timeout:  # TimeoutError from Python 3.10; agents run older interpreters too
+        if last:
+            raise TimeoutError("the answer came too slowly") from None
+        raise
+    finally:
+        sock.settimeout(per_read)
 
 
 class ProbeError(Exception):
@@ -40,6 +63,20 @@ def _clean(text, limit=60):
     return " ".join(s.split())[:limit]
 
 
+def _take_turns(infos):
+    """The addresses of a name with the address families taking turns: the resolver's order within each, and the family of its first answer
+    first. A family that does not answer (no route, a firewall) then does not stand in front of the other one.
+    """
+    families = {}
+    for info in infos:
+        families.setdefault(info[0], []).append(info)
+    queues, order = list(families.values()), []
+    while queues:
+        order.extend(queue.pop(0) for queue in queues)
+        queues = [queue for queue in queues if queue]
+    return order
+
+
 def _connect(host, port, timeout, peer_ok):
     """Resolve the name once, refuse it when any address it resolves to is one the check will not allow, and connect to an address that
     was checked, so a name cannot answer one thing to the check and another to the connection and nothing is connected to that should not
@@ -50,9 +87,20 @@ def _connect(host, port, timeout, peer_ok):
             if not peer_ok(info[4][0]):
                 raise ProbeError("blocked")
     err = None
-    for info in infos:
+    until = (
+        time.monotonic() + 2 * timeout
+    )  # every address of the name together: whoever owns it decides how many there are
+    order = _take_turns(infos)
+    for n, info in enumerate(order):
+        left = until - time.monotonic()
+        if left <= 0:
+            break
+        # an attempt with more addresses behind it gets at most half of what is left, so dead ones cannot use it all before a live one
         try:
-            s = socket.create_connection((info[4][0], info[4][1]), timeout=timeout)
+            s = socket.create_connection(
+                (info[4][0], info[4][1]),
+                timeout=min(timeout, left / 2 if n < len(order) - 1 else left),
+            )
         except OSError as e:
             err = e
             continue
@@ -88,6 +136,7 @@ class _Conn:
     def __init__(self, sock):
         self.sock = sock
         self.buf = b""
+        self.until = time.monotonic() + max(_CONVERSATION_S, 2 * (sock.gettimeout() or 0))
 
     def send(self, data):
         self.sock.sendall(data)
@@ -96,7 +145,7 @@ class _Conn:
         while b"\n" not in self.buf:
             if len(self.buf) >= limit:
                 break
-            chunk = self.sock.recv(512)
+            chunk = _recv_within(self.sock, 512, self.until)
             if not chunk:
                 if not self.buf:
                     raise ProbeError("the connection closed with no answer")

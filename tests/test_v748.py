@@ -94,7 +94,7 @@ class TestTheReviewHasLeftTheWindow(unittest.TestCase):
     def test_it_is_gone_everywhere(self):
         self.assertFalse((_ROOT / "docs/security-review-7.4.8.md").exists())
         for rel in ("README.md", "docs/README.md", "docs/security.md",
-                    "docs/security-review-8.0.0.md", "server/html/index.html"):
+                    "server/html/index.html"):
             self.assertNotIn("security-review-7.4.8.md", (_ROOT / rel).read_text(), rel)
 
     def test_the_changelog_still_counts_its_issue(self):
@@ -104,8 +104,7 @@ class TestTheReviewHasLeftTheWindow(unittest.TestCase):
 
     def test_three_reviews_are_kept(self):
         reviews = sorted(p.name for p in (_ROOT / "docs").glob("security-review-*.md"))
-        # two files until the review of 8.0.4 is written, which is the third of the kept three
-        self.assertEqual(len([r for r in reviews if "8.0.4" not in str(r)]), 2, reviews)
+        self.assertEqual(len(reviews), 3, reviews)
         self.assertNotIn("security-review-7.4.8.md", reviews)
 
 

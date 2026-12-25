@@ -177,21 +177,32 @@ class TestTheTranslationFileIsScannedForEverythingButTheLabelOfAKey(unittest.Tes
         import json
         return json.loads(report.read_text(encoding='utf-8') or '[]')
 
+    def _in_pieces(self, text):
+        """`text` cut at line ends into files below gitleaks' read size (100 kB). It reads a larger file in parts, and a secret that two parts split is not seen at
+        all: in 8.0.5 a token added at the end of the dictionary went unreported, and three bytes in front of the file made it appear again."""
+        d = pathlib.Path(tempfile.mkdtemp(prefix='rp-gl-i18n-pieces-'))
+        self.addCleanup(shutil.rmtree, d, True)
+        rows, size, n = [], 0, 0
+        for line in text.splitlines(keepends=True) + ['']:
+            if rows and (not line or size + len(line.encode()) > 90_000):
+                (d / ('i18n.%03d.js' % n)).write_text(''.join(rows), encoding='utf-8')
+                rows, size, n = [], 0, n + 1
+            rows.append(line)
+            size += len(line.encode())
+        self.assertGreater(n, 20, 'the control: the dictionary is far larger than one part')
+        return d
+
     def test_the_label_of_a_key_is_the_one_thing_it_finds(self):
-        found = self._scan(_I18N)
+        found = self._scan(self._in_pieces(_I18N.read_text(encoding='utf-8')))
         self.assertTrue(found, 'the control: with the path taken out the scanner reads the file, and the label is found')
         self.assertEqual({f['RuleID'] for f in found}, {'private-key'}, 'any other rule that fires is a secret in the dictionary')
-        text = _I18N.read_text(encoding='utf-8').splitlines()
         for f in found:
-            self.assertIn('OPENSSH PRIVATE ' + 'KEY', text[f['StartLine'] - 1], 'a finding that is not the line of the label: line %d' % f['StartLine'])
+            text = pathlib.Path(f['File']).read_text(encoding='utf-8').splitlines()
+            self.assertIn('OPENSSH PRIVATE ' + 'KEY', text[f['StartLine'] - 1], 'a finding that is not the line of the label: %s line %d' % (f['File'], f['StartLine']))
 
     def test_a_token_added_to_the_file_is_found(self):
         import secrets
-        d = pathlib.Path(tempfile.mkdtemp(prefix='rp-gl-i18n-plant-'))
-        self.addCleanup(shutil.rmtree, d, True)
-        planted = d / 'i18n.js'
-        planted.write_text(_I18N.read_text(encoding='utf-8') + '\n// export GITHUB_TOKEN=' + 'ghp_' + secrets.token_hex(18) + '\n', encoding='utf-8')
-        found = self._scan(d)
+        found = self._scan(self._in_pieces(_I18N.read_text(encoding='utf-8') + '\n// export GITHUB_TOKEN=' + 'ghp_' + secrets.token_hex(18) + '\n'))
         self.assertTrue({f['RuleID'] for f in found} - {'private-key'}, 'a token in the dictionary is reported by a rule other than the one of the label: %r' % sorted({f['RuleID'] for f in found}))
 
 

@@ -39,11 +39,6 @@ class TestVersionBumps(unittest.TestCase):
         first = [l for l in (_ROOT / "CHANGELOG.md").read_text().splitlines() if l.startswith("## v")][0]
         self.assertTrue(first.startswith(f'## v{_server_version()} \u2014 "'), first)
 
-    def test_version_doc_exists_and_is_titled(self):
-        p = _ROOT / f"docs/v{V}.md"
-        self.assertTrue(p.exists(), f"docs/v{V}.md missing")
-        self.assertIn(f'# RemotePower v{V} \u2014 "{CODENAME}"', p.read_text())
-
     def test_the_changelog_entry_is_a_shipped_release(self):
         changelog = (_ROOT / "CHANGELOG.md").read_text()
         self.assertIn(f'## v{V} \u2014 "{CODENAME}" \u2014 2026-12-01', changelog)
@@ -57,22 +52,23 @@ class TestVersionBumps(unittest.TestCase):
             self.skipTest("excluded from dist tree")
         self.assertNotIn(CODENAME, p.read_text())
 
-    def test_it_is_still_in_the_kept_windows(self):
+    def test_its_notes_and_card_left_and_the_search_still_finds_it(self):
+        """8.0.2 left the keep-three windows at the v8.0.5 bump; CHANGELOG.md and the older-releases keywords keep it."""
         vers = sorted(p.stem for p in (_ROOT / "docs").glob("v*.md") if re.fullmatch(r"v\d+\.\d+\.\d+", p.stem))
         self.assertEqual(len(vers), 3, f"keep exactly 3 version docs: {vers}")
-        self.assertIn(f"v{V}", vers)
+        self.assertNotIn(f"v{V}", vers)
         readme = (_ROOT / "README.md").read_text()
         block = readme[readme.index("### Recent releases"):]
         block = block[:block.index("\n## ")] if "\n## " in block else block
         bullets = re.findall(r"^- \*\*v(\d+\.\d+\.\d+)", block, re.M)
         self.assertLessEqual(len(bullets), 5, bullets)
         self.assertEqual(bullets[0], _server_version(), "the new release leads")
-        self.assertIn(V, bullets)
         html = _html()
-        self.assertIn(V, re.findall(r"What's new \u2014 v(\d+\.\d+\.\d+)", html))
-        head = html[:html.index(f"What's new \u2014 v{V}")]
-        kw = head[head.rindex('data-keywords="'):]
-        self.assertIn(CODENAME.lower(), kw.lower(), "data-keywords must carry the codename for doc search")
+        cards = re.findall(r"What's new \u2014 v(\d+\.\d+\.\d+)", html)
+        self.assertEqual(len(cards), 3, f"cap the cards at 3: {cards}")
+        self.assertNotIn(V, cards)
+        older = html[html.index("older versions history"):]
+        self.assertIn(CODENAME.lower(), older[:older.index('"')].lower(), "doc search still finds it by its codename")
 
 
 class TestTheSecurityReview(unittest.TestCase):
@@ -86,7 +82,7 @@ class TestTheSecurityReview(unittest.TestCase):
 
     def test_it_exists_and_is_indexed(self):
         self.assertTrue((_ROOT / self.DOC).exists())
-        for rel in ("docs/README.md", "docs/security.md", "docs/v8.0.2.md"):
+        for rel in ("docs/README.md", "docs/security.md"):
             self.assertIn("security-review-8.0.2.md", (_ROOT / rel).read_text(), rel)
 
     def test_it_says_what_is_open_and_what_it_did_not_run(self):
@@ -119,7 +115,8 @@ class TestTheSecurityReview(unittest.TestCase):
 
     def test_three_reviews_are_kept(self):
         reviews = sorted(p.name for p in (_ROOT / "docs").glob("security-review-*.md"))
-        self.assertEqual([r for r in reviews if r != "security-review-8.0.4.md"], ["security-review-8.0.0.md", "security-review-8.0.2.md"])
+        self.assertEqual(len(reviews), 3, reviews)
+        self.assertIn("security-review-8.0.2.md", reviews)
 
 
 class TestTheReleaseContainsItsGuards(unittest.TestCase):

@@ -264,7 +264,7 @@ class TestWhatIsLeft(unittest.TestCase):
         left = {rel for (rel, _kind, _pat) in s['residue']}
         self.assertLess(len(left), len(s['before_named']) / 2, '%d of %d stores still name a deleted host' % (len(left), len(s['before_named'])))
 
-    # The demo instance held 149 stores when the 8.0.0 review and the 8.0.0 CHANGELOG entry were written, and the two records say so. The seed has grown since (each
+    # The demo instance held 149 stores when the 8.0.0 CHANGELOG entry was written (the 8.0.0 review said so too, until it left the kept reviews). The seed has grown since (each
     # release seeds what its features show), and a record of a release is not rewritten when the demo grows: the documents are held to the number they were written
     # with, the stores left naming a host to what is counted now, and the seed to growing and not shrinking.
     STORES_IN_THE_SEED_AT_8_0_0 = 149
@@ -273,8 +273,6 @@ class TestWhatIsLeft(unittest.TestCase):
         s = state()
         left = {rel for (rel, _kind, _pat) in s['residue']}
         self.assertGreaterEqual(len(s['rels']), self.STORES_IN_THE_SEED_AT_8_0_0, 'the seed lost stores: a record of 8.0.0 quotes %d' % self.STORES_IN_THE_SEED_AT_8_0_0)
-        review = re.sub(r'\s+', ' ', (ROOT / 'docs' / 'security-review-8.0.0.md').read_text())
-        self.assertIn('%d of the %d stores of the demo instance still name a deleted host' % (len(left), self.STORES_IN_THE_SEED_AT_8_0_0), review)
         changelog = re.sub(r'\s+', ' ', (ROOT / 'CHANGELOG.md').read_text())
         self.assertIn('stores naming the host, and %d do now' % len(left), changelog)
         self.assertIn('left 66 of its %d stores naming the host' % self.STORES_IN_THE_SEED_AT_8_0_0, changelog)

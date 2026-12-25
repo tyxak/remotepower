@@ -48,6 +48,8 @@ import subprocess  # nosec B404 — openssl s_client with an argument list, for 
 import time
 from typing import Any
 
+import safe_opener
+
 
 def _addr_blocked(ip: str) -> bool:
     """v4.8.0 SSRF guard: is this resolved IP one we must never connect to?
@@ -410,8 +412,9 @@ def _read_until(sock, terminator: bytes, max_bytes: int = 8192) -> bytes:
     can't make us read forever.
     """
     buf = b""
+    until = time.monotonic() + safe_opener.ANSWER_WAIT_S   # 8.0.5: a reply sent a byte at a time ends too
     while terminator not in buf and len(buf) < max_bytes:
-        chunk = sock.recv(4096)
+        chunk = safe_opener.recv_within(sock, 4096, until)
         if not chunk:
             break
         buf += chunk

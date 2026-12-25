@@ -13,9 +13,11 @@ Coverage so far:
 """
 import os
 import re
+import socket
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 os.environ.setdefault("RP_DATA_DIR", tempfile.mkdtemp())
 
@@ -963,6 +965,12 @@ class TestMonitorChecks(unittest.TestCase):
             def settimeout(self_, t): pass
             def sendall(self_, b): captured['sent'] += b
             def recv(self_, n): return recv_bytes
+        # 8.0.5: the probe looks the name up once and connects to what it got (safe_opener.connect_within), so the made-up names resolve
+        real = socket.getaddrinfo
+        lookup = mock.patch.object(socket, 'getaddrinfo', lambda host, port, *a, **k:
+                                   [(2, 1, 6, '', (peer, port))] if str(host).endswith('.example') else real(host, port, *a, **k))
+        lookup.start()
+        self.addCleanup(lookup.stop)
         return _S(), captured
 
     def test_db_postgres_alive(self):

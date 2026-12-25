@@ -15,6 +15,7 @@ PIP     ?= pip3
 # files (api.py, app.js-era tests) stay out — reformatting them is an
 # unreviewable diff for zero behavior change.
 LINT_SRC := server/cgi-bin/safe_opener.py \
+	server/cgi-bin/sweep_lanes.py \
 	server/cgi-bin/cmdb_vault.py \
             server/cgi-bin/openapi_spec.py \
             server/cgi-bin/integrations.py \
@@ -73,6 +74,7 @@ LINT_SRC := server/cgi-bin/safe_opener.py \
             tests/test_wsgi_entrypoint.py \
             tests/test_enterprise_defaults.py
 TYPECHECK_SRC := server/cgi-bin/safe_opener.py \
+	server/cgi-bin/sweep_lanes.py \
 	server/cgi-bin/cmdb_vault.py \
                  server/cgi-bin/openapi_spec.py \
                  server/cgi-bin/integrations.py \

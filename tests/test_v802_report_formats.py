@@ -568,6 +568,7 @@ class TestTheDefinitionsAndTheEmail(_Case):
     def send(self, fmt, **extra):
         """Run the sweep for one definition that is due, and return what the email carried: (attachments, the mail)."""
         sent = []
+        self.addCleanup(setattr, self.api.smtp_notifier, 'send_email', self.api.smtp_notifier.send_email)    # the module is shared by every test of the process
         self.api.smtp_notifier.send_email = lambda cfg, recipients, subject, body, **kw: sent.append((recipients, subject, kw)) or {'ok': True}
         self.api._cron_due_since = lambda *a, **k: True
         self.api._log_email = lambda *a, **k: None

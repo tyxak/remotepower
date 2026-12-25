@@ -73,9 +73,9 @@ def _notify_assignee(target, assigner, alert):
             # tenant's account, checked when the connection is made: a name that resolved to a public address when it was saved is not trusted to do so now); the event path sets both
             dest = {'id': f'user:{target}', 'name': f'{target} (personal)', 'url': url,
                     'format': A._auto_detect_format(url), 'enabled': True, 'personal': True, 'owner': target}
-            A._dispatch_one_webhook('alert_assigned', dest, {'alert_id': str(alert.get('id') or '')[:64],
-                                                             'assigned_by': assigner[:64]},
-                                    message, title, 3, allow_digest=False)
+            A._personal_deliver(target, lambda: A._dispatch_one_webhook(
+                'alert_assigned', dest, {'alert_id': str(alert.get('id') or '')[:64], 'assigned_by': assigner[:64]},
+                message, title, 3, allow_digest=False), 'alert_assigned', url)
         email = str(prefs.get('email') or '').strip()
         if email and '@' in email and str(cfg.get('smtp_host') or '').strip() and A._personal_email_allowed(target, cfg):      # 8.0.2 (the eighth read)
             A.smtp_notifier.send_email(

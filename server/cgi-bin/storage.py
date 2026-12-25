@@ -401,6 +401,21 @@ def integrity_check(data_dir=None):
         return f'error: {exc.__class__.__name__}: {exc}'
 
 
+def close_thread_connections():
+    """Close and forget the calling thread's connections: a thread that ends (a sweep lane, 8.0.5) would leave them in the cache."""
+    mine = (os.getpid(), threading.get_ident())
+    for key in [k for k in list(_CONNS) if k[1:] == mine]:
+        conn = _CONNS.pop(key, None)
+        if conn is None:
+            continue
+        try:
+            if conn.in_transaction:
+                conn.execute('ROLLBACK')
+            conn.close()
+        except Exception:
+            pass
+
+
 def close_connection():
     """Close every open per-directory connection (process exit / data-dir
     change / test teardown)."""

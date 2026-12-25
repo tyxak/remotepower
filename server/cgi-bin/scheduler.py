@@ -39,6 +39,7 @@ import time
 import traceback
 
 import api
+import sweep_lanes
 
 # The cadence: the run_*_if_due sweeps main() wraps in _safe(...). Every one takes
 # no required args. A guardrail test (test_v600_scheduler) asserts this set equals
@@ -144,9 +145,11 @@ _PG_LEASE_NAME = 'scheduler'
 _LEADER = {'pg': None}
 
 
-def run_cadence_once():
+def run_cadence_once(wait=True):
     """Run every cadence sweep once, each guarded so one failure can't stop the
-    rest (mirrors main()'s _safe). Returns the number that ran without raising."""
+    rest (mirrors main()'s _safe). Returns the number that ran without raising.
+    With wait=False (the loop below), the sweeps that wait on hosts somebody else
+    runs leave the waiting to lanes of their own (sweep_lanes, 8.0.5)."""
     ok = 0
     api._begin_request()                # reset per-call process-local state (no request)
     try:
@@ -156,7 +159,8 @@ def run_cadence_once():
                 sys.stderr.write(f"[remotepower-scheduler] missing cadence fn: {name}\n")
                 continue
             try:
-                fn()
+                with sweep_lanes.detached(not wait):
+                    fn()
                 ok += 1
                 try: api._self_obs_mark(name, True)          # v6.2.3 self-observability
                 except Exception: pass
@@ -266,7 +270,7 @@ def main():                             # pragma: no cover - the long-running lo
             continue
         _tick_started = time.time()
         try:
-            run_cadence_once()
+            run_cadence_once(wait=False)
         except Exception as exc:        # the loop must never die
             sys.stderr.write(f"[remotepower-scheduler] cadence error: {exc}\n")
             traceback.print_exc(file=sys.stderr)

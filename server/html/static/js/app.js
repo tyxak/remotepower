@@ -9988,7 +9988,9 @@ async function disablePush() {
 }
 async function testPush() {
   const r = await api('POST', '/push/test', {});
-  if (r?.ok) toast(`Test notification sent (${r.sent})`, 'success'); else failToast(r);
+  if (r?.ok && r.paused) toast('Push is paused for this account: its destinations answered too slowly. Try again later.', 'error');
+  else if (r?.ok) toast(`Test notification sent (${r.sent})`, 'success');
+  else failToast(r);
 }
 
 async function saveSignature() {
@@ -25806,7 +25808,8 @@ async function snmpWalk() {
     return;
   }
   const head = `<div class="hint">${plural(r.count, 'object', 'objects')} in ${r.elapsed_ms} ms`
-    + (r.truncated ? ` — stopped at the ${max}-row cap, narrow the OID to see the rest` : '')
+    + (r.slow ? ' — the host answered too slowly to be read whole, narrow the OID to see the rest'
+      : r.truncated ? ` — stopped at the ${max}-row cap, narrow the OID to see the rest` : '')
     + `</div>`;
   out.innerHTML = head
     + '<div class="scrollable-table-wrap audit-scroll"><table class="fs-13">'
@@ -26540,7 +26543,8 @@ async function _drawerLoadSnmpConfig(devId) {
       } else if (data.last_ok && !data.last_error) {
         status.innerHTML =
           `<span class="snmp-pill snmp-ok">SNMP OK</span> ` +
-          `<span class="hint">${_formatTs(data.last_ok)} · sysName ${_escapeHtml(data.sysName || '?')}</span>`;
+          `<span class="hint">${_formatTs(data.last_ok)} · sysName ${_escapeHtml(data.sysName || '?')}</span>` +
+          (data.read_in_part ? '<div class="c-amber fs-12">The host answered too slowly, so some figures are from an earlier poll.</div>' : '');
       } else if (data.last_error) {
         status.innerHTML =
           `<span class="snmp-pill snmp-fail">SNMP fail</span> ` +
@@ -28259,6 +28263,7 @@ async function _loadAuditSection(key) {
           return;
         }
         let h = trapsHtml;
+        if (data.slow) h += '<div class="c-amber fs-12 mb-8">The host answered too slowly, so some sections are missing.</div>';
         // Sys-group
         if (data.system) {
           h += '<h4 class="mt-0">System</h4><table data-rows="fixed" class="fs-13">';

@@ -32,6 +32,9 @@ semgrep, bandit, gitleaks, an undefined-name check); scans nginx running the
 shipped configuration with nmap, nikto, nuclei and wapiti; and runs the full
 test suite on every storage backend. The latest write-ups are kept:
 
+- [security-review-8.0.5.md](security-review-8.0.5.md) — the review of the NetAPI blocklist source and of how answers are read:
+  one high issue, a slow server that could stop every scheduled check, which any account could cause, one medium one, slow hosts
+  that could delay them, and three low ones, all fixed.
 - [security-review-8.0.4.md](security-review-8.0.4.md) — the review of the AI hunt and of the release: signatures, signed-only
   hosts, API keys on the signing page, and what was and was not run.
 - [security-review-8.0.2.md](security-review-8.0.2.md) — a review of the release and of the rule that is missed in one or two places: the high, medium and low
@@ -40,14 +43,6 @@ test suite on every storage backend. The latest write-ups are kept:
   administrator's password, a key that lifted its own scope, an export that carried credentials of every store, `RP_CONFIG_KEY` that sealed one field of seven, a revoked
   session that came back, a stolen administrator session that made itself a second factor, tenants reading each other's Threat Intel and vulnerability data and the operator's
   saved scripts, and a person with a login on a host who could make the agent move a file as root. Most of it was in 8.0.0.
-- [security-review-8.0.0.md](security-review-8.0.0.md) — the release that added the Traffic view, the app finder, four handshake monitors, a
-  read-only MCP endpoint and automatic image updates: one high issue, nine medium ones, eight low ones and one informational one, all of
-  them fixed. Among them are a host settings form that cleared what it never showed, three ways to run code on a host that ignored
-  quarantine, a CSV export that ran a host name as a formula, one damaged report that made three views answer 500 for everyone, an
-  export meant to be committed that held header values, two places that matched another organisation's hosts by name, and a Home page that gave a
-  tenant's users the whole installation's figures and the list of integrations. It has the
-  scans, the run over every new route, the lists made by script with their ratios, the marker run over every place a secret is stored,
-  and what is left.
 
 Each review found real defects, and every one rated Medium or higher was fixed
 before the release went out. What a review lists under "Open" is not a way to
@@ -190,7 +185,7 @@ the extended subsystems (WebTerm handshake, CMDB vault, LDAP, TOTP, API keys, AI
 provider, Proxmox/OPNsense/RouterOS integrations, SSRF-guarded outbound calls,
 backup/restore, host-config, and the RBAC scope model). The full reviews live in
 `docs/security-review-*.md`; the latest is
-[security-review-8.0.2.md](security-review-8.0.2.md). The codebase is also
+[security-review-8.0.5.md](security-review-8.0.5.md). The codebase is also
 scanned with a combined **SAST + DAST** pipeline (see *Security testing* below):
 CodeQL reports zero in both languages under the configuration production runs,
 Bandit reports nothing new against its baseline and no high-severity finding,
@@ -527,7 +522,7 @@ RemotePower is reviewed and scanned on an ongoing basis:
 
 - **Manual security reviews** of the server and agent every release
   (see the `docs/security-review-*.md` files; latest:
-  [security-review-8.0.2.md](security-review-8.0.2.md)).
+  [security-review-8.0.5.md](security-review-8.0.5.md)).
 - **SAST** — **CodeQL** with GitHub's query suites (also run on every push),
   [Bandit](https://bandit.readthedocs.io/), [semgrep](https://semgrep.dev/),
   [gitleaks](https://github.com/gitleaks/gitleaks) and an undefined-name check.

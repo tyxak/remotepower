@@ -56,7 +56,7 @@ class TestVersionBumps(unittest.TestCase):
             self.skipTest("excluded from dist tree")
         self.assertNotIn(CODENAME, p.read_text())
 
-    def test_its_notes_and_card_left_but_the_readme_bullet_and_the_search_stay(self):
+    def test_its_notes_card_and_readme_bullet_left_but_the_search_stays(self):
         vers = sorted(p.stem for p in (_ROOT / "docs").glob("v*.md") if re.fullmatch(r"v\d+\.\d+\.\d+", p.stem))
         self.assertEqual(len(vers), 3, f"keep exactly 3 version docs: {vers}")
         self.assertNotIn(f"v{V}", vers)
@@ -66,7 +66,7 @@ class TestVersionBumps(unittest.TestCase):
         bullets = re.findall(r"^- \*\*v(\d+\.\d+\.\d+)", block, re.M)
         self.assertLessEqual(len(bullets), 5, bullets)
         self.assertEqual(bullets[0], _server_version(), "the new release leads")
-        self.assertIn(V, bullets)
+        self.assertNotIn(V, bullets)
         html = _html()
         cards = re.findall(r"What's new \u2014 v(\d+\.\d+\.\d+)", html)
         self.assertEqual(len(cards), 3, f"cap the cards at 3: {cards}")

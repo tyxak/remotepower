@@ -47,6 +47,8 @@ READ = {
     'ai_triage_handlers.py:handle_log_sweep_diagnose': ('text', 'the summary of a model answer is cut to a length', None),
     'ai_triage_handlers.py:run_incident_memory_if_due': ('history', 'the memory of what fixed which incident: read as precedent, not as a state', None),
     'api.py:_backfill_metrics': ('per-key', 'the metric window of one host', None),
+    'api.py:_record_metrics': ('per-key', 'the metric window of one host', None),
+    'api.py:_append_log_row': ('history', 'the rolling logs of deliveries and of suppressed alerts: a record of what happened, read as history; the oldest rows go first', None),
     'api.py:_dlq_record': ('history', "the dead letters of the operator's own channels: a storm of events shortens the list for everybody, and the log of deliveries is the record", None),
     'api.py:_enqueue_webhook_digest': ('history', "the held notifications of one destination of the operator's: a storm drops the oldest held lines, as it does with one organisation", None),
     'api.py:_ingest_drift_report': ('per-key', 'the drift history of one host', None),

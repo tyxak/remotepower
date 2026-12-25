@@ -419,6 +419,7 @@ SHAPES: dict = {
     'devices.json': dict_of(fields(
         group=STR, name=STR, hostname=OPT_STR, os=OPT_STR, site=OPT_STR, last_seen=NUM, push_seen=OPT_NUM,
         agent_release_pins=OPT_STR,   # 8.0.3: split on commas by the post-quantum readiness view
+        routeros_update=fields(last_tried=OPT_NUM),   # 8.0.5: the RouterOS sweep orders the hosts by when it last asked them
         compose_projects=LIST, log_watch=list_of(),
         tags=list_of(STR), depends_on=list_of(STR),
         # 7.5.0: the heartbeat answer puts this in a set, and a list or a map in it is not hashable: the host's heartbeat answered 500

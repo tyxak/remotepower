@@ -46,6 +46,7 @@ API:
 """
 from __future__ import annotations
 
+import contextlib
 import functools
 import hashlib
 import secure_eq
@@ -53,6 +54,7 @@ import hmac as _hmac
 import os
 import socket
 import struct
+import threading
 import time
 
 # ── ASN.1 BER tags ─────────────────────────────────────────────────────────
@@ -90,6 +92,15 @@ ERROR_STATUS = {
 
 class SnmpError(Exception):
     pass
+
+
+class SnmpBudgetSpent(Exception):
+    """The host used up its time budget (8.0.5). Not an SnmpError: the callers that skip a column or a section a host refuses must not skip
+    this one, or half a table is read as the whole of it. `partial` is what a walk had read."""
+
+    def __init__(self, partial=None):
+        super().__init__('the host used up its time budget')
+        self.partial = partial or {}
 
 
 # ── BER encoders ───────────────────────────────────────────────────────────
@@ -236,6 +247,52 @@ def _decode_value(tag, body):
 
 
 # ── SNMP message construction + parsing ────────────────────────────────────
+
+# 8.0.5: each request has a timeout, but a walk is many requests, and a host that answers each one just under it held a worker for as long as the
+# walk went on (hundreds of steps). Everything a caller asks of one host inside `with host_budget():` ends after HOST_BUDGET_S. It is long on
+# purpose: a slow link or a large switch is read whole, and no scheduled sweep waits for the slowest host (sweep_lane.py). A request made while
+# somebody waits for the page uses the shorter HOST_BUDGET_REQUEST_S.
+HOST_BUDGET_S = 300
+HOST_BUDGET_REQUEST_S = 60
+_budget = threading.local()
+
+
+@contextlib.contextmanager
+def host_budget(seconds=None):
+    """All the requests this thread makes inside end after `seconds` (HOST_BUDGET_S)."""
+    outer = getattr(_budget, 'ends', None)
+    ends = time.monotonic() + (HOST_BUDGET_S if seconds is None else seconds)
+    _budget.ends = ends if outer is None else min(ends, outer)
+    try:
+        yield
+    finally:
+        _budget.ends = outer
+
+
+def _spent():
+    """Whether the host's time is gone. A wait that was cut to what was left of it can end a few milliseconds early."""
+    ends = getattr(_budget, 'ends', None)
+    return ends is not None and time.monotonic() >= ends - 0.05
+
+
+def _wait_for(timeout):
+    """`timeout`, cut to what is left of the host's budget. SnmpBudgetSpent when nothing is left."""
+    ends = getattr(_budget, 'ends', None)
+    if ends is None:
+        return timeout
+    left = ends - time.monotonic()
+    if left <= 0:
+        raise SnmpBudgetSpent()
+    return min(timeout, left)
+
+
+def _give_up(error):
+    """Raise for a request that got no answer: SnmpBudgetSpent when the host's time ran out while it waited, else `error`. A request that was
+    cut short is not one the host refused."""
+    if _spent():
+        raise SnmpBudgetSpent()
+    raise error
+
 
 def _build_get_request(community, request_id, oids):
     """Build a single GetRequest PDU for the given list of OIDs."""
@@ -385,8 +442,8 @@ def snmp_get(host, community, oids, port=161, timeout=2.0, retries=1):
     attempts = retries + 1
     for _ in range(attempts):
         sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
-        sock.settimeout(timeout)
         try:
+            sock.settimeout(_wait_for(timeout))
             sock.sendto(msg, (host, port))
             buf, _addr = sock.recvfrom(65536)
             return _parse_response(buf, request_id)
@@ -396,7 +453,7 @@ def snmp_get(host, community, oids, port=161, timeout=2.0, retries=1):
             last_err = SnmpError(f'transport error: {e}')
         finally:
             sock.close()
-    raise last_err if last_err else SnmpError('unknown')
+    _give_up(last_err if last_err else SnmpError('unknown'))
 
 
 # ── GETNEXT / walk ─────────────────────────────────────────────────────────
@@ -501,7 +558,7 @@ def oid_label(oid_str):
 
 
 def snmp_walk(host, community, root_oid, port=161, timeout=2.0, retries=1,
-              max_results=256):
+              max_results=256, whole=False):
     """Walk an OID subtree via repeated GETNEXT. Returns {oid: value}.
 
     Stops when:
@@ -512,66 +569,76 @@ def snmp_walk(host, community, root_oid, port=161, timeout=2.0, retries=1,
 
     Each round trip uses a fresh request-id so we can detect mismatched
     replies. Per-step retry on timeout matches `snmp_get`'s posture.
+
+    A walk that stops because the host stopped answering returns what it read, unless `whole` is set, when it raises SnmpError: a caller
+    that compares the figures with the ones before must not take half a table for the whole of it. A host that used up its time budget
+    (host_budget) raises SnmpBudgetSpent either way, carrying what had been read.
     """
     results = {}
     current = root_oid
     base_rid = int(time.time() * 1000) & 0x7FFFFFFF
-    for step in range(max_results):
-        request_id = (base_rid + step) & 0x7FFFFFFF
-        if isinstance(community, dict):
-            # v3: one GETNEXT round trip through the USM envelope. The engine
-            # cache means only the first step pays the discovery round trip.
-            try:
-                got = _v3_request(host, community, PDU_GET_NEXT, [current],
-                                  port=port, timeout=timeout, retries=retries)
-            except SnmpError:
-                if results:
-                    return results          # partial walk — keep what we have
-                raise
+    try:
+        for step in range(max_results):
+            request_id = (base_rid + step) & 0x7FFFFFFF
+            if isinstance(community, dict):
+                # v3: one GETNEXT round trip through the USM envelope. The engine
+                # cache means only the first step pays the discovery round trip.
+                try:
+                    got = _v3_request(host, community, PDU_GET_NEXT, [current],
+                                      port=port, timeout=timeout, retries=retries)
+                except SnmpError as e:
+                    if results and not whole and not _spent():
+                        return results          # partial walk — keep what we have
+                    _give_up(e)
+                if not got:
+                    return results
+                next_oid, value = next(iter(got.items()))
+                if value is None and next_oid == current:
+                    return results
+                if not _oid_in_subtree(next_oid, root_oid):
+                    return results
+                results[next_oid] = value
+                current = next_oid
+                continue
+            msg = _build_get_next_request(community, request_id, current)
+            last_err = None
+            got = None
+            for _attempt in range(retries + 1):
+                if _spent():
+                    raise SnmpBudgetSpent()
+                sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+                try:
+                    sock.settimeout(_wait_for(timeout))
+                    sock.sendto(msg, (host, port))
+                    buf, _ = sock.recvfrom(65536)
+                    got = _parse_response(buf, request_id)
+                    break
+                except socket.timeout:
+                    last_err = SnmpError(f'timeout at OID {current}')
+                except OSError as e:
+                    last_err = SnmpError(f'transport error at OID {current}: {e}')
+                finally:
+                    sock.close()
+            if got is None:
+                if results and not whole and not _spent():
+                    # Partial walk — return what we have rather than dropping it
+                    return results
+                _give_up(last_err if last_err else SnmpError('walk failed (no response)'))
             if not got:
                 return results
             next_oid, value = next(iter(got.items()))
+            # endOfMibView from _decode_value returns None for the value AND
+            # the OID often remains the same one we asked from. Bail out.
             if value is None and next_oid == current:
                 return results
             if not _oid_in_subtree(next_oid, root_oid):
                 return results
             results[next_oid] = value
             current = next_oid
-            continue
-        msg = _build_get_next_request(community, request_id, current)
-        last_err = None
-        got = None
-        for _attempt in range(retries + 1):
-            sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
-            sock.settimeout(timeout)
-            try:
-                sock.sendto(msg, (host, port))
-                buf, _ = sock.recvfrom(65536)
-                got = _parse_response(buf, request_id)
-                break
-            except socket.timeout:
-                last_err = SnmpError(f'timeout at OID {current}')
-            except OSError as e:
-                last_err = SnmpError(f'transport error at OID {current}: {e}')
-            finally:
-                sock.close()
-        if got is None:
-            if results:
-                # Partial walk — return what we have rather than dropping it
-                return results
-            raise last_err if last_err else SnmpError('walk failed (no response)')
-        if not got:
-            return results
-        next_oid, value = next(iter(got.items()))
-        # endOfMibView from _decode_value returns None for the value AND
-        # the OID often remains the same one we asked from. Bail out.
-        if value is None and next_oid == current:
-            return results
-        if not _oid_in_subtree(next_oid, root_oid):
-            return results
-        results[next_oid] = value
-        current = next_oid
-    return results
+        return results
+    except SnmpBudgetSpent as e:
+        e.partial = results
+        raise
 
 
 # ── SNMPv3 / USM (RFC 3414, 3826, 7860) ─────────────────────────────────────
@@ -799,8 +866,8 @@ def _v3_exchange(host, port, msg, timeout, retries):
     last_err = None
     for _ in range(retries + 1):
         sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
-        sock.settimeout(timeout)
         try:
+            sock.settimeout(_wait_for(timeout))
             sock.sendto(msg, (host, port))
             buf, _addr = sock.recvfrom(65536)
             return buf
@@ -810,7 +877,7 @@ def _v3_exchange(host, port, msg, timeout, retries):
             last_err = SnmpError(f'transport error: {e}')
         finally:
             sock.close()
-    raise last_err if last_err else SnmpError('unknown')
+    _give_up(last_err if last_err else SnmpError('unknown'))
 
 
 def _v3_discover(host, port, timeout, retries):
@@ -967,19 +1034,19 @@ def poll_system(host, community, port=161, timeout=2.0):
 
 # ── Interface table walks ──────────────────────────────────────────────────
 
-# RFC 1213 IF-MIB ifTable columns
+# RFC 1213 IF-MIB ifTable columns. poll_interfaces reads the ones in _IF_NEEDED first, the others in the order written here.
 _IF_COLUMNS = {
     'ifDescr':       '1.3.6.1.2.1.2.2.1.2',
-    'ifType':        '1.3.6.1.2.1.2.2.1.3',
-    'ifMtu':         '1.3.6.1.2.1.2.2.1.4',
-    'ifSpeed':       '1.3.6.1.2.1.2.2.1.5',
-    'ifPhysAddress': '1.3.6.1.2.1.2.2.1.6',
     'ifAdminStatus': '1.3.6.1.2.1.2.2.1.7',
     'ifOperStatus':  '1.3.6.1.2.1.2.2.1.8',
     'ifInOctets':    '1.3.6.1.2.1.2.2.1.10',
     'ifOutOctets':   '1.3.6.1.2.1.2.2.1.16',
+    'ifSpeed':       '1.3.6.1.2.1.2.2.1.5',
     'ifInErrors':    '1.3.6.1.2.1.2.2.1.14',
     'ifOutErrors':   '1.3.6.1.2.1.2.2.1.20',
+    'ifType':        '1.3.6.1.2.1.2.2.1.3',
+    'ifMtu':         '1.3.6.1.2.1.2.2.1.4',
+    'ifPhysAddress': '1.3.6.1.2.1.2.2.1.6',
 }
 # IF-MIB enums for status
 _IF_ADMIN_STATUS = {1: 'up', 2: 'down', 3: 'testing'}
@@ -987,7 +1054,10 @@ _IF_OPER_STATUS  = {1: 'up', 2: 'down', 3: 'testing', 4: 'unknown',
                     5: 'dormant', 6: 'notPresent', 7: 'lowerLayerDown'}
 
 
-def poll_interfaces(host, community, port=161, timeout=2.0, max_interfaces=64):
+_IF_NEEDED = ('ifDescr', 'ifAdminStatus', 'ifOperStatus', 'ifInOctets', 'ifOutOctets')
+
+
+def poll_interfaces(host, community, port=161, timeout=2.0, max_interfaces=64, whole=False):
     """Walk IF-MIB::ifTable. Returns a list of per-interface dicts.
 
     Each entry: {index, descr, type, mtu, speed_bps, mac, admin, oper,
@@ -995,17 +1065,30 @@ def poll_interfaces(host, community, port=161, timeout=2.0, max_interfaces=64):
 
     Bounded at max_interfaces × len(_IF_COLUMNS) walk steps. A switch
     with 200 ports won't blow up the response.
+
+    With `whole`, a port whose counters were not read is not a port at zero. A column that the link state or the traffic rates come from
+    and that the host stops answering raises (SnmpError). When the host's time runs out instead (host_budget), the ports that have all of
+    those columns are returned; what was not read of the rest is None, not zero. Without `whole`, a spent budget raises.
     """
     rows = {}  # idx → dict
+    cut = False
     # Walk each column separately. Cheaper than walking the whole ifTable
-    # subtree because we skip columns we don't display.
-    for name, oid in _IF_COLUMNS.items():
+    # subtree because we skip columns we don't display. What the link state and the traffic rates come from is read first, so a host whose
+    # time runs out (host_budget) has given those before it loses the rest.
+    for name, oid in sorted(_IF_COLUMNS.items(), key=lambda column: column[0] not in _IF_NEEDED):
+        needed = whole and name in _IF_NEEDED
         try:
             walked = snmp_walk(host, community, oid, port=port,
                                timeout=timeout, retries=1,
-                               max_results=max_interfaces)
+                               max_results=max_interfaces, whole=needed)
         except SnmpError:
+            if needed:
+                raise
             continue
+        except SnmpBudgetSpent as e:
+            if not whole:
+                raise
+            walked, cut = e.partial, True
         for found_oid, value in walked.items():
             # ifTable column.index → the trailing arc is the interface index
             idx_str = found_oid[len(oid) + 1:]
@@ -1013,6 +1096,10 @@ def poll_interfaces(host, community, port=161, timeout=2.0, max_interfaces=64):
                 continue
             idx = int(idx_str)
             rows.setdefault(idx, {'index': idx})[name] = value
+        if cut:
+            break      # nothing more is asked of this host
+    if cut:
+        rows = {idx: r for idx, r in rows.items() if all(n in r for n in _IF_NEEDED)}
     # Map to a friendlier shape
     out = []
     for idx in sorted(rows.keys()):
@@ -1028,8 +1115,8 @@ def poll_interfaces(host, community, port=161, timeout=2.0, max_interfaces=64):
             'oper':        _IF_OPER_STATUS.get(r.get('ifOperStatus'), '?'),
             'in_octets':   r.get('ifInOctets', 0),
             'out_octets':  r.get('ifOutOctets', 0),
-            'in_errors':   r.get('ifInErrors', 0),
-            'out_errors':  r.get('ifOutErrors', 0),
+            'in_errors':   r.get('ifInErrors', None if cut else 0),
+            'out_errors':  r.get('ifOutErrors', None if cut else 0),
         })
     return out
 

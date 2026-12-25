@@ -5,16 +5,54 @@ All notable changes to RemotePower. Newest first.
 Per-release notes (`docs/vX.Y.Z.md`) and security reviews are kept for the last three
 releases only; for an older release the entry below is the record.
 
-## Unreleased (test)
+## v8.0.5 — "Bl0ckMatters" — unreleased (test)
 
+A security fix: a slow server could stop every scheduled check, and any account could cause it. Update when you can. The edge
+blocklist can also take NetAPI's list of compromised addresses, with no account. The release page is
+[docs/v8.0.5.md](docs/v8.0.5.md), the review [docs/security-review-8.0.5.md](docs/security-review-8.0.5.md).
+
+- **Security (High): a server that answered a few bytes at a time could stop every scheduled check and every alert.** The
+  time limit on an outgoing connection covered one read or one address at a time: such a server was waited for as long as
+  it kept sending, and a name with many unreachable addresses for one timeout each. The checks run one after another. Any
+  account, a viewer included, could cause it by pointing its personal webhook at its own server; with tenant isolation on, a
+  tenant's account stopped the checks of every tenant. Browser push addresses, the image registry named by a host's
+  container list and monitored targets went through the same code. Now:
+  - all the addresses of a name share twice the request's timeout: each of them leaves time for the next, and IPv4 and IPv6
+    addresses take turns;
+  - every answer has a time limit: 30 seconds, or twice the request's timeout when that is longer, one more second for
+    every 16 KiB of the body, and 15 minutes at the most (a backup read from S3 storage has longer);
+  - the SMTP, IMAP and SSH monitors and the TLS monitor's STARTTLS step have a limit for the whole exchange, on the server,
+    the Linux agent and the satellite: update those too;
+  - a personal webhook or push address is sent from a queue of its own, one for each tenant, so what raised the alert, a
+    check or a request, does not wait for it. Accounts take turns in the queue. A delivery has 10 seconds, and only the time
+    beyond the first 3 counts: an account that uses 30 seconds of it in 10 minutes is sent nothing for 10 minutes, twice as
+    long each time in a row, up to a day. The accounts of one tenant have three times that together, and when it is used up
+    the accounts that used it are held, while the others' deliveries get 3 seconds. The webhook log says so.
+
+  In 6.0.0 and every release since.
+- **Security (Medium): a host that answered slowly could delay the other checks by many minutes.** Each SNMP request had a
+  timeout, but one poll is hundreds of requests, and the port history, the network configuration backups and the RouterOS
+  update check took one host after another. Now:
+  - a host's SNMP requests end after 5 minutes in the scheduled checks and after 1 minute when somebody waits for the page;
+  - a host that is too slow to be read whole keeps the figures of the poll before for the parts it did not get to, its page
+    says so, and its port history is recorded only when the port states and traffic counters were read whole, so a table cut
+    short is not read as ports that went down;
+  - with tenant isolation on, the scheduler checks each tenant's hosts side by side (reachability, SNMP, port history,
+    network configuration backups and the RouterOS update check), so a tenant's slow hosts delay only that tenant's next
+    round. Without the scheduler service, these run inside requests as before.
+
+  Any administrator who adds an agentless host could cause it, a tenant's included. In earlier releases too.
+- **Fixed: the eleventh browser you subscribed to push notifications was dropped without a word.** The ten newest are kept
+  now. The push **Send test** button under My Account has the same limits as an alert and says when push is paused.
+- **Fixed: two alerts logged at the same moment could drop a row** from the webhook log or the maintenance suppression log.
 - **Edge blocklist: NetAPI's list is a third download, and it needs no account.** Tick **NetAPI's list (no account needed)** on
   the Edge blocklist card to add [NetAPI's compromised addresses](https://netapi.com/compromised-ips/) (CC BY 4.0). It is off
   until you tick it. It has no scores, so it goes in after your own entries, the addresses RemotePower found and the two
   blacklists, up to its own limit (5,000 unless you change it), with what your own hosts saw taken first. Your never-block
   list, your hosts and Cloudflare's addresses are left out as for every source. Your server downloads the list from
   netapi.com, which therefore sees the server's address. Asked for in #66 by @slavaolesik, who runs NetAPI.
-- **Fixed: an answer from AbuseIPDB or SniffCat that was cut off part way now counts as no answer,** as a refused connection
-  does. An answer sent in chunks raised an error instead.
+- **Fixed: an answer from AbuseIPDB, SniffCat or Cloudflare that was cut off part way now counts as no answer,** as a
+  refused connection does. An answer sent in chunks raised an error instead, and so did a cut-off error answer.
 - **The CodeQL workflow is on codeql-action 4.39.7** (GHSA-r4rr-x8p7-qv2x). The workflow passes neither of the two inputs the
   advisory is about.
 

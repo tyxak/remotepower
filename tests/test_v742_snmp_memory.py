@@ -169,7 +169,7 @@ class TestTheAlertAndTheMetric(_Base):
     def test_the_metric_history_records_the_corrected_figure(self):
         recorded = []
         real = api._record_metrics
-        api._record_metrics = lambda dev_id, m: recorded.append((dev_id, dict(m)))
+        api._record_metrics = lambda dev_id, m, **k: recorded.append((dev_id, dict(m)))
         try:
             api._record_snmp_metrics(DEV, {"storage": opnsense()})
         finally:

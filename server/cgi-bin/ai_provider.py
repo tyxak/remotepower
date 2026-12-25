@@ -734,7 +734,7 @@ def _ws_rpc(url, messages, timeout=30, insecure_ssl=False, max_frames=200, allow
                 raise RuntimeError(f'blocked peer {sa[0]}')
     except _socket.gaierror as e:
         raise RuntimeError(f'DNS: {e}')
-    sock = _socket.create_connection((host, port), timeout=timeout)
+    sock = safe_opener.connect_within((host, port), timeout=timeout)
     try:
         # SSRF TOCTOU guard: create_connection re-resolves DNS independently of the
         # pre-flight getaddrinfo screen above, so verify the ACTUAL connected peer —
@@ -756,8 +756,9 @@ def _ws_rpc(url, messages, timeout=30, insecure_ssl=False, max_frames=200, allow
         sock.sendall(req.encode())
         # read handshake response headers
         buf = b''
+        until = time.monotonic() + safe_opener.ANSWER_WAIT_S
         while b'\r\n\r\n' not in buf:
-            chunk = sock.recv(1024)
+            chunk = safe_opener.recv_within(sock, 1024, until)
             if not chunk:
                 raise RuntimeError('handshake closed')
             buf += chunk

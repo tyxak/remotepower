@@ -208,7 +208,9 @@ systemctl restart remotepower-wsgi
 A host file-lock plus (on Postgres) a lease row in the database (renewed every tick, so it lapses about three ticks after a leader stops) make it **leader-elected**:
 run one scheduler per node and exactly one — the elected leader — executes the
 sweeps, so it is HA-safe across the load-balanced topology in Step 4 (the Postgres lock is a
-session-level lock: see the PgBouncer note in Step 5b). Measured
+session-level lock: see the PgBouncer note in Step 5b). With tenant isolation on, the sweeps that wait on your hosts
+(reachability, SNMP, port history, network configuration backups and the RouterOS update check) run one lane for each tenant, so a slow
+host delays only its own tenant's next round. Measured
 **roughly an order of magnitude lower request latency** on a networked Postgres backend (a single staging observation, not a benchmark — see wsgi.md; the request path
 no longer makes the per-request due-checks). Roll back by disabling the unit,
 removing `RP_EXTERNAL_SCHEDULER` from `api.env`, and restarting the worker — the

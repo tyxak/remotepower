@@ -66,21 +66,17 @@ holds long-form docs that don't fit there.
 - **[security.md](security.md)** — Security controls and on-disk data layout.
 - **[threat-model.md](threat-model.md)** — Structured STRIDE threat/mitigation
  matrix, organized by attacker goal rather than by feature.
+- **[security-review-8.0.5.md](security-review-8.0.5.md)** — the v8.0.5 review: slow answers that stopped the scheduled checks, and
+  the NetAPI blocklist source.
 - **[security-review-8.0.4.md](security-review-8.0.4.md)** — the v8.0.4 review: the AI hunt, updates of hosts with a pinned key, signed-only hosts,
   API keys on the signing page, and what was and was not run.
 - **[security-review-8.0.2.md](security-review-8.0.2.md)** — the v8.0.2 review, of what the release added and of the rule that is missed in one or two places: a key that
   could do what a person signs in again for, the scope of a key, the export, `RP_CONFIG_KEY`, the sensor, tenants in Threat Intel and the vulnerability pages. Most
   of it was in 8.0.0. Every High, Medium and Low finding is fixed, and the review lists what is not an attack and stays.
-- **[security-review-8.0.0.md](security-review-8.0.0.md)** — the v8.0.0 review: what the Traffic view, the app finder, the handshake monitors, the MCP
-  endpoint and the automatic image updates can be made to do, and every place that turns text into a number, matches a host by name or
-  hides a secret on some surfaces and not on others. One high, nine medium, eight low and one informational finding, all fixed, the scans and
-  the mutation checks behind them, and what is still open.
+- **[v8.0.5.md](v8.0.5.md)** — "Bl0ckMatters": a security fix for slow servers, and NetAPI's list on the edge blocklist.
 - **[v8.0.4.md](v8.0.4.md)** — "H0untMatters": an AI hunt over your hosts' new log lines, with alerts and optional blocking.
 - **[v8.0.3.md](v8.0.3.md)** — "Crypt0Matters": post-quantum signatures for agent updates and commands, a hybrid key exchange,
   P-384 certificates and a readiness view.
-- **[v8.0.2.md](v8.0.2.md)** — "C0verMatters": one enrolment token for many hosts, password history and age, software lists for Windows and macOS hosts,
-  more from Windows hosts, refreshing package lists, what a CVE scan checked, a security news watch, browser extensions, SQL Server and the BIOS of a host,
-  reports as Excel or PDF, and a fix for a tenant administrator who reached other tenants' data.
 - **[cmdb.md](cmdb.md)** — Per-asset metadata, Markdown documentation,
  and the encrypted credential vault (AES-GCM + PBKDF2). Threat model,
  API reference, backup story, disaster recovery.

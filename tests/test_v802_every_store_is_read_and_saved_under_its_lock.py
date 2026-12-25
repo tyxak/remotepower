@@ -63,8 +63,6 @@ EXEMPT = {
     ('api.py', 'run_warranty_lookup_if_due', 'WARRANTY_CACHE_FILE'): _CADENCE,
     ('rack_ipam_handlers.py', 'run_ipam_conflicts_if_due', 'IPAM_STATE_FILE'): _CADENCE,
     ('tls_ct_handlers.py', 'run_ct_watch_if_due', 'CT_WATCH_FILE'): _CADENCE,
-    ('api.py', '_log_email', 'WEBHOOK_LOG_FILE'): _RING,
-    ('api.py', '_log_webhook', 'WEBHOOK_LOG_FILE'): _RING,
     ('api.py', '_record_slow_handler', 'SLOW_HANDLERS_FILE'): _RING,
     ('api.py', '_record_metrics', 'METRICS_FILE'):
         'the branch of the JSON backend only; the SQL backends, which are the default, append one row to a table. A lost update is one point of a chart, and the JSON store keeps the '

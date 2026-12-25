@@ -232,81 +232,84 @@ def handle_device_snmp_deep(dev_id):
     host, community, port = target
     import snmp as snmp_mod
     out = {'host': host, 'port': port, 'errors': {}}
-    # 1. sys-group (also cached on disk by the regular poll)
-    try:
-        out['system'] = snmp_mod.poll_system(host, community,
-                                              port=port, timeout=2.5)
-        out['system'].pop('_oids', None)
-    except Exception as e:
-        out['errors']['system'] = f'{type(e).__name__}: {e}'
-
-    # 2. Interfaces (ifTable walk) — capped at 64 interfaces
-    try:
-        out['interfaces'] = snmp_mod.poll_interfaces(host, community,
-                                                      port=port, timeout=2.5)
-    except Exception as e:
-        out['errors']['interfaces'] = f'{type(e).__name__}: {e}'
-
-    # 3. Host Resources MIB scalars
-    try:
-        out['host_resources'] = snmp_mod.poll_host_resources(host, community,
-                                                              port=port, timeout=2.5)
-    except Exception as e:
-        out['errors']['host_resources'] = f'{type(e).__name__}: {e}'
-
-    # 4. hrStorageTable
-    try:
-        out['storage'] = snmp_mod.poll_hr_storage(host, community,
-                                                   port=port, timeout=2.5)
-    except Exception as e:
-        out['errors']['storage'] = f'{type(e).__name__}: {e}'
-    # Memory with the cache left out (v7.4.2, #42): the rows stay as the device reports
-    # them, and the card shows this sum beside them. The same sum the alert reads.
-    _mem = snmp_mod.memory_in_use(out.get('storage'))
-    if _mem:
-        out['memory'] = _mem
-
-    # 5. hrProcessorTable — per-CPU load %. Standard MIB-2, works on
-    #    Mikrotik + Linux + BSD + most enterprise gear.
-    try:
-        out['processors'] = snmp_mod.poll_processors(host, community,
-                                                      port=port, timeout=2.5)
-    except Exception as e:
-        out['errors']['processors'] = f'{type(e).__name__}: {e}'
-
-    # 6. UCD-SNMP-MIB — load averages + raw CPU ticks + UCD memory totals.
-    #    Empty on devices that don't run net-snmp (Mikrotik, most switches).
-    try:
-        out['ucd_snmp'] = snmp_mod.poll_ucd_snmp(host, community,
+    with snmp_mod.host_budget(snmp_mod.HOST_BUDGET_REQUEST_S):   # somebody waits for this page
+        # 1. sys-group (also cached on disk by the regular poll)
+        try:
+            out['system'] = snmp_mod.poll_system(host, community,
                                                   port=port, timeout=2.5)
-    except Exception as e:
-        out['errors']['ucd_snmp'] = f'{type(e).__name__}: {e}'
+            out['system'].pop('_oids', None)
+        except Exception as e:
+            out['errors']['system'] = f'{type(e).__name__}: {e}'
 
-    # 7. Vendor-specific (gated by sysObjectID prefix)
-    sys_obj = (out.get('system') or {}).get('sysObjectID') or ''
-    if sys_obj.startswith('1.3.6.1.4.1.14988'):
+        # 2. Interfaces (ifTable walk) — capped at 64 interfaces
         try:
-            out['mikrotik'] = snmp_mod.poll_mikrotik(host, community,
-                                                     port=port, timeout=2.5)
+            out['interfaces'] = snmp_mod.poll_interfaces(host, community,
+                                                          port=port, timeout=2.5)
         except Exception as e:
-            out['errors']['mikrotik'] = f'{type(e).__name__}: {e}'
-    if sys_obj.startswith('1.3.6.1.4.1.41112'):
+            out['errors']['interfaces'] = f'{type(e).__name__}: {e}'
+
+        # 3. Host Resources MIB scalars
         try:
-            out['ubnt'] = snmp_mod.poll_ubnt(host, community,
-                                              port=port, timeout=2.5)
+            out['host_resources'] = snmp_mod.poll_host_resources(host, community,
+                                                                  port=port, timeout=2.5)
         except Exception as e:
-            out['errors']['ubnt'] = f'{type(e).__name__}: {e}'
-    # v3.3.4: Synology — probed unconditionally (DSM's sysObjectID is the
-    # generic net-snmp OID). Returns {} for non-Synology, so it's safe to
-    # always attempt; only Synology boxes get the disk/RAID walks.
-    try:
-        syno = snmp_mod.poll_synology(host, community, port=port, timeout=2.5)
-        if syno:
-            out['synology'] = syno
-    except Exception as e:
-        out['errors']['synology'] = f'{type(e).__name__}: {e}'
+            out['errors']['host_resources'] = f'{type(e).__name__}: {e}'
+
+        # 4. hrStorageTable
+        try:
+            out['storage'] = snmp_mod.poll_hr_storage(host, community,
+                                                       port=port, timeout=2.5)
+        except Exception as e:
+            out['errors']['storage'] = f'{type(e).__name__}: {e}'
+        # Memory with the cache left out (v7.4.2, #42): the rows stay as the device reports
+        # them, and the card shows this sum beside them. The same sum the alert reads.
+        _mem = snmp_mod.memory_in_use(out.get('storage'))
+        if _mem:
+            out['memory'] = _mem
+
+        # 5. hrProcessorTable — per-CPU load %. Standard MIB-2, works on
+        #    Mikrotik + Linux + BSD + most enterprise gear.
+        try:
+            out['processors'] = snmp_mod.poll_processors(host, community,
+                                                          port=port, timeout=2.5)
+        except Exception as e:
+            out['errors']['processors'] = f'{type(e).__name__}: {e}'
+
+        # 6. UCD-SNMP-MIB — load averages + raw CPU ticks + UCD memory totals.
+        #    Empty on devices that don't run net-snmp (Mikrotik, most switches).
+        try:
+            out['ucd_snmp'] = snmp_mod.poll_ucd_snmp(host, community,
+                                                      port=port, timeout=2.5)
+        except Exception as e:
+            out['errors']['ucd_snmp'] = f'{type(e).__name__}: {e}'
+
+        # 7. Vendor-specific (gated by sysObjectID prefix)
+        sys_obj = (out.get('system') or {}).get('sysObjectID') or ''
+        if sys_obj.startswith('1.3.6.1.4.1.14988'):
+            try:
+                out['mikrotik'] = snmp_mod.poll_mikrotik(host, community,
+                                                         port=port, timeout=2.5)
+            except Exception as e:
+                out['errors']['mikrotik'] = f'{type(e).__name__}: {e}'
+        if sys_obj.startswith('1.3.6.1.4.1.41112'):
+            try:
+                out['ubnt'] = snmp_mod.poll_ubnt(host, community,
+                                                  port=port, timeout=2.5)
+            except Exception as e:
+                out['errors']['ubnt'] = f'{type(e).__name__}: {e}'
+        # v3.3.4: Synology — probed unconditionally (DSM's sysObjectID is the
+        # generic net-snmp OID). Returns {} for non-Synology, so it's safe to
+        # always attempt; only Synology boxes get the disk/RAID walks.
+        try:
+            syno = snmp_mod.poll_synology(host, community, port=port, timeout=2.5)
+            if syno:
+                out['synology'] = syno
+        except Exception as e:
+            out['errors']['synology'] = f'{type(e).__name__}: {e}'
 
     out['polled_at'] = int(time.time())
+    # the page shows the sections that were read; `slow` says that the rest were left out because the host used up its time
+    out['slow'] = any(e.startswith(snmp_mod.SnmpBudgetSpent.__name__ + ':') for e in out['errors'].values())
     A.respond(200, out)
 
 
@@ -390,9 +393,16 @@ def handle_device_snmp_walk(dev_id):
     host, community, port = target
     import snmp as snmp_mod
     started = time.time()
+    cut = False
     try:
-        raw = snmp_mod.snmp_walk(host, community, oid, port=port,
-                                 timeout=2.5, max_results=limit)
+        with snmp_mod.host_budget(snmp_mod.HOST_BUDGET_REQUEST_S):
+            raw = snmp_mod.snmp_walk(host, community, oid, port=port,
+                                     timeout=2.5, max_results=limit)
+    except snmp_mod.SnmpBudgetSpent as e:
+        raw, cut = e.partial, True      # the host used up its time: what was read is shown, marked as cut short
+        if not raw:
+            A.respond(502, {'error': 'SNMP walk failed: the host answered too slowly'})
+            return
     except snmp_mod.SnmpError as e:
         # The device answered with something we understood as a refusal — that
         # is a useful answer, not a server fault.
@@ -413,8 +423,9 @@ def handle_device_snmp_walk(dev_id):
     A.respond(200, {
         'ok': True, 'host': host, 'port': port, 'oid': oid,
         'rows': rows, 'count': len(rows),
-        # A full page means the cap was hit, so there is probably more below.
-        'truncated': len(rows) >= limit,
+        # A full page means the cap was hit, so there is probably more below. `slow`: the walk ended because the host used up its time.
+        'truncated': cut or len(rows) >= limit,
+        'slow': cut,
         'elapsed_ms': int((time.time() - started) * 1000),
         'presets': [{'oid': o, 'label': lbl} for o, lbl in SNMP_WALK_PRESETS],
     })
@@ -714,6 +725,8 @@ def _record_if_samples(dev_id, rows, now):
         prev = samples[-1] if samples else None
         secs = (now - int(prev.get('ts') or 0)) if prev else 0
         speed = row.get('speed_bps')
+        if speed is None:
+            speed = h.get('speed_bps')     # not read this time: the last speed read stays
         in_bps = _if_rate_bps(prev.get('in_octets'), row.get('in_octets'),
                               secs, speed) if prev else None
         out_bps = _if_rate_bps(prev.get('out_octets'), row.get('out_octets'),
@@ -722,8 +735,8 @@ def _record_if_samples(dev_id, rows, now):
             'ts': now,
             'in_octets': row.get('in_octets'),
             'out_octets': row.get('out_octets'),
-            'in_errors': row.get('in_errors'),
-            'out_errors': row.get('out_errors'),
+            'in_errors': row.get('in_errors') if row.get('in_errors') is not None else (prev or {}).get('in_errors'),
+            'out_errors': row.get('out_errors') if row.get('out_errors') is not None else (prev or {}).get('out_errors'),
             'in_bps': in_bps,
             'out_bps': out_bps,
             'util': max([u for u in (_if_util_pct(in_bps, speed),
@@ -779,7 +792,8 @@ def _record_if_samples(dev_id, rows, now):
             pending.append(('snmp_if_relieved', {
                 'device_id': dev_id, 'iface': key, 'util': recent[-1]}))
         dev_hist[key] = h
-    A._entity_write_one(A.SNMP_IF_HIST_FILE, dev_id, dev_hist)
+    # waits for the lock: dropped, the link and load flags set above would be lost and their alerts sent again (8.0.5: lanes write at once)
+    A._entity_write_one(A.SNMP_IF_HIST_FILE, dev_id, dev_hist, non_blocking=False)
     return pending
 
 
@@ -817,25 +831,45 @@ def run_snmp_if_history_if_due():
         if now - int(st.get('last_run') or 0) < _IF_HIST_INTERVAL:
             return
         st['last_run'] = now
+    import concurrent.futures as _cf
+
     import snmp as snmp_mod
-    pending = []
-    for dev_id, dev in targets:
-        host, community, port = A._device_snmp_target(dev)
+
+    def walk(target):
+        host, community, port = target
+        began = int(time.time())      # when the counters were asked for, as near as a walk says
         try:
-            rows = snmp_mod.poll_interfaces(host, community, port=port,
-                                            max_interfaces=_IF_HIST_MAX_PORTS)
+            with snmp_mod.host_budget():
+                return began, snmp_mod.poll_interfaces(host, community, port=port, max_interfaces=_IF_HIST_MAX_PORTS, whole=True)
         except Exception as e:
-            A.sys.stderr.write(f'[remotepower] ifTable walk failed '
-                               f'dev={dev_id}: {str(e)[:160]}\n')
-            continue
-        if not rows:
-            continue
-        try:
-            pending += [(ev, {**p, 'name': dev.get('name', dev_id)})
-                        for ev, p in A._record_if_samples(dev_id, rows, now)]
-        except Exception as e:                            # pragma: no cover
-            A.sys.stderr.write(f'[remotepower] if-history store failed '
-                               f'dev={dev_id}: {e}\n')
+            return began, e
+
+    def sample(group):
+        # a tenant's switches at once, each recorded as soon as it has answered (8.0.5): one slow switch does not make the others wait
+        workers = min(A.SNMP_POLL_WORKERS, len(group))
+        with _cf.ThreadPoolExecutor(max_workers=workers, thread_name_prefix='rp-snmp-if') as ex:
+            asked = {ex.submit(walk, A._device_snmp_target(dev)): (dev_id, dev) for dev_id, dev in group}
+            for done in _cf.as_completed(asked):
+                _keep_if_samples(*asked[done], *done.result())
+
+    A._in_sweep_lanes('run_snmp_if_history_if_due', targets, sample)
+
+
+def _keep_if_samples(dev_id, dev, began, rows):
+    """Record one switch's walk (or log why there is none) and fire what it changed."""
+    if isinstance(rows, Exception):
+        A.sys.stderr.write(f'[remotepower] ifTable walk failed '
+                           f'dev={dev_id}: {str(rows)[:160]}\n')
+        return
+    if not rows or A._gone_since(dev_id):
+        return
+    try:
+        pending = [(ev, {**p, 'name': dev.get('name', dev_id)})
+                   for ev, p in A._record_if_samples(dev_id, rows, began)]
+    except Exception as e:                            # pragma: no cover
+        A.sys.stderr.write(f'[remotepower] if-history store failed '
+                           f'dev={dev_id}: {e}\n')
+        return
     # fire_webhook takes its own lock — outside _record_if_samples' _LockedUpdate.
     for ev, payload in pending:
         try:

@@ -290,9 +290,8 @@ class TestTheSweep(_Base):
 
     def _walk(self, rows):
         import snmp
-        self._real_walk = snmp.poll_interfaces
+        self.addCleanup(setattr, snmp, "poll_interfaces", snmp.poll_interfaces)   # a test may call this twice: each undoes its own
         snmp.poll_interfaces = lambda *a, **k: rows
-        self.addCleanup(lambda: setattr(snmp, "poll_interfaces", self._real_walk))
 
     def test_it_skips_devices_that_did_not_opt_in(self):
         """The main sweep records that walking the ifTable every five minutes
@@ -376,9 +375,10 @@ class TestTheSweep(_Base):
         device's port set — the recurring lock-nesting bug."""
         from srcpin import py_function
         src = (_CGI / "snmp_device_handlers.py").read_text()
-        body = py_function(src, "run_snmp_if_history_if_due")
-        tail = body[body.index("for ev, payload in pending:"):]
-        self.assertNotIn("_LockedUpdate", tail)
+        self.assertNotIn("A.fire_webhook(", py_function(src, "_record_if_samples"))
+        keep = py_function(src, "_keep_if_samples")     # 8.0.5: one switch of a sweep lane: recorded first, then reported
+        self.assertLess(keep.index("_record_if_samples("), keep.index("A.fire_webhook("))
+        self.assertNotRegex(keep, r"(?m)^\s*with .*_LockedUpdate")
 
 
 class TestTheEndpoint(_Base):

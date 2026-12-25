@@ -113,6 +113,11 @@ the host drawer under **Actions & settings → Reachability**.
   hours at 5-minute steps for up to 128 ports on a host. If polling keeps failing for 72 polls in a
   row (six hours at the five-minute pace; **Settings → Alert parameters → SNMP dead after**),
   **`snmp_dead`** follows **`snmp_unreachable`**.
+  A host's SNMP requests end after 5 minutes in the scheduled checks and after 1 minute when you open its page or walk it. A host too
+  slow to be read whole keeps the figures of the poll before for the parts it did not get to, its page notes **the host answered too
+  slowly to be read whole** as the most recent error, and its port history is recorded that round only if the port states and traffic
+  counters were read whole. The SNMP walk on the host's page shows what it read and says the host was too slow. With tenant isolation
+  on and the scheduler service running, each tenant's hosts are checked side by side, so a tenant's slow host delays only that tenant.
 - **Memory without the cache.** net-snmp counts the page cache and the buffers as used
   in the "Physical memory" row and lists them again as the rows "Cached memory" and
   "Memory buffers", so a firewall or a NAS can read 90% when most of it is cache.

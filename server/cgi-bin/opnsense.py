@@ -60,7 +60,7 @@ def _probe(host_port, timeout=PROBE_TIMEOUT):
     h, _, p = str(host_port).partition(":")
     port = int(p or 443)
     try:
-        with socket.create_connection((h, port), timeout=timeout) as _s:
+        with safe_opener.connect_within((h, port), timeout=timeout) as _s:
             # v5.6.0 pentest: refuse a rebound loopback/metadata peer here too.
             try:
                 if _peer_ip_blocked(_s.getpeername()[0]):

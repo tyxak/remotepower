@@ -361,10 +361,9 @@ class TestTheSweep(_Base):
         is the recurring lock-nesting bug in this codebase."""
         from srcpin import py_function
         src = (_CGI / "netappliance_handlers.py").read_text()
-        body = py_function(src, "run_netconfig_backup_if_due")
-        self.assertLess(body.index("pending.append("), body.index("fire_webhook"))
-        tail = body[body.index("for dev_id, dev, rev in pending:"):]
-        self.assertNotIn("_LockedUpdate", tail)
+        body = py_function(src, "_back_up_appliances")     # 8.0.5: a sweep lane archives one appliance and reports it at once
+        self.assertLess(body.index("_netconf_store_revision("), body.index("fire_webhook("))
+        self.assertNotRegex(body, r"(?m)^\s*with .*_LockedUpdate")
 
 
 class TestWiring(unittest.TestCase):
