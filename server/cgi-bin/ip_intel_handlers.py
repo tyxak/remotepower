@@ -661,7 +661,10 @@ def _ip_intel_http(req):
 def _text_answer(raw, cap, length):
     """The answer as text, or None when it was not read whole: longer than the read cap, shorter than the server said it would
     be, or not UTF-8. A list of addresses cut in the middle of a line can end in another host's address."""
-    if len(raw) > cap or (length is not None and length.isascii() and length.isdigit() and len(raw) < int(length)):
+    if len(raw) > cap:
+        return None
+    # A claimed length of more than twelve digits is more than was read; int() refuses a few thousand digits with an error.
+    if length is not None and length.isascii() and length.isdigit() and (len(length) > 12 or len(raw) < int(length)):
         return None
     try:
         return raw.decode('utf-8-sig')

@@ -186,6 +186,12 @@ class TestTheTransport(unittest.TestCase):
         self.assertGreater(len(big), 65536)
         self.assertEqual(self.read(self.answer(big)), (200, None))
 
+    def test_a_length_of_thousands_of_digits_is_not_an_error(self):
+        # int() raises on more than 4,300 digits; the raised error stopped the whole sync, every source with it
+        answer = (b'HTTP/1.1 200 OK\r\nContent-Type: text/plain\r\nConnection: close\r\nContent-Length: ' + b'9' * 5000
+                  + b'\r\n\r\n185.220.102.1\n')
+        self.assertEqual(self.read(answer), (200, None))
+
     def test_a_refusal_and_bytes_that_are_not_text(self):
         self.assertEqual(self.read(self.answer(b'no', head=b'404 Not Found')), (404, None))
         self.assertEqual(self.read(self.answer(b'\xff\xfe\x00')), (200, None))

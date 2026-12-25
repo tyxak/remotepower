@@ -289,6 +289,9 @@ def netapi_parse(status, body):
         return _source_error(status, None, "NetAPI")
     if not isinstance(body, str):
         return {"ok": False, "error": "NetAPI's answer could not be read whole"}
+    not_a_list = {"ok": False, "error": "NetAPI's answer was not a list of addresses"}
+    if body.count("\n") > NETAPI_MAX_LINES:   # counted before the split, so a flood of lines costs no memory
+        return not_a_list
     lines = body.split("\n")
     # no newline after the last line: the answer may stop in the middle of an address, and half an address can be another one
     if lines[-1].strip():
@@ -297,15 +300,15 @@ def netapi_parse(status, body):
     lines = [ln for ln in lines if ln and ln[0] not in "#;"]
     singles = []
     addresses = 0
-    for ln in lines[:NETAPI_MAX_LINES]:
+    for ln in lines:
         c = canonical(ln) if len(ln) <= 64 else None
         if c is None:
             continue
         addresses += 1
         if "/" not in c:
             singles.append(c)
-    if len(lines) > NETAPI_MAX_LINES or not addresses or addresses < len(lines) * NETAPI_MIN_ADDRESS_SHARE:
-        return {"ok": False, "error": "NetAPI's answer was not a list of addresses"}
+    if not addresses or addresses < len(lines) * NETAPI_MIN_ADDRESS_SHARE:
+        return not_a_list
     return {"ok": True, "ips": _addresses(singles)}
 
 
