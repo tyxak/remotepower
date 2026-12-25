@@ -210,7 +210,7 @@ class TestMakingTheList(_Lists):
         self.assertEqual(lst['items'], ['2.2.2.2', '9.9.9.0/24', '185.220.101.1', '185.220.101.2',
                                         '185.220.101.3', '45.155.205.1', '45.155.205.2'])
         self.assertEqual((el['last']['state'], el['last']['changed'], el['last']['created']), ('ok', True, True))
-        self.assertEqual(el['last']['kept'], {'always': 2, 'own': 0, 'abuseipdb': 3, 'sniffcat': 2})
+        self.assertEqual(el['last']['kept'], {'always': 2, 'own': 0, 'abuseipdb': 3, 'sniffcat': 2, 'netapi': 0})
 
     def test_every_item_says_where_it_came_from(self):
         self.tick()

@@ -108,7 +108,7 @@ class TestTheChoice(unittest.TestCase):
                        ['5.5.5.5'], 5, [])
         self.assertEqual(got['items'], [('1.1.1.10', 'always'), ('1.1.1.11', 'always'), ('2.2.2.2', 'own'),
                                         ('3.3.3.3', 'abuseipdb'), ('4.4.4.4', 'abuseipdb')])
-        self.assertEqual(got['kept'], {'always': 2, 'own': 1, 'abuseipdb': 2, 'sniffcat': 0})
+        self.assertEqual(got['kept'], {'always': 2, 'own': 1, 'abuseipdb': 2, 'sniffcat': 0, 'netapi': 0})
         self.assertEqual(got['trimmed'], 1, 'the one that did not fit')
         self.assertEqual(got['offered']['sniffcat'], 1)
 

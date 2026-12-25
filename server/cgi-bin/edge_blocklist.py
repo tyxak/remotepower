@@ -13,6 +13,7 @@ Sources, in the order they win when the list is full:
               high, and were seen lately
   abuseipdb   AbuseIPDB's blacklist
   sniffcat    SniffCat's blacklist
+  netapi      NetAPI's list of compromised addresses (no account, no scores)
 
 This module is the pure half: request building, response parsing, and the choice of
 what goes in the list. It never opens a socket; the caller passes the HTTP in, as
@@ -24,6 +25,7 @@ covers; put in a private or reserved address; put in a range wider than /16 (IPv
 /32 (IPv6); or let a sync that would empty or halve the list through unasked.
 """
 
+import hashlib
 import ipaddress
 import json
 import re
@@ -45,7 +47,7 @@ MIN_V4_PREFIX = 16
 MIN_V6_PREFIX = 32
 _CLOUDFLARE_NETS = tuple(ipaddress.ip_network(c) for c in threat_evidence.CLOUDFLARE_RANGES)
 
-SOURCES = ("always", "own", "abuseipdb", "sniffcat")
+SOURCES = ("always", "own", "abuseipdb", "sniffcat", "netapi")
 CALLS_PER_DAY = (
     ip_intel.DOWNLOADS_PER_DAY
 )  # the default; the operator can set one for each service (ip_intel.limit_for)
@@ -61,6 +63,13 @@ SHRINK_MIN_ITEMS = 200
 # cut off and fail to parse, so the setting stops here.
 ABUSEIPDB_MAX_LIMIT = 50_000
 SNIFFCAT_MAX_LIMIT = 30_000
+NETAPI_MAX_LIMIT = 50_000
+# The plain list is about half a megabyte. A longer answer than the read cap, or more lines than this, is not that list.
+NETAPI_MAX_BYTES = 8_000_000
+NETAPI_MAX_LINES = 200_000
+# How much of an answer must read as addresses for it to be the list. An error page or a challenge page served with HTTP 200
+# reads as none, and it must be a failed source, never a list that has become empty.
+NETAPI_MIN_ADDRESS_SHARE = 0.9
 OWN_SCORE_DEFAULT = 75
 
 
@@ -260,6 +269,75 @@ def sniffcat_parse(status, body):
     return {"ok": True, "ips": _addresses(r.get("ip") for r in rows if isinstance(r, dict))}
 
 
+def netapi_request():
+    """NetAPI's plain list. No key, so nothing names the installation; the User-Agent carries no version either."""
+    return {
+        "method": "GET",
+        "url": ip_intel.NETAPI_LIST_URL,
+        "headers": {"Accept": "text/plain", "User-Agent": "RemotePower"},
+        "body": None,
+        "timeout": 40,
+        "max_bytes": NETAPI_MAX_BYTES,
+        "text": True,  # the answer is text; None when it could not be read whole
+    }
+
+
+def netapi_parse(status, body):
+    """The addresses of the plain list, one a line, with `#` and `;` comments allowed. Single addresses only: a range is not
+    what this list is, and one line could hold 65,536 of them. Private and reserved addresses are dropped like any source's."""
+    if status != 200:
+        return _source_error(status, None, "NetAPI")
+    if not isinstance(body, str):
+        return {"ok": False, "error": "NetAPI's answer could not be read whole"}
+    lines = body.split("\n")
+    # no newline after the last line: the answer may stop in the middle of an address, and half an address can be another one
+    if lines[-1].strip():
+        lines.pop()
+    lines = [ln.strip() for ln in lines]
+    lines = [ln for ln in lines if ln and ln[0] not in "#;"]
+    singles = []
+    addresses = 0
+    for ln in lines[:NETAPI_MAX_LINES]:
+        c = canonical(ln) if len(ln) <= 64 else None
+        if c is None:
+            continue
+        addresses += 1
+        if "/" not in c:
+            singles.append(c)
+    if len(lines) > NETAPI_MAX_LINES or not addresses or addresses < len(lines) * NETAPI_MIN_ADDRESS_SHARE:
+        return {"ok": False, "error": "NetAPI's answer was not a list of addresses"}
+    return {"ok": True, "ips": _addresses(singles)}
+
+
+def netapi_pick(addresses, attackers, now, days, listable, limit):
+    """Which `limit` addresses of a list without scores to keep, strongest first: the ones this installation also saw within
+    `days` (by score, then how lately), then the rest in the order of a hash of the address. The list comes sorted by address,
+    so its first `limit` lines would be the low end of the address space only. The hash order spreads the choice and stays the
+    same from one download to the next, so the Cloudflare list does not churn. An address that a provider lists as legitimate
+    is left out. `listable(ip, row)` is as in own_candidates: whose sighting may count."""
+    cutoff = int(now) - max(1, int(days)) * 86400
+    seen, legitimate = {}, set()
+    for ip, att in (attackers or {}).items():
+        c = canonical(ip) if isinstance(att, dict) else None
+        if not c:
+            continue
+        verdict = att.get("verdict") if isinstance(att.get("verdict"), dict) else {}
+        if verdict.get("whitelisted"):
+            legitimate.add(c)
+            continue
+        if int(att.get("last_seen") or 0) < cutoff:
+            continue
+        if listable is not None and not listable(ip, att):
+            continue
+        seen[c] = (int(verdict.get("score") or 0), int(att.get("last_seen") or 0))
+    first = sorted((a for a in addresses if a in seen), key=lambda a: (-seen[a][0], -seen[a][1], a))
+    rest = sorted(
+        (a for a in addresses if a not in seen and a not in legitimate),
+        key=lambda a: hashlib.sha256(a.encode()).digest(),
+    )
+    return (first + rest)[: max(0, int(limit))]
+
+
 def _addresses(values):
     """Canonical public addresses and networks, in the order given, without repeats.
     A blacklist is a list of single addresses; anything else is dropped here and
@@ -315,7 +393,7 @@ def own_candidates(
     return [r[0] for r in out]
 
 
-def build(always, own, abuse, sniff, capacity, protected):
+def build(always, own, abuse, sniff, capacity, protected, netapi=()):
     """The list to make: {'items': [(entry, source)], 'kept': {source: n}, 'offered':
     {source: n}, 'trimmed': n, 'dropped': {'protected': n}}. Each source is taken in
     its own order, in the order of SOURCES; an entry is kept once, under the first
@@ -331,6 +409,7 @@ def build(always, own, abuse, sniff, capacity, protected):
         ("own", own),
         ("abuseipdb", abuse),
         ("sniffcat", sniff),
+        ("netapi", netapi),
     ):
         for e in entries or []:
             c = canonical(e)
@@ -513,7 +592,9 @@ def replace_request(token, account, list_id, entries):
     every existing item and adds these; only one such operation can be pending for
     an account at a time."""
     _ids(account, list_id)
-    body = [{"ip": e, "comment": f"RemotePower: {src}"} for e, src in entries]
+    # CC BY 4.0: NetAPI asks for a link to the list's page wherever its data is shown or shared
+    comments = {"netapi": "netapi (https://netapi.com/compromised-ips/)"}
+    body = [{"ip": e, "comment": f"RemotePower: {comments.get(src, src)}"} for e, src in entries]
     return {
         "method": "PUT",
         "url": f"{CF_API}/accounts/{account}/rules/lists/{list_id}/items",

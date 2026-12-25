@@ -94,6 +94,9 @@ Thanks to everyone who has contributed fixes, features, and reports.
   - Discussion #30 — reported that a Debian host whose kernel update `apt-get upgrade` keeps back
     read as Fully Patched, and, in a follow-up, that the same happens with the split
     `linux-firmware` packages on Ubuntu 24.04
+- **@slavaolesik** — first contributed in v8.0.5:
+  - #66 — proposed an edge-blocklist source that needs no account, NetAPI's list of
+    compromised addresses (they run NetAPI)
 
 ---
 

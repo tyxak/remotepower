@@ -53,6 +53,7 @@ def bind(api_globals):
     A = _ApiNamespace(api_globals)
 
 
+import http.client
 import json
 import threading
 import time
@@ -657,9 +658,20 @@ def _ip_intel_http(req):
     return status, parsed
 
 
+def _text_answer(raw, cap, length):
+    """The answer as text, or None when it was not read whole: longer than the read cap, shorter than the server said it would
+    be, or not UTF-8. A list of addresses cut in the middle of a line can end in another host's address."""
+    if len(raw) > cap or (length is not None and length.isascii() and length.isdigit() and len(raw) < int(length)):
+        return None
+    try:
+        return raw.decode('utf-8-sig')
+    except UnicodeDecodeError:
+        return None
+
+
 def _ip_intel_http_send(req):
-    """(status, parsed_json_or_None). Through the SSRF-guarded opener with
-    redirects refused, so an API key can never be replayed to another host."""
+    """(status, parsed_json_or_None), or (status, text_or_None) when the request says `text`. Through the SSRF-guarded opener
+    with redirects refused, so an API key can never be replayed to another host."""
     r = urllib.request.Request(req['url'], data=req.get('body'), method=req['method'])
     for k, v in (req.get('headers') or {}).items():
         r.add_header(k, v)
@@ -672,14 +684,20 @@ def _ip_intel_http_send(req):
     # are not, so a request can ask for a longer wait and a larger read (capped).
     timeout = max(1, min(60, int(req.get('timeout') or 8)))
     cap = max(65536, min(8_000_000, int(req.get('max_bytes') or 262144)))
+    text = bool(req.get('text'))
+    length = None
     try:
         with opener.open(r, timeout=timeout) as resp:  # nosec B310  # nosemgrep: dynamic-urllib-use-detected -- fixed https provider bases in ip_intel.py and edge_evidence.py
-            raw = resp.read(cap)
+            raw = resp.read(cap + 1 if text else cap)
             status = resp.status
+            if text:
+                length = resp.headers.get('Content-Length')
     except urllib.error.HTTPError as e:
         status, raw = e.code, e.read(65536)
-    except (urllib.error.URLError, OSError) as e:
+    except (urllib.error.URLError, OSError, http.client.HTTPException) as e:   # HTTPException: the connection closed mid-answer
         return 0, {'message': f'unreachable: {type(e).__name__}'}
+    if text:
+        return status, _text_answer(raw, cap, length) if status == 200 else None
     try:
         return status, json.loads(raw or b'{}')
     except ValueError:
@@ -2246,7 +2264,7 @@ def handle_ip_intel_settings():
         for k in ('lookup_enabled', 'report_enabled', 'block_enabled', 'sensor_enabled', 'appliance_enabled',
                   'edge_enabled', 'edge_cf_events', 'edge_trap', 'edge_count_list_rules', 'edge_planted_decides',
                   'edge_bait_decides',
-                  'edgelist_enabled', 'edgelist_own', 'edgelist_abuseipdb', 'edgelist_sniffcat',
+                  'edgelist_enabled', 'edgelist_own', 'edgelist_abuseipdb', 'edgelist_sniffcat', 'edgelist_netapi',
                   'block_edge_hosts', 'block_confirmed', 'sensor_samples', 'report_samples'):
             if body.get(k) is not None:
                 pol[k] = bool(body[k])
@@ -2258,7 +2276,7 @@ def handle_ip_intel_settings():
                           ('edge_report_after', 1, 50), ('report_waf_after', 1, 50), ('report_listed_after', 0, 50), ('edgelist_own_score', 1, 100),
                           ('edgelist_own_days', 1, 365), ('edgelist_abuseipdb_conf', 25, 100),
                           ('edgelist_abuseipdb_limit', 100, 50000), ('edgelist_sniffcat_conf', 30, 100),
-                          ('edgelist_sniffcat_limit', 10, 30000), ('edgelist_hours', 1, 168),
+                          ('edgelist_sniffcat_limit', 10, 30000), ('edgelist_netapi_limit', 100, 50000), ('edgelist_hours', 1, 168),
                           ('edgelist_max', 100, 500000)):
             if body.get(k) not in (None, ''):
                 try:

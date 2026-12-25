@@ -382,8 +382,22 @@ It is off until you turn it on, and it needs a second token that can edit lists.
 | Found by RemotePower | Addresses RemotePower reported, or that scored high, and were seen lately. A report that only the honeypot made is not a reason; the score still can be. On a multi-tenant install only addresses the edge feeds or a host of your own organisation saw: the list belongs to the whole Cloudflare account, so what a tenant's host reports is not put in it. |
 | AbuseIPDB | AbuseIPDB's blacklist, downloaded with the key saved under Providers. |
 | SniffCat | SniffCat's blacklist, downloaded with the key saved under Providers. |
+| NetAPI | [NetAPI's list](#netapis-list) of recently attacking addresses. It needs no account. |
 
-When the list is full, entries are taken in that order: yours first, SniffCat's last. An address that two sources offer is kept once.
+When the list is full, entries are taken in that order: yours first, NetAPI's last. An address that two sources offer is kept once.
+
+### NetAPI's list
+
+NetAPI publishes [a list of compromised addresses](https://netapi.com/compromised-ips/) covering the last 48 hours, rebuilt every hour and free under CC BY 4.0. It is the one downloaded list that needs no key, so it helps most when you have no AbuseIPDB or SniffCat account. It is off until you tick it.
+
+| What to know | |
+|---|---|
+| Who decides what is on it | NetAPI. It has no scores, so you cannot set how sure an entry must be. Your own hosts, your never-block list and Cloudflare's addresses are left out, as for every source. |
+| What leaves your network | Your server downloads the list from `netapi.com`, so NetAPI sees the server's address. No key, no version number and nothing about your hosts is sent. |
+| Which addresses you get | The list is larger than a Cloudflare list, so RemotePower takes at most **NetAPI: most addresses**. Addresses that your own hosts or the edge feeds saw within **Found addresses: seen within (days)** go first. The rest are a spread across the whole list that stays much the same from one download to the next. |
+| Single addresses only | A range in the answer is left out, and so are private and reserved addresses. |
+| A download that goes wrong | An error page, or an answer cut off part way, counts as a failed source. RemotePower uses the last copy for up to three days and then holds the sync. |
+| Wrongly listed addresses | NetAPI has a [removal form](https://netapi.com/compromised-ips/removal/). To keep an address out of your list, put it on your never-block list. |
 
 ### Step 1: Create a token that can edit lists
 
@@ -410,12 +424,14 @@ Open **Security → Threat Intel**, go to the **Settings** tab and scroll to the
 | **Addresses RemotePower found** | Tick to include what RemotePower found itself. | ticked |
 | **AbuseIPDB's blacklist** | Tick to include AbuseIPDB's blacklist. | ticked |
 | **SniffCat's blacklist** | Tick to include SniffCat's blacklist. | ticked |
+| **NetAPI's list (no account needed)** | Tick to include [NetAPI's list](#netapis-list). No key. | unticked |
 | **Found addresses: score of at least** | The lowest score a found address needs, from 1 to 100. A reported address is included whatever it scored, unless only the honeypot reported it. | 75 |
 | **Found addresses: seen within (days)** | How recently a found address must have attacked, from 1 to 365. | 14 |
 | **AbuseIPDB: confidence of at least** | From 25 to 100. AbuseIPDB applies its own floor on a free key and may send fewer. | 75 |
 | **AbuseIPDB: most addresses** | From 100 to 50,000. AbuseIPDB's free plan sends up to 10,000. | 8,000 |
 | **SniffCat: confidence of at least** | From 30 to 100. | 80 |
 | **SniffCat: most addresses** | From 10 to 30,000. | 2,000 |
+| **NetAPI: most addresses** | From 100 to 50,000. The list has tens of thousands of addresses and Cloudflare's Free, Pro and Business plans hold 10,000 in all your lists. | 5,000 |
 | **Update every (hours)** | How often the list is made to match, from 1 to 168. | 6 |
 | **Most entries in the list** | The most the list may hold, from 100 to 500,000. | 10,000 |
 | **Always include** | One address or network per line, public ones only. A `#` starts a comment. RemotePower keeps the first 1,000 entries and ignores the rest. | empty |
@@ -471,7 +487,7 @@ For an address that the list holds, the row does not say `not blocked: seen at t
 | A sync that would empty the list or cut it by more than half | Held. The card says why, and **Sync anyway** goes ahead when you mean it. The halving check applies to lists of 200 entries or more. |
 | A source that did not answer | The sync uses that source's last copy for up to three days. With no copy, the sync is held. |
 | More entries than there is room for | The list is cut at **Most entries in the list**, less what your account's other lists use. The card says how many were left out. |
-| Downloads | Each blacklist is downloaded at most four times a day (set the number for one service in the **Limits and report message** card on the **Settings** tab of Threat Intel), and its last copy is reused in between. A download the service did not answer (a network failure or an HTTP 5xx error) is not counted, and RemotePower waits ten minutes before it asks that service again. |
+| Downloads | Each blacklist is downloaded at most four times a day (for AbuseIPDB and SniffCat you can set the number in the **Limits and report message** card on the **Settings** tab of Threat Intel), and its last copy is reused in between. A download the service did not answer (a network failure or an HTTP 5xx error) is not counted, and RemotePower waits ten minutes before it asks that service again. |
 | One change at a time | Cloudflare applies a change in the background and takes one at a time. RemotePower waits up to 20 seconds and then looks again every five minutes. |
 | A ban by hand | Needs the platform operator for the edge and the **command** permission on each host. The never-block rules apply to both halves. One ban reaches at most 500 hosts. |
 
@@ -504,7 +520,7 @@ The lines under the state are these:
 | **Left out as protected** | Entries left out because they are yours or Cloudflare's. |
 | **In the list from** | How many entries came from each source. |
 
-Under those, each blacklist shows how many addresses it sent, when, and whether it was downloaded or read from its last copy.
+Under those, each blacklist shows how many addresses it sent, when, and whether it was downloaded or read from its last copy. For NetAPI the number is how many RemotePower took, at most your limit.
 
 ### Troubleshooting the blocklist
 
@@ -519,6 +535,7 @@ Under those, each blacklist shows how many addresses it sent, when, and whether 
 | `Nothing would be left in the list.` | The sources would leave the list empty. | Check the sources. Press **Sync anyway** to empty it on purpose. |
 | `No source is switched on, so nothing would be left in the list.` | No blacklist is ticked, **Always include** is empty, no ban by hand is running and **Addresses RemotePower found** has nothing to offer, while the list still holds entries. The sentence says "switched on" even when **Addresses RemotePower found** is ticked. | Tick a blacklist, or press **Sync anyway** to empty the list. |
 | `A source did not answer and has no recent copy.` | A blacklist could not be downloaded, and there is no copy under three days old. The line under it names the source and says why. | Fix the key, wait out a daily limit, or untick the source. |
+| `NetAPI's answer was not a list of addresses` or `NetAPI's answer could not be read whole` | The download gave an error page or a challenge page, or it was cut off. | Nothing. RemotePower keeps using its last copy for up to three days and asks again later. Untick the source if it goes on. |
 | `The token cannot edit lists:` followed by Cloudflare's sentence | Cloudflare refused the token. | Check **Account → Account Filter Lists → Edit** and the token's account and address limits. |
 | `Cloudflare's list limit is reached. Delete a list you no longer use, or give the name of an existing list.` | The account cannot hold another list. | Delete a list you do not use, or enter the name of one you have. |
 | `Cloudflare is still working on the last change.` or `Cloudflare is still applying the change.` | Cloudflare applies a change in the background. | Nothing. RemotePower looks again in five minutes. |

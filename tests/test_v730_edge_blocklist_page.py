@@ -442,11 +442,13 @@ class TestTheSettingsRoundTrip(unittest.TestCase):
         'ipintel-edgelist-abuseipdb-limit': 'edgelist_abuseipdb_limit',
         'ipintel-edgelist-sniffcat-conf': 'edgelist_sniffcat_conf',
         'ipintel-edgelist-sniffcat-limit': 'edgelist_sniffcat_limit',
+        'ipintel-edgelist-netapi-limit': 'edgelist_netapi_limit',
         'ipintel-edgelist-hours': 'edgelist_hours', 'ipintel-edgelist-max': 'edgelist_max',
         'ipintel-edgelist-always': 'edgelist_always',
     }
     CHECKS = {'ipintel-edgelist': 'edgelist_enabled', 'ipintel-edgelist-own': 'edgelist_own',
-              'ipintel-edgelist-abuseipdb': 'edgelist_abuseipdb', 'ipintel-edgelist-sniffcat': 'edgelist_sniffcat'}
+              'ipintel-edgelist-abuseipdb': 'edgelist_abuseipdb', 'ipintel-edgelist-sniffcat': 'edgelist_sniffcat',
+              'ipintel-edgelist-netapi': 'edgelist_netapi'}
 
     def run_js(self, script):
         fill = srcpin.js_function(_JS, '_ipiFillSettings')
@@ -489,7 +491,7 @@ function toast() {} function loadIpIntel() {} async function uiConfirm() { retur
           _ipiFillSettings({edgelist_enabled: true, edgelist_name: 'tyxak_cf_waf', edgelist_own: true,
             edgelist_abuseipdb: false, edgelist_sniffcat: true, edgelist_own_score: 60, edgelist_own_days: 7,
             edgelist_abuseipdb_conf: 90, edgelist_abuseipdb_limit: 5000, edgelist_sniffcat_conf: 85,
-            edgelist_sniffcat_limit: 1500, edgelist_hours: 12, edgelist_max: 9000,
+            edgelist_sniffcat_limit: 1500, edgelist_netapi: true, edgelist_netapi_limit: 700, edgelist_hours: 12, edgelist_max: 9000,
             edgelist_always: ['1.2.3.4', '5.6.7.0/24'], edge_list_token_set: true}, {});
           const ids = %s;
           console.log(JSON.stringify({v: Object.fromEntries(ids.map(i => [i, els[i].value])),
@@ -500,7 +502,9 @@ function toast() {} function loadIpIntel() {} async function uiConfirm() { retur
         self.assertEqual(got['v']['ipintel-edgelist-max'], 9000)
         self.assertEqual(got['v']['ipintel-edgelist-always'], '1.2.3.4\n5.6.7.0/24')
         self.assertEqual(got['c'], {'ipintel-edgelist': True, 'ipintel-edgelist-own': True,
-                                    'ipintel-edgelist-abuseipdb': False, 'ipintel-edgelist-sniffcat': True})
+                                    'ipintel-edgelist-abuseipdb': False, 'ipintel-edgelist-sniffcat': True,
+                                    'ipintel-edgelist-netapi': True})
+        self.assertEqual(got['v']['ipintel-edgelist-netapi-limit'], 700)
         self.assertIn('saved', got['ph'])
         self.assertFalse(got['clearHidden'])
 

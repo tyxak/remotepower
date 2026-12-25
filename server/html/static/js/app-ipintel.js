@@ -101,7 +101,7 @@ const _IPI_LIST_STATE_CLASS = {
   pending: 'c-amber', error: 'c-red', waiting: 'hint',
 };
 const _IPI_LIST_SRC = {
-  always: 'Your own entries', own: 'Found by RemotePower', abuseipdb: 'AbuseIPDB', sniffcat: 'SniffCat',
+  always: 'Your own entries', own: 'Found by RemotePower', abuseipdb: 'AbuseIPDB', sniffcat: 'SniffCat', netapi: 'NetAPI',
 };
 // The other fixed words the status prints, in one table so the language gate reads one place.
 const _IPI_LIST_WORD = {
@@ -390,6 +390,8 @@ function _ipiFillSettings(s, budget) {
   chk('ipintel-edgelist-own', s.edgelist_own);
   chk('ipintel-edgelist-abuseipdb', s.edgelist_abuseipdb);
   chk('ipintel-edgelist-sniffcat', s.edgelist_sniffcat);
+  chk('ipintel-edgelist-netapi', s.edgelist_netapi);
+  set('ipintel-edgelist-netapi-limit', s.edgelist_netapi_limit ?? 5000);
   set('ipintel-edgelist-own-score', s.edgelist_own_score ?? 75);
   set('ipintel-edgelist-own-days', s.edgelist_own_days ?? 14);
   set('ipintel-edgelist-abuseipdb-conf', s.edgelist_abuseipdb_conf ?? 75);
@@ -956,7 +958,7 @@ function _ipiListNeedsAdopt(el) {
 
 function _ipiListSrc(k) {
   const name = _IPI_LIST_SRC[k] || k;
-  return (k === 'abuseipdb' || k === 'sniffcat') ? escHtml(name) : _ipiPhrase(name);
+  return (k === 'abuseipdb' || k === 'sniffcat' || k === 'netapi') ? escHtml(name) : _ipiPhrase(name);
 }
 
 // A reason from the server. One of them ends in Cloudflare's own sentence, which is
@@ -1004,7 +1006,7 @@ function _ipiRenderEdgeList() {
     out.push(`<div class="hint fs-11">${room.join(' · ')}</div>`);
     const kept = cur.kept || {};
     out.push(`<div class="hint fs-11">${_ipiPhrase(W.from)}: ` +
-      ['always', 'own', 'abuseipdb', 'sniffcat'].map(k => `${_ipiListSrc(k)} ${escHtml(String(kept[k] || 0))}`).join(' · ') + '</div>');
+      ['always', 'own', 'abuseipdb', 'sniffcat', 'netapi'].map(k => `${_ipiListSrc(k)} ${escHtml(String(kept[k] || 0))}`).join(' · ') + '</div>');
   }
   for (const [k, s] of Object.entries(cur.sources || {})) {
     out.push(`<div class="hint fs-11">${_ipiListSrc(k)}: ${escHtml(String(s.n || 0))} ${_ipiPhrase(W.addresses)}` +
@@ -1188,6 +1190,8 @@ async function saveIpIntelSettings() {
       edgelist_own: v('ipintel-edgelist-own').checked,
       edgelist_abuseipdb: v('ipintel-edgelist-abuseipdb').checked,
       edgelist_sniffcat: v('ipintel-edgelist-sniffcat').checked,
+      edgelist_netapi: v('ipintel-edgelist-netapi').checked,
+      edgelist_netapi_limit: v('ipintel-edgelist-netapi-limit').value,
       edgelist_own_score: v('ipintel-edgelist-own-score').value,
       edgelist_own_days: v('ipintel-edgelist-own-days').value,
       edgelist_abuseipdb_conf: v('ipintel-edgelist-abuseipdb-conf').value,

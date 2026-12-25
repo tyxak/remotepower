@@ -301,7 +301,7 @@ class TestTheBlocklistSection(unittest.TestCase):
         by_label = {
             'Keep a Cloudflare IP list up to date': 'edgelist_enabled',
             'Addresses RemotePower found': 'edgelist_own', "AbuseIPDB's blacklist": 'edgelist_abuseipdb',
-            "SniffCat's blacklist": 'edgelist_sniffcat',
+            "SniffCat's blacklist": 'edgelist_sniffcat', "NetAPI's list (no account needed)": 'edgelist_netapi',
         }
         for label, key in by_label.items():
             self.assertEqual(fields[label][-1], tick(d[key]), label)
@@ -311,7 +311,7 @@ class TestTheBlocklistSection(unittest.TestCase):
             'AbuseIPDB: confidence of at least': 'edgelist_abuseipdb_conf',
             'AbuseIPDB: most addresses': 'edgelist_abuseipdb_limit',
             'SniffCat: confidence of at least': 'edgelist_sniffcat_conf',
-            'SniffCat: most addresses': 'edgelist_sniffcat_limit',
+            'SniffCat: most addresses': 'edgelist_sniffcat_limit', 'NetAPI: most addresses': 'edgelist_netapi_limit',
             'Update every (hours)': 'edgelist_hours', 'Most entries in the list': 'edgelist_max',
         }
         for label, key in numbers.items():

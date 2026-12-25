@@ -5,6 +5,19 @@ All notable changes to RemotePower. Newest first.
 Per-release notes (`docs/vX.Y.Z.md`) and security reviews are kept for the last three
 releases only; for an older release the entry below is the record.
 
+## Unreleased (test)
+
+- **Edge blocklist: NetAPI's list is a third download, and it needs no account.** Tick **NetAPI's list (no account needed)** on
+  the Edge blocklist card to add [NetAPI's compromised addresses](https://netapi.com/compromised-ips/) (CC BY 4.0). It is off
+  until you tick it. It has no scores, so it goes in after your own entries, the addresses RemotePower found and the two
+  blacklists, up to its own limit (5,000 unless you change it), with what your own hosts saw taken first. Your never-block
+  list, your hosts and Cloudflare's addresses are left out as for every source. Your server downloads the list from
+  netapi.com, which therefore sees the server's address. Asked for in #66 by @slavaolesik, who runs NetAPI.
+- **Fixed: an answer from AbuseIPDB or SniffCat that was cut off part way now counts as no answer,** as a refused connection
+  does. An answer sent in chunks raised an error instead.
+- **The CodeQL workflow is on codeql-action 4.39.7** (GHSA-r4rr-x8p7-qv2x). The workflow passes neither of the two inputs the
+  advisory is about.
+
 ## v8.0.4 — "H0untMatters" — 2026-12-12
 
 An AI hunt over the hosts' logs: a language model reads the new lines on a timer, what looks like an attack raises an alert,

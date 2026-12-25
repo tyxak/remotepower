@@ -543,9 +543,10 @@ feed shows as off.
 
 Edge sources reads. The edge blocklist writes one thing: a Cloudflare IP list. It
 builds the list from the sources you pick (your own entries, the addresses
-RemotePower found, AbuseIPDB's blacklist and SniffCat's blacklist) and keeps it
-up to date, so a rule of yours that says `ip.src in $your_list` keeps blocking
-what they report. RemotePower never creates or edits a rule.
+RemotePower found, AbuseIPDB's blacklist, SniffCat's blacklist and, if you tick
+it, NetAPI's list, which needs no account) and keeps it up to date, so a rule of
+yours that says `ip.src in $your_list` keeps blocking what they report.
+RemotePower never creates or edits a rule.
 
 It is off until you turn it on, and it needs a second token that can edit lists
 (Account Filter Lists: Edit). A list it did not create is left alone until you
@@ -700,6 +701,7 @@ multi-tenant install only the platform operator can change them.
 | Edge read | A request to `api.cloudflare.com` with your read-only token, once every few minutes. Nothing about your hosts. |
 | Blocklist sync | Requests to `api.cloudflare.com` with your list token: the list's name, its entries, and a comment on each entry saying which source it came from. Nothing about your hosts. |
 | Blacklist download | A request to AbuseIPDB and to SniffCat with your key, at most four a day for each unless you set another number. Nothing about your hosts. |
+| NetAPI's list (off unless you tick it) | A plain download from `netapi.com`, at most four a day, with no key. NetAPI sees your server's address. Nothing about your hosts, and no version number. |
 | Lookup | The attacking address. |
 | Report | The attacking address, the attack categories, a one-line comment, and, for a report built from the logs, the time of the attack (AbuseIPDB only). The standard text reads "SQL injection and path traversal: 41 attempts within 10 minutes, seen by web server log and WAF (reported by RemotePower)"; you can change it (see [The report message](#the-report-message)). With **Add a few example requests to reports** ticked, a report about a web attack also ends with up to three requests: the method, the path without its query string and the status. |
 

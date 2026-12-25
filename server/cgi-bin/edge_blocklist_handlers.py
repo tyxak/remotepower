@@ -66,7 +66,9 @@ SAMPLE = 20                   # added and removed entries shown on the page
 _FETCH = {
     'abuseipdb': (edge_blocklist.abuseipdb_request, edge_blocklist.abuseipdb_parse, 'AbuseIPDB'),
     'sniffcat': (edge_blocklist.sniffcat_request, edge_blocklist.sniffcat_parse, 'SniffCat'),
+    'netapi': (edge_blocklist.netapi_request, edge_blocklist.netapi_parse, 'NetAPI'),
 }
+_KEYLESS = frozenset({'netapi'})   # asked without a key, so their request takes no arguments
 
 
 def _mono():
@@ -96,11 +98,12 @@ def _why(res):
 
 # ── the sources ────────────────────────────────────────────────────────────────
 
-def _gather(pol, el, now):
+def _gather(pol, el, now, pick=None):
     """(got, cache, calls, failed). `got` is {source: {'ips', 'from', 'at'}}. A
     blacklist is downloaded at most CALLS_PER_DAY times a day and read from its
     last copy in between and when a download fails, for up to STALE_SOURCE_S; a
-    source with neither is `failed`, and a sync that has a failed source is held."""
+    source with neither is `failed`, and a sync that has a failed source is held.
+    `pick` is {source: f(addresses) -> addresses}: what of a downloaded list to keep."""
     hours = int(pol['edgelist_hours'])
     day = time.strftime('%Y-%m-%d', time.gmtime(now))
     prior = el.get('calls') if isinstance(el.get('calls'), dict) else {}
@@ -111,8 +114,8 @@ def _gather(pol, el, now):
     for name, (build, parse, label) in _FETCH.items():
         if not pol.get('edgelist_' + name):
             continue
-        key = pol['keys'].get(name)
-        if not key:
+        key = None if name in _KEYLESS else pol['keys'].get(name)
+        if not key and name not in _KEYLESS:
             failed[name] = f'{label} has no API key saved'
             continue
         have = cache.get(name) or {}
@@ -126,11 +129,13 @@ def _gather(pol, el, now):
             err = f'{label} did not answer; trying again in a few minutes'
         elif int(calls.get(name) or 0) < ip_intel.limit_for(pol, name, 'downloads'):
             calls[name] = int(calls.get(name) or 0) + 1
-            res = parse(*A._ip_intel_http(build(
-                key, pol[f'edgelist_{name}_conf'], pol[f'edgelist_{name}_limit'])))
+            req = build() if name in _KEYLESS else build(
+                key, pol[f'edgelist_{name}_conf'], pol[f'edgelist_{name}_limit'])
+            res = parse(*A._ip_intel_http(req))
             if res.get('ok'):
-                cache[name] = {'at': now, 'n': len(res['ips']), 'ips': '\n'.join(res['ips'])}
-                got[name] = {'ips': res['ips'], 'from': 'download', 'at': now}
+                found = (pick or {}).get(name, list)(res['ips'])
+                cache[name] = {'at': now, 'n': len(found), 'ips': '\n'.join(found)}
+                got[name] = {'ips': found, 'from': 'download', 'at': now}
                 waits.pop(name, None)
                 continue
             err = str(res.get('error') or 'did not answer')
@@ -202,7 +207,7 @@ def _enabled_sources(pol):
         out.append('always')
     if pol.get('edgelist_own'):
         out.append('own')
-    for name in ('abuseipdb', 'sniffcat'):
+    for name in ('abuseipdb', 'sniffcat', 'netapi'):
         if pol.get('edgelist_' + name):
             out.append(name)
     return out
@@ -249,14 +254,20 @@ def _sync(pol, now, mode='apply', force=False):
         return dict(out, state='needs_adopt',
                     why='A list with this name exists and RemotePower did not create it.')
 
-    got, cache, calls, failed = _gather(pol, el, now)
+    listable = A.ip_intel_handlers_mod._own_listable(pol, A._load_ro(A.DEVICES_FILE) or {})
+    # a list without scores is cut to its limit here: what a host of this installation also saw goes first
+    netapi_limit = int(pol['edgelist_netapi_limit'])
+    pick = {'netapi': lambda found: edge_blocklist.netapi_pick(
+        found, store.get('attackers'), now, pol['edgelist_own_days'], listable, netapi_limit)}
+    got, cache, calls, failed = _gather(pol, el, now, pick)
     out['_cache'], out['_calls'] = cache, calls
+    if 'netapi' in got:   # the saved copy was cut to the limit it was downloaded under; a lower limit applies at once
+        got['netapi']['ips'] = got['netapi']['ips'][:netapi_limit]
     own = []
     if pol.get('edgelist_own'):
         own = edge_blocklist.own_candidates(
             store.get('attackers'), now, pol['edgelist_own_score'], pol['edgelist_own_days'],
-            listable=A.ip_intel_handlers_mod._own_listable(pol, A._load_ro(A.DEVICES_FILE) or {}),
-            reported_ok=A.ip_intel_handlers_mod._reported_stands)
+            listable=listable, reported_ok=A.ip_intel_handlers_mod._reported_stands)
     # the operator's own entries: the ones typed into the settings and the bans made
     # by hand, which expire; both are theirs, so both sit first
     bans = edge_blocklist.active_bans(store.get('edgeban'), now)
@@ -265,7 +276,7 @@ def _sync(pol, now, mode='apply', force=False):
     built = edge_blocklist.build(
         always, own,
         (got.get('abuseipdb') or {}).get('ips') or [], (got.get('sniffcat') or {}).get('ips') or [],
-        capacity, _protected(pol))
+        capacity, _protected(pol), netapi=(got.get('netapi') or {}).get('ips') or [])
     out['_listed'] = [e for e, _s in built['items']]
     out.update(kept=built['kept'], offered=built['offered'], trimmed=built['trimmed'],
                dropped=built['dropped'], size=len(built['items']), bans=len(bans),
@@ -537,7 +548,7 @@ def edge_list_status(st, pol):
         'bans': len(edge_blocklist.active_bans(
             (st or {}).get('edgeban'), int(time.time()))),
         'src': src,
-        'calls': {k: v for k, v in calls.items() if k in ('day', 'abuseipdb', 'sniffcat')},
+        'calls': {k: v for k, v in calls.items() if k in ('day', 'abuseipdb', 'sniffcat', 'netapi')},
         'per_day': edge_blocklist.CALLS_PER_DAY,
         'per_day_by': {p: ip_intel.limit_for(pol, p, 'downloads') for p in ip_intel.PROVIDERS},
     }

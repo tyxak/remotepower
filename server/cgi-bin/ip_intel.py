@@ -49,6 +49,10 @@ PROVIDER_LABELS = {'abuseipdb': 'AbuseIPDB', 'sniffcat': 'SniffCat'}
 
 ABUSEIPDB_BASE = 'https://api.abuseipdb.com/api/v2'
 SNIFFCAT_BASE = 'https://api.sniffcat.com/api/v1'
+# NetAPI's list of compromised addresses of the last 48 hours (8.0.5, issue #66): plain text, one IPv4 address a line, no account,
+# CC BY 4.0, rebuilt every hour. The list's page says every entry attacked NetAPI's own honeypot; its terms also name third-party
+# feeds. A source of the Edge blocklist only; nothing is looked up or reported there.
+NETAPI_LIST_URL = 'https://netapi.com/api2/netapi-compromised-ips.txt'
 
 # What kind of attack the detector saw → each service's category ids.
 #   AbuseIPDB: 14 port scan, 15 hacking, 18 brute-force, 21 web app attack, 22 SSH
@@ -125,6 +129,8 @@ DEFAULTS = {
     'edgelist_sniffcat': True,        # SniffCat's blacklist, through the key already saved
     'edgelist_sniffcat_conf': 80,
     'edgelist_sniffcat_limit': 2000,
+    'edgelist_netapi': False,         # NetAPI's list: no key, so it is asked for by name; the server downloads it and netapi.com sees its address
+    'edgelist_netapi_limit': 5000,    # ... and the most addresses taken from it (the list has tens of thousands and no scores)
     'edgelist_always': [],            # the operator's own addresses and ranges
     'edgelist_hours': 6,              # how often the list is made to match
     'edgelist_max': 10000,            # the most the list may hold; the account's other lists come off it

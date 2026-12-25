@@ -2848,6 +2848,7 @@ if _AVAILABLE:
         limit_sniffcat_downloads: Any = None
         edgelist_abuseipdb: Any = None
         edgelist_sniffcat: Any = None
+        edgelist_netapi: Any = None
         edgelist_name: Any = None
         edgelist_always: Any = None
         edgelist_own_score: Any = None
@@ -2856,6 +2857,7 @@ if _AVAILABLE:
         edgelist_abuseipdb_limit: Any = None
         edgelist_sniffcat_conf: Any = None
         edgelist_sniffcat_limit: Any = None
+        edgelist_netapi_limit: Any = None
         edgelist_hours: Any = None
         edgelist_max: Any = None
         edge_list_token: str = ''
