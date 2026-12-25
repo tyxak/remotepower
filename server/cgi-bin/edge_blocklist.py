@@ -286,7 +286,10 @@ def netapi_parse(status, body):
     """The addresses of the plain list, one a line, with `#` and `;` comments allowed. Single addresses only: a range is not
     what this list is, and one line could hold 65,536 of them. Private and reserved addresses are dropped like any source's."""
     if status != 200:
-        return _source_error(status, None, "NetAPI")
+        failed = _source_error(status, None, "NetAPI")
+        if status in (401, 429):   # there is no key, so the keyed services' words would point at a setting that does not exist
+            failed["error"] = f"NetAPI refused the download (HTTP {status})"
+        return failed
     if not isinstance(body, str):
         return {"ok": False, "error": "NetAPI's answer could not be read whole"}
     not_a_list = {"ok": False, "error": "NetAPI's answer was not a list of addresses"}

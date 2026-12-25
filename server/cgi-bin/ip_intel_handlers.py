@@ -672,6 +672,27 @@ def _text_answer(raw, cap, length):
         return None
 
 
+# The longest one answer may take to arrive. A socket timeout covers one read, and the sweeps share a process: a server that
+# sends a little at a time would otherwise hold up every sweep behind it.
+ANSWER_WITHIN_S = 120
+
+
+def _read_answer(resp, limit, until):
+    """Up to `limit` bytes of the body, or TimeoutError once `until` has passed."""
+    piecewise = getattr(resp, 'read1', None)
+    if piecewise is None:
+        return resp.read(limit)
+    got = bytearray()
+    while len(got) < limit:
+        if time.monotonic() > until:
+            raise TimeoutError('the answer came too slowly')
+        piece = piecewise(min(65536, limit - len(got)))
+        if not piece:
+            break
+        got += piece
+    return bytes(got)
+
+
 def _ip_intel_http_send(req):
     """(status, parsed_json_or_None), or (status, text_or_None) when the request says `text`. Through the SSRF-guarded opener
     with redirects refused, so an API key can never be replayed to another host."""
@@ -689,14 +710,19 @@ def _ip_intel_http_send(req):
     cap = max(65536, min(8_000_000, int(req.get('max_bytes') or 262144)))
     text = bool(req.get('text'))
     length = None
+    until = time.monotonic() + max(ANSWER_WITHIN_S, 3 * timeout)
     try:
         with opener.open(r, timeout=timeout) as resp:  # nosec B310  # nosemgrep: dynamic-urllib-use-detected -- fixed https provider bases in ip_intel.py and edge_evidence.py
-            raw = resp.read(cap + 1 if text else cap)
+            raw = _read_answer(resp, cap + 1 if text else cap, until)
             status = resp.status
             if text:
                 length = resp.headers.get('Content-Length')
     except urllib.error.HTTPError as e:
-        status, raw = e.code, e.read(65536)
+        status = e.code
+        try:
+            raw = _read_answer(e, 65536, until)
+        except (OSError, http.client.HTTPException):
+            raw = b''   # the status arrived; the words that came with it did not
     except (urllib.error.URLError, OSError, http.client.HTTPException) as e:   # HTTPException: the connection closed mid-answer
         return 0, {'message': f'unreachable: {type(e).__name__}'}
     if text:

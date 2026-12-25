@@ -13,6 +13,7 @@ import socket
 import sys
 import tempfile
 import threading
+import time
 import unittest
 import urllib.request
 from pathlib import Path
@@ -74,6 +75,8 @@ class TestTheAnswer(unittest.TestCase):
         self.assertTrue(eb.netapi_parse(503, None)['transient'])
         self.assertIn('HTTP 403', eb.netapi_parse(403, None)['error'])
         self.assertTrue(eb.netapi_parse(429, None)['rate_limited'])
+        for status in (401, 429):   # no key exists, so nothing may be said about one
+            self.assertEqual(eb.netapi_parse(status, None)['error'], 'NetAPI refused the download (HTTP %d)' % status)
 
     def test_the_request_names_neither_the_installation_nor_its_version(self):
         req = eb.netapi_request()
@@ -146,6 +149,22 @@ class _Socket:
         self.sock.close()
 
 
+class _Drip(_Socket):
+    """A server that sends its headers at once and then the body a byte at a time."""
+
+    def serve(self):
+        conn, _ = self.sock.accept()
+        with conn:
+            conn.recv(65536)
+            try:
+                conn.sendall(b'HTTP/1.1 200 OK\r\nContent-Length: 200\r\nConnection: close\r\n\r\n')
+                for _ in range(200):
+                    conn.sendall(b'1')
+                    time.sleep(0.1)
+            except OSError:
+                pass   # the client gave up, which is what is wanted
+
+
 class TestTheTransport(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
@@ -191,6 +210,23 @@ class TestTheTransport(unittest.TestCase):
         answer = (b'HTTP/1.1 200 OK\r\nContent-Type: text/plain\r\nConnection: close\r\nContent-Length: ' + b'9' * 5000
                   + b'\r\n\r\n185.220.102.1\n')
         self.assertEqual(self.read(answer), (200, None))
+
+    def test_a_slow_answer_is_given_up_although_no_single_read_waits_long(self):
+        mod = self.api.ip_intel_handlers_mod
+        server = _Drip(b'')
+        self.addCleanup(server.close)
+        begun = time.monotonic()
+        with mock.patch.object(mod, 'ANSWER_WITHIN_S', 1):
+            status, body = mod._ip_intel_http_send({'method': 'GET', 'url': server.url, 'text': True, 'timeout': 1})
+        self.assertEqual(status, 0)
+        self.assertIn('TimeoutError', body['message'])
+        self.assertLess(time.monotonic() - begun, 10, 'the whole body takes twenty seconds to arrive')
+
+    def test_a_cut_off_error_answer_keeps_its_status(self):
+        # the error's body is read inside the except block, where the clause for a connection closed mid-answer cannot help
+        cut = b'HTTP/1.1 503 Service Unavailable\r\nTransfer-Encoding: chunked\r\nConnection: close\r\n\r\n40\r\nbusy\n'
+        self.assertEqual(self.read(cut), (503, None))
+        self.assertEqual(self.read(cut, text=False), (503, {}))
 
     def test_a_refusal_and_bytes_that_are_not_text(self):
         self.assertEqual(self.read(self.answer(b'no', head=b'404 Not Found')), (404, None))
@@ -268,6 +304,29 @@ class TestInTheList(_Netapi):
         self.assertEqual(len(self.netapi_reqs), 1, 'the copy is still fresh')
         result = data['result']
         self.assertEqual((result['kept']['netapi'], result['removed'], result['sources']['netapi']['n']), (1, 2, 1))
+
+    def test_a_higher_limit_downloads_a_copy_that_was_cut(self):
+        self.policy(edgelist_netapi_limit=1)
+        self.tick()
+        self.assertEqual(len(self.only_list()['items']), 1)
+        self.policy(edgelist_netapi_limit=5000)
+        status, data = self.call(self.api.handle_edge_list_preview, at=T + 3700)
+        self.assertEqual(status, 200, data)
+        self.assertEqual(len(self.netapi_reqs), 2, 'the saved copy holds one address of three')
+        self.assertEqual(data['result']['sources']['netapi']['n'], 3)
+
+    def test_a_copy_of_the_whole_list_is_not_downloaded_for_a_higher_limit(self):
+        self.tick()
+        self.policy(edgelist_netapi_limit=eb.NETAPI_MAX_LIMIT)
+        status, data = self.call(self.api.handle_edge_list_preview, at=T + 3700)
+        self.assertEqual(status, 200, data)
+        self.assertEqual(len(self.netapi_reqs), 1)
+
+    def test_a_stored_limit_that_is_no_number_leaves_the_other_sources_alone(self):
+        self.keys(edgelist_netapi=False, edgelist_abuseipdb=True, edgelist_netapi_limit='lots')
+        el = self.tick()
+        self.assertEqual(el['last']['state'], 'ok', el['last'])
+        self.assertEqual(self.only_list()['items'], self.abuse)
 
     def test_what_this_installation_saw_is_in_a_short_list(self):
         seen = '185.220.102.2'

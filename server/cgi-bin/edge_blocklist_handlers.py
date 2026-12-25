@@ -98,12 +98,13 @@ def _why(res):
 
 # ── the sources ────────────────────────────────────────────────────────────────
 
-def _gather(pol, el, now, pick=None):
+def _gather(pol, el, now, pick=None, want=None):
     """(got, cache, calls, failed). `got` is {source: {'ips', 'from', 'at'}}. A
     blacklist is downloaded at most CALLS_PER_DAY times a day and read from its
     last copy in between and when a download fails, for up to STALE_SOURCE_S; a
     source with neither is `failed`, and a sync that has a failed source is held.
-    `pick` is {source: f(addresses) -> addresses}: what of a downloaded list to keep."""
+    `pick` is {source: f(addresses) -> addresses}: what of a downloaded list to keep.
+    `want` is {source: n}: a copy that was cut to fewer than that is downloaded again."""
     hours = int(pol['edgelist_hours'])
     day = time.strftime('%Y-%m-%d', time.gmtime(now))
     prior = el.get('calls') if isinstance(el.get('calls'), dict) else {}
@@ -121,7 +122,8 @@ def _gather(pol, el, now, pick=None):
         have = cache.get(name) or {}
         ips = [x for x in str(have.get('ips') or '').split('\n') if x]
         age = now - int(have.get('at') or 0)
-        if ips and age < hours * 3600:
+        cut_short = len(ips) < min((want or {}).get(name, 0), int(have.get('of') or 0))
+        if ips and age < hours * 3600 and not cut_short:
             got[name] = {'ips': ips, 'from': 'copy', 'at': int(have.get('at') or 0)}
             continue
         err = ''
@@ -134,7 +136,7 @@ def _gather(pol, el, now, pick=None):
             res = parse(*A._ip_intel_http(req))
             if res.get('ok'):
                 found = (pick or {}).get(name, list)(res['ips'])
-                cache[name] = {'at': now, 'n': len(found), 'ips': '\n'.join(found)}
+                cache[name] = {'at': now, 'n': len(found), 'of': len(res['ips']), 'ips': '\n'.join(found)}
                 got[name] = {'ips': found, 'from': 'download', 'at': now}
                 waits.pop(name, None)
                 continue
@@ -256,10 +258,10 @@ def _sync(pol, now, mode='apply', force=False):
 
     listable = A.ip_intel_handlers_mod._own_listable(pol, A._load_ro(A.DEVICES_FILE) or {})
     # a list without scores is cut to its limit here: what a host of this installation also saw goes first
-    netapi_limit = int(pol['edgelist_netapi_limit'])
+    netapi_limit = int(pol['edgelist_netapi_limit']) if pol.get('edgelist_netapi') else 0
     pick = {'netapi': lambda found: edge_blocklist.netapi_pick(
         found, store.get('attackers'), now, pol['edgelist_own_days'], listable, netapi_limit)}
-    got, cache, calls, failed = _gather(pol, el, now, pick)
+    got, cache, calls, failed = _gather(pol, el, now, pick, {'netapi': netapi_limit})
     out['_cache'], out['_calls'] = cache, calls
     if 'netapi' in got:   # the saved copy was cut to the limit it was downloaded under; a lower limit applies at once
         got['netapi']['ips'] = got['netapi']['ips'][:netapi_limit]
