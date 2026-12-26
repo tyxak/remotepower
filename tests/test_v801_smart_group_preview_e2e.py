@@ -31,7 +31,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import browser_required  # noqa: E402
-from e2e_harness import SKIP_REASON, browser_available  # noqa: E402
+from e2e_harness import SKIP_REASON, browser_available, wait_until  # noqa: E402
 
 try:
     from playwright.sync_api import sync_playwright
@@ -274,8 +274,8 @@ class TestTheSmartGroupPreviewInABrowser(unittest.TestCase):
         self.press_preview(page)
         listed = page.eval_on_selector_all("#sg-preview [data-sg-host]", "els => els.map(e => e.dataset.id)")
         page.click("[data-action='saveSmartGroup']")
-        page.wait_for_function("async () => ((await api('GET', '/smart-groups?members=1')) || {smart_groups: []}).smart_groups"
-                               ".some(g => g.name === 'preview-then-save')", timeout=30000)
+        wait_until(page, "async () => ((await api('GET', '/smart-groups?members=1')) || {smart_groups: []}).smart_groups"
+                         ".some(g => g.name === 'preview-then-save')")
         self.addCleanup(lambda: self.api(page, "DELETE", "/smart-groups/preview-then-save"))
         saved = next(g for g in self.api(page, "GET", "/smart-groups?members=1")["smart_groups"] if g["name"] == "preview-then-save")
         self.assertEqual(listed, saved["members"][:len(listed)])

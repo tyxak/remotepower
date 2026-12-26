@@ -102,6 +102,21 @@ def wait_for_the_loads(page):
     page.evaluate(_WAIT_FOR_THE_LOADS)
 
 
+def wait_until(page, expression, arg=None, timeout=30000):
+    """Ask `expression`, a JavaScript function (async or not), until it answers something true, and give that answer.
+
+    page.wait_for_function does not wait for an async one: its poll tests the promise the function returns, which is always true, so it goes on
+    after the first asking whatever the answer was (8.0.5: a test read a list before the save it waited for was in)."""
+    deadline = time.monotonic() + timeout / 1000
+    while True:
+        value = page.evaluate(expression, arg)     # evaluate waits for a promise
+        if value:
+            return value
+        if time.monotonic() >= deadline:
+            raise AssertionError('not true after %d s: %s' % (timeout // 1000, expression[:300]))
+        page.wait_for_timeout(100)
+
+
 def _free_port():
     s = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
     s.bind(('127.0.0.1', 0))

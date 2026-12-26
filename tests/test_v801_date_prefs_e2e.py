@@ -25,7 +25,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import browser_required  # noqa: E402
-from e2e_harness import SKIP_REASON, browser_available  # noqa: E402
+from e2e_harness import SKIP_REASON, browser_available, wait_until  # noqa: E402
 
 try:
     from playwright.sync_api import sync_playwright
@@ -181,9 +181,9 @@ class TestTheDatePreferencesInABrowser(unittest.TestCase):
         self.addCleanup(lambda: self.reset(page))
         self.account(page)
         page.select_option("#acct-date-order", "dmy")
-        page.wait_for_function("async () => ((await api('GET', '/ui-prefs')) || {}).date_order === 'dmy'", timeout=15000)
+        wait_until(page, "async () => ((await api('GET', '/ui-prefs')) || {}).date_order === 'dmy'")
         page.select_option("#acct-clock", "h24")
-        page.wait_for_function("async () => ((await api('GET', '/ui-prefs')) || {}).clock === 'h24'", timeout=15000)
+        wait_until(page, "async () => ((await api('GET', '/ui-prefs')) || {}).clock === 'h24'")
         stored = self.api(page, "GET", "/ui-prefs")
         self.assertEqual((stored["date_order"], stored["clock"]), ("dmy", "h24"))
         # a fresh browser, signed in as the same account, finds both
@@ -194,8 +194,7 @@ class TestTheDatePreferencesInABrowser(unittest.TestCase):
         # Automatic takes the keys away, so the language's own style applies again
         page.select_option("#acct-date-order", "auto")
         page.select_option("#acct-clock", "auto")
-        page.wait_for_function("async () => { const p = (await api('GET', '/ui-prefs')) || {}; return !('date_order' in p) && !('clock' in p); }",
-                               timeout=15000)
+        wait_until(page, "async () => { const p = (await api('GET', '/ui-prefs')) || {}; return !('date_order' in p) && !('clock' in p); }")
         self.clean(page)
 
     # ── what a page shows ────────────────────────────────────────────────────────────────────────────────────────────────────
@@ -276,7 +275,7 @@ class TestTheDatePreferencesInABrowser(unittest.TestCase):
         # and it can be operated: the arrow keys change the value and the change is saved
         self.addCleanup(lambda: self.reset(page))
         page.keyboard.press("ArrowDown")
-        page.wait_for_function("async () => ((await api('GET', '/ui-prefs')) || {}).clock === 'h24'", timeout=15000)
+        wait_until(page, "async () => ((await api('GET', '/ui-prefs')) || {}).clock === 'h24'")
         self.clean(page)
 
 
