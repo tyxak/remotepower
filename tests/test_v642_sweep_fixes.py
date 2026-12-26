@@ -262,13 +262,18 @@ class TestAlertEscalationUpdatesTheOpenRow(unittest.TestCase):
     def tearDown(self):
         api.save(api.ALERTS_FILE, {"alerts": []})
 
+    def _open_log_alerts(self):
+        # The open log alerts only: an earlier module can leave a destination in the shared folder whose deliveries fail, and the third
+        # failure raises an alert of its own here.
+        return [a for a in (api.load(api.ALERTS_FILE) or {}).get("alerts", [])
+                if a.get("event") == "log_alert" and not a.get("resolved_at")]
+
     def test_warn_then_crit_escalates_in_place(self):
         for sev in ("WARN", "CRIT"):
             api.fire_webhook("log_alert", {"device_id": "d1", "name": "h1",
                                            "unit": "syslog", "pattern": "p",
                                            "count": 1, "severity": sev})
-        rows = [a for a in (api.load(api.ALERTS_FILE) or {}).get("alerts", [])
-                if not a.get("resolved_at")]
+        rows = self._open_log_alerts()
         self.assertEqual(len(rows), 1, "still one row — this is coalescing, not stacking")
         self.assertEqual(rows[0]["severity"], "critical")
         self.assertTrue(rows[0].get("escalated_at"))
@@ -278,8 +283,7 @@ class TestAlertEscalationUpdatesTheOpenRow(unittest.TestCase):
             api.fire_webhook("log_alert", {"device_id": "d1", "name": "h1",
                                            "unit": "syslog", "pattern": "p",
                                            "count": 1, "severity": sev})
-        rows = [a for a in (api.load(api.ALERTS_FILE) or {}).get("alerts", [])
-                if not a.get("resolved_at")]
+        rows = self._open_log_alerts()
         self.assertEqual(rows[0]["severity"], "critical",
                          "escalate-only: the recover event closes a row, not a dip")
 

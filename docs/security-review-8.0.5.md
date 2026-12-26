@@ -77,6 +77,9 @@ tested:
 - The tenants' lanes shared one row on the sweep health page, so one tenant's good run reset another's count of failures.
 - A limit on the total time of an account's deliveries paused quick addresses when many alerts came at once, and a tenant with
   many accounts after some 20 alerts. Only slow time counts now.
+- With the logs written under a lock, an install on SQLite or PostgreSQL whose webhook log was still in the old list form would
+  have recorded no delivery again. The full test run found it: the lock saved the copy it had not repaired. It saves the repaired
+  one now, for every store.
 
 ## Known and unchanged
 
@@ -105,8 +108,8 @@ tested:
 | Drives against slow local servers | every limit in the High and Medium issues | each ends the wait |
 | semgrep (Python, JavaScript, secrets and OWASP packs) | the Python, JavaScript and HTML files this release changed | 10 results, all on lines 8.0.4 had, none a flaw; three rules ran out of time on `api.py`, where this release adds no subprocess call, shell call or credential |
 | gitleaks | the commits of this release | no secret |
-| Faults planted in the fixes, one at a time | 116 on the final code: the limits, the budgets, the lanes and the send queues | each fails a test; two of them only after a test was added |
-| Authorization matrix over HTTP, on v8.0.4 and on this tree | 1,129 operations, 60 runs of accounts, keys and tenants, 88,608 requests each, on the tree before its last formatting, naming and test changes | no new access and no new server error: each of the 41 requests answered 200 only here depends on what the harness's parallel writes had changed or removed before it, or had timed out on v8.0.4 |
+| Faults planted in the fixes, one at a time | 117 on the final code: the limits, the budgets, the lanes, the send queues and the lock | each fails a test; two of them only after a test was added |
+| Authorization matrix over HTTP, on v8.0.4 and on this tree | 1,129 operations, 60 runs of accounts, keys and tenants, 88,608 requests each, on the tree before its last formatting, naming, test and lock changes | no new access and no new server error: each of the 41 requests answered 200 only here depends on what the harness's parallel writes had changed or removed before it, or had timed out on v8.0.4 |
 
 Not done in this review, so do not read a clean result into them:
 

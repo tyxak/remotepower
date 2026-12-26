@@ -67,6 +67,33 @@ def tearDownModule():
     api_guard.restore(__name__)
 
 
+class TestALockedWriteToARepairedStore(unittest.TestCase):
+    """The delivery log moved onto a lock in 8.0.5, and SQLite and Postgres saved the copy of a store that the lock had not repaired: an old bare list
+    on disk took no new row ever again. Forced to SQLite here, so that the run on JSON sees it too."""
+
+    def setUp(self):
+        self.api = api = _fresh_api()
+        api._BACKEND_CACHE = 'sqlite'
+
+    def _read(self, path):
+        self.api._invalidate_load_cache(path)
+        return self.api.load(path)
+
+    def test_the_old_bare_list_of_the_delivery_log_takes_a_row(self):
+        api = self.api
+        api.save(api.WEBHOOK_LOG_FILE, [{'ts': 1, 'event': 'old', 'status': 'ok', 'detail': ''}])
+        api._log_webhook('after', 'https://h/x', 'ok', 'sent')
+        self.assertEqual([e['event'] for e in self._read(api.WEBHOOK_LOG_FILE)['entries']], ['old', 'after'])
+
+    def test_a_write_into_a_store_of_the_wrong_kind_is_kept(self):
+        api = self.api
+        path = api.DATA_DIR / 'ansible_playbooks.json'     # a store SQLite keeps as one document: it can hold a list
+        api.save(path, ['not a map'])
+        with api._LockedUpdate(path) as doc:
+            doc['playbooks'] = [{'name': 'patch'}]
+        self.assertEqual([p['name'] for p in self._read(path)['playbooks']], ['patch'])
+
+
 class TestTheLanes(unittest.TestCase):
     def setUp(self):
         self.addCleanup(sweep_lanes.wait, 5)

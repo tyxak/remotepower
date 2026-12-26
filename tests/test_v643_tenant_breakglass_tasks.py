@@ -58,6 +58,9 @@ class _Base(unittest.TestCase):
     gate at all, which is how this class of hole survives its own tests."""
 
     def setUp(self):
+        # A stubbed verify_token clears none of what the real one clears on the request context: a key's tenant left by an earlier test
+        # made these tenant administrators the platform operator.
+        api._begin_request()
         self.d = Path(tempfile.mkdtemp(prefix='rp-tbg-'))
         self._saved = {}
         for name in ('USERS_FILE', 'DEVICES_FILE', 'TENANTS_FILE',

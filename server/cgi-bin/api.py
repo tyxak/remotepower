@@ -6863,7 +6863,12 @@ class _DbLockedUpdate:
         # Decrypt on the way in, re-encrypt on the way out (below), so all
         # three backends present the same contract.
         self._doc = data
-        return _shape_fix(self.path, _config_secrets_inbound(self.path, data))
+        fixed = _shape_fix(self.path, _config_secrets_inbound(self.path, data))
+        if fixed is not data:
+            # A repair can hand back another container (the old bare list of the webhook log, wrapped in a map), and the backend saves the
+            # object it holds. Until it holds the repaired one, what the caller writes is dropped on SQLite and Postgres (8.0.5).
+            self._inner._data = self._doc = fixed
+        return fixed
 
     def __exit__(self, exc_type, exc_val, exc_tb):
         failed = exc_type is not None

@@ -594,10 +594,17 @@ class TestLastLoginAndSessionInventory(unittest.TestCase):
         api.verify_token = lambda t: ("alice", "admin")
         api.get_token_from_request = lambda: "tok-alice"
         api._LOAD_CACHE.clear()
+        # the list is a GET: said here, since an earlier test can leave another method behind
+        self._method = os.environ.get("REQUEST_METHOD")
+        os.environ["REQUEST_METHOD"] = "GET"
 
     def tearDown(self):
         for n, v in self._saved.items():
             setattr(api, n, v)
+        if self._method is None:
+            os.environ.pop("REQUEST_METHOD", None)
+        else:
+            os.environ["REQUEST_METHOD"] = self._method
         api._LOAD_CACHE.clear()
 
     def test_route_is_registered(self):

@@ -10,6 +10,7 @@ generate_metrics(); these pins catch both drift directions cheaply:
 """
 
 import re
+import tempfile
 import unittest
 from pathlib import Path
 
@@ -71,15 +72,15 @@ class TestSampleTracksExporter(unittest.TestCase):
         if not gen.exists():
             self.skipTest("generator excluded from this tree")
         before = _SAMPLE.read_text()
-        try:
-            r = subprocess.run([_sys.executable, str(gen)], cwd=str(ROOT),
+        # Written to a folder of its own: two suites in one tree raced on the tracked file and left it changed, and a gate whose tree
+        # is changed at the end writes no push stamp.
+        with tempfile.TemporaryDirectory() as tmp:
+            out = Path(tmp) / "sample.txt"
+            r = subprocess.run([_sys.executable, str(gen), str(out)], cwd=str(ROOT),
                                capture_output=True, text=True, timeout=180)
             if r.returncode != 0:
                 self.skipTest(f"generator could not run here: {r.stderr[-200:]}")
-            regenerated = _SAMPLE.read_text()
-        finally:
-            # Never leave the working tree modified by a test.
-            _SAMPLE.write_text(before)
+            regenerated = out.read_text()
         names = lambda t: set(re.findall(r"^# HELP (remotepower_\w+)", t, re.M))
         missing = sorted(names(regenerated) - names(before))
         self.assertEqual(missing, [],

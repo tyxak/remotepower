@@ -56,10 +56,8 @@ class TestSmartDiskFailed(unittest.TestCase):
 
 class TestWebhookRateLimit(unittest.TestCase):
     def setUp(self):
-        try:
-            api.WEBHOOK_RATELIMIT_FILE.unlink()
-        except Exception:
-            pass
+        # emptied through the store: on SQLite there is no file to unlink, and a send an earlier test counted stayed in the window
+        api.save(api.WEBHOOK_RATELIMIT_FILE, {})
 
     def test_caps_at_max(self):
         n = api.WEBHOOK_RATE_MAX

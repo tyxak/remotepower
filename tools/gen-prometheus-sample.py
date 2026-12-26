@@ -9,6 +9,7 @@ gauge family fires.
 
 Run from the repo root after adding/renaming a gauge:
     python3 tools/gen-prometheus-sample.py
+A path as the argument writes there instead (the test does, so that a run leaves the tree as it was).
 tests/test_prometheus_sample.py fails when the sample references a metric the
 exporter no longer emits, or is missing a must-have family.
 """
@@ -100,7 +101,7 @@ def main():
         {'ts': now - i * 300, 'ok': i != 3, 'ms': 42} for i in range(2000)]})
     api._LOAD_CACHE.clear()
     txt = prometheus_export.generate_metrics(api._build_metrics_ctx())
-    out = ROOT / 'docs' / 'prometheus-metrics-sample.txt'
+    out = Path(sys.argv[1]) if len(sys.argv) > 1 else ROOT / 'docs' / 'prometheus-metrics-sample.txt'
     out.write_text(HEADER + txt)
     metrics = sum(1 for line in txt.splitlines() if line.startswith('# HELP'))
     print(f'wrote {out} ({metrics} metrics, {len(txt.splitlines())} lines)')

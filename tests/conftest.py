@@ -134,6 +134,11 @@ def _clear_request_context(api):
             rctx.environ = None
         except Exception:
             pass
+    # 8.0.5: and what the real verify_token clears on every call. A test that stubs it clears none of this, and a key's tenant left
+    # behind made a stubbed tenant administrator the platform operator (test_v643, in a shuffled order).
+    if rctx is not None:
+        for name, value in (("apikey_tenant", None), ("key_scope", None), ("auth_by_key", False), ("auth_key_person", "")):
+            setattr(rctx, name, value)
 
 
 @pytest.fixture(autouse=True, scope="module")
