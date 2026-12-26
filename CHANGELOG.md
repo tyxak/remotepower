@@ -53,6 +53,8 @@ blocklist can also take NetAPI's list of compromised addresses, with no account.
   every release since (before 6.4.2 it was the Settings page).
 - **Fixed: the change-password form now opens by itself** when your password has to change, and when you press the red
   banner. You had to press **Change password** on My Account yourself.
+- **Fixed: the in-app Documentation page still said a new install's account is `admin`/`admin`.** It has had a random
+  one-time password since 8.0.2.
 - **Edge blocklist: NetAPI's list is a third download, and it needs no account.** Tick **NetAPI's list (no account needed)** on
   the Edge blocklist card to add [NetAPI's compromised addresses](https://netapi.com/compromised-ips/) (CC BY 4.0). It is off
   until you tick it. It has no scores, so it goes in after your own entries, the addresses RemotePower found and the two
