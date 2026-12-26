@@ -42,6 +42,8 @@ os.environ.setdefault("RP_DATA_DIR", tempfile.mkdtemp(prefix="rp-v802-sc-"))
 _ROOT = Path(__file__).resolve().parent.parent
 _CGI = _ROOT / "server" / "cgi-bin"
 sys.path.insert(0, str(_CGI))
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from cpu_timing import no_collection  # noqa: E402
 import cve_fixes  # noqa: E402
 import cve_scanner  # noqa: E402
 
@@ -261,9 +263,10 @@ class TestTheHostileListsAreCheap(unittest.TestCase):
 
     def test_ten_thousand_packages_of_one_source_are_planned_in_a_fraction_of_a_second(self):
         pk = _debian(10000, source="linux", versions=1)
-        t = time.process_time()
-        units = cve_scanner.plan(pk, "Debian:12", True, True)
-        took = time.process_time() - t
+        with no_collection():
+            t = time.process_time()
+            units = cve_scanner.plan(pk, "Debian:12", True, True)
+            took = time.process_time() - t
         self.assertEqual(len(units), 1)
         self.assertEqual(len(units[0]["binaries"]), 10000)
         self.assertEqual(len(units[0]["rows"]), 10000)
@@ -275,9 +278,10 @@ class TestTheHostileListsAreCheap(unittest.TestCase):
                for i in range(n)]
         images = [{"name": "kernel-m%d" % i, "version": "1.%d-1.el9" % i, "release": "5.14.0-%d.el9.x86_64" % i} for i in range(16)]
         report = {"release": "5.14.0-0.el9.x86_64", "images": images}
-        t = time.process_time()
-        units, block, later, left_out = cve_scanner.plan_host(rpm, "Rocky Linux:9", True, None, report)
-        took = time.process_time() - t
+        with no_collection():
+            t = time.process_time()
+            units, block, later, left_out = cve_scanner.plan_host(rpm, "Rocky Linux:9", True, None, report)
+            took = time.process_time() - t
         self.assertLess(took, 1.0, "%.1f s (6.4 s before 8.0.2: `k not in places` over a list of 10,000 for each of the 16 images)" % took)
         self.assertEqual(block["state"], "matched")
         self.assertEqual(len(units), n, "every name is its own question, and none of the packages is a second version of one")

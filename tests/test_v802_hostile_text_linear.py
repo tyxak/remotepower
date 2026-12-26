@@ -33,6 +33,8 @@ _CGI = _ROOT / 'server' / 'cgi-bin'
 sys.path.insert(0, str(_CGI))
 os.environ.setdefault('RP_DATA_DIR', tempfile.mkdtemp(prefix='rp-v802-linear-'))
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from cpu_timing import no_collection  # noqa: E402
 import appliance_evidence as AE  # noqa: E402
 import edge_evidence as EE  # noqa: E402
 import image_registry as IR  # noqa: E402
@@ -41,9 +43,10 @@ import repo_inventory as RI  # noqa: E402
 
 
 def cpu(fn, *args):
-    t0 = time.process_time()
-    out = fn(*args)
-    return time.process_time() - t0, out
+    with no_collection():
+        t0 = time.process_time()
+        out = fn(*args)
+        return time.process_time() - t0, out
 
 
 class TestTheScrubberOfTheIndex(unittest.TestCase):

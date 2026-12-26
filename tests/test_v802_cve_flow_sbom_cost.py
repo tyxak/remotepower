@@ -27,6 +27,8 @@ from pathlib import Path
 os.environ.setdefault("RP_DATA_DIR", tempfile.mkdtemp(prefix="rp-v802-sb-"))
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "server" / "cgi-bin"))
 import sbom  # noqa: E402
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from cpu_timing import no_collection  # noqa: E402
 
 
 def _walk(f, installed):
@@ -107,9 +109,10 @@ class TestTheCost(unittest.TestCase):
     def test_forty_thousand_components_of_one_source_are_found_from_the_index(self):
         installed = [_component(i, 'libx%d' % i, '1.0', 'linux', '5.10.1-1') for i in range(40000)]
         f = {'package': 'linux', 'version': '5.10.1-1', 'binaries': ['libx%d' % j for j in range(30)], 'binaries_more': 39970}
-        t = time.process_time()
-        refs = sbom._affected_refs(f, installed)
-        took = time.process_time() - t
+        with no_collection():
+            t = time.process_time()
+            refs = sbom._affected_refs(f, installed)
+            took = time.process_time() - t
         self.assertEqual(len(refs), sbom.MAX_AFFECTS)
         self.assertLess(took, 0.5, "the walk took %.1f s for this and four times as long for each doubling" % took)
 
@@ -120,9 +123,10 @@ class TestTheCost(unittest.TestCase):
                      'fix_status': 'fixed', 'fixed_version': '6.1.99-1', 'aliases': [], 'binaries': ['libx%d' % j for j in range(30)],
                      'binaries_more': n - 30} for i in range(50)]
         entry = {'packages': packages, 'pkg_manager': 'apt', 'ecosystem': 'Debian:12', 'os_id': 'debian'}
-        t = time.process_time()
-        doc = sbom.build_cyclonedx({'id': 'd1', 'name': 'h', 'hostname': 'h'}, entry, findings)
-        took = time.process_time() - t
+        with no_collection():
+            t = time.process_time()
+            doc = sbom.build_cyclonedx({'id': 'd1', 'name': 'h', 'hostname': 'h'}, entry, findings)
+            took = time.process_time() - t
         self.assertEqual(len(doc['vulnerabilities']), 50)
         self.assertTrue(all(len(v['affects']) == sbom.MAX_AFFECTS for v in doc['vulnerabilities']))
         self.assertEqual(len(doc['components']), n)
@@ -134,9 +138,10 @@ class TestTheCost(unittest.TestCase):
         findings = [{'package': 'src%d' % i, 'version': '1.0', 'vuln_id': 'DEBIAN-CVE-2024-%d' % i, 'severity': 'high', 'aliases': []}
                     for i in range(50)]
         entry = {'packages': packages, 'pkg_manager': 'apt', 'ecosystem': 'Debian:12', 'os_id': 'debian'}
-        t = time.process_time()
-        doc = sbom.build_cyclonedx({'id': 'd1'}, entry, findings)
-        self.assertLess(time.process_time() - t, 3.0)
+        with no_collection():
+            t = time.process_time()
+            doc = sbom.build_cyclonedx({'id': 'd1'}, entry, findings)
+            self.assertLess(time.process_time() - t, 3.0)
         self.assertEqual([len(v['affects']) for v in doc['vulnerabilities']][:3], [1, 1, 1])
 
 
