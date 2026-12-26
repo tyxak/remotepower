@@ -163,8 +163,10 @@ put('COMPOSE_STACKS_FILE', {'st_alice': {'name': 'alice-app', 'device_id': 'acme
                             'st_other': {'name': 'other-app', 'device_id': 'web1', 'yaml': 'z: 1', 'created_by': 'alice', 'created_ts': now - 100}})
 put('TUNNELS_FILE', {'tun_a': {'endpoints': ['acme1', 'acme2'], 'created_at': now, 'created_by': 'alice', 'tenant_gate': 'acme'},
                      'tun_o': {'endpoints': ['acme1', 'web1'], 'created_at': now, 'created_by': 'admin', 'tenant_gate': None}})
+# 8.0.5: 31 February, so no job fires by itself. A job written here has no stamp of its last firing, and the scheduler looks back an hour
+# for such a record: run between 06:00 and 07:00 local, '0 6 * * *' queued the jobs during the test's own requests.
 bj0 = get('BACKUP_JOBS_FILE')
-bj0.setdefault('jobs', []).append({'id': 'remnant1', 'name': 'remnant', 'device_ids': ['glob1'], 'device_id': 'glob1', 'device_name': 'globex-one', 'type': 'command', 'command': 'echo REMNANT-OF-ACME', 'spec': None, 'cron': '0 6 * * *', 'enabled': True, 'created': now - 100, 'created_by': 'alice', 'last_run': 0, 'last_fired_minute': 0, 'tenant_gate': 'acme'})
+bj0.setdefault('jobs', []).append({'id': 'remnant1', 'name': 'remnant', 'device_ids': ['glob1'], 'device_id': 'glob1', 'device_name': 'globex-one', 'type': 'command', 'command': 'echo REMNANT-OF-ACME', 'spec': None, 'cron': '0 6 31 2 *', 'enabled': True, 'created': now - 100, 'created_by': 'alice', 'last_run': 0, 'last_fired_minute': 0, 'tenant_gate': 'acme'})
 put('BACKUP_JOBS_FILE', bj0)
 jobs_before = sorted(j['name'] for j in (get('BACKUP_JOBS_FILE').get('jobs') or []))
 res['jobs_before'] = jobs_before

@@ -236,7 +236,9 @@ res['app_operator_host_connected'] = app_row('web1', A)
 
 # ---- 6. the archive list and the restore of a job are the job's owner's
 spec = {'paths': ['/srv/acme-data'], 'method': 'tar', 'dest': {'transport': 'ssh', 'host': 'backup.acme-internal.example', 'port': 22, 'user': 'acmebackup', 'remote_path': '/srv/backups/acme-secret-path'}}
-job = lambda jid, name, ids_, by, gate: {'id': jid, 'name': name, 'device_ids': ids_, 'device_id': ids_[0], 'device_name': name, 'type': 'file', 'command': '', 'spec': spec, 'cron': '0 6 * * *', 'enabled': True,
+# 8.0.5: 31 February, so no job fires by itself. A job written here has no stamp of its last firing, and the scheduler looks back an hour
+# for such a record: run between 06:00 and 07:00 local, '0 6 * * *' queued the jobs during the test's own requests.
+job = lambda jid, name, ids_, by, gate: {'id': jid, 'name': name, 'device_ids': ids_, 'device_id': ids_[0], 'device_name': name, 'type': 'file', 'command': '', 'spec': spec, 'cron': '0 6 31 2 *', 'enabled': True,
                                          'created': now - 100, 'created_by': by, 'last_run': 0, 'last_fired_minute': 0, 'tenant_gate': gate, 'scope_gate': None}
 bj = get('BACKUP_JOBS_FILE')
 bj.setdefault('jobs', []).extend([job('remnantF', 'acme-file-remnant', ['glob1'], 'alice', 'acme'),
