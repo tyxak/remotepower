@@ -73,6 +73,7 @@ let activeTagFilter = null;
 let _uiPrefs = {};
 let _uiPrefsLoaded = false;     // true once we've fetched at least once
 let _uiPrefsFlushTimer = null;
+const _lastSave = {};           // the save of each kind that is on its way, if any (_saveInOrder)
 
 async function loadUiPrefs() {
   // Best-effort. If the server is on an older version that doesn't have
@@ -101,11 +102,26 @@ function _scheduleFlushUiPrefs() {
   _uiPrefsFlushTimer = setTimeout(flushUiPrefs, 600);
 }
 
+// The server replaces the whole document (the preferences, the favourites) with what is posted, so two saves on their way at once
+// could land in either order and the older one stay (8.0.5). One of a kind goes at a time; a save that hangs holds the next up for
+// 5 seconds at the most. A queued save carries the document and the sign-in of the moment it was asked for.
+function _saveInOrder(kind, send) {
+  const turn = Promise.race([_lastSave[kind], new Promise(done => setTimeout(done, 5000))]);
+  const sent = turn.then(send);
+  _lastSave[kind] = sent.catch(() => {});
+  return sent;
+}
+
+function _postUiPrefs() {
+  const doc = JSON.parse(JSON.stringify(_uiPrefs)), token = getToken();   // signing out asks for a last save, then forgets both
+  return _saveInOrder('prefs', () => api('POST', '/ui-prefs', doc, {headers: {'X-Token': token}}));
+}
+
 async function flushUiPrefs() {
   if (!_uiPrefsLoaded) return;     // don't overwrite server state with empty
   _uiPrefsFlushTimer = null;
   try {
-    await api('POST', '/ui-prefs', _uiPrefs);
+    await _postUiPrefs();
   } catch (e) {
     // Non-fatal — prefs persistence is cosmetic. The current session still
     // works from the in-memory _uiPrefs object.
@@ -1105,8 +1121,11 @@ function doLogout() {
   if (_uiPrefsLoaded) {
     try { _flushed = Promise.resolve(flushUiPrefs()); } catch(e) {}
   }
+  // 8.0.5: and the reload below waits for this. It used to run 50 ms later whatever the save was doing, so the logout left only if the
+  // browser still ran the save's failure handler on its way out of the page. The save gets 2 seconds, then the session ends without it.
+  let _ended = Promise.resolve();
   if (_tok) {
-    _flushed.finally(() => {
+    _ended = Promise.race([_flushed, new Promise(done => setTimeout(done, 2000))]).finally(() => {
       try { fetch('/api/logout', {method: 'POST', headers: {'X-Token': _tok}, keepalive: true}).catch(() => {}); } catch (_) {}
     });
   }
@@ -1145,7 +1164,7 @@ function doLogout() {
   try {
     if (!window.__rpLoggingOut) {
       window.__rpLoggingOut = true;
-      setTimeout(() => { try { location.reload(); } catch (_) {} }, 50);
+      _ended.finally(() => setTimeout(() => { try { location.reload(); } catch (_) {} }, 50));
     }
   } catch (_) {}
 }
@@ -2658,8 +2677,9 @@ function _saveFavorites(favs) {
 // Best-effort push of the authoritative list to the server (per-account).
 function _pushFavoritesToServer(favs) {
   try {
-    const p = api('POST', '/favorites', { favorites: favs });
-    if (p && p.catch) p.catch(() => {});   // older server / offline → cache still holds
+    const list = favs.slice(), token = getToken();
+    _saveInOrder('favorites', () => api('POST', '/favorites', { favorites: list }, {headers: {'X-Token': token}}))
+      .catch(() => {});   // older server / offline → cache still holds
   } catch (_) {}
 }
 // Called once /api/me resolves: the server copy wins over the local cache.
@@ -24002,7 +24022,7 @@ async function saveSshUsername() {
     delete _uiPrefs.default_ssh_username;
   }
   try {
-    const r = await api('POST', '/ui-prefs', _uiPrefs);
+    const r = await _postUiPrefs();
     if (!r || r.error) { failToast(r); return; }
     toast('SSH username saved', 'success');
   } catch (e) {
