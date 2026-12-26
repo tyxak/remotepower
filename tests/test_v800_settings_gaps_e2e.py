@@ -18,7 +18,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import browser_required  # noqa: E402
-from e2e_harness import SKIP_REASON, browser_available  # noqa: E402
+from e2e_harness import SKIP_REASON, browser_available, keep_the_loads, wait_for_the_loads  # noqa: E402
 
 _ROOT = Path(__file__).resolve().parent.parent
 _GATE = browser_available() or browser_required.required()
@@ -122,13 +122,17 @@ class TestTheSettingsControlsInABrowser(unittest.TestCase):
         del self.saves[:]
 
     def open_settings(self, control):
-        """Settings, on the pane that holds `control`, opened the way a person opens it: the tab is pressed, and its own handlers load what the pane shows."""
-        with self.page.expect_response(lambda r: r.url.endswith("/api/config") and r.request.method == "GET", timeout=60000):
-            self.page.evaluate("() => showPage('settings')")
+        """Settings, on the pane that holds `control`, opened the way a person opens it: the tab is pressed, and its own handlers load what the pane shows.
+
+        A loader fills the fields when its answer is in, and what was typed before that is overwritten: a full test run on a loaded machine saved an empty
+        SP entity ID. So the page's loader and the tab's second action are waited for as promises, not given a fixed time."""
+        keep_the_loads(self.page, "loadSettings")
+        self.page.evaluate("() => showPage('settings')")
         pane = self.page.evaluate("(id) => document.getElementById(id).closest('.settings-pane').id.replace('settings-pane-', '')", control)
+        keep_the_loads(self.page, self.page.get_attribute("#settings-tab-btn-" + pane, "data-action2"))
         self.page.click("#settings-tab-btn-" + pane)
         self.page.wait_for_selector("#" + control, state="visible", timeout=20000)
-        self.page.wait_for_timeout(1200)
+        wait_for_the_loads(self.page)
 
     def press_and_wait_for_the_save(self, selector):
         """Press a save button and wait for the answer 200. Changing a governance switch asks for the password first (the page's step-up dialog); the demo's settings

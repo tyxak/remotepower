@@ -71,6 +71,37 @@ SKIP_REASON = ('needs playwright + a chromium binary + gunicorn — '
                'pip install playwright gunicorn && playwright install chromium')
 
 
+# The page calls its loaders by name, so a wrapper of the name sees each load that starts and keeps its promise.
+_KEEP_THE_LOADS = """(names) => {
+  window.__rpLoads ||= []; window.__rpReal ||= {};
+  for (const n of names) {
+    if (n in window.__rpReal) continue;
+    const real = window.__rpReal[n] = window[n];
+    window[n] = (...a) => { const p = real(...a); window.__rpLoads.push(p); return p; };
+  }
+}"""
+_WAIT_FOR_THE_LOADS = """async () => {
+  const late = new Promise((_, fail) => setTimeout(() => fail(new Error('a load of the page did not finish in 60 s')), 60000));
+  const all = (async () => { let n = -1; while (n !== window.__rpLoads.length) { n = window.__rpLoads.length; await Promise.all(window.__rpLoads); } })();
+  await Promise.race([all, late]);
+  Object.assign(window, window.__rpReal);
+  window.__rpReal = {}; window.__rpLoads = [];
+}"""
+
+
+def keep_the_loads(page, *names):
+    """Before an action: keep the promise of every call it makes to one of `names`, functions the page calls by name."""
+    page.evaluate(_KEEP_THE_LOADS, [n for n in names if n])
+
+
+def wait_for_the_loads(page):
+    """Wait for every call kept since keep_the_loads, and those they made.
+
+    A loader fills its fields when its answer is in, so what is typed before that is overwritten: a test that gives it a fixed time, or looks for
+    a value that an earlier load left there, fails on a loaded machine."""
+    page.evaluate(_WAIT_FOR_THE_LOADS)
+
+
 def _free_port():
     s = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
     s.bind(('127.0.0.1', 0))

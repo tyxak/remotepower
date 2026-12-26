@@ -30,7 +30,7 @@ if str(_HERE) not in sys.path:
     sys.path.insert(0, str(_HERE))
 
 import browser_required  # noqa: E402
-from e2e_harness import SKIP_REASON, browser_available  # noqa: E402
+from e2e_harness import SKIP_REASON, browser_available, keep_the_loads, wait_for_the_loads  # noqa: E402
 
 # RP_BROWSER_REQUIRE turns "no browser here" from a silent pass into a failure, so it is part of the class condition
 _GATE = browser_available() or browser_required.required()
@@ -155,25 +155,28 @@ def _off(page):
 
 
 def _open_security(page):
+    # the page fills the fields when it has read the settings, and on a second visit they still hold the last values: wait for the read itself
+    keep_the_loads(page, 'loadSettings')
     page.evaluate("showPage('settings')")
     page.evaluate("switchSettingsTab('security')")
     page.wait_for_selector('#cfg-pw-history', state='visible', timeout=30000)
-    # the page fills the fields when it has read the settings: wait for it to have (the stored value is 0 or a number, never blank)
-    page.wait_for_function("() => document.getElementById('cfg-pw-min-length').value !== undefined && document.getElementById('cfg-pw-history').value !== ''",
-                           timeout=30000)
+    wait_for_the_loads(page)
 
 
 def _save(page):
     """Click the page's own Save. Saving the whole form can touch a switch that needs a fresh check of the password (the page asks, then
-    sends the save again); answer it as a person would."""
+    sends the save again); answer it as a person would. A save that was taken reads the settings again, over whatever is typed by then."""
+    keep_the_loads(page, 'saveSettings', 'loadSettings')
     page.click('#btn-save-settings')
     try:
         page.wait_for_selector('#step-up-modal.active', timeout=6000)
     except Exception:
-        return
-    page.fill('#step-up-password', 'demo')
-    page.click('#step-up-modal [data-action="stepUpSubmit"]')
-    page.wait_for_selector('#step-up-modal:not(.active)', state='attached', timeout=20000)
+        pass
+    else:
+        page.fill('#step-up-password', 'demo')
+        page.click('#step-up-modal [data-action="stepUpSubmit"]')
+        page.wait_for_selector('#step-up-modal:not(.active)', state='attached', timeout=20000)
+    wait_for_the_loads(page)
 
 
 def _without_the_step_up_question(problems):
