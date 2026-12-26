@@ -34,6 +34,10 @@ T0 = 0      # six hours before the tests start, taken in setUpModule: a clock re
 def setUpModule():
     global T0
     T0 = int(time.time()) - 6 * 3600
+    # 8.0.5: the allowance is counted by the UTC day of the sweep's clock, and the tests run theirs within four hours of T0. A run shortly before
+    # 05:00 UTC put midnight inside that stretch, and each host got two days' shares (seven failures of the full gate).
+    if time.gmtime(T0).tm_yday != time.gmtime(T0 + 4 * 3600).tm_yday:
+        T0 -= 4 * 3600
 
 
 HONEST = ['185.220.101.%d' % i for i in range(1, 4)]
