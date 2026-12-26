@@ -50,8 +50,8 @@ PROVIDER_LABELS = {'abuseipdb': 'AbuseIPDB', 'sniffcat': 'SniffCat'}
 ABUSEIPDB_BASE = 'https://api.abuseipdb.com/api/v2'
 SNIFFCAT_BASE = 'https://api.sniffcat.com/api/v1'
 # NetAPI's list of compromised addresses of the last 48 hours (8.0.5, issue #66): plain text, one IPv4 address a line, no account,
-# CC BY 4.0, rebuilt every hour. The list's page says every entry attacked NetAPI's own honeypot; its terms also name third-party
-# feeds. A source of the Edge blocklist only; nothing is looked up or reported there.
+# CC BY 4.0, rebuilt every hour. Every entry attacked NetAPI's own honeypot: the list page, privacy policy and terms say so (the last
+# two since 2026-12-26). A source of the Edge blocklist only; nothing is looked up or reported there.
 NETAPI_LIST_URL = 'https://netapi.com/api2/netapi-compromised-ips.txt'
 
 # What kind of attack the detector saw → each service's category ids.
