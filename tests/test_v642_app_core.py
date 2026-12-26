@@ -675,7 +675,7 @@ class TestPasswordNudgeRouting(unittest.TestCase):
         kids = [{"tag": "div", "id": "page-account", "cls": "page"}]
         if with_section:
             kids[0]["kids"] = [{"tag": "div", "id": "account-password-section", "kids": [
-                {"tag": "button", "attrs": {"data-action": "openPasswd"}, "text": "Change password"}]}]
+                {"tag": "button", "attrs": {"data-action": "openMyPasswd"}, "text": "Change password"}]}]
         ctx = _ctx("gotoPasswordChange", extra="""
           var shown = [], opened = [];
           var _meCache = { username: 'admin' };
@@ -701,6 +701,14 @@ class TestPasswordNudgeRouting(unittest.TestCase):
         self.assertEqual(ctx.eval("JSON.stringify(shown)"), '["account"]')
         self.assertEqual(ctx.eval("JSON.stringify(opened)"), '["admin"]',
                          "with no Account section the nudge is a dead end again")
+
+    def test_the_button_it_clicks_is_the_one_on_the_page(self):
+        # the section above is made up here: the page's own button had another name for months, the form never opened, and this class passed
+        wanted = re.search(r"""querySelector\('\[data-action="(\w+)"\]'\)""", js_function(app_js(), "gotoPasswordChange"))
+        self.assertIsNotNone(wanted, "gotoPasswordChange no longer picks a button by data-action")
+        page = (ROOT / "server/html/index.html").read_text()
+        section = page.split('id="account-password-section"', 1)[1].split('class="settings-section"', 1)[0]
+        self.assertIn('data-action="%s"' % wanted.group(1), section)
 
     def test_both_nudges_call_it(self):
         src = app_js()

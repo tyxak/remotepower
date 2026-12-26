@@ -2131,13 +2131,7 @@ async function api(method, path, body, extra) {
       if (parsed && parsed.must_change_password) {
         window._mustChangePassword = true;
         if (parsed.password_expired) window._passwordExpired = true;
-        if (typeof toast === 'function') {
-          toast('Change your password first — every other action is blocked.', 'error');
-        }
-        // v6.4.2: this used to land on Settings → General, which has NO
-        // password field (the old comment claimed "Settings → Account", which
-        // is not a settings tab at all). The Account page owns the form.
-        try { gotoPasswordChange(); } catch (_) {}
+        _passwordGateRefused();
         _apiFailureShown = {body: parsed, at: Date.now()};
         return parsed;
       }
@@ -5364,7 +5358,7 @@ function gotoPasswordChange() {
       try { sec.scrollIntoView({ behavior: 'smooth', block: 'center' }); }
       catch (_) { try { sec.scrollIntoView(); } catch (__) {} }
       // clicking the section's own button routes through the normal dispatcher
-      const btn = sec.querySelector('[data-action="openPasswd"]');
+      const btn = sec.querySelector('[data-action="openMyPasswd"]');
       if (btn) btn.click();
       return;   // either way, the operator is looking at the password form
     }
@@ -5372,11 +5366,28 @@ function gotoPasswordChange() {
     try { openPasswd(who); } catch (_) {}
   }, 150);
 }
+// 8.0.5: the server refuses the Account page's own requests too while the password has to change. A redirect for each refusal opened
+// that page again, which asked again: about 40 requests a second until the password was changed. Say it at most every five seconds,
+// open the form at the first refusal, and after that only from another page.
+let _pwGateSaidAt = 0, _pwGateWentAt = 0;
+function _passwordGateRefused() {
+  const now = Date.now();
+  if (now - _pwGateSaidAt > 5000) {
+    _pwGateSaidAt = now;
+    toast('Change your password first — every other action is blocked.', 'error');
+  }
+  // showPage marks the page active at once, or when its script has loaded: the time limit covers that gap
+  if (now - _pwGateWentAt > 1000 && (!_pwGateWentAt || !document.getElementById('page-account')?.classList.contains('active'))) {
+    _pwGateWentAt = now;
+    try { gotoPasswordChange(); } catch (_) { /* page may be gated/absent */ }
+  }
+}
 // The signed-in account has just changed its own password. That lifts a must-change gate (a default password, an expired one, an
 // administrator's reset), so the banner that asked for it goes and the page stops treating the session as gated.
 function _passwordChangedHere() {
   window._mustChangePassword = false;
   window._passwordExpired = false;
+  _pwGateWentAt = 0;      // a later reset opens the form again
   const b = document.getElementById('default-pw-banner');
   if (b) b.style.display = 'none';
 }

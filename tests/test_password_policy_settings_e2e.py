@@ -400,6 +400,8 @@ class TestTheBanner(unittest.TestCase):
         ctx, page, problems = self._sign_in_as('aged-user')
         try:
             page.wait_for_selector('#default-pw-banner', state='visible', timeout=30000)
+            page.wait_for_selector('#passwd-modal.active', timeout=30000)      # the form opens by itself at the first refusal
+            page.evaluate("() => closeModal('passwd-modal')")
             text = page.inner_text('#default-pw-banner')
             self.assertIn('Your password has expired.', text)
             self.assertNotIn('default password', text)
@@ -417,21 +419,41 @@ class TestTheBanner(unittest.TestCase):
             self.assertFalse(bar['sideways'], 'the page scrolls sideways with the banner in Arabic')
             self.assertTrue(bar['left'] >= -1 and bar['right'] <= bar['vw'] + 1, 'the banner runs off the screen in Arabic: %s' % bar)
             page.evaluate("() => RPi18n.setLang('en', false)")
-            # the banner takes the person to the Password section of My Account, and its button opens the form
+            # the banner takes the person to the Password section of My Account and opens the form there
             page.click('#default-pw-banner')
             page.wait_for_selector('#account-password-section', state='visible', timeout=15000)
-            page.click('#acct-passwd-btn')
             page.wait_for_selector('#passwd-modal.active', timeout=15000)
             page.fill('#passwd-old', PASSWORD)
             page.fill('#passwd-new', 'Fresh-Passw0rd!y2')
             page.click('#passwd-modal [data-action="submitPasswd"]')
-            self.assertTrue(_until(lambda: _api(page, 'GET', '/me').get('must_change_password') is False, 20),
-                            'the change did not lift the gate: %s' % _api(page, 'GET', '/me'))
-            me = _api(page, 'GET', '/me')
+            answers = []      # the page signs in again after the change, which aborts a fetch: ask only inside _until, never for a message
+            self.assertTrue(_until(lambda: answers.append(_api(page, 'GET', '/me')) or answers[-1].get('must_change_password') is False, 20),
+                            'the change did not lift the gate: %s' % answers[-1:])
+            me = answers[-1]
             self.assertFalse(me.get('password_expired'), me)
             page.wait_for_selector('#default-pw-banner', state='hidden', timeout=15000)       # the banner that asked for the change goes with it
             bad = _without_the_step_up_question(problems)       # every route but the change answers 403 while the gate is up (the browser logs each as an error too)
             self.assertEqual(bad, [], 'the page reported: %s' % bad)
+        finally:
+            ctx.close()
+
+    def test_a_gated_sign_in_goes_to_the_form_once_and_then_stops_asking(self):
+        """8.0.5: the server refuses the Account page's own requests too, and a redirect for each refusal opened that page again, which
+        asked again: about 40 requests a second until the password was changed."""
+        _api(self.page, 'POST', '/config', {'password_max_age_days': 30})
+        _make_account(self.page, 'stale-user', expired_days=45)
+        ctx, page, problems = self._sign_in_as('stale-user')
+        try:
+            page.wait_for_selector('#page-account.active', timeout=30000)
+            asked = []
+            page.on('request', lambda r: '/api/' in r.url and asked.append(r.url.split('/api/', 1)[1]))
+
+            def _quiet():       # not a fixed count in a fixed time: a busy server stretches the first burst, and only a loop never ends
+                before = len(asked)
+                page.wait_for_timeout(3000)
+                return len(asked) == before
+            self.assertTrue(_until(_quiet, 40), 'the page never stopped asking: %d requests, the last %s' % (len(asked), asked[-6:]))
+            self.assertLess(len(asked), 40, asked[:12])
         finally:
             ctx.close()
 

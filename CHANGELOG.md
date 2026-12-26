@@ -47,6 +47,12 @@ blocklist can also take NetAPI's list of compromised addresses, with no account.
 - **Fixed: two alerts logged at the same moment could drop a row** from the webhook log or the maintenance suppression log.
 - **Fixed: on SQLite and PostgreSQL, a change to a stored list of the wrong kind was thrown away.** A damaged or very old store
   kept its old content. The change is saved now.
+- **Fixed: an account that had to change its password asked the server about 40 times a second until it did.** This happened
+  with an expired password, the one-time password of a new install, or one an administrator had reset. The server refuses the
+  My Account page's own requests then too, and each refusal opened that page again. It is opened once now. In 3.0.3 and
+  every release since (before 6.4.2 it was the Settings page).
+- **Fixed: the change-password form now opens by itself** when your password has to change, and when you press the red
+  banner. You had to press **Change password** on My Account yourself.
 - **Edge blocklist: NetAPI's list is a third download, and it needs no account.** Tick **NetAPI's list (no account needed)** on
   the Edge blocklist card to add [NetAPI's compromised addresses](https://netapi.com/compromised-ips/) (CC BY 4.0). It is off
   until you tick it. It has no scores, so it goes in after your own entries, the addresses RemotePower found and the two
