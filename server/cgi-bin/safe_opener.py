@@ -242,6 +242,11 @@ class _Counted:
         return self._fp.closed
 
 
+class UnreadableAnswer(ConnectionError, http.client.HTTPException):
+    """An answer whose headers http.client could not read. Both bases, so a caller's handler for either one catches it;
+    http.client's own RemoteDisconnected is built the same way."""
+
+
 class _PacedResponse(http.client.HTTPResponse):
     def __init__(self, sock, *args, wait=ANSWER_WAIT_S, most=ANSWER_MAX_S, **kwargs):
         super().__init__(sock, *args, **kwargs)
@@ -249,7 +254,12 @@ class _PacedResponse(http.client.HTTPResponse):
         self.fp = _Counted(io.BufferedReader(self._paced), self._paced, self)
 
     def begin(self):
-        super().begin()
+        try:
+            super().begin()
+        except ValueError as exc:
+            # Python 3.14.11 converts a Content-Length made of digits without counting them, and int() refuses more than 4,300.
+            # Up to 3.14.10 such a header was passed over. Callers here handle network errors, not ValueError.
+            raise UnreadableAnswer("the length of the answer could not be read") from exc
         self._paced.earning = True
 
 

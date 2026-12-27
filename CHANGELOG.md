@@ -5,6 +5,13 @@ All notable changes to RemotePower. Newest first.
 Per-release notes (`docs/vX.Y.Z.md`) and security reviews are kept for the last three
 releases only; for an older release the entry below is the record.
 
+## Unreleased (test)
+
+- **Fixed: on Python 3.14.11, a provider's answer with a `Content-Length` thousands of digits long stopped the blocklist sync.**
+  That Python release raises an error where earlier ones passed the header over, and the request for a blocklist or an address
+  check did not handle it. It counts as a service that did not answer now. Other requests already failed cleanly. The `:8.0.5`
+  images run Python 3.14.11. The services asked this way are fixed providers reached over HTTPS.
+
 ## v8.0.5 — "Bl0ckMatters" — 2026-12-27
 
 A security fix: a slow server could stop every scheduled check, and any account could cause it. Update when you can. The edge

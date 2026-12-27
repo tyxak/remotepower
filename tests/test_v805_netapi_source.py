@@ -8,6 +8,7 @@ is a source that failed, never a list that has become shorter.
 The sync runs against the small Cloudflare of test_v730_edge_blocklist_sync. The transport runs against a real HTTP client talking to a
 socket that cuts the answer off, because a fake response would not show what http.client does with one.
 """
+import http.client
 import os
 import socket
 import sys
@@ -208,10 +209,28 @@ class TestTheTransport(unittest.TestCase):
         self.assertEqual(self.read(self.answer(big)), (200, None))
 
     def test_a_length_of_thousands_of_digits_is_not_an_error(self):
-        # int() raises on more than 4,300 digits; the raised error stopped the whole sync, every source with it
+        # int() raises on more than 4,300 digits; the raised error stopped the whole sync, every source with it. Up to Python 3.14.10
+        # http.client passes the header over and the answer is read to the close. 3.14.11 lets int() raise, and the paced response
+        # makes that a network error. Either way the sender returns and takes no text.
         answer = (b'HTTP/1.1 200 OK\r\nContent-Type: text/plain\r\nConnection: close\r\nContent-Length: ' + b'9' * 5000
                   + b'\r\n\r\n185.220.102.1\n')
-        self.assertEqual(self.read(answer), (200, None))
+        status, body = self.read(answer)
+        if status == 200:
+            self.assertIsNone(body)
+        else:
+            self.assertEqual((status, body), (0, {'message': 'unreachable: UnreadableAnswer'}))
+
+    def test_a_length_the_client_cannot_convert_is_a_service_that_did_not_answer(self):
+        # what 3.14.11 does with those digits, on whichever Python runs this
+        def refuses(response):
+            raise ValueError('Exceeds the limit (4300 digits) for integer string conversion')
+
+        with mock.patch.object(http.client.HTTPResponse, 'begin', refuses):
+            got = self.read(self.answer(b'185.220.102.1\n'))
+        self.assertEqual(got, (0, {'message': 'unreachable: UnreadableAnswer'}))
+        # the two kinds of handler the callers have
+        self.assertTrue(issubclass(safe_opener.UnreadableAnswer, OSError))
+        self.assertTrue(issubclass(safe_opener.UnreadableAnswer, http.client.HTTPException))
 
     def test_a_slow_answer_is_given_up_although_no_single_read_waits_long(self):
         mod = self.api.ip_intel_handlers_mod
