@@ -5,7 +5,7 @@ All notable changes to RemotePower. Newest first.
 Per-release notes (`docs/vX.Y.Z.md`) and security reviews are kept for the last three
 releases only; for an older release the entry below is the record.
 
-## v8.0.5 — "Bl0ckMatters" — unreleased (test)
+## v8.0.5 — "Bl0ckMatters" — 2026-12-27
 
 A security fix: a slow server could stop every scheduled check, and any account could cause it. Update when you can. The edge
 blocklist can also take NetAPI's list of compromised addresses, with no account. The release page is
@@ -129,7 +129,7 @@ and the attacking address can be blocked. The release page is [docs/v8.0.4.md](d
 - **Debug log** on the tab (platform operator): the outcome of each run, the prompt, the model's answer and the blocks. The
   host list has a filter box.
 
-## v8.0.3 — "Crypt0Matters" — unreleased (test)
+## v8.0.3 — "Crypt0Matters" — 2026-12-04 (pre-release on dev; no standalone release)
 
 Post-quantum cryptography, after the NSA's advice of December 2026 to move to the CNSA 2.0 algorithms now. A large quantum
 computer would break the RSA and elliptic-curve keys in use today, and traffic recorded today can be decrypted then, so the

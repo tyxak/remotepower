@@ -110,12 +110,12 @@ tested:
 | gitleaks | the commits of this release | no secret |
 | Faults planted in the fixes, one at a time | 117 on the final code: the limits, the budgets, the lanes, the send queues and the lock | each fails a test; two of them only after a test was added |
 | Authorization matrix over HTTP, on v8.0.4 and on this tree | 1,129 operations, 60 runs of accounts, keys and tenants, 88,608 requests each, on the tree before its last formatting, naming, test and lock changes | no new access and no new server error: each of the 41 requests answered 200 only here depends on what the harness's parallel writes had changed or removed before it, or had timed out on v8.0.4 |
+| The release gate, on commit `96f21400` (the release commit differs from it in dates and in this line) | every test module with the browser tests on the JSON store (31,940 tests) and on SQLite (30,736), the PostgreSQL tests (29), the suite as the CI runner runs it and inside the release tarball, lint, bandit, and CodeQL as production configures it | all passed; CodeQL has no results |
 
 Not done in this review, so do not read a clean result into them:
 
 - No test contacts netapi.com, AbuseIPDB, SniffCat or Cloudflare. The downloads and the sync ran against local stand-ins.
 - The limits were driven with local servers, not with a real slow service on the internet or a real slow SNMP host. The image
   registry was not driven: it uses the same connection code as the webhook that was. Browser push was driven with the send itself stubbed.
-- The scans of a running web server (nmap, nikto, nuclei, wapiti) were not run for this review. CodeQL, bandit and the full test suite
-  run in the release gate.
+- The scans of a running web server (nmap, nikto, nuclei, wapiti) were not run for this review.
 - The Linux agent and the satellite were changed only in their handshake probes. The Windows and macOS agents do not run them.
